@@ -38,28 +38,31 @@ the account like the entry of a phone the app was uninstalled from --
 harmless once its private key is gone. Delete the key to end it.
 
 WHAT IS NOT CONFIRMED. Nothing here has run against the live service
-yet. Read from the APK and marked as inference where it is one:
+yet. Read from the APK (Classic 7.18.0), but not seen on the wire:
 
 - the wire names `token` and `dataCenter`, and that `dataCenter` is the
   discovery's Gigya `datacenter_domain`;
-- whether `key` goes with its PEM frame (assumed) or as bare Base64;
-- how the epoch is Base64-encoded before it is signed (no line break
-  assumed; see decrypt_epoch());
-- how the list key (KEK) unwraps to a key and IV for `edek_list`, and
-  how `edek_list` lists its entries -- see decrypt_mission_images(),
-  which raises ImageBundleError naming what it found rather than
-  guessing on.
+- the value of `cloudEnv`: the app sends its own (account) environment
+  and only compares the robot's; this library takes the caller's value,
+  and the robot's reported `cloudEnv` is the best stand-in known;
+- the field names of the `edek_list` file (its encrypted list, the list's
+  hash and IV) and whether the decrypted list is an array or an object
+  holding one. decrypt_mission_images() finds the fields by name or by
+  their size and raises ImageBundleError naming the keys it saw when
+  neither works.
 """
 from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import io
 import json
 import os
 import tarfile
 import types
+import zlib
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -188,14 +191,15 @@ class DeviceKey:
             encryption,
         ))
 
-    def public_key_pem(self) -> str:
-        """X.509 SubjectPublicKeyInfo, PEM -- what the app sends as `key`
-        (`X509EncodedKeySpec`, framed "PUBLIC KEY")."""
+    def public_key_base64(self) -> str:
+        """What the app sends as `key`: the X.509 SubjectPublicKeyInfo
+        (DER) as android_base64(), with line breaks and no PEM frame
+        (`Base64.encodeToString(getPublic().getEncoded(), 0)`)."""
         c = _crypto()
-        return str(self._key.public_key().public_bytes(
-            c.serialization.Encoding.PEM,
+        return android_base64(bytes(self._key.public_key().public_bytes(
+            c.serialization.Encoding.DER,
             c.serialization.PublicFormat.SubjectPublicKeyInfo,
-        ).decode("ascii"))
+        )))
 
     def sign(self, text: str) -> str:
         """SHA256withRSA (PKCS#1 v1.5) over `text`, as android_base64()."""
@@ -227,22 +231,22 @@ def new_epoch_secret() -> bytes:
 def epoch_request(secret: bytes) -> dict[str, Any]:
     """The `getEpoch` message for the robot's local `delta` topic.
 
-    `{"getEpoch": {"params": {"key": <Base64 of the 32-byte key>}}}`, as
-    read from the app (keys seen, nesting inferred). The robot answers
-    on `wifistat` with `state.reported.epochseedencr`."""
+    `{"getEpoch": {"params": {"key": <Base64 of the 32-byte key>}}}`, flat,
+    with no `state` around it, and the key without line breaks
+    (`Base64.NO_WRAP`), as `postGetEpochCommand` and
+    `createRobotEpochSecretKey` build it. The robot answers on `wifistat`
+    with `state.reported.epochseedencr`."""
     if len(secret) != 32:
         raise InvalidArgumentError("The epoch key is 32 bytes (AES-256)")
     return {"getEpoch": {"params": {"key": base64.b64encode(secret).decode("ascii")}}}
 
 
-def decrypt_epoch(secret: bytes, epochseedencr: str, *, android_default: bool = False) -> str:
+def decrypt_epoch(secret: bytes, epochseedencr: str) -> str:
     """The robot's epoch, Base64, from its `epochseedencr` answer.
 
     AES/ECB/NoPadding with the key sent in epoch_request(), no IV, as
-    `CryptographyHandlerImpl.decryptRobotEpoch`. The app returns the
-    result Base64-encoded and signs that text; whether with Android's
-    line break (`android_default=True`) or without is not read from the
-    APK -- without is the default here."""
+    `CryptographyHandlerImpl.decryptRobotEpoch`. In and out without line
+    breaks (`Base64.NO_WRAP`), and that text is what gets signed."""
     c = _crypto()
     data = _b64decode(epochseedencr)
     if not data or len(data) % 16:
@@ -251,7 +255,7 @@ def decrypt_epoch(secret: bytes, epochseedencr: str, *, android_default: bool = 
         )
     decryptor = c.Cipher(c.algorithms.AES(secret), c.modes.ECB()).decryptor()
     plain = decryptor.update(data) + decryptor.finalize()
-    return android_base64(plain) if android_default else base64.b64encode(plain).decode("ascii")
+    return base64.b64encode(plain).decode("ascii")
 
 
 def signed_string(parameters: Sequence[tuple[str, str]], signed: Sequence[str]) -> str:
@@ -318,7 +322,7 @@ def app_certificate_request(
             ("appId", app_id),
             ("userId", gigya.uid),
             ("epoch", epoch),
-            ("key", key.public_key_pem()),
+            ("key", key.public_key_base64()),
         ],
         ["userId", "appId"],
         key, gigya, cloud_env,
@@ -413,7 +417,6 @@ async def register_device(
     fetch_epoch: Callable[[dict[str, Any]], Awaitable[str]],
     cloud_env: str,
     key: DeviceKey | None = None,
-    android_epoch: bool = False,
     request_timeout: float | None = DEFAULT_REQUEST_TIMEOUT,
 ) -> DeviceRegistration:
     """Register an app key for one robot, as the Classic app does.
@@ -426,8 +429,10 @@ async def register_device(
     asks for the review: it is the `association_id` the image key is
     encrypted for. `fetch_epoch` sends the given `getEpoch` message to
     the robot's local `delta` topic and returns the `epochseedencr` it
-    answers. `cloud_env` is the robot's `cloudEnv` (its reported state
-    carries it). `login` must be recent: its Gigya signature goes into
+    answers. `cloud_env` is the environment the app runs in; which values
+    the app uses is not read from the APK, and the robot's reported
+    `cloudEnv`, which the app compares with its own, is the best stand-in
+    known. `login` must be recent: its Gigya signature goes into
     both requests."""
     if login.gigya is None:
         raise InvalidArgumentError("The login carries no Gigya session (GigyaSession)")
@@ -440,8 +445,7 @@ async def register_device(
     base = base.rstrip("/")
     key = key or DeviceKey.generate()
     secret = new_epoch_secret()
-    epoch = decrypt_epoch(secret, await fetch_epoch(epoch_request(secret)),
-                          android_default=android_epoch)
+    epoch = decrypt_epoch(secret, await fetch_epoch(epoch_request(secret)))
     app_certificate = certificate_from_reply(await _post_cca(
         session, base + CREATE_APP_CERTIFICATE_PATH,
         app_certificate_request(app_id, login.gigya, epoch, key, cloud_env),
@@ -461,12 +465,26 @@ async def register_device(
     )
 
 
-def read_bundle(data: bytes) -> dict[str, bytes]:
-    """The files of a downloaded image bundle (`application/x-gtar`,
-    compressed or not), by their base name.
+#: The tar the app unpacks from the gunzipped download.
+PACKAGE_TAR = "package.tar"
 
-    Only regular files; at most MAX_BUNDLE_FILES of them and
-    MAX_BUNDLE_BYTES in all."""
+
+def _gunzip(data: bytes) -> bytes:
+    """Gunzip with the bundle's size limit, against a small download that
+    inflates without end."""
+    inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    try:
+        plain = inflater.decompress(data, MAX_BUNDLE_BYTES + 1)
+    except zlib.error as exc:
+        raise ImageBundleError(f"The bundle is not valid gzip ({len(data)} bytes)") from exc
+    if len(plain) > MAX_BUNDLE_BYTES or inflater.unconsumed_tail:
+        raise ImageBundleError("The bundle unpacks to more than 64 MiB")
+    if not inflater.eof:
+        raise ImageBundleError(f"The bundle's gzip stream is cut short ({len(data)} bytes)")
+    return plain
+
+
+def _read_tar(data: bytes) -> dict[str, bytes]:
     files: dict[str, bytes] = {}
     total = 0
     try:
@@ -485,6 +503,22 @@ def read_bundle(data: bytes) -> dict[str, bytes]:
                 files[os.path.basename(member.name)] = handle.read()
     except tarfile.TarError as exc:
         raise ImageBundleError(f"The bundle is not a tar archive ({len(data)} bytes)") from exc
+    return files
+
+
+def read_bundle(data: bytes) -> dict[str, bytes]:
+    """The files of a downloaded image bundle, by their base name.
+
+    The download is gzip around a tar (`package.tar`), which the app
+    gunzips before it unpacks; a plain tar, and a tar that holds
+    `package.tar`, are read too. Only regular files; at most
+    MAX_BUNDLE_FILES of them and MAX_BUNDLE_BYTES in all."""
+    if data.startswith(b"\x1f\x8b"):
+        data = _gunzip(data)
+    files = _read_tar(data)
+    inner = files.pop(PACKAGE_TAR, None)
+    if inner is not None:
+        files.update(_read_tar(inner))
     return files
 
 
@@ -533,48 +567,126 @@ class DecryptedImage:
     media_type: str | None = None
 
 
-def _unwrap_kek(plain: bytes) -> tuple[bytes, bytes, str | None]:
-    """Key, IV and hash of `edek_list` from the unwrapped KEK.
+#: The file of the bundle that describes it, as in the review's metadata.
+MANIFEST_FILE = "manifest.json"
 
-    NOT CONFIRMED. The app gives `decryptDataAESWithValidation` a key, a
-    separate 16-byte IV and a hash; where the IV and hash of the list
-    come from is not read from the APK. Two layouts are accepted: a JSON
-    object with key and IV fields, or 48 raw bytes (key, then IV).
-    Anything else raises with its size and, for JSON, its keys."""
+#: Names tried for the parts of the `edek_list` file (`EDekListFile`):
+#: the encrypted list, the Base64 SHA-256 of the plain list, its IV. The
+#: APK shows the three parts but not their JSON names.
+_EDEK_DATA_NAMES = ("encrypted_data", "encryptedData", "data", "edek_list", "edek")
+_EDEK_HASH_NAMES = ("hash", "edek_list_hash", "data_hash", "hashString")
+_EDEK_IV_NAMES = ("iv", "edek_list_iv", "data_iv")
+
+
+def _manifest_files(files: Mapping[str, bytes], review: MissionImageReview) -> list[dict[str, Any]]:
+    """The file entries of the bundle's own manifest, else the review's."""
+    manifest: Any = None
+    if MANIFEST_FILE in files:
+        with contextlib.suppress(ValueError, UnicodeDecodeError):
+            manifest = json.loads(files[MANIFEST_FILE])
+    if isinstance(manifest, dict) and isinstance(manifest.get("manifest"), dict):
+        manifest = manifest["manifest"]
+    if not (isinstance(manifest, dict) and isinstance(manifest.get("files"), list)):
+        manifest = review.raw.get("manifest")
+    entries = manifest.get("files") if isinstance(manifest, dict) else None
+    return [e for e in entries if isinstance(e, dict)] if isinstance(entries, list) else []
+
+
+def _kek_file(
+    files: Mapping[str, bytes], manifest: Sequence[Mapping[str, Any]], association_id: str,
+) -> bytes | None:
+    """The KEK for `association_id`: the manifest's `edek_list_kek`
+    entry for it names the file (`SecureDataManifest::kekFile`), which
+    is read raw. A bundle without a manifest entry: the file named like
+    the id."""
+    for entry in manifest:
+        if entry.get("type") != "edek_list_kek":
+            continue
+        inner = entry.get("edek_list_kek")
+        holder = inner.get("association_id") if isinstance(inner, Mapping) else None
+        name = entry.get("name")
+        if association_id in (holder, name) and isinstance(name, str) and name in files:
+            return files[name]
+    return files.get(association_id)
+
+
+def _pick(data: Mapping[str, Any], names: Sequence[str]) -> str | None:
+    for name in names:
+        value = data.get(name)
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
+def _edek_list(
+    files: Mapping[str, bytes], manifest: Sequence[Mapping[str, Any]],
+) -> tuple[bytes, bytes, str]:
+    """Encrypted list, IV and hash from the `edek_list` file.
+
+    The file is JSON with three strings (`EDekListFile`): the encrypted
+    list and its IV in Base64, and the hash. Their names are not read
+    from the APK, so known names are tried first, then the sizes: the IV
+    decodes to 16 bytes, the hash to 32, the list to more. Fields the
+    manifest's `edek_list` entry carries count as well."""
+    entry = next((e for e in manifest if e.get("type") == "edek_list"), None)
+    named = entry.get("name") if entry else None
+    name = next(
+        (n for n in (named, "edek_list", "edek_list.json")
+         if isinstance(n, str) and n in files), None,
+    )
+    if name is None:
+        raise ImageBundleError(f"The bundle holds no edek_list (files: {len(files)})")
     try:
-        data = json.loads(plain)
-    except (ValueError, UnicodeDecodeError):
-        data = None
-    if isinstance(data, dict):
-        key = data.get("kek") or data.get("key") or data.get("dek")
-        iv = data.get("kek_iv") or data.get("iv") or data.get("dek_iv")
-        digest = data.get("edek_list_hash") or data.get("hash") or data.get("image_hash")
-        if isinstance(key, str) and isinstance(iv, str):
-            return _b64decode(key), _b64decode(iv), digest if isinstance(digest, str) else None
-        raise ImageBundleError(f"Unknown KEK layout: a JSON object with keys {sorted(data)}")
-    if len(plain) == 48:
-        return plain[:32], plain[32:], None
-    raise ImageBundleError(f"Unknown KEK layout: {len(plain)} bytes")
+        data = json.loads(files[name])
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ImageBundleError(
+            f"The edek_list file is not JSON ({len(files[name])} bytes)"
+        ) from exc
+    if not isinstance(data, dict):
+        raise ImageBundleError(f"The edek_list file is a JSON {type(data).__name__}, not an object")
+    inner = entry.get("edek_list") if entry else None
+    fields = {**(inner if isinstance(inner, dict) else {}), **data}
+    encrypted = _pick(fields, _EDEK_DATA_NAMES)
+    digest = _pick(fields, _EDEK_HASH_NAMES)
+    iv = _pick(fields, _EDEK_IV_NAMES)
+    if not (encrypted and digest and iv):
+        sizes: dict[str, int] = {}
+        for key, value in fields.items():
+            if isinstance(value, str):
+                try:
+                    sizes[key] = len(_b64decode(value))
+                except ValueError:
+                    continue
+        ivs = [k for k, n in sizes.items() if n == 16]
+        hashes = [k for k, n in sizes.items() if n == 32]
+        lists = [k for k, n in sizes.items() if n > 32 and n % 16 == 0]
+        if len(ivs) == 1 and len(hashes) == 1 and len(lists) == 1:
+            iv, digest, encrypted = fields[ivs[0]], fields[hashes[0]], fields[lists[0]]
+        else:
+            raise ImageBundleError(
+                f"Unknown edek_list layout: keys {sorted(fields)}, Base64 sizes {sizes}"
+            )
+    return _b64decode(encrypted), _b64decode(iv), digest
 
 
-def _dek_entries(plain: bytes) -> list[dict[str, Any]]:
+def _dek_entries(plain: bytes) -> dict[str, dict[str, Any]]:
+    """The decrypted list (`DekImageList`) by `image_id`."""
     try:
         data = json.loads(plain)
     except (ValueError, UnicodeDecodeError) as exc:
         raise ImageBundleError("edek_list is not JSON after decryption") from exc
     if isinstance(data, dict):
-        for value in data.values():
-            if isinstance(value, list):
-                data = value
-                break
-        else:
-            data = [dict(v, name=k) for k, v in data.items() if isinstance(v, dict)]
+        data = next((v for v in data.values() if isinstance(v, list)), data)
     if not isinstance(data, list):
-        raise ImageBundleError(f"Unknown edek_list layout: {type(data).__name__}")
-    entries = [e for e in data if isinstance(e, dict) and "dek" in e and "dek_iv" in e]
-    if not entries:
+        raise ImageBundleError(f"Unknown edek_list layout: a {type(data).__name__}")
+    entries = {
+        e["image_id"]: e for e in data
+        if isinstance(e, dict) and isinstance(e.get("image_id"), str)
+        and isinstance(e.get("dek"), str) and isinstance(e.get("dek_iv"), str)
+    }
+    if data and not entries:
         keys = sorted({k for e in data if isinstance(e, dict) for k in e})
-        raise ImageBundleError(f"edek_list has no dek/dek_iv entries (keys: {keys})")
+        raise ImageBundleError(f"edek_list has no image_id/dek/dek_iv entries (keys: {keys})")
     return entries
 
 
@@ -586,44 +698,36 @@ def decrypt_mission_images(
 ) -> list[DecryptedImage]:
     """The decrypted photos of a bundle read with read_bundle().
 
-    The chain is the app's: the KEK for `association_id` (RSA), then
-    `edek_list` (AES-256-CBC), then each image with its own `dek` and
-    `dek_iv`, checked against `image_hash`. Without a KEK for this app
-    id the bundle was made before the registration, or for other
-    devices only: ImageBundleError, nothing to guess.
+    The chain is the app's (`ObstacleDataFileManager`): the KEK file for
+    `association_id`, raw, decrypted with RSA -- the result is the AES
+    key of `edek_list` itself; then `edek_list` with the IV and hash its
+    file carries; then each image, a file of bare cipher text, with the
+    `dek` and `dek_iv` of the entry with its `image_id`, checked against
+    `image_hash`. Without a KEK for this app id the bundle was made
+    before the registration, or for other devices only: ImageBundleError.
 
-    Entries are matched to images by `name` or `image_id` where the list
-    carries one, else by position; which the list does is not confirmed.
-    """
-    wrapped = files.get(association_id)
+    An image without an entry or a file is left out; compare the count
+    with `review.images`."""
+    manifest = _manifest_files(files, review)
+    wrapped = _kek_file(files, manifest, association_id)
     if wrapped is None:
         raise ImageBundleError("The bundle holds no image key for this app id")
-    try:
-        wrapped = _b64decode(wrapped)
-    except ValueError:
-        pass
-    kek, kek_iv, kek_hash = _unwrap_kek(key.decrypt(wrapped))
-    list_name = next(
-        (name for name in ("edek_list.json", "edek_list") if name in files), None
-    )
-    if list_name is None:
-        raise ImageBundleError(f"The bundle holds no edek_list (files: {len(files)})")
-    entries = _dek_entries(aes_cbc_decrypt(kek, kek_iv, files[list_name], kek_hash))
+    kek = key.decrypt(wrapped)
+    if len(kek) != 32:
+        # OpenSSL answers a wrong key with random bytes rather than an
+        # error (implicit rejection); an AES-256 key is 32 bytes.
+        raise ImageBundleError("The image key is not encrypted for this device key")
+    encrypted, iv, digest = _edek_list(files, manifest)
+    entries = _dek_entries(aes_cbc_decrypt(kek, iv, encrypted, digest))
     result: list[DecryptedImage] = []
-    for index, image in enumerate(review.images):
-        entry = next(
-            (e for e in entries
-             if (image.name and e.get("name") == image.name)
-             or (image.image_id and e.get("image_id") == image.image_id)),
-            entries[index] if index < len(entries) else None,
-        )
-        if entry is None or image.name not in files:
+    for image in review.images:
+        entry = entries.get(image.image_id) if image.image_id else None
+        if entry is None or not image.name or image.name not in files:
             continue
-        digest = entry.get("image_hash")
+        expected = entry.get("image_hash")
         plain = aes_cbc_decrypt(
             _b64decode(entry["dek"]), _b64decode(entry["dek_iv"]),
-            files[image.name] if image.name else b"",
-            digest if isinstance(digest, str) else None,
+            files[image.name], expected if isinstance(expected, str) else None,
         )
         result.append(DecryptedImage(image=image, data=plain, media_type=_media_type(plain)))
     return result

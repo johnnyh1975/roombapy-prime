@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import gzip
 import hashlib
 import io
 import json
@@ -51,8 +52,8 @@ class _Robot:
 
 def _connect(robot: _Robot) -> Any:
     @contextlib.asynccontextmanager
-    async def connect(host: str, blid: str, password: str, *, in_state: bool = False) -> Any:
-        robot.connected = (host, blid, password, in_state)
+    async def connect(host: str, blid: str, password: str) -> Any:
+        robot.connected = (host, blid, password)
         yield robot
     return connect
 
@@ -75,7 +76,7 @@ class TestKeyFile:
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
         loaded = tool.load_registration(path)
         assert loaded.app_id == APP_ID and loaded.blid == BLID
-        assert loaded.key().public_key_pem() == key.public_key_pem()
+        assert loaded.key().public_key_base64() == key.public_key_base64()
 
 
 class TestRegister:
@@ -94,11 +95,12 @@ class TestRegister:
 
         result = self._run(tmp_path, _account(), robot, register, app_id="chosen")
 
-        assert robot.connected == ("192.0.2.10", BLID, "ROBOTPW", False)
+        assert robot.connected == ("192.0.2.10", BLID, "ROBOTPW")
         kwargs = register.await_args.kwargs
         assert (kwargs["app_id"], kwargs["cloud_env"]) == ("chosen", "prod")
         assert kwargs["fetch_epoch"] == robot.epoch
         assert result["registered"] is True and result["robot"] == "…CDEF"
+        assert (result["cloud_env"], result["cloud_env_from"]) == ("prod", "robot")
         text = json.dumps(result)
         assert BLID not in text and "ROBOTPW" not in text and "CERT" not in text
         assert tool.load_registration(tmp_path / "key.json").app_id == "chosen"
@@ -123,7 +125,8 @@ class TestRegister:
             with pytest.raises(SystemExit):
                 self._run(tmp_path, account, robot, unused)
         assert self._run(tmp_path, _account(), _Robot(env=None), AsyncMock(
-            return_value=_registration(oi.DeviceKey.generate())), cloud_env="stage")["cloud_env"] == "stage"
+            return_value=_registration(oi.DeviceKey.generate())),
+            cloud_env="stage")["cloud_env_from"] == "--cloud-env"
         with pytest.raises(SystemExit, match="exists"):
             self._run(tmp_path, _account(), _Robot(), unused)
         unused.assert_not_awaited()
@@ -136,15 +139,21 @@ def _cbc(key: bytes, iv: bytes, plain: bytes) -> bytes:
 
 
 def _bundle(key: oi.DeviceKey) -> bytes:
-    kek, kek_iv, dek, iv = os.urandom(32), os.urandom(16), os.urandom(32), os.urandom(16)
-    rows = [{"name": "img_0", "dek": base64.b64encode(dek).decode(),
-             "dek_iv": base64.b64encode(iv).decode(),
-             "image_hash": base64.b64encode(hashlib.sha256(_JPEG).digest()).decode()}]
-    public = serialization.load_pem_public_key(key.public_key_pem().encode())
+    """gzip around a tar, as iRobot serves it; the layout of
+    roombapy_prime/tests/test_obstacle_images.py."""
+    list_key, list_iv, dek, iv = os.urandom(32), os.urandom(16), os.urandom(32), os.urandom(16)
+    rows = json.dumps([{"dek": base64.b64encode(dek).decode(),
+                        "dek_iv": base64.b64encode(iv).decode(), "image_id": "i0",
+                        "image_hash": base64.b64encode(hashlib.sha256(_JPEG).digest()).decode()}])
+    public = serialization.load_der_public_key(base64.b64decode(key.public_key_base64()))
     files = {
         "img_0": _cbc(dek, iv, _JPEG),
-        "edek_list": _cbc(kek, kek_iv, json.dumps(rows).encode()),
-        APP_ID: public.encrypt(kek + kek_iv, asym_padding.PKCS1v15()),  # type: ignore[union-attr,call-arg]
+        "edek_list": json.dumps({
+            "encrypted_data": base64.b64encode(_cbc(list_key, list_iv, rows.encode())).decode(),
+            "hash": base64.b64encode(hashlib.sha256(rows.encode()).digest()).decode(),
+            "iv": base64.b64encode(list_iv).decode(),
+        }).encode(),
+        "kek_0": public.encrypt(list_key, asym_padding.PKCS1v15()),  # type: ignore[union-attr,call-arg]
     }
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as archive:
@@ -152,11 +161,11 @@ def _bundle(key: oi.DeviceKey) -> bytes:
             info = tarfile.TarInfo(name)
             info.size = len(data)
             archive.addfile(info, io.BytesIO(data))
-    return buf.getvalue()
+    return gzip.compress(buf.getvalue())
 
 
 REVIEW = {"creation_time": 4_000_000_000, "manifest": {"files": [
-    {"name": APP_ID, "type": "edek_list_kek", "edek_list_kek": {"association_id": APP_ID}},
+    {"name": "kek_0", "type": "edek_list_kek", "edek_list_kek": {"association_id": APP_ID}},
     {"name": "img_0", "type": "image", "image": {"class_label": "shoes", "image_id": "i0"}},
 ]}}
 
@@ -194,6 +203,7 @@ class TestFetch:
         }
         assert result["decrypted"] == [{"class_label": "shoes", "media_type": "image/jpeg",
                                         "bytes": len(_JPEG)}]
+        assert result["left_out"] == 0
         assert (tmp_path / "out" / "mission7_0.jpg").read_bytes() == _JPEG
         text = json.dumps(result)
         assert BLID not in text and APP_ID not in text and "deadbeef" not in text
@@ -252,7 +262,7 @@ def _state(**reported: Any) -> bytes:
 class TestLocalRobot:
     def test_cloud_env_and_epoch_from_the_reported_state(self) -> None:
         client = _Client([b"not json", _state(cloudEnv="prod"), _state(epochseedencr="ENC")])
-        robot = tool._MqttRobot(client, in_state=False)  # type: ignore[arg-type]
+        robot = tool._MqttRobot(client)  # type: ignore[arg-type]
 
         async def run() -> tuple[str | None, str]:
             return await robot.cloud_env(), await robot.epoch({"getEpoch": {}})
@@ -260,14 +270,14 @@ class TestLocalRobot:
         assert asyncio.run(run()) == ("prod", "ENC")
         assert client.published == [("delta", json.dumps({"getEpoch": {}}))]
 
-    def test_in_state_and_a_silent_robot(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_a_silent_robot(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(tool, "LOCAL_TIMEOUT", 0.05)
         client = _Client([], hang=True)
-        robot = tool._MqttRobot(client, in_state=True)  # type: ignore[arg-type]
+        robot = tool._MqttRobot(client)  # type: ignore[arg-type]
         assert asyncio.run(robot.cloud_env()) is None
         with pytest.raises(SystemExit, match="getEpoch"):
             asyncio.run(robot.epoch({"getEpoch": {}}))
-        assert client.published == [("delta", json.dumps({"state": {"getEpoch": {}}}))]
+        assert client.published == [("delta", json.dumps({"getEpoch": {}}))]
 
     def test_connects_like_roombapy(self) -> None:
         seen: dict[str, Any] = {}

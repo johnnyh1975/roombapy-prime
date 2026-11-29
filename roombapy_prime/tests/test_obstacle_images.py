@@ -8,6 +8,7 @@ the decryption chain on bundles made up here with placeholder data.
 from __future__ import annotations
 
 import base64
+import gzip
 import hashlib
 import io
 import json
@@ -37,8 +38,12 @@ def key() -> oi.DeviceKey:
     return oi.DeviceKey.generate()
 
 
+def _public(key: oi.DeviceKey) -> Any:
+    return serialization.load_der_public_key(base64.b64decode(key.public_key_base64()))
+
+
 def _verify(key: oi.DeviceKey, signature: str, text: str) -> None:
-    public = serialization.load_pem_public_key(key.public_key_pem().encode())
+    public = _public(key)
     public.verify(  # type: ignore[union-attr,call-arg]
         base64.b64decode("".join(signature.split())), text.encode(),
         asym_padding.PKCS1v15(), hashes.SHA256(),  # type: ignore[arg-type]
@@ -58,8 +63,7 @@ def _cbc(key: bytes, iv: bytes, plain: bytes) -> bytes:
 
 
 def _rsa(key: oi.DeviceKey, plain: bytes) -> bytes:
-    public = serialization.load_pem_public_key(key.public_key_pem().encode())
-    return public.encrypt(plain, asym_padding.PKCS1v15())  # type: ignore[union-attr,call-arg]
+    return _public(key).encrypt(plain, asym_padding.PKCS1v15())  # type: ignore[union-attr,call-arg]
 
 
 def _digest(data: bytes) -> str:
@@ -83,15 +87,20 @@ class TestDeviceKey:
         assert signature.endswith("\n")
         _verify(key, signature, "appIdAuserIdB")
 
-    def test_the_public_key_is_spki_pem(self, key: oi.DeviceKey) -> None:
-        assert key.public_key_pem().startswith("-----BEGIN PUBLIC KEY-----")
+    def test_the_public_key_is_line_broken_base64_spki_without_a_pem_frame(
+        self, key: oi.DeviceKey,
+    ) -> None:
+        text = key.public_key_base64()
+        assert "BEGIN" not in text and text.endswith("\n")
+        assert {len(line) for line in text.split("\n")[:-2]} == {76}
+        assert _public(key).key_size == 2048
 
     def test_pem_round_trip_with_and_without_a_password(self, key: oi.DeviceKey) -> None:
         plain = oi.DeviceKey.from_pem(key.to_pem())
-        assert plain.public_key_pem() == key.public_key_pem()
+        assert plain.public_key_base64() == key.public_key_base64()
         locked = key.to_pem(b"secret")
         assert b"ENCRYPTED" in locked
-        assert oi.DeviceKey.from_pem(locked, b"secret").public_key_pem() == key.public_key_pem()
+        assert oi.DeviceKey.from_pem(locked, b"secret").public_key_base64() == key.public_key_base64()
 
     def test_repr_shows_nothing(self, key: oi.DeviceKey) -> None:
         assert repr(key) == "DeviceKey(<private>)"
@@ -109,7 +118,7 @@ class TestDeviceKey:
         with random bytes rather than an error (implicit rejection), so
         the refusal comes from what follows, not from decrypt()."""
         other = oi.DeviceKey.generate()
-        files, _, _ = _bundle(other)
+        files, _ = _bundle(other)
         with pytest.raises(oi.ImageBundleError):
             oi.decrypt_mission_images(
                 files, MissionImageReview.from_json(REVIEW_JSON), key, APP_ID
@@ -129,7 +138,7 @@ class TestEpoch:
         secret, epoch = os.urandom(32), os.urandom(32)
         answer = _ecb(secret, epoch)
         assert oi.decrypt_epoch(secret, answer) == base64.b64encode(epoch).decode()
-        assert oi.decrypt_epoch(secret, answer, android_default=True).endswith("\n")
+        assert "\n" not in oi.decrypt_epoch(secret, _ecb(secret, bytes(64)))  # 88 characters
 
     def test_an_answer_that_is_not_whole_blocks_is_refused(self) -> None:
         with pytest.raises(InvalidArgumentError):
@@ -161,7 +170,7 @@ class TestRequests:
             "dataCenter": "eu1.gigya.com",
         }
         _verify(key, cert["signature"],
-                f"appId{APP_ID}userIdUID-1epochEPOCHkey{key.public_key_pem()}")
+                f"appId{APP_ID}userIdUID-1epochEPOCHkey{key.public_key_base64()}")
 
     def test_associate_user_to_robot_body(self, key: oi.DeviceKey) -> None:
         body = oi.robot_association_request(BLID, GIGYA, "EPOCH", key, "CERT", "prod")
@@ -249,7 +258,7 @@ class TestRegisterDevice:
         assert session.posts[1][1]["certification"]["certificate"] == "APP-CERT"
         assert registration.app_certificate == "APP-CERT"
         assert registration.registration_certificate == "REG-CERT"
-        assert registration.key().public_key_pem() == key.public_key_pem()
+        assert registration.key().public_key_base64() == key.public_key_base64()
         assert "CERT" not in repr(registration) and BLID not in repr(registration)
 
     @pytest.mark.asyncio
@@ -310,11 +319,28 @@ def _tar(files: dict[str, bytes], *, gz: bool = False, with_dir: bool = False) -
 
 
 class TestBundle:
-    def test_files_by_base_name_compressed_or_not(self) -> None:
-        for gz in (False, True):
-            assert oi.read_bundle(_tar({"a": b"1", "b": b"22"}, gz=gz, with_dir=True)) == {
-                "a": b"1", "b": b"22",
-            }
+    def test_the_download_is_gunzipped_then_read_as_a_tar(self) -> None:
+        download = gzip.compress(_tar({"a": b"1", "b": b"22"}, with_dir=True))
+        assert oi.read_bundle(download) == {"a": b"1", "b": b"22"}
+
+    def test_a_plain_tar_and_a_tar_holding_package_tar(self) -> None:
+        assert oi.read_bundle(_tar({"a": b"1"})) == {"a": b"1"}
+        outer = gzip.compress(_tar({"package.tar": _tar({"a": b"1", "b": b"2"})}))
+        assert oi.read_bundle(outer) == {"a": b"1", "b": b"2"}
+
+    def test_broken_gzip_is_refused(self) -> None:
+        whole = gzip.compress(_tar({"a": b"1"}))
+        with pytest.raises(oi.ImageBundleError, match="cut short"):
+            oi.read_bundle(whole[:20])
+        with pytest.raises(oi.ImageBundleError, match="not valid gzip"):
+            oi.read_bundle(b"\x1f\x8b" + bytes(30))
+
+    def test_gzip_that_inflates_past_the_limit_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(oi, "MAX_BUNDLE_BYTES", 1000)
+        with pytest.raises(oi.ImageBundleError, match="64 MiB"):
+            oi.read_bundle(gzip.compress(bytes(5000)))
 
     def test_not_a_tar_and_too_large_are_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
         with pytest.raises(oi.ImageBundleError):
@@ -344,125 +370,151 @@ class TestBundle:
 _JPEG = b"\xff\xd8\xff\xe0" + b"jpeg body"
 _PNG = b"\x89PNG\r\n\x1a\n" + b"png body"
 
+#: The KEK file is named in the manifest, not after the app id.
+KEK_FILE = "edek_list_kek_3"
+
 REVIEW_JSON = {
     "creation_time": 1,
     "manifest": {"files": [
         {"name": "edek_list", "type": "edek_list"},
-        {"name": APP_ID, "type": "edek_list_kek", "edek_list_kek": {"association_id": APP_ID}},
+        {"name": "edek_list_kek_0", "type": "edek_list_kek",
+         "edek_list_kek": {"association_id": "ANDROID-00000000-0000-0000-0000-000000000001"}},
+        {"name": KEK_FILE, "type": "edek_list_kek", "edek_list_kek": {"association_id": APP_ID}},
         {"name": "img_0", "type": "image", "image": {"image_id": "i0", "class_label": "shoes"}},
         {"name": "img_1", "type": "image", "image": {"image_id": "i1", "class_label": "cables"}},
     ]},
 }
 
 
-def _bundle(key: oi.DeviceKey, *, kek_plain: bytes | None = None,
-            entries: Any = None, kek_b64: bool = False) -> tuple[dict[str, bytes], bytes, bytes]:
-    kek, kek_iv = os.urandom(32), os.urandom(16)
-    images = {"img_0": _JPEG, "img_1": _PNG}
+def _bundle(
+    key: oi.DeviceKey, *, kek: bytes | None = None, entries: Any = None,
+    names: tuple[str, str, str] = ("encrypted_data", "hash", "iv"),
+) -> tuple[dict[str, bytes], list[dict[str, str]]]:
+    """A bundle laid out as the APK reads it: the KEK file raw RSA, the
+    `edek_list` file JSON with the encrypted list, its hash and IV, the
+    DEK entries by `image_id` (here in reverse order), bare images."""
+    list_key, list_iv = os.urandom(32), os.urandom(16)
     files: dict[str, bytes] = {}
     rows = []
-    for name, plain in images.items():
+    for name, image_id, plain in (("img_0", "i0", _JPEG), ("img_1", "i1", _PNG)):
         dek, iv = os.urandom(32), os.urandom(16)
         files[name] = _cbc(dek, iv, plain)
-        rows.append({"name": name, "dek": base64.b64encode(dek).decode(),
-                     "dek_iv": base64.b64encode(iv).decode(), "image_hash": _digest(plain)})
+        rows.append({"dek": base64.b64encode(dek).decode(), "dek_iv": base64.b64encode(iv).decode(),
+                     "image_id": image_id, "image_hash": _digest(plain)})
+    rows.reverse()
     listing = json.dumps(entries if entries is not None else rows).encode()
-    files["edek_list"] = _cbc(kek, kek_iv, listing)
-    if kek_plain is None:
-        kek_plain = json.dumps({"kek": base64.b64encode(kek).decode(),
-                                "iv": base64.b64encode(kek_iv).decode(),
-                                "hash": _digest(listing)}).encode()
-    wrapped = _rsa(key, kek_plain)
-    files[APP_ID] = base64.b64encode(wrapped) if kek_b64 else wrapped
-    return files, kek, kek_iv
+    data_name, hash_name, iv_name = names
+    files["edek_list"] = json.dumps({
+        data_name: base64.b64encode(_cbc(list_key, list_iv, listing)).decode(),
+        hash_name: _digest(listing),
+        iv_name: base64.b64encode(list_iv).decode(),
+    }).encode()
+    files[KEK_FILE] = _rsa(key, list_key if kek is None else kek)
+    return files, rows
+
+
+def _decrypt(files: dict[str, bytes], key: oi.DeviceKey, review: Any = None) -> list[oi.DecryptedImage]:
+    return oi.decrypt_mission_images(
+        files, MissionImageReview.from_json(review or REVIEW_JSON, 1), key, APP_ID
+    )
 
 
 class TestDecryptMissionImages:
     def test_the_whole_chain(self, key: oi.DeviceKey) -> None:
-        files, _, _ = _bundle(key, kek_b64=True)
-        review = MissionImageReview.from_json(REVIEW_JSON, 1)
+        """The KEK is the list's AES key itself; IV and hash come from the
+        edek_list file; entries go to images by image_id, not by order."""
+        files, _ = _bundle(key)
 
-        images = oi.decrypt_mission_images(files, review, key, APP_ID)
+        images = _decrypt(files, key)
 
         assert [(i.image.class_label, i.media_type, i.data) for i in images] == [
             ("shoes", "image/jpeg", _JPEG), ("cables", "image/png", _PNG),
         ]
         assert "jpeg body" not in repr(images[0])
 
-    def test_a_raw_48_byte_kek_and_a_list_under_a_key(self, key: oi.DeviceKey) -> None:
-        kek, kek_iv = os.urandom(32), os.urandom(16)
-        files, _, _ = _bundle(key)
-        # Rebuild the list with the raw layout and a wrapping object.
-        rows = []
-        for name, plain in {"img_0": _JPEG, "img_1": _PNG}.items():
-            dek, iv = os.urandom(32), os.urandom(16)
-            files[name] = _cbc(dek, iv, plain)
-            rows.append({"image_id": "i0" if name == "img_0" else "i1",
-                         "dek": base64.b64encode(dek).decode(),
-                         "dek_iv": base64.b64encode(iv).decode()})
-        files["edek_list.json"] = _cbc(kek, kek_iv, json.dumps({"entries": rows}).encode())
-        del files["edek_list"]
-        files[APP_ID] = _rsa(key, kek + kek_iv)
+    def test_unknown_field_names_are_told_apart_by_size(self, key: oi.DeviceKey) -> None:
+        files, _ = _bundle(key, names=("a", "b", "c"))
+        assert [i.data for i in _decrypt(files, key)] == [_JPEG, _PNG]
 
-        images = oi.decrypt_mission_images(
-            files, MissionImageReview.from_json(REVIEW_JSON), key, APP_ID
-        )
-        assert [i.data for i in images] == [_JPEG, _PNG]
+    def test_the_manifest_in_the_bundle_comes_first(self, key: oi.DeviceKey) -> None:
+        files, _ = _bundle(key)
+        files["other_kek"] = files.pop(KEK_FILE)
+        manifest = json.loads(json.dumps(REVIEW_JSON["manifest"]))
+        manifest["files"][2]["name"] = "other_kek"
+        files["manifest.json"] = json.dumps(manifest).encode()
+        assert len(_decrypt(files, key)) == 2
+        files["manifest.json"] = b"not json"
+        with pytest.raises(oi.ImageBundleError, match="no image key"):
+            _decrypt(files, key)
 
-    def test_a_list_keyed_by_name(self, key: oi.DeviceKey) -> None:
-        kek, kek_iv = os.urandom(32), os.urandom(16)
-        files, _, _ = _bundle(key)
-        rows = {}
-        for name, plain in {"img_0": _JPEG, "img_1": b"neither jpeg nor png"}.items():
-            dek, iv = os.urandom(32), os.urandom(16)
-            files[name] = _cbc(dek, iv, plain)
-            rows[name] = {"dek": base64.b64encode(dek).decode(),
-                          "dek_iv": base64.b64encode(iv).decode()}
-        files["edek_list"] = _cbc(kek, kek_iv, json.dumps(rows).encode())
-        files[APP_ID] = _rsa(key, kek + kek_iv)
+    def test_a_list_under_a_key_and_iv_hash_from_the_manifest_entry(
+        self, key: oi.DeviceKey,
+    ) -> None:
+        files, rows = _bundle(key, entries=None)
+        plain = json.dumps({"images": rows}).encode()
+        list_key, list_iv = os.urandom(32), os.urandom(16)
+        files[KEK_FILE] = _rsa(key, list_key)
+        files["edek_list"] = json.dumps(
+            {"encryptedData": base64.b64encode(_cbc(list_key, list_iv, plain)).decode()}
+        ).encode()
+        review = json.loads(json.dumps(REVIEW_JSON))
+        review["manifest"]["files"][0]["edek_list"] = {
+            "iv": base64.b64encode(list_iv).decode(), "hash": _digest(plain),
+        }
+        assert len(_decrypt(files, key, review)) == 2
 
-        images = oi.decrypt_mission_images(
-            files, MissionImageReview.from_json(REVIEW_JSON), key, APP_ID
-        )
-        assert [i.media_type for i in images] == ["image/jpeg", None]
+    def test_a_bundle_without_a_manifest_entry_falls_back_to_the_app_id(
+        self, key: oi.DeviceKey,
+    ) -> None:
+        files, _ = _bundle(key)
+        files[APP_ID] = files.pop(KEK_FILE)
+        review = json.loads(json.dumps(REVIEW_JSON))
+        del review["manifest"]["files"][2]
+        assert len(_decrypt(files, key, review)) == 2
 
     def test_what_cannot_be_read_says_what_it_found(self, key: oi.DeviceKey) -> None:
         review = MissionImageReview.from_json(REVIEW_JSON)
-        files, _, _ = _bundle(key)
+        files, _ = _bundle(key)
 
         with pytest.raises(oi.ImageBundleError, match="no image key for this app id"):
             oi.decrypt_mission_images(files, review, key, "another-app")
-        odd, _, _ = _bundle(key, kek_plain=b"x" * 20)
-        with pytest.raises(oi.ImageBundleError, match="20 bytes"):
-            oi.decrypt_mission_images(odd, review, key, APP_ID)
-        odd, _, _ = _bundle(key, kek_plain=json.dumps({"other": 1}).encode())
-        with pytest.raises(oi.ImageBundleError, match=r"keys \['other'\]"):
-            oi.decrypt_mission_images(odd, review, key, APP_ID)
+        with pytest.raises(oi.ImageBundleError, match="not encrypted for this device key"):
+            _decrypt(_bundle(key, kek=bytes(48))[0], key)
         no_list = dict(files)
         del no_list["edek_list"]
         with pytest.raises(oi.ImageBundleError, match="no edek_list"):
-            oi.decrypt_mission_images(no_list, review, key, APP_ID)
-        empty, _, _ = _bundle(key, entries=[{"x": 1}])
-        with pytest.raises(oi.ImageBundleError, match="no dek/dek_iv"):
-            oi.decrypt_mission_images(empty, review, key, APP_ID)
-        scalar, _, _ = _bundle(key, entries=5)
-        with pytest.raises(oi.ImageBundleError, match="Unknown edek_list layout"):
-            oi.decrypt_mission_images(scalar, review, key, APP_ID)
+            _decrypt(no_list, key)
+        with pytest.raises(oi.ImageBundleError, match="no image_id/dek/dek_iv"):
+            _decrypt(_bundle(key, entries=[{"dek": "x"}])[0], key)
+        with pytest.raises(oi.ImageBundleError, match="Unknown edek_list layout: a int"):
+            _decrypt(_bundle(key, entries=5)[0], key)
+
+    def test_an_edek_list_file_it_cannot_place_names_its_keys(self, key: oi.DeviceKey) -> None:
+        files, _ = _bundle(key)
+        files["edek_list"] = json.dumps({"p": "AAAA", "q": 1}).encode()
+        with pytest.raises(oi.ImageBundleError, match=r"keys \['p', 'q'\]"):
+            _decrypt(files, key)
+        files["edek_list"] = b"\x00binary"
+        with pytest.raises(oi.ImageBundleError, match="edek_list file is not JSON"):
+            _decrypt(files, key)
+        files["edek_list"] = b"[]"
+        with pytest.raises(oi.ImageBundleError, match="JSON list, not an object"):
+            _decrypt(files, key)
 
     def test_a_list_that_is_not_json_is_refused(self, key: oi.DeviceKey) -> None:
-        kek, kek_iv = os.urandom(32), os.urandom(16)
-        files, _, _ = _bundle(key)
-        files["edek_list"] = _cbc(kek, kek_iv, b"not json")
-        files[APP_ID] = _rsa(key, kek + kek_iv)
-        with pytest.raises(oi.ImageBundleError, match="not JSON"):
-            oi.decrypt_mission_images(
-                files, MissionImageReview.from_json(REVIEW_JSON), key, APP_ID
-            )
+        files, _ = _bundle(key)
+        list_key, list_iv = os.urandom(32), os.urandom(16)
+        files[KEK_FILE] = _rsa(key, list_key)
+        files["edek_list"] = json.dumps({
+            "encrypted_data": base64.b64encode(_cbc(list_key, list_iv, b"not json")).decode(),
+            "hash": _digest(b"not json"), "iv": base64.b64encode(list_iv).decode(),
+        }).encode()
+        with pytest.raises(oi.ImageBundleError, match="not JSON after decryption"):
+            _decrypt(files, key)
 
-    def test_an_image_missing_from_the_bundle_is_skipped(self, key: oi.DeviceKey) -> None:
-        files, _, _ = _bundle(key)
+    def test_an_image_without_a_file_or_an_entry_is_left_out(self, key: oi.DeviceKey) -> None:
+        files, _ = _bundle(key)
         del files["img_1"]
-        images = oi.decrypt_mission_images(
-            files, MissionImageReview.from_json(REVIEW_JSON), key, APP_ID
-        )
-        assert [i.image.class_label for i in images] == ["shoes"]
+        assert [i.image.class_label for i in _decrypt(files, key)] == ["shoes"]
+        files, rows = _bundle(key, entries=[])
+        assert _decrypt(files, key) == []

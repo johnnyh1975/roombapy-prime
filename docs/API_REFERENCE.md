@@ -558,14 +558,16 @@ with `pip install "roombapy-prime[images]"`:
 |---|---|
 | `DeviceKey.generate()` / `.from_pem()` / `.to_pem(password=None)` | The RSA-2048 key that stands for the installation. |
 | `register_device(session, login, blid, *, app_id, fetch_epoch, cloud_env, key=None)` | **Writes to the account.** `getEpoch` to the robot (the caller sends it over the robot's local connection), then `CreateAppCertificate` and `AssociateUserToRobot` on the certificate service (`httpProdSecBaseAuth`, plain HTTPS, the login's `GigyaSession` in the body). Returns a `DeviceRegistration`. There is no call to undo it; deleting the key makes it useless. |
-| `read_bundle(data)` / `decrypt_mission_images(files, review, key, association_id)` | Unpacks a downloaded bundle and decrypts its photos: KEK (RSA), `edek_list` (AES-256-CBC), each image (AES-256-CBC, checked against `image_hash`). Only missions after the registration carry a key for it. |
-| `ImageBundleError` | A bundle that cannot be read, including a layout not seen yet; the message names what was found, never key material. |
+| `read_bundle(data)` / `decrypt_mission_images(files, review, key, association_id)` | Unpacks a downloaded bundle (gzip around a tar, `package.tar`) and decrypts its photos as the app does: the KEK file the manifest names for `association_id`, raw RSA, which yields the AES key of `edek_list`; `edek_list` with the IV and hash its file carries; each image with the `dek`/`dek_iv` of the entry with its `image_id`, checked against `image_hash`. Only missions after the registration carry a key for it; an image without an entry or a file is left out. |
+| `ImageBundleError` | A bundle that cannot be read, including a layout not seen yet; the message names what was found (sizes, key names), never key material. |
 
 Open points, marked in the code: the wire names `token` and `dataCenter`;
-whether `key` goes with its PEM frame; how the epoch's Base64 ends; how
-the KEK unwraps to the key and IV of `edek_list`, and how that list names
-its entries. `roombapy-prime-obstacle-images` (tools) is the prototype
-that tries it on a robot, with flags for the first three.
+the value of `cloudEnv` (the app sends its own environment; the robot's
+reported `cloudEnv` is the stand-in); the field names in the `edek_list`
+file, found by name or by size; whether the decrypted list is an array
+or an object holding one (both are read). `roombapy-prime-obstacle-images`
+(tools) is the prototype that tries it on a robot, with `--cloud-env` to
+override the environment.
 
 Approving a review (`ApproveMissionImages`) sends iRobot the decrypted
 image keys and is not offered.

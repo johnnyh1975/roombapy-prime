@@ -19,9 +19,12 @@ with --save-dir.
 Classic robots with a camera only (j7 and later). Needs the robot's
 local address and `pip install "roombapy-prime[images]"`.
 
-Nothing here has run against the live service yet. Where the APK left
-a choice open, the options are flags: --android-epoch, --epoch-in-state,
---cloud-env. A refusal prints the server's message, ids masked.
+Nothing here has run against the live service yet. The one value the
+APK leaves open is `cloudEnv`: the app sends its own environment, which
+is not read from the APK, and compares the robot's with it. The tool
+takes the robot's reported value, the best stand-in known, or the one
+given with --cloud-env. A refusal prints the server's message, ids
+masked.
 """
 from __future__ import annotations
 
@@ -65,9 +68,8 @@ class _MqttRobot:
     """The robot's local MQTT broker (TLS on 8883, BLID and robot
     password), as roombapy talks to it."""
 
-    def __init__(self, client: aiomqtt.Client, *, in_state: bool) -> None:
+    def __init__(self, client: aiomqtt.Client) -> None:
         self._client = client
-        self._in_state = in_state
         self._reported: dict[str, Any] = {}
 
     async def _until(self, done: Callable[[dict[str, Any]], bool]) -> None:
@@ -90,22 +92,18 @@ class _MqttRobot:
 
     async def epoch(self, message: dict[str, Any]) -> str:
         self._reported.pop("epochseedencr", None)
-        body = {"state": message} if self._in_state else message
-        await self._client.publish("delta", json.dumps(body))
+        await self._client.publish("delta", json.dumps(message))
         try:
             await self._until(lambda r: isinstance(r.get("epochseedencr"), str))
         except TimeoutError:
             raise SystemExit(
-                f"The robot did not answer getEpoch within {LOCAL_TIMEOUT:.0f} s. "
-                "Try --epoch-in-state."
+                f"The robot did not answer getEpoch within {LOCAL_TIMEOUT:.0f} s."
             ) from None
         return str(self._reported["epochseedencr"])
 
 
 @contextlib.asynccontextmanager
-async def local_robot(
-    host: str, blid: str, password: str, *, in_state: bool = False,
-) -> AsyncIterator[LocalRobot]:
+async def local_robot(host: str, blid: str, password: str) -> AsyncIterator[LocalRobot]:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
@@ -116,7 +114,7 @@ async def local_robot(
         tls_context=context, protocol=aiomqtt.ProtocolVersion.V311,
     ) as client:
         await client.subscribe("#")
-        yield _MqttRobot(client, in_state=in_state)
+        yield _MqttRobot(client)
 
 
 def save_registration(path: Path, registration: oi.DeviceRegistration) -> None:
@@ -156,8 +154,6 @@ async def register(
     key_file: Path, *,
     app_id: str | None = None,
     cloud_env: str | None = None,
-    android_epoch: bool = False,
-    epoch_in_state: bool = False,
     connect: Callable[..., contextlib.AbstractAsyncContextManager[LocalRobot]] = local_robot,
 ) -> dict[str, Any]:
     """Log in with a fresh app id, register a key for `blid`, save it."""
@@ -173,15 +169,15 @@ async def register(
             raise SystemExit(f"Robot {mask_id(blid)} is not a Classic robot on this account.")
         if not entry.password:
             raise SystemExit("The login carries no local password for this robot.")
-        async with connect(host, blid, entry.password, in_state=epoch_in_state) as robot:
-            env = cloud_env or await robot.cloud_env()
+        async with connect(host, blid, entry.password) as robot:
+            reported = await robot.cloud_env()
+            env = cloud_env or reported
             if not env:
                 raise SystemExit("The robot reported no cloudEnv; give it with --cloud-env.")
             try:
                 registration = await oi.register_device(
                     session, account.login_result, blid,
                     app_id=app_id, fetch_epoch=robot.epoch, cloud_env=env,
-                    android_epoch=android_epoch,
                 )
             except CloudError as exc:
                 return {"robot": mask_id(blid), "registered": False, **_refusal(exc)}
@@ -191,6 +187,7 @@ async def register(
         "sku": entry.sku,
         "registered": True,
         "cloud_env": env,
+        "cloud_env_from": "--cloud-env" if cloud_env else "robot",
         "key_file": str(key_file),
     }
 
@@ -239,6 +236,7 @@ async def fetch(
         {"class_label": i.image.class_label, "media_type": i.media_type, "bytes": len(i.data)}
         for i in images
     ]
+    report["left_out"] = len(review.images) - len(images)
     if save_dir is not None:
         save_dir.mkdir(parents=True, exist_ok=True)
         for index, image in enumerate(images):
@@ -270,11 +268,8 @@ def main() -> None:
     reg.add_argument("--host", required=True, help="The robot's local IP address.")
     reg.add_argument("--key-file", type=Path, required=True)
     reg.add_argument("--app-id", default=None)
-    reg.add_argument("--cloud-env", default=None)
-    reg.add_argument("--android-epoch", action="store_true",
-                     help="Sign the epoch with Android's trailing newline.")
-    reg.add_argument("--epoch-in-state", action="store_true",
-                     help='Send getEpoch inside {"state": ...}.')
+    reg.add_argument("--cloud-env", default=None,
+                     help="The environment to send; the robot's reported cloudEnv without it.")
     reg.add_argument("--yes", action="store_true", help="Skip the confirmation.")
     get = sub.add_parser("fetch", help="Read one mission's photos (read-only).")
     add_account_arguments(get)
@@ -292,7 +287,6 @@ def main() -> None:
         job = register(
             username, password, args.country_code, args.blid, args.host, args.key_file,
             app_id=args.app_id, cloud_env=args.cloud_env,
-            android_epoch=args.android_epoch, epoch_in_state=args.epoch_in_state,
         )
     else:
         job = fetch(username, password, args.country_code, args.key_file, args.mission,

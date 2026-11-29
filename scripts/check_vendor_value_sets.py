@@ -128,6 +128,13 @@ NO_VENDOR_ENUM: dict[str, str] = {
         "(DockPadWashingType and friends) cover capabilities, not "
         "states."
     ),
+    "ReviewStatus": (
+        "Classic only: the Classic app 7.18.0 works the state out from "
+        "approval_status, the upload error, the age and the images; "
+        "the Prime app 3.2.0, whose schema this file "
+        "checks against, has no image review at all. The member values "
+        "are this library's names, not wire values."
+    ),
     "SuctionLevel": (
         "An IntEnum: the wire carries the integer and the member names "
         "are labels only. The vendor's CleanWindSuction is a Picea "
