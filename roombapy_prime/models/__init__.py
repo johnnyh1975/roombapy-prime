@@ -21,6 +21,7 @@ from .map_editing import *  # noqa: F401,F403
 from .mission_control import *  # noqa: F401,F403
 from .favorites import *  # noqa: F401,F403
 from .schedules_dnd import *  # noqa: F401,F403
+from .obstacle_review import *  # noqa: F401,F403
 from .mission_history import *  # noqa: F401,F403
 from .robot_info import *  # noqa: F401,F403
 
