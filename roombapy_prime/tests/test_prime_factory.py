@@ -36,7 +36,7 @@ def _fake_login_result() -> LoginResult:
 
 @pytest.mark.asyncio
 async def test_create_prime_robot_wires_blid_and_endpoints(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def fake_login(session, username, password, country_code, app_id="roombapy-prime"):
+    async def fake_login(session, username, password, country_code, app_id="roombapy-prime", **_kw):
         return _fake_login_result()
 
     monkeypatch.setattr(prime_factory, "login", fake_login)
@@ -61,7 +61,7 @@ async def test_create_prime_robot_respects_explicit_blid(monkeypatch: pytest.Mon
     """If the account has multiple robots, an explicit blid should win
     over primary_blid()'s "first in dict" default."""
 
-    async def fake_login(session, username, password, country_code, app_id="roombapy-prime"):
+    async def fake_login(session, username, password, country_code, app_id="roombapy-prime", **_kw):
         result = _fake_login_result()
         result.robots["OTHER_BLID"] = {"sku": "i755840"}
         return result
@@ -89,7 +89,7 @@ async def test_create_prime_robot_accepts_pre_fetched_login_result(monkeypatch: 
     flow. login() must NOT be called at all in this path."""
     login_call_count = 0
 
-    async def fake_login(session, username, password, country_code, app_id="roombapy-prime"):
+    async def fake_login(session, username, password, country_code, app_id="roombapy-prime", **_kw):
         nonlocal login_call_count
         login_call_count += 1
         return _fake_login_result()
@@ -117,7 +117,7 @@ async def test_create_prime_robot_still_logs_in_when_login_result_not_given(monk
     happens, exactly as before this parameter existed."""
     login_call_count = 0
 
-    async def fake_login(session, username, password, country_code, app_id="roombapy-prime"):
+    async def fake_login(session, username, password, country_code, app_id="roombapy-prime", **_kw):
         nonlocal login_call_count
         login_call_count += 1
         return _fake_login_result()
@@ -137,7 +137,7 @@ async def test_create_prime_robot_default_has_no_relogin(monkeypatch: pytest.Mon
     """auto_refresh defaults to False -- existing callers of this
     factory method see no behaviour change."""
 
-    async def fake_login(session, username, password, country_code, app_id="roombapy-prime"):
+    async def fake_login(session, username, password, country_code, app_id="roombapy-prime", **_kw):
         return _fake_login_result()
 
     monkeypatch.setattr(prime_factory, "login", fake_login)
@@ -153,7 +153,7 @@ async def test_create_prime_robot_default_has_no_relogin(monkeypatch: pytest.Mon
 async def test_create_prime_robot_auto_refresh_wires_relogin_closure(monkeypatch: pytest.MonkeyPatch) -> None:
     login_call_count = 0
 
-    async def fake_login(session, username, password, country_code, app_id="roombapy-prime"):
+    async def fake_login(session, username, password, country_code, app_id="roombapy-prime", **_kw):
         nonlocal login_call_count
         login_call_count += 1
         return _fake_login_result()
@@ -216,3 +216,28 @@ async def test_standalone_rest_renewal_exposes_prefix_signal(monkeypatch, deploy
     assert robot._irbt_topic_prefix == 'v007-irbthbu'
     assert robot._mqtt._client is None
     authenticate.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_app_id_and_request_timeout_reach_the_logins_and_the_rest_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """0.9.6: neither reached them. A CloudAccount with request_timeout=10
+    gave its Prime robots REST requests with the 30 s default, and a
+    robot's own relogin used the default app id."""
+    calls: list[tuple[str, float | None]] = []
+
+    async def fake_login(session, username, password, country_code, app_id="?", *, request_timeout=None):
+        calls.append((app_id, request_timeout))
+        return _fake_login_result()
+
+    monkeypatch.setattr(prime_factory, "login", fake_login)
+
+    robot = await prime_factory.PrimeFactory.create_prime_robot(
+        session=object(), username="user@example.invalid", password="hunter2",
+        country_code="DE", auto_refresh=True, app_id="IOS-APP", request_timeout=10.0,
+    )
+    await robot._relogin()
+
+    assert calls == [("IOS-APP", 10.0), ("IOS-APP", 10.0)]
+    assert robot._rest._request_timeout == 10.0

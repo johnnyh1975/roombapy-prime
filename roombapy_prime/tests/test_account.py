@@ -127,6 +127,9 @@ async def test_prime_robot_reuses_the_login_and_refuses_a_classic_robot() -> Non
 
     create.assert_awaited_once()
     assert create.await_args.kwargs["login_result"] is account.login_result
+    # The account's app id and timeout, not the defaults (0.9.6).
+    assert create.await_args.kwargs["app_id"] == "IOS-APP"
+    assert create.await_args.kwargs["request_timeout"] == account.request_timeout
     # The account's relogin, not one of the robot's own (0.5.0b2).
     assert create.await_args.kwargs["relogin"] is not None
 

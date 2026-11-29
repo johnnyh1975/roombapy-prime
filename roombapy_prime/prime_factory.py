@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import aiohttp
 
-from .auth import LoginResult, login
+from .auth import _APP_ID, DEFAULT_REQUEST_TIMEOUT, LoginResult, login
 from .mqtt_client import PrimeMqttClient, RobotChannel
 from .prime_robot import PrimeRobot, Relogin
 from .rest_client import PrimeRestClient
@@ -47,6 +47,8 @@ class PrimeFactory:
         login_result: LoginResult | None = None,
         relogin: Relogin | None = None,
         mqtt_client: PrimeMqttClient | RobotChannel | None = None,
+        app_id: str = _APP_ID,
+        request_timeout: float | None = DEFAULT_REQUEST_TIMEOUT,
     ) -> PrimeRobot:
         """Logs in, selects the robot (first one found if blid isn't
         given), wires up the MQTT and REST clients, returns a
@@ -86,9 +88,18 @@ class PrimeFactory:
 
         mqtt_client: the connection to use instead of a new one (0.9.0).
         CloudAccount.prime_robot() passes a channel of the connection the
-        robot shares with the other robots of its token."""
+        robot shares with the other robots of its token.
+
+        app_id, request_timeout (0.9.6): as for login(), and for this
+        robot's logins and REST requests. Until 0.9.6 neither reached
+        them: a CloudAccount with request_timeout=10 gave its Prime
+        robots REST requests with the 30 s default, and their own
+        logins the default app id."""
         if login_result is None:
-            login_result = await login(session, username, password, country_code)
+            login_result = await login(
+                session, username, password, country_code, app_id,
+                request_timeout=request_timeout,
+            )
         target_blid = blid or login_result.primary_blid()
         token = login_result.token_for_blid(target_blid)
 
@@ -104,7 +115,10 @@ class PrimeFactory:
         if relogin is None and auto_refresh:
 
             async def _own_relogin() -> LoginResult:
-                return await login(session, username, password, country_code)
+                return await login(
+                    session, username, password, country_code, app_id,
+                    request_timeout=request_timeout,
+                )
 
             relogin = _own_relogin
 
@@ -113,6 +127,7 @@ class PrimeFactory:
             http_base_auth=login_result.http_base_auth,
             credentials=login_result.credentials,
             relogin=relogin,
+            request_timeout=request_timeout,
         )
 
         robot = PrimeRobot(
