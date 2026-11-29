@@ -6,6 +6,29 @@ any of this (what was tried, what's still uncertain, why), see
 [`docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md`](docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md).
 This file only tracks what changed from a user's point of view.
 
+## [Unreleased]
+
+### Added
+
+- Obstacle images, Classic robots with a camera (read from the Classic
+  app 7.18.0; not yet run against the live service):
+  - `ClassicRestClient.get_mission_image_review()` (`_raw`),
+    `get_mission_images_url()`, `download_mission_images()`; the
+    review's query is `association_id` (the client's `app_id`) and
+    `mission_num`, a 404 is "no images".
+  - Models `MissionImageReview`, `ObstacleImage`, `BoundingBox`,
+    `ObstaclePose`, `ReviewStatus`, `REVIEW_DAYS` (7, the app's limit).
+  - `roombapy_prime.obstacle_images`: `DeviceKey`, `register_device()`
+    (writes to the account: `CreateAppCertificate`,
+    `AssociateUserToRobot`), `read_bundle()`,
+    `decrypt_mission_images()`, `ImageBundleError`. Needs the new
+    optional extra `[images]` (`cryptography`).
+  - `GigyaSession` and `LoginResult.gigya`: the Gigya login, kept for
+    the registration (uid and signature out of repr).
+- tools: `roombapy-prime-obstacle-images`, a prototype with `register`
+  (writes to the account, no undo) and `fetch` (decrypts one later
+  mission's photos; writes them only to `--save-dir`).
+
 ## [1.0.0b1] - 2026-11-29
 
 The first beta of 1.0: nothing removed or renamed, in this release or

@@ -1006,6 +1006,25 @@ class RobotLoginEntry:
 
 
 @dataclass(frozen=True)
+class GigyaSession:
+    """The Gigya login the iRobot login was made with. NEW IN 1.0.
+
+    The Classic app sends this tuple again, as `gigya` {uid, signature,
+    timestamp, dataCenter}, when it registers an app key for the
+    obstacle images (obstacle_images.py). `data_center` is the
+    discovery's Gigya `datacenter_domain` -- that the app sends the same
+    value is an inference, not seen on the wire.
+
+    Everything but the data centre is kept out of repr: the uid names
+    the account and the signature proves the login."""
+
+    uid: str = field(repr=False)
+    signature: str = field(repr=False)
+    timestamp: str = field(repr=False)
+    data_center: str = ""
+
+
+@dataclass(frozen=True)
 class LoginResult:
     """Everything extracted from a successful login — the raw response
     is kept too, since callers may want fields this class doesn't
@@ -1045,6 +1064,8 @@ class LoginResult:
     (`disc["deployments"]`), keyed by id (`v007`, `v011`, ...). Holds
     endpoints and topic prefixes, no account data. See
     irbt_topic_prefix_for()."""
+    gigya: GigyaSession | None = field(default=None, repr=False)
+    """NEW IN 1.0. The Gigya login behind this one; see GigyaSession."""
     conflicted_robots: tuple[str, ...] = ()
     """NEW (0.7.1). Robot ids the login names as owned by ANOTHER
     account, from the response's `conflicted_robots`.
@@ -1344,6 +1365,12 @@ async def login(
         deployments=(
             {k: v for k, v in disc["deployments"].items() if isinstance(v, dict)}
             if isinstance(disc.get("deployments"), dict) else {}
+        ),
+        gigya=GigyaSession(
+            uid=str(gigya_result["uid"]),
+            signature=str(gigya_result["signature"]),
+            timestamp=str(gigya_result["timestamp"]),
+            data_center=str(gigya_cfg["datacenter_domain"]),
         ),
         conflicted_robots=_parse_conflicted_robots(login_result.get("conflicted_robots")),
         conflicted_user_count=_parse_conflicted_user_count(login_result.get("conflicted_user_count")),

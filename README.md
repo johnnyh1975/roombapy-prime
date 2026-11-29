@@ -90,6 +90,10 @@ pip install roombapy-prime
 This gives you the **library only** — no console scripts at all. That is
 deliberate.
 
+Two optional extras: `[map]` (Pillow) for map pictures, `[images]`
+(`cryptography`) for decrypting obstacle photos of Classic camera robots
+(`roombapy_prime.obstacle_images`, see the API reference).
+
 **If you want the diagnostic tools** (to test your own robot, or to help
 with the open questions below), install those instead — they pull this
 library in as a dependency, so it stays one command:
@@ -224,7 +228,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-1610+ tests for the library, plus 570 for the command-line tools —
+1660+ tests for the library, plus 590 for the command-line tools —
 structural checks against decompiled source,
 a byte-for-byte regression pin for the SigV4 signer, concurrency
 tests for the connection lock and reconnects, and more. This validates

@@ -1,0 +1,468 @@
+"""obstacle_images: the app key registration and the image decryption (1.0).
+
+Everything here is built from the Classic app 7.18.0 and has not run
+against the live service. The tests pin what was read from the APK --
+the request bodies, the signed string, the line-broken Base64 -- and
+the decryption chain on bundles made up here with placeholder data.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import io
+import json
+import os
+import tarfile
+from typing import Any
+
+import pytest
+from cryptography.hazmat.primitives import hashes, padding, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import padding as asym_padding
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+from roombapy_prime import obstacle_images as oi
+from roombapy_prime.auth import GigyaSession, LoginResult
+from roombapy_prime.errors import CloudError, InvalidArgumentError
+from roombapy_prime.models import MissionImageReview
+from roombapy_prime.rest_client import RestHTTPError
+
+GIGYA = GigyaSession(uid="UID-1", signature="GSIG", timestamp="1234567890", data_center="eu1.gigya.com")
+APP_ID = "roombapy-prime-test"
+BLID = "0123456789ABCDEF"
+
+
+@pytest.fixture(scope="module")
+def key() -> oi.DeviceKey:
+    return oi.DeviceKey.generate()
+
+
+def _verify(key: oi.DeviceKey, signature: str, text: str) -> None:
+    public = serialization.load_pem_public_key(key.public_key_pem().encode())
+    public.verify(  # type: ignore[union-attr,call-arg]
+        base64.b64decode("".join(signature.split())), text.encode(),
+        asym_padding.PKCS1v15(), hashes.SHA256(),  # type: ignore[arg-type]
+    )
+
+
+def _ecb(secret: bytes, plain: bytes) -> str:
+    enc = Cipher(algorithms.AES(secret), modes.ECB()).encryptor()
+    return base64.b64encode(enc.update(plain) + enc.finalize()).decode()
+
+
+def _cbc(key: bytes, iv: bytes, plain: bytes) -> bytes:
+    padder = padding.PKCS7(128).padder()
+    data = padder.update(plain) + padder.finalize()
+    enc = Cipher(algorithms.AES(key), modes.CBC(iv)).encryptor()
+    return enc.update(data) + enc.finalize()
+
+
+def _rsa(key: oi.DeviceKey, plain: bytes) -> bytes:
+    public = serialization.load_pem_public_key(key.public_key_pem().encode())
+    return public.encrypt(plain, asym_padding.PKCS1v15())  # type: ignore[union-attr,call-arg]
+
+
+def _digest(data: bytes) -> str:
+    return base64.b64encode(hashlib.sha256(data).digest()).decode()
+
+
+class TestAndroidBase64:
+    def test_lines_of_76_each_ended_by_a_newline(self) -> None:
+        text = oi.android_base64(bytes(256))
+        lines = text.split("\n")
+        assert lines[-1] == "" and [len(line) for line in lines[:-1]] == [76, 76, 76, 76, 40]
+        assert base64.b64decode("".join(lines)) == bytes(256)
+
+    def test_short_data_still_ends_with_a_newline(self) -> None:
+        assert oi.android_base64(b"ab") == "YWI=\n"
+
+
+class TestDeviceKey:
+    def test_signature_is_sha256_with_rsa_over_the_text(self, key: oi.DeviceKey) -> None:
+        signature = key.sign("appIdAuserIdB")
+        assert signature.endswith("\n")
+        _verify(key, signature, "appIdAuserIdB")
+
+    def test_the_public_key_is_spki_pem(self, key: oi.DeviceKey) -> None:
+        assert key.public_key_pem().startswith("-----BEGIN PUBLIC KEY-----")
+
+    def test_pem_round_trip_with_and_without_a_password(self, key: oi.DeviceKey) -> None:
+        plain = oi.DeviceKey.from_pem(key.to_pem())
+        assert plain.public_key_pem() == key.public_key_pem()
+        locked = key.to_pem(b"secret")
+        assert b"ENCRYPTED" in locked
+        assert oi.DeviceKey.from_pem(locked, b"secret").public_key_pem() == key.public_key_pem()
+
+    def test_repr_shows_nothing(self, key: oi.DeviceKey) -> None:
+        assert repr(key) == "DeviceKey(<private>)"
+
+    def test_a_non_rsa_key_is_refused(self) -> None:
+        pem = ec.generate_private_key(ec.SECP256R1()).private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        with pytest.raises(InvalidArgumentError):
+            oi.DeviceKey.from_pem(pem)
+
+    def test_a_key_for_another_device_does_not_read_the_bundle(self, key: oi.DeviceKey) -> None:
+        """OpenSSL 3.2+ answers a PKCS#1 v1.5 decryption with the wrong key
+        with random bytes rather than an error (implicit rejection), so
+        the refusal comes from what follows, not from decrypt()."""
+        other = oi.DeviceKey.generate()
+        files, _, _ = _bundle(other)
+        with pytest.raises(oi.ImageBundleError):
+            oi.decrypt_mission_images(
+                files, MissionImageReview.from_json(REVIEW_JSON), key, APP_ID
+            )
+
+
+class TestEpoch:
+    def test_the_request_carries_the_key_in_base64(self) -> None:
+        secret = bytes(range(32))
+        assert oi.epoch_request(secret) == {
+            "getEpoch": {"params": {"key": base64.b64encode(secret).decode()}},
+        }
+        with pytest.raises(InvalidArgumentError):
+            oi.epoch_request(b"short")
+
+    def test_the_answer_decrypts_with_ecb_and_no_iv(self) -> None:
+        secret, epoch = os.urandom(32), os.urandom(32)
+        answer = _ecb(secret, epoch)
+        assert oi.decrypt_epoch(secret, answer) == base64.b64encode(epoch).decode()
+        assert oi.decrypt_epoch(secret, answer, android_default=True).endswith("\n")
+
+    def test_an_answer_that_is_not_whole_blocks_is_refused(self) -> None:
+        with pytest.raises(InvalidArgumentError):
+            oi.decrypt_epoch(bytes(32), base64.b64encode(b"abc").decode())
+
+
+class TestRequests:
+    def test_the_signed_string_runs_names_and_values_together(self) -> None:
+        pairs = [("appId", "A"), ("userId", "U"), ("epoch", "E")]
+        assert oi.signed_string(pairs, ["appId", "userId", "epoch"]) == "appIdAuserIdUepochE"
+        with pytest.raises(InvalidArgumentError):
+            oi.signed_string(pairs, ["key"])
+
+    def test_create_app_certificate_body(self, key: oi.DeviceKey) -> None:
+        body = oi.app_certificate_request(APP_ID, GIGYA, "EPOCH", key, "prod")
+
+        assert list(body) == ["certification", "cloudEnv", "gigya"]
+        cert = body["certification"]
+        assert list(cert) == [
+            "parameters", "algorithmInfo", "signedParameters", "signature", "replyKeys",
+        ]
+        assert [p["token"] for p in cert["parameters"]] == ["appId", "userId", "epoch", "key"]
+        assert cert["signedParameters"] == ["appId", "userId", "epoch", "key"]
+        assert cert["replyKeys"] == ["userId", "appId"]
+        assert cert["algorithmInfo"] == "MA0GCSqGSIb3DQEBCwUA"
+        assert body["cloudEnv"] == "prod"
+        assert body["gigya"] == {
+            "uid": "UID-1", "signature": "GSIG", "timestamp": "1234567890",
+            "dataCenter": "eu1.gigya.com",
+        }
+        _verify(key, cert["signature"],
+                f"appId{APP_ID}userIdUID-1epochEPOCHkey{key.public_key_pem()}")
+
+    def test_associate_user_to_robot_body(self, key: oi.DeviceKey) -> None:
+        body = oi.robot_association_request(BLID, GIGYA, "EPOCH", key, "CERT", "prod")
+        cert = body["certification"]
+
+        assert [(p["token"], p["value"]) for p in cert["parameters"]] == [
+            ("robotId", BLID), ("userId", "UID-1"), ("epoch", "EPOCH"),
+        ]
+        assert cert["replyKeys"] == ["robotId", "userId"]
+        assert list(cert)[-1] == "certificate" and cert["certificate"] == "CERT"
+        _verify(key, cert["signature"], f"robotId{BLID}userIdUID-1epochEPOCH")
+
+    def test_the_certificate_is_read_from_the_reply(self) -> None:
+        assert oi.certificate_from_reply({"certification": {"certificate": "PEM"}}) == "PEM"
+        for bad in ({}, {"certification": {}}, [], {"certification": "x"}):
+            with pytest.raises(CloudError):
+                oi.certificate_from_reply(bad)
+
+
+class _Resp:
+    def __init__(self, status: int, body: Any) -> None:
+        self.status = status
+        self._text = body if isinstance(body, str) else json.dumps(body)
+        self.headers: dict[str, str] = {}
+
+    async def text(self) -> str:
+        return self._text
+
+    async def __aenter__(self) -> _Resp:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+
+class _Session:
+    def __init__(self, *responses: _Resp) -> None:
+        self.responses = list(responses)
+        self.posts: list[tuple[str, dict[str, Any], dict[str, str]]] = []
+
+    def post(self, url: str, data: str, headers: dict[str, str]) -> _Resp:
+        self.posts.append((url, json.loads(data), headers))
+        return self.responses.pop(0)
+
+
+def _login(**deployment: Any) -> LoginResult:
+    return LoginResult(
+        mqtt_endpoint="", http_base="", http_base_auth="", credentials=None,  # type: ignore[arg-type]
+        robots={}, connection_tokens=[], raw={},
+        deployment={"httpProdSecBaseAuth": "https://cert.example.invalid/", **deployment},
+        gigya=GIGYA,
+    )
+
+
+class TestRegisterDevice:
+    @pytest.mark.asyncio
+    async def test_epoch_then_app_certificate_then_robot(self, key: oi.DeviceKey) -> None:
+        epoch = os.urandom(32)
+        sent: list[dict[str, Any]] = []
+
+        async def fetch_epoch(message: dict[str, Any]) -> str:
+            sent.append(message)
+            secret = base64.b64decode(message["getEpoch"]["params"]["key"])
+            return _ecb(secret, epoch)
+
+        session = _Session(
+            _Resp(200, {"certification": {"certificate": "APP-CERT"}}),
+            _Resp(200, {"certification": {"certificate": "REG-CERT"}}),
+        )
+        registration = await oi.register_device(
+            session, _login(), BLID, app_id=APP_ID,  # type: ignore[arg-type]
+            fetch_epoch=fetch_epoch, cloud_env="prod", key=key,
+        )
+
+        assert len(sent) == 1
+        assert [p[0] for p in session.posts] == [
+            "https://cert.example.invalid/CreateAppCertificate",
+            "https://cert.example.invalid/AssociateUserToRobot",
+        ]
+        assert all(p[2] == {"Content-Type": "application/json"} for p in session.posts)
+        epoch_text = base64.b64encode(epoch).decode()
+        for _, body, _ in session.posts:
+            values = {p["token"]: p["value"] for p in body["certification"]["parameters"]}
+            assert values["epoch"] == epoch_text
+        assert session.posts[1][1]["certification"]["certificate"] == "APP-CERT"
+        assert registration.app_certificate == "APP-CERT"
+        assert registration.registration_certificate == "REG-CERT"
+        assert registration.key().public_key_pem() == key.public_key_pem()
+        assert "CERT" not in repr(registration) and BLID not in repr(registration)
+
+    @pytest.mark.asyncio
+    async def test_a_refusal_raises_and_stops(self, key: oi.DeviceKey) -> None:
+        async def fetch_epoch(message: dict[str, Any]) -> str:
+            secret = base64.b64decode(message["getEpoch"]["params"]["key"])
+            return _ecb(secret, bytes(32))
+
+        session = _Session(_Resp(400, {"message": "bad signature"}))
+        with pytest.raises(RestHTTPError) as err:
+            await oi.register_device(
+                session, _login(), BLID, app_id=APP_ID,  # type: ignore[arg-type]
+                fetch_epoch=fetch_epoch, cloud_env="prod", key=key,
+            )
+        assert err.value.status == 400 and len(session.posts) == 1
+
+    @pytest.mark.asyncio
+    async def test_no_json_answer_is_an_error(self, key: oi.DeviceKey) -> None:
+        async def fetch_epoch(message: dict[str, Any]) -> str:
+            secret = base64.b64decode(message["getEpoch"]["params"]["key"])
+            return _ecb(secret, bytes(32))
+
+        with pytest.raises(CloudError, match="no JSON"):
+            await oi.register_device(
+                _Session(_Resp(200, "<html>")), _login(), BLID,  # type: ignore[arg-type]
+                app_id=APP_ID, fetch_epoch=fetch_epoch, cloud_env="prod", key=key,
+            )
+
+    @pytest.mark.asyncio
+    async def test_it_needs_the_gigya_session_and_the_certificate_host(self) -> None:
+        async def never(message: dict[str, Any]) -> str:
+            raise AssertionError("no epoch without the prerequisites")
+
+        no_gigya = LoginResult(
+            mqtt_endpoint="", http_base="", http_base_auth="", credentials=None,  # type: ignore[arg-type]
+            robots={}, connection_tokens=[], raw={},
+        )
+        with pytest.raises(InvalidArgumentError):
+            await oi.register_device(_Session(), no_gigya, BLID, app_id=APP_ID,  # type: ignore[arg-type]
+                                     fetch_epoch=never, cloud_env="prod")
+        with pytest.raises(CloudError, match="httpProdSecBaseAuth"):
+            await oi.register_device(_Session(), _login(httpProdSecBaseAuth=""), BLID,  # type: ignore[arg-type]
+                                     app_id=APP_ID, fetch_epoch=never, cloud_env="prod")
+
+
+def _tar(files: dict[str, bytes], *, gz: bool = False, with_dir: bool = False) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz" if gz else "w") as archive:
+        if with_dir:
+            info = tarfile.TarInfo("sub")
+            info.type = tarfile.DIRTYPE
+            archive.addfile(info)
+        for name, data in files.items():
+            info = tarfile.TarInfo(f"mission/{name}")
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+class TestBundle:
+    def test_files_by_base_name_compressed_or_not(self) -> None:
+        for gz in (False, True):
+            assert oi.read_bundle(_tar({"a": b"1", "b": b"22"}, gz=gz, with_dir=True)) == {
+                "a": b"1", "b": b"22",
+            }
+
+    def test_not_a_tar_and_too_large_are_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        with pytest.raises(oi.ImageBundleError):
+            oi.read_bundle(b"not a tar")
+        monkeypatch.setattr(oi, "MAX_BUNDLE_FILES", 1)
+        with pytest.raises(oi.ImageBundleError, match="more than 1 files"):
+            oi.read_bundle(_tar({"a": b"1", "b": b"2"}))
+        monkeypatch.setattr(oi, "MAX_BUNDLE_FILES", 256)
+        monkeypatch.setattr(oi, "MAX_BUNDLE_BYTES", 2)
+        with pytest.raises(oi.ImageBundleError, match="64 MiB"):
+            oi.read_bundle(_tar({"a": b"123"}))
+
+    def test_aes_cbc_checks_lengths_padding_and_hash(self) -> None:
+        k, iv = os.urandom(32), os.urandom(16)
+        data = _cbc(k, iv, b"plain")
+        assert oi.aes_cbc_decrypt(k, iv, data, _digest(b"plain")) == b"plain"
+        with pytest.raises(oi.ImageBundleError, match="hash"):
+            oi.aes_cbc_decrypt(k, iv, data, _digest(b"other"))
+        with pytest.raises(oi.ImageBundleError, match="Key"):
+            oi.aes_cbc_decrypt(k[:16], iv, data)
+        with pytest.raises(oi.ImageBundleError, match="whole AES blocks"):
+            oi.aes_cbc_decrypt(k, iv, b"123")
+        with pytest.raises(oi.ImageBundleError):
+            oi.aes_cbc_decrypt(os.urandom(32), iv, data)
+
+
+_JPEG = b"\xff\xd8\xff\xe0" + b"jpeg body"
+_PNG = b"\x89PNG\r\n\x1a\n" + b"png body"
+
+REVIEW_JSON = {
+    "creation_time": 1,
+    "manifest": {"files": [
+        {"name": "edek_list", "type": "edek_list"},
+        {"name": APP_ID, "type": "edek_list_kek", "edek_list_kek": {"association_id": APP_ID}},
+        {"name": "img_0", "type": "image", "image": {"image_id": "i0", "class_label": "shoes"}},
+        {"name": "img_1", "type": "image", "image": {"image_id": "i1", "class_label": "cables"}},
+    ]},
+}
+
+
+def _bundle(key: oi.DeviceKey, *, kek_plain: bytes | None = None,
+            entries: Any = None, kek_b64: bool = False) -> tuple[dict[str, bytes], bytes, bytes]:
+    kek, kek_iv = os.urandom(32), os.urandom(16)
+    images = {"img_0": _JPEG, "img_1": _PNG}
+    files: dict[str, bytes] = {}
+    rows = []
+    for name, plain in images.items():
+        dek, iv = os.urandom(32), os.urandom(16)
+        files[name] = _cbc(dek, iv, plain)
+        rows.append({"name": name, "dek": base64.b64encode(dek).decode(),
+                     "dek_iv": base64.b64encode(iv).decode(), "image_hash": _digest(plain)})
+    listing = json.dumps(entries if entries is not None else rows).encode()
+    files["edek_list"] = _cbc(kek, kek_iv, listing)
+    if kek_plain is None:
+        kek_plain = json.dumps({"kek": base64.b64encode(kek).decode(),
+                                "iv": base64.b64encode(kek_iv).decode(),
+                                "hash": _digest(listing)}).encode()
+    wrapped = _rsa(key, kek_plain)
+    files[APP_ID] = base64.b64encode(wrapped) if kek_b64 else wrapped
+    return files, kek, kek_iv
+
+
+class TestDecryptMissionImages:
+    def test_the_whole_chain(self, key: oi.DeviceKey) -> None:
+        files, _, _ = _bundle(key, kek_b64=True)
+        review = MissionImageReview.from_json(REVIEW_JSON, 1)
+
+        images = oi.decrypt_mission_images(files, review, key, APP_ID)
+
+        assert [(i.image.class_label, i.media_type, i.data) for i in images] == [
+            ("shoes", "image/jpeg", _JPEG), ("cables", "image/png", _PNG),
+        ]
+        assert "jpeg body" not in repr(images[0])
+
+    def test_a_raw_48_byte_kek_and_a_list_under_a_key(self, key: oi.DeviceKey) -> None:
+        kek, kek_iv = os.urandom(32), os.urandom(16)
+        files, _, _ = _bundle(key)
+        # Rebuild the list with the raw layout and a wrapping object.
+        rows = []
+        for name, plain in {"img_0": _JPEG, "img_1": _PNG}.items():
+            dek, iv = os.urandom(32), os.urandom(16)
+            files[name] = _cbc(dek, iv, plain)
+            rows.append({"image_id": "i0" if name == "img_0" else "i1",
+                         "dek": base64.b64encode(dek).decode(),
+                         "dek_iv": base64.b64encode(iv).decode()})
+        files["edek_list.json"] = _cbc(kek, kek_iv, json.dumps({"entries": rows}).encode())
+        del files["edek_list"]
+        files[APP_ID] = _rsa(key, kek + kek_iv)
+
+        images = oi.decrypt_mission_images(
+            files, MissionImageReview.from_json(REVIEW_JSON), key, APP_ID
+        )
+        assert [i.data for i in images] == [_JPEG, _PNG]
+
+    def test_a_list_keyed_by_name(self, key: oi.DeviceKey) -> None:
+        kek, kek_iv = os.urandom(32), os.urandom(16)
+        files, _, _ = _bundle(key)
+        rows = {}
+        for name, plain in {"img_0": _JPEG, "img_1": b"neither jpeg nor png"}.items():
+            dek, iv = os.urandom(32), os.urandom(16)
+            files[name] = _cbc(dek, iv, plain)
+            rows[name] = {"dek": base64.b64encode(dek).decode(),
+                          "dek_iv": base64.b64encode(iv).decode()}
+        files["edek_list"] = _cbc(kek, kek_iv, json.dumps(rows).encode())
+        files[APP_ID] = _rsa(key, kek + kek_iv)
+
+        images = oi.decrypt_mission_images(
+            files, MissionImageReview.from_json(REVIEW_JSON), key, APP_ID
+        )
+        assert [i.media_type for i in images] == ["image/jpeg", None]
+
+    def test_what_cannot_be_read_says_what_it_found(self, key: oi.DeviceKey) -> None:
+        review = MissionImageReview.from_json(REVIEW_JSON)
+        files, _, _ = _bundle(key)
+
+        with pytest.raises(oi.ImageBundleError, match="no image key for this app id"):
+            oi.decrypt_mission_images(files, review, key, "another-app")
+        odd, _, _ = _bundle(key, kek_plain=b"x" * 20)
+        with pytest.raises(oi.ImageBundleError, match="20 bytes"):
+            oi.decrypt_mission_images(odd, review, key, APP_ID)
+        odd, _, _ = _bundle(key, kek_plain=json.dumps({"other": 1}).encode())
+        with pytest.raises(oi.ImageBundleError, match=r"keys \['other'\]"):
+            oi.decrypt_mission_images(odd, review, key, APP_ID)
+        no_list = dict(files)
+        del no_list["edek_list"]
+        with pytest.raises(oi.ImageBundleError, match="no edek_list"):
+            oi.decrypt_mission_images(no_list, review, key, APP_ID)
+        empty, _, _ = _bundle(key, entries=[{"x": 1}])
+        with pytest.raises(oi.ImageBundleError, match="no dek/dek_iv"):
+            oi.decrypt_mission_images(empty, review, key, APP_ID)
+        scalar, _, _ = _bundle(key, entries=5)
+        with pytest.raises(oi.ImageBundleError, match="Unknown edek_list layout"):
+            oi.decrypt_mission_images(scalar, review, key, APP_ID)
+
+    def test_a_list_that_is_not_json_is_refused(self, key: oi.DeviceKey) -> None:
+        kek, kek_iv = os.urandom(32), os.urandom(16)
+        files, _, _ = _bundle(key)
+        files["edek_list"] = _cbc(kek, kek_iv, b"not json")
+        files[APP_ID] = _rsa(key, kek + kek_iv)
+        with pytest.raises(oi.ImageBundleError, match="not JSON"):
+            oi.decrypt_mission_images(
+                files, MissionImageReview.from_json(REVIEW_JSON), key, APP_ID
+            )
+
+    def test_an_image_missing_from_the_bundle_is_skipped(self, key: oi.DeviceKey) -> None:
+        files, _, _ = _bundle(key)
+        del files["img_1"]
+        images = oi.decrypt_mission_images(
+            files, MissionImageReview.from_json(REVIEW_JSON), key, APP_ID
+        )
+        assert [i.image.class_label for i in images] == ["shoes"]

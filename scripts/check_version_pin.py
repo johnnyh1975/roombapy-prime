@@ -37,7 +37,8 @@ def _tools_version_and_pin(text: str) -> tuple[str, str]:
     # `roombapy-prime==X.Y.Z`, since the pin stopped being a git URL
     # when the project went to PyPI -- an index rejects direct-URL
     # dependencies outright.
-    pin = re.search(r'roombapy-prime==([0-9a-z.]+)', text)
+    # An extra may sit between the name and the pin (`[images]`, 1.0).
+    pin = re.search(r'"roombapy-prime(?:\[[a-z,]+\])?==([0-9a-z.]+)"', text)
     if not version or not pin:
         sys.exit(f"Could not find a version and a core pin in {_TOOLS}")
     return version.group(1), pin.group(1)

@@ -22,7 +22,8 @@ dependencies = [
     # a direct-URL dependency and rejects the whole upload with it, so
     # the git pointer that was right while this lived only on GitHub
     # made the package unpublishable.
-    "roombapy-prime==1.0.0b1",
+    # [images]: the obstacle photo tool needs cryptography.
+    "roombapy-prime[images]==1.0.0b1",
 ]
 
 [project.optional-dependencies]
@@ -61,6 +62,7 @@ roombapy-prime-verify-favorite-write = "roombapy_prime_tools.verify_favorite_wri
 roombapy-prime-verify-virtual-wall-write = "roombapy_prime_tools.verify_virtual_wall_write:main"
 roombapy-prime-verify-writes = "roombapy_prime_tools.verify_writes:main"
 roombapy-prime-capture-obstacle-review = "roombapy_prime_tools.capture_obstacle_review:main"
+roombapy-prime-obstacle-images = "roombapy_prime_tools.obstacle_images:main"
 roombapy-prime-verify-settings-write = "roombapy_prime_tools.verify_settings_write:main"
 roombapy-prime-verify-classic-cloud = "roombapy_prime_tools.verify_classic_cloud:main"
 

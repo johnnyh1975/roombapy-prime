@@ -382,6 +382,21 @@ async def test_login_full_success_chain() -> None:
 
 
 @pytest.mark.asyncio
+async def test_login_keeps_the_gigya_session_out_of_sight() -> None:
+    """The image key registration sends the Gigya tuple again (1.0); the
+    login keeps it, and neither the result's repr nor the session's
+    shows the uid or the signature."""
+    result = await login(_full_success_session(), "user@example.com", "hunter2", "US")
+
+    assert result.gigya is not None
+    assert result.gigya.signature == "fake-signature"
+    assert result.gigya.timestamp == "1234567890"
+    assert result.gigya.data_center == "eu1.gigya.com"
+    assert "fake-signature" not in repr(result) + repr(result.gigya)
+    assert result.gigya.uid not in repr(result.gigya)
+
+
+@pytest.mark.asyncio
 async def test_login_reuses_cached_discovery_on_second_call() -> None:
     """NEW (this session, prompted by a real "onboarding is slow" field
     report): the discovery step depends only on country_code, not on

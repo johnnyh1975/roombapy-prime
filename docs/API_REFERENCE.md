@@ -49,6 +49,7 @@ per-write-path testing status, see
 - [Settings (DND, cleaning profiles, default routines, households)](#settings)
 - [Mission history](#mission-history)
 - [Classic robots (REST)](#classic-robots-rest)
+- [Obstacle images (Classic, 1.0)](#obstacle-images-classic-10)
 - [Teaming (multi-robot) — documented, not implemented](#teaming-multi-robot--documented-not-implemented)
 - [Account & app-UX surface — documented, not implemented](#account--app-ux-surface--documented-not-implemented)
 - [Which model a SKU is (0.6.0)](#which-model-a-sku-is-060)
@@ -482,6 +483,9 @@ signature as 4.2.12 sent (`tests/test_rest_client.py`, "Classic parity").
 | `get_automations() -> dict` | 🟢 (confirmed on Classic) | An object, or `{}`. The raw answer is `get_automations_raw()`. |
 | `get_robot_parts_raw(blid)`, `get_robot_parts(blid)` | 🟢 (confirmed on Classic) | From the base. Raw keeps every key; the typed one parses the Classic capture completely. |
 | `get_parts_catalog(sku, language="en-US", country="US") -> PartsCatalog` | 🟢 (live for six models; request from the app) | **New in 0.6.0**, from the base, so on both clients. `GET https://content-prod.iot.irobotapi.com/v2/{language}/{country}/{sku}/parts`, **unsigned**: the app's `ContentStackHost` is unauthenticated and sends only `Content-Type`. Per model: `buy_parts_url`, and per part `CatalogPart` — name and name key, replacement part numbers (`sku`), interval keys, `guide_url`, `buy_url`, `counter_enabled` (app 3.2.0; absent in every answer so far). Join to `get_robot_parts()` on `part_id` with `PartsCatalog.part(part_id)`; part ids are numbered per model, so use the robot's own SKU. `language`/`country` in the app's form, `de-DE`/`DE`. `get_parts_catalog_raw()` returns the answer unparsed. |
+| `get_mission_image_review(blid, mission_number, *, association_id=None) -> MissionImageReview` | 🟡 (request from the Classic app 7.18.0; no live answer yet) | **New in 1.0.** `GET /v1/robots/{blid}/imageupload/metadata?association_id=…&mission_num=…`, in that order: the client's `app_id` and the mission's `nMssn` (`MissionHistoryEntry.mission_number`). A 404 is `MissionImageReview.no_images()`, as the app reads it. Categories, boxes, poses, rooms, times and the review state come in plain JSON; see [Obstacle images](#obstacle-images-classic-10). `get_mission_image_review_raw()` returns the answer unparsed. |
+| `get_mission_images_url(blid, mission_number, *, association_id=None) -> SignedUrl \| None` | 🟡 (same) | **New in 1.0.** `GET …/imageupload/imagesurl` with the same query; the answer's `images_url`, or `None` on a 404. |
+| `download_mission_images(url) -> bytes` | 🟡 (same) | **New in 1.0.** The encrypted bundle, fetched unsigned as the app does. Reading it needs a registered key (`obstacle_images`). |
 
 **Whether the Prime forms also work on Classic** — Prime parameter names
 for mission history, `app_edition=1`, the Prime part-counter body — is what
@@ -526,6 +530,48 @@ body is still unmeasured on Classic: nobody has had a part to reset.
 
 ---
 
+## Obstacle images (Classic, 1.0)
+
+Classic robots with a camera (the Classic app's SKU types Sapphire,
+Stingray and Ruby) photograph what they avoided and upload it after a
+mission. The Prime app 3.2.0 has no such review. Everything here is read
+from the Classic app 7.18.0 and **has not run against the live service
+yet**.
+
+**The review** — categories, confidence, boxes, poses, rooms, times and
+its state — is plain JSON: `ClassicRestClient.get_mission_image_review()`
+(table above) returns a `MissionImageReview`:
+
+| Field / method | What it is |
+|---|---|
+| `images` | `ObstacleImage` each: `class_label` (`shoes`, `cables`, `socks`, `pWaste`/`pet_waste`, …), `event_type`, `confidence`, `bounding_box`, `width`/`height`, `pose` (map frame of `pmap_id`), `region_id`, `timestamp_us`, ids. repr leaves out ids, position and time. |
+| `status(now=None) -> ReviewStatus` | The app's order: `COMPLETED` (approved), `ERROR`, `TIME_EXPIRED` (older than `REVIEW_DAYS` = 7), `READY_FOR_REVIEW`, `NO_IMAGES`. |
+| `expires_at()` | `creation_time` plus 7 days, the app's own limit. |
+| `key_holders`, `holds_key(association_id)` | The app installations the image key is encrypted for (out of repr). |
+
+**The images** are encrypted for each registered app installation
+(`edek_list_kek` per `association_id`). Reading them takes a key of one's
+own, registered as a phone registers it — `roombapy_prime.obstacle_images`,
+with `pip install "roombapy-prime[images]"`:
+
+| Name | What it does |
+|---|---|
+| `DeviceKey.generate()` / `.from_pem()` / `.to_pem(password=None)` | The RSA-2048 key that stands for the installation. |
+| `register_device(session, login, blid, *, app_id, fetch_epoch, cloud_env, key=None)` | **Writes to the account.** `getEpoch` to the robot (the caller sends it over the robot's local connection), then `CreateAppCertificate` and `AssociateUserToRobot` on the certificate service (`httpProdSecBaseAuth`, plain HTTPS, the login's `GigyaSession` in the body). Returns a `DeviceRegistration`. There is no call to undo it; deleting the key makes it useless. |
+| `read_bundle(data)` / `decrypt_mission_images(files, review, key, association_id)` | Unpacks a downloaded bundle and decrypts its photos: KEK (RSA), `edek_list` (AES-256-CBC), each image (AES-256-CBC, checked against `image_hash`). Only missions after the registration carry a key for it. |
+| `ImageBundleError` | A bundle that cannot be read, including a layout not seen yet; the message names what was found, never key material. |
+
+Open points, marked in the code: the wire names `token` and `dataCenter`;
+whether `key` goes with its PEM frame; how the epoch's Base64 ends; how
+the KEK unwraps to the key and IV of `edek_list`, and how that list names
+its entries. `roombapy-prime-obstacle-images` (tools) is the prototype
+that tries it on a robot, with flags for the first three.
+
+Approving a review (`ApproveMissionImages`) sends iRobot the decrypted
+image keys and is not offered.
+
+---
+
 ## Teaming (multi-robot) — documented, not implemented
 
 Confirmed to exist as a real REST surface from `base_roomba_config.json`, but not wrapped in this
@@ -558,8 +604,7 @@ listed here so the decision is visible and reversible:
 | `SetNotificationResponse` | POST | `/v1/user/timeline/events/{id}/response` | Same |
 | `GetSurveyData` | GET | `/v1/insights/surveys/{blid}?event_id={id}` | App feedback/survey system, not device control |
 | `SetSurveyResponse` | POST | `/v1/robots/{blid}/timeline/surveys/{id}/response` | Same |
-| `GetMissionImageMetadata` | GET | (no path in config) | Obstacle image review (deep link `obstacle-review`, push type `ir`) — camera-equipped robots only; planned for 1.0 after a read-only capture (`roombapy-prime-capture-obstacle-review`, 0.9.6) |
-| `ApproveMissionImages` | POST | `/v1/{blid}/imageupload/approval?mssnN={n}&approvals={list}` | Same |
+| `ApproveMissionImages` | POST | Classic: `/v1/robots/{blid}/imageupload/approval`, no query | Approving sends iRobot the decrypted image keys: a release of photos from the owner's home. Not offered; see [Obstacle images](#obstacle-images-classic-10). (Reading the review is implemented on `ClassicRestClient`.) |
 
 
 `MissionHistoryEntry.done_code` is a `DoneCode` enum (19 values: `OK`,

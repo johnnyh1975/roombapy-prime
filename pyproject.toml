@@ -43,6 +43,11 @@ test = [
 map = [
     "Pillow>=10.0",
 ]
+# Registering an app key for obstacle images and decrypting them
+# (obstacle_images.py). Home Assistant ships cryptography already.
+images = [
+    "cryptography>=42",
+]
 # Pulls in the separately-distributed diagnostic tooling. Deliberately
 # NOT part of the base install: those modules register console scripts,
 # several of which MOVE A REAL ROBOT -- they have no business on the

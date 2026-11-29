@@ -53,3 +53,88 @@ def test_a_real_classic_history_has_mission_numbers_and_no_odoa_features() -> No
     entries = parse_mission_history(raw)
     assert entries and all(isinstance(e.mission_number, int) for e in entries)
     assert all(e.odoa_features is None for e in entries)
+
+
+# --- The review (Classic app 7.18.0's reading) ------------------------------
+
+import datetime as _dt
+
+from roombapy_prime.models import MissionImageReview, ReviewStatus
+
+#: Shaped like the app's own sample answer (ruby_pmap_umf_responses.json),
+#: placeholders only.
+REVIEW = {
+    "creation_time": 1_000_000,
+    "approval_status": "unapproved",
+    "manifest": {
+        "schema_version": 1,
+        "error": "SUCCESS",
+        "files": [
+            {"name": "edek_list", "type": "edek_list"},
+            {"name": "ANDROID-00000000-0000-0000-0000-000000000001", "type": "edek_list_kek",
+             "edek_list_kek": {"association_id": "ANDROID-00000000-0000-0000-0000-000000000001"}},
+            {"name": "img_0", "type": "image", "image": {
+                "image_id": "img-0", "event_id": "ev-0", "event_type": "ODOA_KOZ",
+                "class_label": "shoes", "taxonomy_name": "irobot_objects_odoa_v3",
+                "confidence": 0.91, "bounding_box": {"x": 10, "y": 20, "w": 30, "h": 40},
+                "width": 640, "height": 480, "timestamp_us": "1000000000000",
+                "pmap_id": "PMAP", "pmapv_id": "PMAPV", "region_id": 7,
+                "pose": {"x": 1.25, "y": -0.5, "theta": 0.1}}},
+            {"name": "ml_0", "type": "ml_bundle", "ml_bundle": {"bundle_id": "b"}},
+        ],
+    },
+}
+_NOW = _dt.datetime.fromtimestamp(1_000_000, tz=_dt.UTC) + _dt.timedelta(days=1)
+
+
+def test_a_review_reads_images_and_key_holders() -> None:
+    review = MissionImageReview.from_json(REVIEW, 685)
+
+    assert review.mission_number == 685 and review.schema_version == 1
+    assert review.file_types == {"edek_list": 1, "edek_list_kek": 1, "image": 1, "ml_bundle": 1}
+    image = review.images[0]
+    assert (image.name, image.class_label, image.confidence) == ("img_0", "shoes", 0.91)
+    assert image.bounding_box is not None and image.bounding_box.w == 30
+    assert image.pose is not None and image.pose.theta == 0.1
+    assert image.region_id == "7"
+    assert review.holds_key("ANDROID-00000000-0000-0000-0000-000000000001")
+    assert not review.holds_key("roombapy-prime")
+
+
+def test_repr_carries_no_ids_positions_or_phones() -> None:
+    text = repr(MissionImageReview.from_json(REVIEW, 685))
+    for private in ("ANDROID-", "img-0", "ev-0", "PMAP", "1.25", "1000000000000"):
+        assert private not in text
+    assert "shoes" in text
+
+
+def test_the_status_follows_the_apps_order() -> None:
+    def status(**changes: object) -> ReviewStatus:
+        data = {**REVIEW, **changes}
+        return MissionImageReview.from_json(data).status(_NOW)
+
+    assert status() is ReviewStatus.READY_FOR_REVIEW
+    assert status(approval_status="approved") is ReviewStatus.COMPLETED
+    assert status(approval_status="error") is ReviewStatus.ERROR
+    assert status(manifest={**REVIEW["manifest"], "error": "UPLOAD_FAILED"}) is ReviewStatus.ERROR
+    late = _dt.datetime.fromtimestamp(1_000_000, tz=_dt.UTC) + _dt.timedelta(days=8)
+    assert MissionImageReview.from_json(REVIEW).status(late) is ReviewStatus.TIME_EXPIRED
+    assert status(manifest={"files": []}) is ReviewStatus.NO_IMAGES
+    assert MissionImageReview.no_images(3).status(_NOW) is ReviewStatus.NO_IMAGES
+
+
+def test_odd_values_are_left_out_not_raised() -> None:
+    review = MissionImageReview.from_json({
+        "creation_time": "soon",
+        "manifest": {"files": [
+            "x", {"type": "image", "image": {"confidence": True, "bounding_box": {"x": 1},
+                                             "pose": {"x": "a"}, "width": 1.5}},
+            {"type": "edek_list_kek", "name": "IOS-1"},
+        ], "schema_version": True},
+    })
+    image = review.images[0]
+    assert image.confidence is None and image.bounding_box is None
+    assert image.pose is None and image.width is None
+    assert review.creation_time is None and review.expires_at() is None
+    assert review.schema_version is None and review.key_holders == ("IOS-1",)
+    assert MissionImageReview.from_json(None).images == ()

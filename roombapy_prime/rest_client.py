@@ -58,6 +58,7 @@ from .models import (
     DNDStatusResponse,
     MapLink,
     P2MapVersion,
+    MissionImageReview,
     SignedUrl,
     parse_active_map_versions,
     FavoriteV1,
@@ -462,6 +463,26 @@ class CloudRestClient:
         other, and converting back would lose them."""
         url = f"{self._http_base_auth}/v1/robots/{_path_segment(blid)}/parts"
         return await self._request("GET", url)
+
+    async def _download_unsigned(self, url: str | SignedUrl, what: str) -> bytes:
+        """GET a presigned URL without SigV4: the URL carries its own
+        authentication, and signing it again would break it."""
+        target = url.reveal() if isinstance(url, SignedUrl) else url
+        try:
+            async with asyncio.timeout(self._request_timeout):
+                async with self._session.get(target) as resp:
+                    if resp.status >= 400:
+                        text = await resp.text()
+                        raise _http_error(
+                            resp.status,
+                            f"HTTP {resp.status} downloading {what} from {redact_url(url)}",
+                            text,
+                            getattr(resp, "headers", None),
+                        )
+                    body: bytes = await resp.read()
+                    return body
+        except (aiohttp.ClientError, TimeoutError) as exc:
+            _raise_transport_error(exc)
 
     async def get_parts_catalog(
         self, sku: str, language: str = "en-US", country: str = "US"
@@ -997,22 +1018,7 @@ class PrimeRestClient(CloudRestClient):
         self._http_base_auth (typically an S3 bucket or similar CDN
         host) and therefore shouldn't go through this class's SigV4
         signing scheme."""
-        target = url.reveal() if isinstance(url, SignedUrl) else url
-        try:
-            async with asyncio.timeout(self._request_timeout):
-                async with self._session.get(target) as resp:
-                    if resp.status >= 400:
-                        text = await resp.text()
-                        raise _http_error(
-                            resp.status,
-                            f"HTTP {resp.status} downloading map bundle from {redact_url(url)}",
-                            text,
-                            getattr(resp, "headers", None),
-                        )
-                    body: bytes = await resp.read()
-                    return body
-        except (aiohttp.ClientError, TimeoutError) as exc:
-            _raise_transport_error(exc)
+        return await self._download_unsigned(url, "map bundle")
 
     async def set_map_name(self, p2map_id: str, name: str) -> dict[str, Any]:
         """POST /v1/p2maps/{p2mapId}/settings, body {"name": ...}.
@@ -2396,6 +2402,97 @@ class ClassicRestClient(CloudRestClient):
         if supported_done_codes:
             query["supportedDoneCodes"] = ",".join(supported_done_codes)
         return await self._request("GET", url, query=query)
+
+    def _image_review_query(
+        self, mission_number: int, association_id: str | None,
+    ) -> dict[str, str]:
+        association_id = association_id if association_id is not None else self.app_id
+        if not association_id:
+            raise InvalidArgumentError(
+                "The obstacle image review needs the app id the account "
+                "logged in with (association_id); this client has none."
+            )
+        if isinstance(mission_number, bool) or not isinstance(mission_number, int):
+            raise InvalidArgumentError(
+                f"mission_number must be a whole number (nMssn), got {mission_number!r}"
+            )
+        # The Classic app's order: association_id, then mission_num.
+        return {"association_id": association_id, "mission_num": str(mission_number)}
+
+    async def get_mission_image_review_raw(
+        self, blid: str, mission_number: int, *, association_id: str | None = None,
+    ) -> Any:
+        """GET /v1/robots/{blid}/imageupload/metadata, unparsed. NEW IN 1.0.
+
+        The query is the Classic app 7.18.0's
+        (`/v1/robots/%s/imageupload/metadata?association_id=%s&mission_num=%s`,
+        libcore_jni.so): `association_id` is the app id of the login
+        (this client's `app_id` unless given), `mission_num` the
+        mission's `nMssn` (MissionHistoryEntry.mission_number). SigV4 on
+        the authenticated host, like every call here.
+
+        Raises RestClientError with status 404 when the mission has no
+        review -- get_mission_image_review() turns that into NO_IMAGES,
+        as the app does."""
+        url = (
+            f"{self._http_base_auth}/v1/robots/{_path_segment(blid)}"
+            "/imageupload/metadata"
+        )
+        return await self._request(
+            "GET", url, query=self._image_review_query(mission_number, association_id)
+        )
+
+    async def get_mission_image_review(
+        self, blid: str, mission_number: int, *, association_id: str | None = None,
+    ) -> MissionImageReview:
+        """The obstacle image review of one mission. NEW IN 1.0.
+
+        A 404 is the Classic app's "no images" (ObstacleReviewStatus
+        NoImages), so it returns MissionImageReview.no_images() rather
+        than raising. Any other refusal raises as usual. Classic only:
+        the Prime app 3.2.0 has no such review."""
+        try:
+            data = await self.get_mission_image_review_raw(
+                blid, mission_number, association_id=association_id
+            )
+        except RestHTTPError as exc:
+            if exc.status == 404:
+                return MissionImageReview.no_images(mission_number)
+            raise
+        return MissionImageReview.from_json(data, mission_number)
+
+    async def get_mission_images_url(
+        self, blid: str, mission_number: int, *, association_id: str | None = None,
+    ) -> SignedUrl | None:
+        """Where the mission's encrypted image bundle lies, or None (404).
+        NEW IN 1.0.
+
+        GET /v1/robots/{blid}/imageupload/imagesurl with the metadata
+        query; the app reads `images_url` from the answer. The bundle is
+        encrypted for each registered app installation
+        (obstacle_images.py) -- without such a registration it can be
+        downloaded but not read."""
+        url = (
+            f"{self._http_base_auth}/v1/robots/{_path_segment(blid)}"
+            "/imageupload/imagesurl"
+        )
+        try:
+            data = await self._request(
+                "GET", url, query=self._image_review_query(mission_number, association_id)
+            )
+        except RestHTTPError as exc:
+            if exc.status == 404:
+                return None
+            raise
+        value = data.get("images_url") if isinstance(data, dict) else None
+        return SignedUrl(value) if isinstance(value, str) and value else None
+
+    async def download_mission_images(self, url: str | SignedUrl) -> bytes:
+        """The encrypted image bundle (`application/x-gtar`), unsigned as
+        the app fetches it (`performUnauthenticatedRequest`). NEW IN 1.0.
+
+        Decrypting it needs a registered app key: obstacle_images.py."""
+        return await self._download_unsigned(url, "image bundle")
 
     async def get_favorites_raw(self, app_edition: str | None = None) -> list[dict[str, Any]]:
         """The Classic request: no `app_edition`. The base default,

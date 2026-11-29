@@ -63,6 +63,7 @@ def test_all_matches_actual_exports() -> None:
         "CloudError",
         "CloudErrorReason",
         "CloudRestClient",
+        "GigyaSession",
         "InvalidArgumentError",
         "LoginResult",
         "PrimeFactory",

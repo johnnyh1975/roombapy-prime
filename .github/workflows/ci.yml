@@ -33,7 +33,7 @@ jobs:
 
       - name: Install package + test dependencies
         run: |
-          pip install -e ".[test,map]"
+          pip install -e ".[test,map,images]"
           pip install -e ./tools --no-deps
 
       - name: Compile check (all modules)
@@ -133,7 +133,7 @@ jobs:
       # the pin is a deliberate edit, as it is in ha_roomba_plus.
       - name: Install package + typing dependencies
         run: |
-          pip install -e ".[test,map]"
+          pip install -e ".[test,map,images]"
           pip install "mypy==2.4.1"
 
       # --strict SINCE 0.4.0. The 57 findings it reported on production
@@ -209,7 +209,7 @@ jobs:
 
       - name: Install package + test dependencies
         run: |
-          pip install -e ".[test,map]"
+          pip install -e ".[test,map,images]"
           pip install -e ./tools --no-deps
 
       - name: Check README version badge + test count against actual state

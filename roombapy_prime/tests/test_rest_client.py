@@ -23,7 +23,7 @@ import aiohttp
 import pytest
 
 from roombapy_prime.auth import CloudCredentials
-from roombapy_prime.errors import CloudErrorReason, reason_for_status
+from roombapy_prime.errors import CloudErrorReason, InvalidArgumentError, reason_for_status
 from roombapy_prime.models import HouseholdSchedule, MergeRooms, ScheduleFrequency, ScheduleOptions
 from roombapy_prime.rest_client import (
     ClassicRestClient,
@@ -2501,3 +2501,84 @@ class TestTypedMapCalls:
         assert isinstance(link.url, SignedUrl)
         assert await client.download_map_bundle(link.url) == b"tgz"
         assert session.calls[1].url == url
+
+
+# --- The obstacle image review (Classic, 1.0) -------------------------------
+
+_REVIEW = {
+    "creation_time": 1_000_000,
+    "approval_status": "unapproved",
+    "manifest": {
+        "error": "SUCCESS",
+        "files": [
+            {"name": "img_0", "type": "image",
+             "image": {"class_label": "shoes", "event_type": "ODOA_KOZ"}},
+        ],
+    },
+}
+
+
+@pytest.mark.asyncio
+async def test_the_review_is_asked_as_the_classic_app_asks() -> None:
+    """Classic app 7.18.0: /v1/robots/%s/imageupload/metadata?association_id=%s&mission_num=%s,
+    the app id of the login and the mission's nMssn. 0.9.6's tool left
+    association_id out and a j9+ answered 400."""
+    session = _FakeSession()
+    session.queue_response(payload=_REVIEW)
+    client = ClassicRestClient(session, HTTP_BASE_AUTH, _dummy_credentials(), app_id="APP-1")
+
+    review = await client.get_mission_image_review("BLID1", 685)
+
+    call = session.calls[0]
+    assert (call.method, call.url) == (
+        "GET", f"{HTTP_BASE_AUTH}/v1/robots/BLID1/imageupload/metadata",
+    )
+    assert list(call.params.items()) == [("association_id", "APP-1"), ("mission_num", "685")]
+    assert review.mission_number == 685
+    assert [i.class_label for i in review.images] == ["shoes"]
+
+
+@pytest.mark.asyncio
+async def test_a_404_is_no_images_and_other_refusals_raise() -> None:
+    from roombapy_prime.models import ReviewStatus
+
+    session = _FakeSession()
+    session.queue_response(status=404, raw_body="{}")
+    session.queue_response(status=403, raw_body="{}")
+    client = ClassicRestClient(session, HTTP_BASE_AUTH, _dummy_credentials(), app_id="APP-1")
+
+    assert (await client.get_mission_image_review("BLID1", 1)).status() is ReviewStatus.NO_IMAGES
+    with pytest.raises(RestHTTPError):
+        await client.get_mission_image_review("BLID1", 1)
+
+
+@pytest.mark.asyncio
+async def test_the_review_needs_an_app_id_and_a_whole_mission_number() -> None:
+    client = ClassicRestClient(_FakeSession(), HTTP_BASE_AUTH, _dummy_credentials())
+    with pytest.raises(InvalidArgumentError):
+        await client.get_mission_image_review("BLID1", 1)
+    client.app_id = "APP-1"
+    with pytest.raises(InvalidArgumentError):
+        await client.get_mission_image_review("BLID1", "685")  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_the_images_url_is_a_signed_url_or_none_and_downloads_unsigned() -> None:
+    from roombapy_prime.models import SignedUrl
+
+    session = _FakeSession()
+    signed = "https://bucket.example.invalid/b.tar?X-Amz-Signature=deadbeef"
+    session.queue_response(payload={"images_url": signed})
+    session.queue_response(status=404, raw_body="{}")
+    session.queue_response(raw_bytes=b"bundle")
+    client = ClassicRestClient(session, HTTP_BASE_AUTH, _dummy_credentials(), app_id="APP-1")
+
+    url = await client.get_mission_images_url("BLID1", 685, association_id="OTHER")
+    assert isinstance(url, SignedUrl) and "deadbeef" not in repr(url)
+    assert session.calls[0].url.endswith("/v1/robots/BLID1/imageupload/imagesurl")
+    assert session.calls[0].params["association_id"] == "OTHER"
+    assert await client.get_mission_images_url("BLID1", 685) is None
+
+    assert await client.download_mission_images(url) == b"bundle"
+    download = session.calls[2]
+    assert download.url == signed and not (download.headers or {}).get("Authorization")
