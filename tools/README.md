@@ -102,7 +102,7 @@ command tells you what is missing without making you type credentials first.
 | `…-verify-virtual-wall-write` | Keep-out zones and virtual walls. **Writes work** — the HTTP 500 was solved before 0.2.0b1. Untested: a write carrying a *changed* list. |
 | `…-name-clean-zone` | Names a clean zone. **Full-list rewrite** — anything omitted is deleted. Dry run by default. |
 | `…-verify-settings-write` | Child lock, eco charge, schedule hold, … Writes confirmed; most effects untested. |
-| `…-capture-obstacle-review` | **Robots with a camera.** Records the shape of the obstacle image review for recent missions with a detection: what the robot detected, and what two cloud endpoints answer. Read-only; downloads no image, approves nothing, prints no URL, id or name. |
+| `…-capture-obstacle-review` | **Robots with a camera.** Records the shape of the obstacle image review for the newest missions (or chosen ones): their `odoaFeats` and what two cloud endpoints answer, a refusal with the server's message. Read-only; downloads no image, approves nothing, prints no URL, id or name. |
 | `…-verify-shared-connection` | **Two or more Prime robots on one account.** Can one connection serve them all (#91)? One login, shadow reads only, 75 minutes across the token refresh; `--token-only` answers the first half in seconds. |
 | `…-verify-classic-cloud` | **Classic robots.** Do the Prime app's forms of mission history, favorites and the part-counter write work on a Classic robot? `--compare-reads` changes nothing; the reset is only for a part you have replaced anyway. |
 

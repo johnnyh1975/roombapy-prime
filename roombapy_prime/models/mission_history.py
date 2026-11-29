@@ -11,7 +11,7 @@ from enum import IntEnum, StrEnum
 from typing import Any
 
 from .enums_common import _enum_or_none
-from .obstacle_review import ObstacleCounts
+from .obstacle_review import OdoaFeatures
 
 
 class DoneCode(StrEnum):
@@ -516,9 +516,10 @@ class MissionHistoryEntry:
     #: The robot's own mission counter (`nMssn`), which the obstacle
     #: image endpoints are keyed by (1.0).
     mission_number: int | None = None
-    #: What a robot with a camera detected, by category (`odoaFeats`,
-    #: 1.0). None when the mission carries no such object.
-    obstacle_counts: ObstacleCounts | None = None
+    #: `odoaFeats` of a robot with a camera (1.0): a value per
+    #: category, NOT a count of detections (see models.obstacle_review).
+    #: None when the mission carries no such object.
+    odoa_features: OdoaFeatures | None = None
     """NEW (session 18) -- all 20 sub-event types now typed, see
     MissionTimelineEvent further below in this file."""
     raw: dict[str, Any] = field(default_factory=dict)
@@ -619,7 +620,7 @@ class MissionHistoryEntry:
             pad_category=_enum_or_none(PadCategory, data.get("padCategory")),
             timeline=parse_mission_timeline(timeline_events),
             mission_number=data.get("nMssn") if isinstance(data.get("nMssn"), int) else None,
-            obstacle_counts=ObstacleCounts.from_json(data.get("odoaFeats")),
+            odoa_features=OdoaFeatures.from_json(data.get("odoaFeats")),
             raw=data,
         )
 

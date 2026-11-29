@@ -33,8 +33,12 @@ upgraders: `release-notes/v1.0.0b1.md`.
   `token_seconds_remaining()`, `get_map_link()`, `list_maps()`;
   `PrimeRestClient.get_map_link()`, `list_maps()`;
   `download_map_bundle()` accepts a `SignedUrl`.
-- Models: `NamedShadow`, `SignedUrl`, `MapLink`, `ObstacleCounts`;
-  `MissionHistoryEntry.mission_number` and `.obstacle_counts`.
+- Models: `NamedShadow`, `SignedUrl`, `MapLink`, `OdoaFeatures`;
+  `MissionHistoryEntry.mission_number` and `.odoa_features` (a value per
+  category, not a count of detections).
+- tools: `roombapy-prime-capture-obstacle-review` asks about the newest
+  missions (0.9.6 chose by adding up `odoaFeats`, which are no counts)
+  and records the server's message for a refusal, ids and URLs masked.
 
 ### Deprecated
 

@@ -7,12 +7,16 @@ known by path, from a third-party client and from the app's own
 configuration, but nobody here has seen an answer. Before the library
 reads them for real (1.0), this records what they look like:
 
-- the mission history's `odoaFeats` (what the robot detected, by
-  category) and the mission number for each recent mission;
-- for the missions with a detection, the answer of two GET endpoints
+- the mission history's `odoaFeats` (a value per category; NOT a count
+  of detections -- @jamd-pt's j9+ reported the same values in 20
+  missions in a row) and the mission number for each recent mission;
+- for the newest missions, or the ones given with --mission, the
+  answer of two GET endpoints
   (`metadata`, `imagesurl`), each in the two path forms that are known
   (`/v1/robots/{blid}/imageupload/...?mission_num=` and
-  `/v1/{blid}/imageupload/...?mssnN=`), with the HTTP status of each.
+  `/v1/{blid}/imageupload/...?mssnN=`), with the HTTP status of each
+  and, for a refusal, the server's own error message, ids and URLs
+  masked: a 400 and a 403 say different things about a path.
 
 WHAT IT NEVER DOES: download an image, call the approval endpoint, or
 print a URL, a query string, an id, the BLID or a name. Answers are
@@ -109,14 +113,44 @@ def _describe_string(value: str, key: str) -> str:
     return f"<str len={len(value)}>"
 
 
-def _total(features: Any) -> int:
-    if not isinstance(features, dict):
-        return 0
-    return sum(v for v in features.values() if isinstance(v, int) and not isinstance(v, bool))
+#: Keys an error answer names its message under.
+_MESSAGE_KEYS = ("message", "Message", "errorMessage", "error_message", "error", "__type", "code")
+#: Long runs of letters and digits with a digit among them: ids, tokens,
+#: signatures -- not words like "Authentication".
+_LONG_TOKEN = re.compile(r"\b(?=[0-9A-Za-z_-]*\d)[0-9A-Za-z_-]{12,}\b")
+
+
+def error_message(body: Any) -> str | None:
+    """The server's own words for a refusal, made safe to post.
+
+    The message under a usual key of a JSON answer, otherwise the text.
+    URLs become their host, any run of 12 or more letters and digits
+    with a digit among them becomes <id>, and it is cut at 160
+    characters."""
+    if body is None:
+        return None
+    text = body if isinstance(body, str) else str(body)
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, dict):
+        parts = [f"{key}: {parsed[key]}" for key in _MESSAGE_KEYS if isinstance(parsed.get(key), str)]
+        if parts:
+            text = "; ".join(parts)
+    text = re.sub(
+        r"https?://[^\s\"']+",
+        lambda m: f"<url host={urlsplit(m.group(0)).hostname}>",
+        text,
+    )
+    text = re.sub(r"[^\s@<>]+@[^\s@<>]+\.[A-Za-z]{2,}", "<email>", text)
+    text = _LONG_TOKEN.sub("<id>", text)
+    text = " ".join(text.split())
+    return text[:160] or None
 
 
 def recent_missions(history: Any, recent: int = RECENT) -> list[dict[str, Any]]:
-    """Mission number, start time and detections of the newest missions."""
+    """Mission number, start time and odoaFeats of the newest missions."""
     records = history if isinstance(history, list) else []
     rows = []
     for record in records:
@@ -133,7 +167,6 @@ def recent_missions(history: Any, recent: int = RECENT) -> list[dict[str, Any]]:
                 }
                 if isinstance(features, dict) else describe(features, "odoaFeats")
             ),
-            "detections": _total(features),
         })
     rows.sort(key=lambda r: r["started"] if isinstance(r["started"], (int, float)) else 0, reverse=True)
     return rows[:recent]
@@ -153,6 +186,7 @@ async def probe(client: Any, blid: str, mission_number: int) -> list[dict[str, A
         except RestHTTPError as exc:
             entry["status"] = exc.status
             entry["error"] = exc.reason.value if exc.reason else None
+            entry["message"] = error_message(exc.raw_response)
         except CloudError as exc:
             entry["status"] = None
             entry["error"] = exc.reason.value if exc.reason else type(exc).__name__
@@ -183,9 +217,10 @@ async def capture(
             history = await client.get_mission_history(blid, max_reports=recent)
         rows = recent_missions(history, recent)
         if missions is None:
+            # The newest: odoaFeats says nothing about which mission
+            # had a detection (it is not a count).
             missions = [
-                r["mission_number"] for r in rows
-                if r["detections"] > 0 and isinstance(r["mission_number"], int)
+                r["mission_number"] for r in rows if isinstance(r["mission_number"], int)
             ][:MAX_MISSIONS]
         probes = {str(n): await probe(client, blid, n) for n in missions[:MAX_MISSIONS]}
         return {
@@ -194,6 +229,9 @@ async def capture(
             "generation": generation,
             "history_records": len(history) if isinstance(history, list) else describe(history),
             "recent_missions": rows,
+            "odoaFeats_same_in_every_mission": len(
+                {json.dumps(r["odoaFeats"], sort_keys=True) for r in rows}
+            ) <= 1,
             "probed": probes,
         }
 
@@ -202,14 +240,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description=(
             "Read-only: records the shape of the obstacle image review endpoints for "
-            "recent missions with a detection. Downloads no image, approves nothing."
+            "recent missions. Downloads no image, approves nothing."
         )
     )
     add_account_arguments(parser)
     parser.add_argument(
         "--mission", type=int, action="append", default=None,
         help=f"A mission number to ask about (up to {MAX_MISSIONS}); "
-        "without it, the recent missions with a detection.",
+        "without it, the newest missions.",
     )
     parser.add_argument(
         "--recent", type=int, default=RECENT,

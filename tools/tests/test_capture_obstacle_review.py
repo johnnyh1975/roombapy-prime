@@ -44,17 +44,46 @@ class TestDescribe:
         assert shape == {"<list>": 3, "items": [{"category": "cables"}, {"category": "socks"}]}
 
 
-def test_recent_missions_newest_first_with_their_detections() -> None:
+def test_recent_missions_newest_first_with_their_odoa_feats() -> None:
     history = [
         {"nMssn": 10, "startTime": 100, "odoaFeats": {"cables": 0}},
-        {"nMssn": 12, "startTime": 300, "odoaFeats": {"pet_waste": 1, "socks": 2}},
+        {"nMssn": 12, "startTime": 300, "odoaFeats": {"pet_waste": 2, "socks": 2}},
         {"nMssn": 11, "startTime": 200},
     ]
     rows = tool.recent_missions(history)
     assert [r["mission_number"] for r in rows] == [12, 11, 10]
-    assert rows[0]["detections"] == 3
-    assert rows[0]["odoaFeats"] == {"pet_waste": 1, "socks": 2}
+    assert rows[0]["odoaFeats"] == {"pet_waste": 2, "socks": 2}
     assert rows[1]["odoaFeats"] is None
+    assert "detections" not in rows[0]
+
+
+class TestErrorMessage:
+    """0.9.6 recorded only the reason, and jamd-pt's run came back with
+    400 on one path form and 403 on the other -- which say different
+    things (a route that rejects its parameters; a route API Gateway
+    does not know), but only the server's message tells which."""
+
+    def test_the_message_of_a_json_answer(self) -> None:
+        assert tool.error_message('{"message": "Missing Authentication Token"}') == (
+            "message: Missing Authentication Token"
+        )
+
+    def test_ids_urls_and_addresses_are_masked_words_are_not(self) -> None:
+        body = (
+            '{"message": "mission_num 685 invalid for robot 0123456789ABCDEF, '
+            'see https://api.example.invalid/x?sig=1 or ask user@example.com"}'
+        )
+        text = tool.error_message(body)
+        assert text is not None
+        assert "0123456789ABCDEF" not in text and "sig=1" not in text and "user@" not in text
+        assert "mission_num 685 invalid" in text and "<url host=api.example.invalid>" in text
+
+    def test_a_plain_text_answer_is_cut(self) -> None:
+        text = tool.error_message("x " * 200)
+        assert text is not None and len(text) <= 160
+
+    def test_nothing(self) -> None:
+        assert tool.error_message(None) is None
 
 
 class _Client:
@@ -77,7 +106,9 @@ class _Client:
 def test_probe_asks_four_gets_and_records_status_and_shape() -> None:
     client = _Client({
         "/robots/" + BLID + "/imageupload/imagesurl": {"images": [{"url": SIGNED, "category": "socks"}]},
-        "/robots/" + BLID + "/imageupload/metadata": RestClientError("HTTP 403", 403),
+        "/robots/" + BLID + "/imageupload/metadata": RestClientError(
+            "HTTP 400", 400, '{"message": "Bad request for robot 0123456789ABCDEF"}',
+        ),
     })
     results = asyncio.run(tool.probe(client, BLID, 42))
 
@@ -85,12 +116,13 @@ def test_probe_asks_four_gets_and_records_status_and_shape() -> None:
     assert [c[2] for c in client.calls] == [
         {"mission_num": "42"}, {"mission_num": "42"}, {"mssnN": "42"}, {"mssnN": "42"},
     ]
-    assert [r["status"] for r in results] == [403, 200, 404, 404]
+    assert [r["status"] for r in results] == [400, 200, 404, 404]
+    assert results[0]["message"] == "message: Bad request for robot <id>"
     assert "deadbeef" not in json.dumps(results)
     assert results[1]["answer"]["images"]["items"][0]["category"] == "socks"
 
 
-def test_capture_prints_no_blid_no_url_and_asks_only_for_detections() -> None:
+def test_capture_prints_no_blid_no_url_and_asks_about_the_newest() -> None:
     client = _Client({"imagesurl": {"url": SIGNED}})
     client.get_mission_history = AsyncMock(return_value=[  # type: ignore[attr-defined]
         {"nMssn": 7, "startTime": 2, "odoaFeats": {"shoes": 1}},
@@ -108,5 +140,6 @@ def test_capture_prints_no_blid_no_url_and_asks_only_for_detections() -> None:
 
     text = json.dumps(result)
     assert BLID not in text and "deadbeef" not in text and "ASIAEXAMPLEKEY000000" not in text
-    assert list(result["probed"]) == ["7"]
+    assert list(result["probed"]) == ["7", "6"]
+    assert result["odoaFeats_same_in_every_mission"] is False
     assert result["robot"] == "…CDEF"
