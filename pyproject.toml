@@ -63,6 +63,13 @@ tools = [
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
+# THE TESTS STAY OUT OF THE WHEEL (0.9.6). Found by package discovery,
+# roombapy_prime/tests/ went into every installation, 857 KB of it,
+# without its fixtures, so it could not even run there.
+[tool.setuptools.packages.find]
+include = ["roombapy_prime*"]
+exclude = ["roombapy_prime.tests*"]
+
 [tool.setuptools.package-data]
 roombapy_prime = ["py.typed", "vendor_reference.json", "vendor_errors_classic.json"]
 
