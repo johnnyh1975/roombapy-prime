@@ -1,31 +1,35 @@
 """Capture the shape of iRobot's obstacle image review for one robot.
 
-READ ONLY, AND SHAPE ONLY (0.9.6). A robot with a camera (j7 and later,
-Combo 10 Max) photographs what it avoided, and the iRobot app offers a
-review of those photos for 30 days. The cloud endpoints behind it are
-known by path, from a third-party client and from the app's own
-configuration, but nobody here has seen an answer. Before the library
-reads them for real (1.0), this records what they look like:
+READ ONLY, AND SHAPE ONLY. A robot with a camera (j7 and later)
+photographs what it avoided, and the Classic iRobot app offers a review
+of those photos (for 7 days after the upload, by the app's own clock).
+Before the library reads the review for real, this records what the
+cloud answers:
 
 - the mission history's `odoaFeats` (a value per category; NOT a count
   of detections -- @jamd-pt's j9+ reported the same values in 20
   missions in a row) and the mission number for each recent mission;
-- for the newest missions, or the ones given with --mission, the
-  answer of two GET endpoints
-  (`metadata`, `imagesurl`), each in the two path forms that are known
-  (`/v1/robots/{blid}/imageupload/...?mission_num=` and
-  `/v1/{blid}/imageupload/...?mssnN=`), with the HTTP status of each
-  and, for a refusal, the server's own error message, ids and URLs
-  masked: a 400 and a 403 say different things about a path.
+- for the newest missions, or the ones given with --mission, the answer
+  of the two GET endpoints the Classic app 7.18.0 asks,
+  `/v1/robots/{blid}/imageupload/{metadata,imagesurl}?association_id=
+  {app id}&mission_num={nMssn}`, where the app id is the one the tool
+  logged in with. For an answer, its structure and a summary (file
+  types, categories, review state, age); a 404 is "no images", as in
+  the app; for a refusal, the server's own message, ids and URLs
+  masked, and a second metadata request with an app id the account
+  never used, which tells whether the server checks it.
 
-WHAT IT NEVER DOES: download an image, call the approval endpoint, or
-print a URL, a query string, an id, the BLID or a name. Answers are
-reduced to their structure -- keys, types, list lengths -- and a string
-is shown only when it looks like a category or a status (a lowercase
-token) under a key that does not name something. URLs become their
-host and the names of their query parameters, which tells how they are
-signed without giving the signature. Read the output before you post it
-anyway.
+The images themselves are encrypted for each phone the app registered,
+so this tool could not read one if it tried. It does not try.
+
+WHAT IT NEVER DOES: download anything from the image URL, call the
+approval endpoint, or print a URL, a query string, an id, the BLID, a
+phone's app id or a name. Answers are reduced to their structure --
+keys, types, list lengths -- and a string is shown only when it looks
+like a category or a status (a token) under a key that does not name
+something. Positions, boxes and times are never shown. URLs become
+their host and the names of their query parameters. Read the output
+before you post it anyway.
 
 Usage:
 
@@ -40,6 +44,7 @@ import argparse
 import json
 import re
 import sys
+import time
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
@@ -57,17 +62,29 @@ RECENT = 10
 #: At most this many missions are asked about per run.
 MAX_MISSIONS = 3
 
-#: (label, path template, query key). {base} and {blid} are filled in.
-ENDPOINTS: tuple[tuple[str, str, str], ...] = (
-    ("metadata, robots form", "{base}/v1/robots/{blid}/imageupload/metadata", "mission_num"),
-    ("imagesurl, robots form", "{base}/v1/robots/{blid}/imageupload/imagesurl", "mission_num"),
-    ("metadata, short form", "{base}/v1/{blid}/imageupload/metadata", "mssnN"),
-    ("imagesurl, short form", "{base}/v1/{blid}/imageupload/imagesurl", "mssnN"),
+#: (label, path template). {base} and {blid} are filled in. The query is
+#: association_id, then mission_num, as the Classic app 7.18.0 builds it
+#: (`/v1/robots/%s/imageupload/metadata?association_id=%s&mission_num=%s`).
+ENDPOINTS: tuple[tuple[str, str], ...] = (
+    ("metadata", "{base}/v1/robots/{blid}/imageupload/metadata"),
+    ("imagesurl", "{base}/v1/robots/{blid}/imageupload/imagesurl"),
 )
+#: The app id of the second metadata request after a refusal: one this
+#: account never logged in with.
+OTHER_ASSOCIATION_ID = "roombapy-prime-never-registered"
 
+#: Different shapes shown per list: a metadata file list mixes keys,
+#: key lists and images.
+_MAX_SHAPES = 6
 #: A string that may be shown: a category or a status, like
 #: `pet_waste` or `pending`.
 _TOKEN = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+#: Keys whose token value is shown in any case, like `ODOA_KOZ` or
+#: `SUCCESS`.
+_STATE_KEYS = frozenset({
+    "type", "event_type", "class_label", "approval_status", "error", "status", "triage_status",
+})
+_STATE_TOKEN = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,31}$")
 #: Keys whose string value is never shown, whatever it looks like.
 _NAMING_KEY = re.compile(r"(?i)(name|title|text|desc|id|url|uri|link|path|key|token)$")
 #: Keys whose numbers are shown: counts and states, never positions.
@@ -89,7 +106,7 @@ def describe(value: Any, key: str = "", _depth: int = 0) -> Any:
             shape = describe(item, key, _depth + 1)
             if shape not in shapes:
                 shapes.append(shape)
-            if len(shapes) == 2:
+            if len(shapes) == _MAX_SHAPES:
                 break
         return {"<list>": len(value), "items": shapes}
     if isinstance(value, bool) or value is None:
@@ -110,7 +127,65 @@ def _describe_string(value: str, key: str) -> str:
         return f"<url host={parts.hostname} query={','.join(names) or '-'}>"
     if _TOKEN.match(value) and not _NAMING_KEY.search(key):
         return value
+    if key in _STATE_KEYS and _STATE_TOKEN.match(value):
+        return value
     return f"<str len={len(value)}>"
+
+
+def _walk(value: Any, key: str = "") -> Any:
+    """Every (key, value) pair in a JSON value, depth first."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield str(k), v
+            yield from _walk(v, str(k))
+    elif isinstance(value, list):
+        for item in value:
+            yield from _walk(item, key)
+
+
+def summarize_metadata(
+    answer: Any, association_id: str, now: float | None = None,
+) -> dict[str, Any]:
+    """What a metadata answer says, without anything that names or places.
+
+    File types with their count, the categories and event types of the
+    images, the review state, the age of the upload in days, how many
+    phones hold a key, and whether this tool's app id is one of them."""
+    now = time.time() if now is None else now
+    types: dict[str, int] = {}
+    labels: set[str] = set()
+    events: set[str] = set()
+    holders: list[str] = []
+    approval = manifest_error = None
+    created: float | None = None
+    for key, value in _walk(answer):
+        if key == "files" and isinstance(value, list):
+            for item in value:
+                if isinstance(item, dict) and isinstance(item.get("type"), str):
+                    kind = _describe_string(item["type"], "type")
+                    types[kind] = types.get(kind, 0) + 1
+        elif key == "class_label" and isinstance(value, str):
+            labels.add(_describe_string(value, "class_label"))
+        elif key == "event_type" and isinstance(value, str):
+            events.add(_describe_string(value, "event_type"))
+        elif key == "association_id" and isinstance(value, str):
+            holders.append(value)
+        elif key == "approval_status" and isinstance(value, str) and approval is None:
+            approval = _describe_string(value, key)
+        elif key == "manifest" and isinstance(value, dict) and isinstance(value.get("error"), str):
+            manifest_error = _describe_string(value["error"], "error")
+        elif key == "creation_time" and isinstance(value, (int, float)) and created is None:
+            created = float(value)
+    return {
+        "files_by_type": dict(sorted(types.items())),
+        "class_labels": sorted(labels),
+        "event_types": sorted(events),
+        "approval_status": approval,
+        "manifest_error": manifest_error,
+        "age_days": round((now - created) / 86400, 1) if created is not None else None,
+        "key_holders": len(holders),
+        "this_app_id_holds_a_key": association_id in holders,
+    }
 
 
 #: Keys an error answer names its message under.
@@ -172,28 +247,50 @@ def recent_missions(history: Any, recent: int = RECENT) -> list[dict[str, Any]]:
     return rows[:recent]
 
 
-async def probe(client: Any, blid: str, mission_number: int) -> list[dict[str, Any]]:
-    """The four GETs for one mission, each with its status and shape."""
-    results = []
-    base = client._http_base_auth  # noqa: SLF001 - tools are pinned to the core
-    for label, template, query_key in ENDPOINTS:
-        url = template.format(base=base, blid=blid)
-        entry: dict[str, Any] = {"endpoint": label}
-        try:
-            answer = await client._request(  # noqa: SLF001 - see above
-                "GET", url, query={query_key: str(mission_number)},
-            )
-        except RestHTTPError as exc:
-            entry["status"] = exc.status
+async def _ask(
+    client: Any, label: str, url: str, association_id: str, mission_number: int,
+) -> tuple[dict[str, Any], Any]:
+    entry: dict[str, Any] = {"endpoint": label}
+    answer: Any = None
+    try:
+        answer = await client._request(  # noqa: SLF001 - tools are pinned to the core
+            "GET", url,
+            query={"association_id": association_id, "mission_num": str(mission_number)},
+        )
+    except RestHTTPError as exc:
+        entry["status"] = exc.status
+        if exc.status == 404:
+            entry["meaning"] = "no images (the app's reading of a 404)"
+        else:
             entry["error"] = exc.reason.value if exc.reason else None
             entry["message"] = error_message(exc.raw_response)
-        except CloudError as exc:
-            entry["status"] = None
-            entry["error"] = exc.reason.value if exc.reason else type(exc).__name__
-        else:
-            entry["status"] = 200
-            entry["answer"] = describe(answer)
+    except CloudError as exc:
+        entry["status"] = None
+        entry["error"] = exc.reason.value if exc.reason else type(exc).__name__
+    else:
+        entry["status"] = 200
+        entry["answer"] = describe(answer)
+    return entry, answer
+
+
+async def probe(
+    client: Any, blid: str, mission_number: int, association_id: str,
+) -> list[dict[str, Any]]:
+    """The GETs for one mission, each with its status and shape."""
+    results = []
+    base = client._http_base_auth  # noqa: SLF001 - tools are pinned to the core
+    for label, template in ENDPOINTS:
+        url = template.format(base=base, blid=blid)
+        entry, answer = await _ask(client, label, url, association_id, mission_number)
+        if label == "metadata" and entry["status"] == 200:
+            entry["summary"] = summarize_metadata(answer, association_id)
         results.append(entry)
+        if label == "metadata" and entry["status"] in (400, 403):
+            other, _ = await _ask(
+                client, "metadata, an app id this account never used",
+                url, OTHER_ASSOCIATION_ID, mission_number,
+            )
+            results.append(other)
     return results
 
 
@@ -222,12 +319,18 @@ async def capture(
             missions = [
                 r["mission_number"] for r in rows if isinstance(r["mission_number"], int)
             ][:MAX_MISSIONS]
-        probes = {str(n): await probe(client, blid, n) for n in missions[:MAX_MISSIONS]}
+        # The app sends its own app id, the one it logged in with.
+        association_id = account.app_id
+        probes = {
+            str(n): await probe(client, blid, n, association_id)
+            for n in missions[:MAX_MISSIONS]
+        }
         return {
             "robot": mask_id(blid),
             "sku": entry.sku,
             "generation": generation,
             "history_records": len(history) if isinstance(history, list) else describe(history),
+            "association_id": "the app id this tool logged in with",
             "recent_missions": rows,
             "odoaFeats_same_in_every_mission": len(
                 {json.dumps(r["odoaFeats"], sort_keys=True) for r in rows}

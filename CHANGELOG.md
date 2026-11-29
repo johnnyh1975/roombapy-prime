@@ -36,9 +36,14 @@ upgraders: `release-notes/v1.0.0b1.md`.
 - Models: `NamedShadow`, `SignedUrl`, `MapLink`, `OdoaFeatures`;
   `MissionHistoryEntry.mission_number` and `.odoa_features` (a value per
   category, not a count of detections).
-- tools: `roombapy-prime-capture-obstacle-review` asks about the newest
-  missions (0.9.6 chose by adding up `odoaFeats`, which are no counts)
-  and records the server's message for a refusal, ids and URLs masked.
+- tools: `roombapy-prime-capture-obstacle-review` asks as the Classic
+  app 7.18.0 does: `/v1/robots/{blid}/imageupload/{metadata,imagesurl}`
+  with `association_id` (the login's app id) and `mission_num`. 0.9.6
+  sent no `association_id` and also tried a path the app never uses. It
+  asks about the newest missions (0.9.6 chose by adding up `odoaFeats`,
+  which are no counts), summarizes a metadata answer, reads a 404 as
+  "no images", and for a refusal records the server's message (ids and
+  URLs masked) and asks once more with an app id never used.
 
 ### Deprecated
 

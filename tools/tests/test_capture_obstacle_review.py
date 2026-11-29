@@ -1,4 +1,4 @@
-"""roombapy-prime-capture-obstacle-review: shape only, read only (0.9.6)."""
+"""roombapy-prime-capture-obstacle-review: shape only, read only."""
 
 from __future__ import annotations
 
@@ -103,27 +103,99 @@ class _Client:
         raise RestClientError("HTTP 404", 404)
 
 
-def test_probe_asks_four_gets_and_records_status_and_shape() -> None:
+APP_ID = "roombapy-prime"
+#: Shaped like the Classic app's own sample answer (7.18.0,
+#: res/raw/ruby_pmap_umf_responses.json): placeholders only.
+METADATA = {
+    "creation_time": 1_000_000,
+    "approval_status": "unapproved",
+    "manifest": {
+        "schema_version": 1,
+        "error": "SUCCESS",
+        "files": [
+            {"name": "edek_list", "type": "edek_list"},
+            {"name": "ANDROID-00000000-0000-0000-0000-000000000001", "type": "edek_list_kek",
+             "edek_list_kek": {"association_id": "ANDROID-00000000-0000-0000-0000-000000000001"}},
+            {"name": "IOS-00000000-0000-0000-0000-000000000002", "type": "edek_list_kek",
+             "edek_list_kek": {"association_id": "IOS-00000000-0000-0000-0000-000000000002"}},
+            {"name": "img_0", "type": "image", "image": {
+                "image_id": "0123456789ABCDEF-img-0", "event_id": "ev-0", "event_type": "ODOA_KOZ",
+                "class_label": "shoes", "taxonomy_name": "irobot_objects_odoa_v3", "confidence": 0.91,
+                "bounding_box": {"x": 10, "y": 20, "w": 30, "h": 40}, "pose": {"x": 1.25, "y": -0.5, "theta": 0.1},
+                "region_id": "7", "pmap_id": "0123456789ABCDEF", "timestamp_us": "1000000000000"}},
+            {"name": "img_1", "type": "image", "image": {"event_type": "ODOA_KOZ", "class_label": "cables"}},
+        ],
+    },
+}
+
+
+class TestSummarizeMetadata:
+    """The answer the review is built from: what it holds, nothing that
+    names a phone or places an obstacle (7.18.0 research, F4)."""
+
+    def test_types_categories_state_and_age(self) -> None:
+        summary = tool.summarize_metadata(METADATA, APP_ID, now=1_000_000 + 3 * 86400)
+        assert summary == {
+            "files_by_type": {"edek_list": 1, "edek_list_kek": 2, "image": 2},
+            "class_labels": ["cables", "shoes"],
+            "event_types": ["ODOA_KOZ"],
+            "approval_status": "unapproved",
+            "manifest_error": "SUCCESS",
+            "age_days": 3.0,
+            "key_holders": 2,
+            "this_app_id_holds_a_key": False,
+        }
+
+    def test_the_shape_names_no_phone_and_places_nothing(self) -> None:
+        text = json.dumps(tool.describe(METADATA))
+        for private in ("ANDROID-", "IOS-", "0123456789ABCDEF", "1.25", "ev-0", "1000000000000"):
+            assert private not in text
+        assert '"ODOA_KOZ"' in text and '"SUCCESS"' in text and '"shoes"' in text
+
+
+def test_probe_asks_as_the_app_does() -> None:
+    """0.9.6 sent no association_id, and jamd-pt's j9+ answered 400; the
+    Classic app sends its app id and the mission number, in that order,
+    on the robots path only."""
     client = _Client({
-        "/robots/" + BLID + "/imageupload/imagesurl": {"images": [{"url": SIGNED, "category": "socks"}]},
-        "/robots/" + BLID + "/imageupload/metadata": RestClientError(
+        "/robots/" + BLID + "/imageupload/imagesurl": {"images_url": SIGNED},
+        "/robots/" + BLID + "/imageupload/metadata": METADATA,
+    })
+    results = asyncio.run(tool.probe(client, BLID, 42, APP_ID))
+
+    assert [(c[0], c[1].split("/imageupload/")[1]) for c in client.calls] == [
+        ("GET", "metadata"), ("GET", "imagesurl"),
+    ]
+    assert all("/v1/robots/" + BLID + "/" in c[1] for c in client.calls)
+    assert [list(c[2].items()) for c in client.calls] == [
+        [("association_id", APP_ID), ("mission_num", "42")],
+    ] * 2
+    assert [r["status"] for r in results] == [200, 200]
+    assert results[0]["summary"]["class_labels"] == ["cables", "shoes"]
+    assert results[1]["answer"] == {
+        "images_url": "<url host=images.example.invalid query=X-Amz-Credential,X-Amz-Expires,X-Amz-Signature>",
+    }
+    assert "deadbeef" not in json.dumps(results)
+
+
+def test_a_refusal_is_asked_again_with_an_app_id_never_used() -> None:
+    client = _Client({
+        "/imageupload/metadata": RestClientError(
             "HTTP 400", 400, '{"message": "Bad request for robot 0123456789ABCDEF"}',
         ),
     })
-    results = asyncio.run(tool.probe(client, BLID, 42))
+    results = asyncio.run(tool.probe(client, BLID, 42, APP_ID))
 
-    assert [c[0] for c in client.calls] == ["GET"] * 4
-    assert [c[2] for c in client.calls] == [
-        {"mission_num": "42"}, {"mission_num": "42"}, {"mssnN": "42"}, {"mssnN": "42"},
+    assert [c[2]["association_id"] for c in client.calls] == [
+        APP_ID, tool.OTHER_ASSOCIATION_ID, APP_ID,
     ]
-    assert [r["status"] for r in results] == [400, 200, 404, 404]
+    assert [r["status"] for r in results] == [400, 400, 404]
     assert results[0]["message"] == "message: Bad request for robot <id>"
-    assert "deadbeef" not in json.dumps(results)
-    assert results[1]["answer"]["images"]["items"][0]["category"] == "socks"
+    assert results[2]["meaning"].startswith("no images")
 
 
 def test_capture_prints_no_blid_no_url_and_asks_about_the_newest() -> None:
-    client = _Client({"imagesurl": {"url": SIGNED}})
+    client = _Client({"imagesurl": {"images_url": SIGNED}})
     client.get_mission_history = AsyncMock(return_value=[  # type: ignore[attr-defined]
         {"nMssn": 7, "startTime": 2, "odoaFeats": {"shoes": 1}},
         {"nMssn": 6, "startTime": 1, "odoaFeats": {"shoes": 0}},
@@ -133,6 +205,7 @@ def test_capture_prints_no_blid_no_url_and_asks_about_the_newest() -> None:
         generation=lambda _b: "classic",
         classic_rest=lambda: client,
         prime_rest=lambda: client,
+        app_id=APP_ID,
     )
     with patch.object(tool.CloudAccount, "login", AsyncMock(return_value=account)), \
          patch.object(tool, "ClassicRestClient", _Client):
@@ -141,5 +214,6 @@ def test_capture_prints_no_blid_no_url_and_asks_about_the_newest() -> None:
     text = json.dumps(result)
     assert BLID not in text and "deadbeef" not in text and "ASIAEXAMPLEKEY000000" not in text
     assert list(result["probed"]) == ["7", "6"]
+    assert {c[2]["association_id"] for c in client.calls} == {APP_ID}
     assert result["odoaFeats_same_in_every_mission"] is False
     assert result["robot"] == "…CDEF"
