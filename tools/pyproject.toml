@@ -76,8 +76,15 @@ include = ["roombapy_prime_tools*"]
 # routinely, which would have buried a real one in the noise -- the same
 # way a silently swallowed exception went unnoticed for months. Promoted
 # to an error so the noise cannot come back.
+#
+# The fields are action:message:category:module. Until 0.9.6 the regex
+# stood in the module field and matched nothing, and three such
+# warnings were back. The warning comes from a finalizer, where an
+# exception cannot propagate: pytest reports it as an unraisable
+# exception, so that is made an error too.
 filterwarnings = [
-    "error::RuntimeWarning:.*never awaited.*",
+    "error:.*never awaited:RuntimeWarning",
+    "error::pytest.PytestUnraisableExceptionWarning",
 ]
 asyncio_default_fixture_loop_scope = "function"
 

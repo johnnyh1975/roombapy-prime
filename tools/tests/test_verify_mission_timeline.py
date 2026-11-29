@@ -144,7 +144,14 @@ class _FakeAsyncGenWrapper:
 
     def __init__(self, payloads: list[dict], topic: str = "some/topic") -> None:
         self._gen = _fake_agen(payloads, topic)
-        self.aclose = AsyncMock(side_effect=self._gen.aclose)
+
+        # An async function, so AsyncMock awaits it: a bound
+        # `gen.aclose` as side_effect was called and its coroutine
+        # returned unawaited ("never awaited", 0.9.6).
+        async def _aclose() -> None:
+            await self._gen.aclose()
+
+        self.aclose = AsyncMock(side_effect=_aclose)
 
     def __aiter__(self):
         return self._gen.__aiter__()
@@ -213,7 +220,6 @@ async def test_watch_one_closes_generator_on_cancellation() -> None:
 
     wrapper = _FakeAsyncGenWrapper([])
     wrapper._gen = _never_ending()
-    wrapper.aclose = AsyncMock(side_effect=wrapper._gen.aclose)
 
     task = asyncio.ensure_future(
         _watch_one(lambda: wrapper, "mission/timeline/report", raw_capture, report)
