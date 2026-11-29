@@ -570,3 +570,55 @@ async def test_closing_the_account_closes_its_robots_and_connections() -> None:
     assert robot._mqtt.closed and connection.closed
     assert account._connections == []
     await account.close()  # again: nothing left to close
+
+
+class TestEnsureMqttToken:
+    """1.0: Roomba+ kept its own copy of this check, with its own
+    failure reuse, beside the library's."""
+
+    @staticmethod
+    def _with_expiry(seconds_left: float | None) -> CloudAccount:
+        import time
+        from dataclasses import replace
+
+        result = _login_result()
+        expires = None if seconds_left is None else int(time.time() + seconds_left)
+        token = replace(result.connection_tokens[0], expires=expires)
+        return _account(replace(result, connection_tokens=[token]))
+
+    @pytest.mark.asyncio
+    async def test_a_fresh_token_needs_no_login(self) -> None:
+        account = self._with_expiry(3600)
+        with patch.object(account_module, "login", AsyncMock()) as fresh_login:
+            assert await account.ensure_mqtt_token(_PRIME_BLID) is account.login_result
+        fresh_login.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_a_token_about_to_expire_is_renewed(self) -> None:
+        account = self._with_expiry(60)
+        new = _login_result("t2")
+        with patch.object(account_module, "login", AsyncMock(return_value=new)) as fresh_login:
+            assert await account.ensure_mqtt_token(_PRIME_BLID) is new
+        fresh_login.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_without_expiry_the_age_of_the_login_decides(self) -> None:
+        account = self._with_expiry(None)
+        with patch.object(account_module, "login", AsyncMock(return_value=_login_result())) as fresh_login:
+            await account.ensure_mqtt_token(_PRIME_BLID)
+            fresh_login.assert_not_awaited()
+            account._login_at -= 3600
+            await account.ensure_mqtt_token(_PRIME_BLID)
+        fresh_login.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_a_failed_login_answers_for_the_next_caller(self) -> None:
+        from roombapy_prime.auth import AuthCredentialsError
+
+        account = self._with_expiry(60)
+        failing = AsyncMock(side_effect=AuthCredentialsError("locked"))
+        with patch.object(account_module, "login", failing):
+            for _ in range(2):
+                with pytest.raises(AuthCredentialsError):
+                    await account.ensure_mqtt_token(_PRIME_BLID)
+        failing.assert_awaited_once()

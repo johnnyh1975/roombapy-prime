@@ -111,6 +111,9 @@ class CloudAccount:
         self._relogin_lock = asyncio.Lock()
         #: The last failed login and when (monotonic), see _login().
         self._failure: tuple[float, Exception] | None = None
+        #: When the current login was made (monotonic). The one handed
+        #: in counts as made now: login() builds the account right after.
+        self._login_at = time.monotonic()
         #: The MQTT connections Prime robots share, one per client id
         #: (0.9.0) -- see prime_robot().
         self._connections: list[PrimeMqttClient] = []
@@ -312,6 +315,30 @@ class CloudAccount:
             await self._login()
             return self._login_result
 
+    async def ensure_mqtt_token(
+        self, blid: str, min_remaining: float = PRIME_TOKEN_FRESH_SECONDS
+    ) -> LoginResult:
+        """The login, made again first if the MQTT token for `blid` has
+        less than `min_remaining` seconds left (1.0).
+
+        A token without a stated expiry is judged by the login's age:
+        a login younger than `min_remaining` counts as fresh. Robots
+        asking at once share one new login, and a failed login answers
+        for FAILURE_REUSE_SECONDS, as for every login of this account --
+        against a locked account each attempt extends the lock.
+
+        For an application that hands a robot a token itself, before
+        connecting it. A robot built with auto_refresh renews its own."""
+        async with self._relogin_lock:
+            remaining = self._login_result.token_for_blid(blid).seconds_until_expiry()
+            if remaining is None:
+                fresh = time.monotonic() - self._login_at < min_remaining
+            else:
+                fresh = remaining >= min_remaining
+            if not fresh:
+                await self._login()
+            return self._login_result
+
     async def relogin(self) -> LoginResult:
         """Logs in again now, with the same app id, and returns the new
         login. Clients relog on their own on HTTP 403; this is for a
@@ -353,6 +380,7 @@ class CloudAccount:
             self._failure = (time.monotonic(), exc)
             raise
         self._failure = None
+        self._login_at = time.monotonic()
         # Observers may read login_result or build a new handle immediately.
         # Publish the snapshot first, under the same existing account lock.
         self._login_result = result
