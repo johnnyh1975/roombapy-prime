@@ -41,7 +41,7 @@ async def test_create_prime_robot_wires_blid_and_endpoints(monkeypatch: pytest.M
 
     monkeypatch.setattr(prime_factory, "login", fake_login)
 
-    robot = await prime_factory.PrimeFactory.create_prime_robot(
+    robot = await prime_factory.build_prime_robot(
         session=object(),  # never touched, since login() is monkeypatched
         username="user@example.invalid",
         password="hunter2",
@@ -68,7 +68,7 @@ async def test_create_prime_robot_respects_explicit_blid(monkeypatch: pytest.Mon
 
     monkeypatch.setattr(prime_factory, "login", fake_login)
 
-    robot = await prime_factory.PrimeFactory.create_prime_robot(
+    robot = await prime_factory.build_prime_robot(
         session=object(),
         username="user@example.invalid",
         password="hunter2",
@@ -97,7 +97,7 @@ async def test_create_prime_robot_accepts_pre_fetched_login_result(monkeypatch: 
     monkeypatch.setattr(prime_factory, "login", fake_login)
 
     pre_fetched = _fake_login_result()
-    robot = await prime_factory.PrimeFactory.create_prime_robot(
+    robot = await prime_factory.build_prime_robot(
         session=object(),
         username="user@example.invalid",
         password="hunter2",
@@ -124,7 +124,7 @@ async def test_create_prime_robot_still_logs_in_when_login_result_not_given(monk
 
     monkeypatch.setattr(prime_factory, "login", fake_login)
 
-    robot = await prime_factory.PrimeFactory.create_prime_robot(
+    robot = await prime_factory.build_prime_robot(
         session=object(), username="u", password="p", country_code="DE",
     )
 
@@ -142,7 +142,7 @@ async def test_create_prime_robot_default_has_no_relogin(monkeypatch: pytest.Mon
 
     monkeypatch.setattr(prime_factory, "login", fake_login)
 
-    robot = await prime_factory.PrimeFactory.create_prime_robot(
+    robot = await prime_factory.build_prime_robot(
         session=object(), username="u", password="p", country_code="DE",
     )
 
@@ -160,7 +160,7 @@ async def test_create_prime_robot_auto_refresh_wires_relogin_closure(monkeypatch
 
     monkeypatch.setattr(prime_factory, "login", fake_login)
 
-    robot = await prime_factory.PrimeFactory.create_prime_robot(
+    robot = await prime_factory.build_prime_robot(
         session=object(), username="u", password="p", country_code="DE",
         auto_refresh=True,
     )
@@ -189,7 +189,7 @@ async def test_the_robot_publishes_under_its_own_deployment() -> None:
         irbt_topic_prefix="v007-irbthbu",
         deployments={"v011": {"irbtTopics": "v011-irbthbu"}},
     )
-    robot = await prime_factory.PrimeFactory.create_prime_robot(
+    robot = await prime_factory.build_prime_robot(
         session=object(), username="user@example.invalid", password="hunter2",
         country_code="FR", login_result=moved,
     )
@@ -208,7 +208,7 @@ async def test_standalone_rest_renewal_exposes_prefix_signal(monkeypatch, deploy
     session = _Session(expired={'old'})
     authenticate = AsyncMock(return_value=after)
     monkeypatch.setattr(prime_factory, 'login', authenticate)
-    robot = await prime_factory.PrimeFactory.create_prime_robot(
+    robot = await prime_factory.build_prime_robot(
         session, 'user@example.com', 'synthetic', 'DE', blid,
         login_result=before, auto_refresh=True)
     await robot.get_robot_parts()
@@ -233,7 +233,7 @@ async def test_app_id_and_request_timeout_reach_the_logins_and_the_rest_client(
 
     monkeypatch.setattr(prime_factory, "login", fake_login)
 
-    robot = await prime_factory.PrimeFactory.create_prime_robot(
+    robot = await prime_factory.build_prime_robot(
         session=object(), username="user@example.invalid", password="hunter2",
         country_code="DE", auto_refresh=True, app_id="IOS-APP", request_timeout=10.0,
     )
@@ -241,3 +241,19 @@ async def test_app_id_and_request_timeout_reach_the_logins_and_the_rest_client(
 
     assert calls == [("IOS-APP", 10.0), ("IOS-APP", 10.0)]
     assert robot._rest._request_timeout == 10.0
+
+
+@pytest.mark.asyncio
+async def test_the_old_entry_point_warns_and_still_works(monkeypatch: pytest.MonkeyPatch) -> None:
+    """1.0: deprecated, not removed. Two robots built here evict each
+    other; CloudAccount shares one login and one connection."""
+    async def fake_login(session, username, password, country_code, app_id="roombapy-prime", **_kw):
+        return _fake_login_result()
+
+    monkeypatch.setattr(prime_factory, "login", fake_login)
+
+    with pytest.warns(DeprecationWarning, match="CloudAccount.login"):
+        robot = await prime_factory.PrimeFactory.create_prime_robot(
+            session=object(), username="user@example.invalid", password="hunter2", country_code="DE",
+        )
+    assert robot.blid == "BLID123"

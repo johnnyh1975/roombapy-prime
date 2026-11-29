@@ -92,7 +92,7 @@ from urllib.parse import quote
 
 import aiohttp
 
-from .prime_factory import PrimeFactory
+from .prime_factory import build_prime_robot
 
 #: Repo for the pre-filled "New issue" link (see module docstring).
 #: Updated (session 19) to the real GitHub repo.
@@ -483,7 +483,7 @@ async def run(
     async with aiohttp.ClientSession() as session:
         print("\n== Login ==")
         try:
-            robot = await PrimeFactory.create_prime_robot(session, username, password, country_code, blid)
+            robot = await build_prime_robot(session, username, password, country_code, blid)
             report.add("Login (Discovery + Gigya + iRobot auth chain)", "OK", f"BLID={robot.blid}")
         except Exception as exc:  # noqa: BLE001
             report.add("Login", "FAILED", f"{type(exc).__name__}: {exc}")

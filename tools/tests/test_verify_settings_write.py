@@ -93,13 +93,13 @@ class TestSendToggleBehaviour:
         from roombapy_prime_tools import verify_settings_write
 
         with patch("roombapy_prime_tools._cli.login", new=AsyncMock(return_value=MagicMock(robots={}))), \
-             patch.object(_cli, "PrimeFactory") as factory, \
+             patch.object(_cli, "build_prime_robot") as build, \
              patch("aiohttp.ClientSession", return_value=self._session_cm()):
             await verify_settings_write.send_toggle(
                 "u", "p", "US", "BLID", "not_a_real_setting"
             )
 
-        factory.create_prime_robot.assert_not_called()
+        build.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_a_none_current_value_aborts_rather_than_guessing(self):
@@ -110,7 +110,7 @@ class TestSendToggleBehaviour:
 
         robot = self._robot(current_value=None)
         with patch("roombapy_prime_tools._cli.login", new=AsyncMock(return_value=MagicMock(robots={}))), \
-             patch.object(_cli.PrimeFactory, "create_prime_robot",
+             patch.object(_cli, "build_prime_robot",
                           return_value=robot), \
              patch("aiohttp.ClientSession", return_value=self._session_cm()), \
              patch.object(verify_settings_write, "confirm", return_value=True):
@@ -125,7 +125,7 @@ class TestSendToggleBehaviour:
 
         robot = self._robot(current_value=False)
         with patch("roombapy_prime_tools._cli.login", new=AsyncMock(return_value=MagicMock(robots={}))), \
-             patch.object(_cli.PrimeFactory, "create_prime_robot",
+             patch.object(_cli, "build_prime_robot",
                           return_value=robot), \
              patch("aiohttp.ClientSession", return_value=self._session_cm()), \
              patch.object(verify_settings_write, "confirm", return_value=False):
@@ -143,7 +143,7 @@ class TestSendToggleBehaviour:
 
         robot = self._robot(current_value=False, readback=True)
         with patch("roombapy_prime_tools._cli.login", new=AsyncMock(return_value=MagicMock(robots={}))), \
-             patch.object(_cli.PrimeFactory, "create_prime_robot",
+             patch.object(_cli, "build_prime_robot",
                           return_value=robot), \
              patch("aiohttp.ClientSession", return_value=self._session_cm()), \
              patch.object(verify_settings_write, "confirm", return_value=True):

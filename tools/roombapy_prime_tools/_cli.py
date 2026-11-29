@@ -36,7 +36,7 @@ import aiohttp
 
 from roombapy_prime.diagnostics import Report
 from roombapy_prime.auth import is_prime_sku, login
-from roombapy_prime.prime_factory import PrimeFactory
+from roombapy_prime.prime_factory import build_prime_robot
 from roombapy_prime.account import CloudAccount
 from roombapy_prime.rest_client import ClassicRestClient, PrimeRestClient
 
@@ -304,7 +304,7 @@ async def connected_robot(
                 )
             blid = chosen
             _report_account_robots(login_result, blid, report)
-            robot = await PrimeFactory.create_prime_robot(
+            robot = await build_prime_robot(
                 session, username, password, country_code, blid,
                 login_result=login_result,
             )

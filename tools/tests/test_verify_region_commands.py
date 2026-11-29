@@ -464,7 +464,7 @@ class TestStageTwoAndThreeNowIncludeInitiator:
         fake_session_cm.__aexit__ = AsyncMock(return_value=False)
 
         with patch("roombapy_prime_tools._cli.login", new=AsyncMock(return_value=MagicMock(robots={}))), \
-             patch("roombapy_prime_tools._cli.PrimeFactory.create_prime_robot",
+             patch("roombapy_prime_tools._cli.build_prime_robot",
                    new=AsyncMock(return_value=robot)), \
              patch("roombapy_prime_tools.verify_region_commands._confirm_show_send_watch", fake_confirm_show_send_watch), \
              patch("aiohttp.ClientSession", return_value=fake_session_cm):
@@ -488,7 +488,7 @@ class TestStageTwoAndThreeNowIncludeInitiator:
         fake_session_cm.__aexit__ = AsyncMock(return_value=False)
 
         with patch("roombapy_prime_tools._cli.login", new=AsyncMock(return_value=MagicMock(robots={}))), \
-             patch("roombapy_prime_tools._cli.PrimeFactory.create_prime_robot",
+             patch("roombapy_prime_tools._cli.build_prime_robot",
                    new=AsyncMock(return_value=robot)), \
              patch("roombapy_prime_tools.verify_region_commands._confirm_show_send_watch", fake_confirm_show_send_watch), \
              patch("aiohttp.ClientSession", return_value=fake_session_cm):
@@ -562,7 +562,7 @@ class TestStagesOneOneBTwoNowIncludeFavoriteId:
             return []
 
         with patch("roombapy_prime_tools._cli.login", new=AsyncMock(return_value=MagicMock(robots={}))), \
-             patch("roombapy_prime_tools._cli.PrimeFactory.create_prime_robot",
+             patch("roombapy_prime_tools._cli.build_prime_robot",
                    new=AsyncMock(return_value=robot)), \
              patch("roombapy_prime_tools.verify_region_commands._confirm_show_send_watch", fake_confirm_show_send_watch), \
              patch("roombapy_prime_tools._cli.aiohttp.ClientSession",
@@ -590,7 +590,7 @@ class TestStagesOneOneBTwoNowIncludeFavoriteId:
             return []
 
         with patch("roombapy_prime_tools._cli.login", new=AsyncMock(return_value=MagicMock(robots={}))), \
-             patch("roombapy_prime_tools._cli.PrimeFactory.create_prime_robot",
+             patch("roombapy_prime_tools._cli.build_prime_robot",
                    new=AsyncMock(return_value=robot)), \
              patch("roombapy_prime_tools.verify_region_commands._confirm_show_send_watch", fake_confirm_show_send_watch), \
              patch("roombapy_prime_tools._cli.aiohttp.ClientSession",
@@ -620,7 +620,7 @@ class TestStagesOneOneBTwoNowIncludeFavoriteId:
             return []
 
         with patch("roombapy_prime_tools._cli.login", new=AsyncMock(return_value=MagicMock(robots={}))), \
-             patch("roombapy_prime_tools._cli.PrimeFactory.create_prime_robot",
+             patch("roombapy_prime_tools._cli.build_prime_robot",
                    new=AsyncMock(return_value=robot)), \
              patch("roombapy_prime_tools.verify_region_commands._confirm_show_send_watch", fake_confirm_show_send_watch), \
              patch("roombapy_prime_tools._cli.aiohttp.ClientSession",

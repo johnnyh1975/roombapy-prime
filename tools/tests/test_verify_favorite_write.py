@@ -67,7 +67,7 @@ class TestDeleteById:
             "roombapy_prime_tools._cli.login",
             AsyncMock(return_value=MagicMock(robots={})),
         ), patch(
-            "roombapy_prime_tools._cli.PrimeFactory.create_prime_robot",
+            "roombapy_prime_tools._cli.build_prime_robot",
             AsyncMock(return_value=mock_robot),
         ), patch(
             "roombapy_prime_tools._cli.aiohttp.ClientSession", return_value=mock_session
@@ -92,7 +92,7 @@ class TestDeleteById:
             "roombapy_prime_tools._cli.login",
             AsyncMock(return_value=MagicMock(robots={})),
         ), patch(
-            "roombapy_prime_tools._cli.PrimeFactory.create_prime_robot",
+            "roombapy_prime_tools._cli.build_prime_robot",
             AsyncMock(return_value=mock_robot),
         ), patch(
             "roombapy_prime_tools._cli.aiohttp.ClientSession", return_value=mock_session

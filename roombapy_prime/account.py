@@ -75,7 +75,7 @@ from .auth import (
 )
 from .errors import InvalidArgumentError
 from .mqtt_client import PrimeMqttClient
-from .prime_factory import PrimeFactory
+from .prime_factory import build_prime_robot
 from .prime_robot import PrimeRobot
 from .rest_client import ClassicRestClient, CloudRestClient, PrimeRestClient
 
@@ -257,7 +257,7 @@ class CloudAccount:
         The caller decides, and says so."""
         if self.generation(blid) == CLASSIC and not allow_classic:
             raise InvalidArgumentError(f"{blid} is a Classic robot; PrimeRobot is for Prime robots")
-        robot = await PrimeFactory.create_prime_robot(
+        robot = await build_prime_robot(
             mqtt_client=self._connection_for(blid).channel(blid),
             session=self._session,
             username=self._username,

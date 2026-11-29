@@ -120,7 +120,7 @@ async def test_prime_robot_reuses_the_login_and_refuses_a_classic_robot() -> Non
     account = _account()
     built = MagicMock()
     create = AsyncMock(return_value=built)
-    with patch.object(account_module.PrimeFactory, "create_prime_robot", create):
+    with patch.object(account_module, "build_prime_robot", create):
         assert await account.prime_robot(_PRIME_BLID, auto_refresh=True) is built
         with pytest.raises(ValueError, match="Classic"):
             await account.prime_robot(_CLASSIC_BLID)
@@ -143,7 +143,7 @@ async def test_a_classic_robot_is_built_when_the_caller_allows_it() -> None:
     account = _account()
     built = MagicMock()
     create = AsyncMock(return_value=built)
-    with patch.object(account_module.PrimeFactory, "create_prime_robot", create):
+    with patch.object(account_module, "build_prime_robot", create):
         assert await account.prime_robot(_CLASSIC_BLID, allow_classic=True) is built
 
     assert create.await_args.kwargs["blid"] == _CLASSIC_BLID
