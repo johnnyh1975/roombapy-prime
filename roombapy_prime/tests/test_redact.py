@@ -39,6 +39,9 @@ class TestRedactUrl:
     def test_something_that_is_no_url(self) -> None:
         assert redact_url("not a url") == REDACTED
 
+    def test_a_url_that_cannot_be_parsed(self) -> None:
+        assert redact_url("https://[not-a-host/x?sig=1") == REDACTED
+
     def test_a_url_without_query_keeps_its_path(self) -> None:
         assert redact_url("https://api.example.invalid/v1/user/favorites") == (
             "https://api.example.invalid/v1/user/favorites"
@@ -67,6 +70,15 @@ class TestRedactSecrets:
     def test_the_original_is_not_changed(self) -> None:
         redact_secrets(self.LOGIN)
         assert self.LOGIN["credentials"]["SecretKey"] == "SK"
+
+    def test_a_value_nested_without_end_stops(self) -> None:
+        deep: dict = {}
+        node = deep
+        for _ in range(40):
+            node["next"] = {}
+            node = node["next"]
+        node["password"] = "SECRETVALUE"
+        assert "SECRETVALUE" not in repr(redact_secrets(deep))
 
     def test_none_and_plain_values_pass(self) -> None:
         assert redact_secrets(None) is None

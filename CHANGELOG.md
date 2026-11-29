@@ -6,6 +6,52 @@ any of this (what was tried, what's still uncertain, why), see
 [`docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md`](docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md).
 This file only tracks what changed from a user's point of view.
 
+## [0.9.6] - 2026-11-29
+
+No secret in an error, no robot id in the log, bounded write
+subscriptions. A patch, no API changes; the next release is 1.0.0.
+Summary for upgraders: `release-notes/v0.9.6.md`.
+
+### Fixed
+
+- **UPDATE answers share the bounded subscription cache.**
+  `update_shadow()` subscribed `update/accepted|rejected|delta` on every
+  write and never released them. Writes now take the read path:
+  subscribe only what is not granted, keep the most recently used,
+  release beyond `GET_SUBSCRIPTION_CACHE` (16). The unused
+  `subscribe_every_time` branch of `_request()` is gone.
+- **REST error texts carry no presigned URL or query.**
+  `download_map_bundle()` and `_parse_response()` format URLs through
+  the new `roombapy_prime._redact.redact_url()`: scheme, host and path,
+  the whole query dropped, id-like path segments masked.
+- **`AuthError.raw_response` is redacted on construction**
+  (`redact_secrets()`): structure kept; passwords, AWS keys, session
+  and IoT tokens blanked.
+- **Three MQTT debug lines no longer print a full BLID, client id or
+  topic.**
+- **`PrimeFactory.create_prime_robot()` takes `app_id` and
+  `request_timeout`** and passes them to its logins and its
+  `PrimeRestClient`; `CloudAccount.prime_robot()` passes the account's.
+- **The wheel no longer contains `roombapy_prime/tests/`**
+  (`packages.find` excludes it).
+
+### Added
+
+- `roombapy_prime/_redact.py`: `mask_id`, `redact_topic`,
+  `redact_topics` (moved from `mqtt_client`, still exported there),
+  `redact_url`, `redact_secrets`.
+- tools: `roombapy-prime-capture-obstacle-review`, a read-only capture
+  of the obstacle image review endpoints' shape.
+- `scripts/check_private_data.py`, run over every tracked file in CI.
+
+### Changed
+
+- Placeholders replace a tester's robot ids (docstring, tests, a tool)
+  and the maintainer's own (an internal document).
+- tools: the never-awaited warnings filter applies (it had its pattern
+  in the module field), and unraisable-exception warnings are errors.
+- `docs/API_REFERENCE.md`: twelve entries corrected against the code.
+
 ## [0.9.5] - 2026-11-27
 
 Bounded GET subscriptions on a shared connection. Summary for
