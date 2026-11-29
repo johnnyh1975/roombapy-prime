@@ -77,7 +77,7 @@ from .errors import InvalidArgumentError
 from .mqtt_client import PrimeMqttClient
 from .prime_factory import build_prime_robot
 from .prime_robot import PrimeRobot
-from .rest_client import ClassicRestClient, CloudRestClient, PrimeRestClient
+from .rest import ClassicRestClient, CloudRestClient, PrimeRestClient
 
 _ClientT = TypeVar("_ClientT", bound=CloudRestClient)
 

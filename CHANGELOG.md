@@ -6,6 +6,20 @@ any of this (what was tried, what's still uncertain, why), see
 [`docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md`](docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md).
 This file only tracks what changed from a user's point of view.
 
+## [Unreleased]
+
+### Changed
+
+- The REST layer is a package, `roombapy_prime.rest`: `errors`, a shared
+  `_transport`, `cloud` (`CloudRestClient`), `prime`, `classic` and
+  `content`. `roombapy_prime.rest_client` re-exports every name it held,
+  private ones included, so imports from there keep working, without a
+  warning. The log lines keep the logger name `roombapy_prime.rest_client`.
+- Every REST request goes through one `send()`: the signed calls, the
+  presigned and content-host downloads and the certificate requests of
+  `obstacle_images` share one timeout block and one mapping of what
+  goes wrong to a `RestError`. Before, each had its own copy.
+
 ## [1.0.0b2] - 2026-11-29
 
 Obstacle images for Classic robots with a camera, read from the Classic

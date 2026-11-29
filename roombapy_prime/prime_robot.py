@@ -79,7 +79,7 @@ from .mqtt_client import (
     redact_topic,
     redact_topics,
 )
-from .rest_client import PrimeRestClient
+from .rest import PrimeRestClient
 from .models import (
     DNDStatusResponse,
     MapLink,

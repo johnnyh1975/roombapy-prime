@@ -451,8 +451,11 @@ for e in entries:
 
 ## Classic robots (REST)
 
-The cloud REST side serves **both generations**, through three classes in
-`roombapy_prime.rest_client` (all exported from the package):
+The cloud REST side serves **both generations**, through three classes
+exported from the package. Since 1.0 they live in the package
+`roombapy_prime.rest` (`cloud`, `prime`, `classic`, with the errors in
+`rest.errors`); `roombapy_prime.rest_client` still holds every name it
+held, so imports from there keep working:
 
 | Class | What it is |
 |---|---|

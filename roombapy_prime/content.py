@@ -19,8 +19,8 @@ import aiohttp
 
 from .auth import DEFAULT_REQUEST_TIMEOUT
 from .models import PartsCatalog
-from .rest_client import fetch_help_catalog_raw as get_help_catalog_raw
-from .rest_client import fetch_parts_catalog_raw as get_parts_catalog_raw
+from .rest.content import fetch_help_catalog_raw as get_help_catalog_raw
+from .rest.content import fetch_parts_catalog_raw as get_parts_catalog_raw
 
 __all__ = ["get_help_catalog_raw", "get_parts_catalog", "get_parts_catalog_raw"]
 

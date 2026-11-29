@@ -55,7 +55,7 @@ from .prime_robot import PrimeRobot
 from .ids import id_problem, is_valid_id, normalise_id
 from .account import CloudAccount
 from .errors import CloudError, CloudErrorReason, InvalidArgumentError, RobotNotReadyError
-from .rest_client import (
+from .rest import (
     ClassicRestClient,
     CloudRestClient,
     PrimeRestClient,

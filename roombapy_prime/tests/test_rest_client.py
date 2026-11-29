@@ -2582,3 +2582,153 @@ async def test_the_images_url_is_a_signed_url_or_none_and_downloads_unsigned() -
     assert await client.download_mission_images(url) == b"bundle"
     download = session.calls[2]
     assert download.url == signed and not (download.headers or {}).get("Authorization")
+
+
+# --- 1.0: the rest package (review A1) and its one send() (review R8) ----
+
+
+def test_rest_client_still_holds_every_name_and_they_are_the_packages() -> None:
+    """The module became a package; importing from the old path keeps
+    working and yields the very same objects, so an `except` or an
+    isinstance on either path matches the other."""
+    import roombapy_prime
+    import roombapy_prime.rest_client as old
+    from roombapy_prime import rest
+    from roombapy_prime.rest import _transport, classic, cloud, content, errors, prime
+
+    for name in rest.__all__:
+        assert getattr(old, name) is getattr(rest, name)
+    assert old.PrimeRestClient is prime.PrimeRestClient
+    assert old.ClassicRestClient is classic.ClassicRestClient
+    assert old.RestError is errors.RestError is roombapy_prime.RestError
+    for name in ("_path_segment", "_raise_transport_error", "_parse_response"):
+        assert getattr(old, name) is getattr(_transport, name)
+    for name in ("_either", "count_associated_robots", "Relogin"):
+        assert getattr(old, name) is getattr(cloud, name)
+    assert old._get_content is content._get_content
+    assert old._http_error is errors._http_error
+    assert old._retry_after_seconds is errors._retry_after_seconds
+
+
+def test_the_rest_layer_logs_under_the_name_it_always_had() -> None:
+    from roombapy_prime.rest import _transport
+
+    assert _transport._LOGGER.name == "roombapy_prime.rest_client"
+
+
+class _Slow:
+    """A request that never answers within the timeout."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict]] = []
+
+    def _hang(self, url: str, **kwargs: object) -> object:
+        self.calls.append((url, dict(kwargs)))
+
+        class _Never:
+            async def __aenter__(self) -> None:
+                await asyncio.sleep(10)
+
+            async def __aexit__(self, *exc: object) -> None:
+                return None
+
+        return _Never()
+
+    get = post = _hang
+
+
+@pytest.mark.asyncio
+async def test_every_request_path_shares_one_timeout_and_its_error() -> None:
+    """Signed call, presigned download, content host and certificate
+    request each had their own timeout block; now all go through
+    send(), and all four answer a hang with RestTimeoutError."""
+    from roombapy_prime.obstacle_images import _post_cca
+    from roombapy_prime.rest.content import _get_content
+
+    client = CloudRestClient(
+        _Slow(), HTTP_BASE_AUTH, _dummy_credentials(), request_timeout=0.01  # type: ignore[arg-type]
+    )
+    attempts = [
+        client._request("GET", f"{HTTP_BASE_AUTH}/v1/x"),
+        client._download_unsigned("https://bucket.example.invalid/x", "a bundle"),
+        _get_content(_Slow(), "https://content.example.invalid/x", 0.01),  # type: ignore[arg-type]
+        _post_cca(_Slow(), "https://cert.example.invalid/CreateAppCertificate", {}, 0.01),  # type: ignore[arg-type]
+    ]
+    for attempt in attempts:
+        with pytest.raises(RestTimeoutError):
+            await attempt
+
+
+@pytest.mark.asyncio
+async def test_send_passes_what_the_reader_raises_unchanged() -> None:
+    from roombapy_prime.rest._transport import send
+
+    session = _FakeSession()
+    session.queue_response(status=200, payload={"a": 1})
+
+    class _Mine(Exception):
+        pass
+
+    async def read(resp: object) -> None:
+        raise _Mine
+
+    with pytest.raises(_Mine):
+        await send(session, "GET", "https://x.example.invalid/", read, timeout=1)  # type: ignore[arg-type]
+    assert session.calls[0].method == "GET"
+
+
+# --- PrimeRestClient calls without a test of their own until the split
+# measured rest/prime.py alone (1.0).
+
+
+@pytest.mark.asyncio
+async def test_prime_raw_reads_ask_the_documented_paths() -> None:
+    session = _FakeSession()
+    for _ in range(4):
+        session.queue_response(payload={"k": 1})
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())  # type: ignore[arg-type]
+
+    assert await client.get_map_version("m/1", "v1") == {"k": 1}
+    assert await client.get_schedules_raw("h1") == {"k": 1}
+    assert await client.get_dnd_settings_raw("h1") == {"k": 1}
+    assert await client.get_clean_score_raw("p1") == {"k": 1}
+    assert [(c.method, c.url, c.params) for c in session.calls] == [
+        ("GET", f"{HTTP_BASE_AUTH}/v1/p2maps/m%2F1/versions/v1", None),
+        ("GET", f"{HTTP_BASE_AUTH}/v1/households/h1/settings/schedule", None),
+        ("GET", f"{HTTP_BASE_AUTH}/v1/households/h1/settings/dnd", None),
+        ("GET", f"{HTTP_BASE_AUTH}/v1/p2maps/clean-score", {"p2map_id": "p1"}),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_order_favorite_and_time_estimates_send_only_what_is_given() -> None:
+    session = _FakeSession()
+    for _ in range(2):
+        session.queue_response(payload={})
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())  # type: ignore[arg-type]
+
+    await client.order_favorite("f1", insert_before="f0", insert_after="f2")
+    await client.get_time_estimates("BLID", zone_id="z1")
+
+    assert session.calls[0].params == {"app_edition": "1", "insert_before": "f0", "insert_after": "f2"}
+    assert session.calls[1].body_json == {"robot_id": "BLID", "zone_id": "z1"}
+
+
+@pytest.mark.asyncio
+async def test_a_favorite_that_cannot_be_parsed_costs_only_itself(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    session = _FakeSession()
+    session.queue_response(payload={"favorites": [
+        {"favorite_id": "bad", "commanddefs": 5},
+        {"favorite_id": "good", "name": "Kitchen"},
+    ]})
+    session.queue_response(payload={"favorites": [{"favorite_id": "bad", "commanddefs": 5}]})
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())  # type: ignore[arg-type]
+
+    with caplog.at_level("WARNING", logger="roombapy_prime.rest_client"):
+        kept = await client.get_favorites()
+        none = await client.get_favorites()
+
+    assert [f.favorite_id for f in kept] == ["good"] and none == []
+    assert "id=bad" in caplog.text and "none" in caplog.text

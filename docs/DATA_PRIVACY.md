@@ -18,7 +18,7 @@ third-party or intermediary server.** This library only ever talks to:
   associated tokens) — again, iRobot's own AWS account, not a
   third-party service.
 - AWS IoT (MQTT over WebSocket) for the live device connection
-  (`mqtt_client.py`) and iRobot's own REST API (`rest_client.py`) for
+  (`mqtt_client.py`) and iRobot's own REST API (the `rest` package) for
   everything else (maps, schedules, favorites, mission history, etc.).
 
 There is no analytics, telemetry, or crash-reporting service of any

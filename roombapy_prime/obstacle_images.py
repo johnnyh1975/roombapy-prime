@@ -55,7 +55,6 @@ yet. Read from the APK (Classic 7.18.0), but not seen on the wire:
 """
 from __future__ import annotations
 
-import asyncio
 import base64
 import contextlib
 import hashlib
@@ -74,6 +73,8 @@ import aiohttp
 from .auth import DEFAULT_REQUEST_TIMEOUT, GigyaSession, LoginResult
 from .errors import CloudError, CloudErrorReason, InvalidArgumentError
 from .models.obstacle_review import MissionImageReview, ObstacleImage
+from .rest._transport import send
+from .rest.errors import _http_error
 
 if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
@@ -367,24 +368,21 @@ async def _post_cca(
     body: dict[str, Any],
     request_timeout: float | None,
 ) -> Any:
-    # Imported here: rest_client imports the models this module uses.
-    from .rest_client import _http_error, _raise_transport_error  # noqa: PLC0415
+    async def read(resp: aiohttp.ClientResponse) -> str:
+        text = await resp.text()
+        if resp.status >= 400:
+            raise _http_error(
+                resp.status,
+                f"HTTP {resp.status} from {url.rsplit('/', 1)[-1]}",
+                text,
+                getattr(resp, "headers", None),
+            )
+        return text
 
-    try:
-        async with asyncio.timeout(request_timeout):
-            async with session.post(
-                url, data=json.dumps(body), headers={"Content-Type": "application/json"},
-            ) as resp:
-                text = await resp.text()
-                if resp.status >= 400:
-                    raise _http_error(
-                        resp.status,
-                        f"HTTP {resp.status} from {url.rsplit('/', 1)[-1]}",
-                        text,
-                        getattr(resp, "headers", None),
-                    )
-    except (aiohttp.ClientError, TimeoutError) as exc:
-        _raise_transport_error(exc)
+    text = await send(
+        session, "POST", url, read, timeout=request_timeout,
+        data=json.dumps(body), headers={"Content-Type": "application/json"},
+    )
     try:
         return json.loads(text)
     except json.JSONDecodeError as exc:

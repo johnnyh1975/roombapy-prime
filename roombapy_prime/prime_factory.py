@@ -31,7 +31,7 @@ from ._deprecation import warn_deprecated
 from .auth import _APP_ID, DEFAULT_REQUEST_TIMEOUT, LoginResult, login
 from .mqtt_client import PrimeMqttClient, RobotChannel
 from .prime_robot import PrimeRobot, Relogin
-from .rest_client import PrimeRestClient
+from .rest import PrimeRestClient
 
 
 async def build_prime_robot(
