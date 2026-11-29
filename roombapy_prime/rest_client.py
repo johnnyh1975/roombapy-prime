@@ -491,18 +491,9 @@ class CloudRestClient:
         numbered per model, so a catalogue fetched for another model
         joins to the wrong parts. The catalogue does not change between
         refreshes; fetch it once per robot."""
-        url = (
-            f"{_CONTENT_HOST}/v2/{_path_segment(language)}/{_path_segment(country)}"
-            f"/{_path_segment(sku)}/parts"
+        return await fetch_parts_catalog_raw(
+            self._session, sku, language, country, request_timeout=self._request_timeout,
         )
-        try:
-            async with asyncio.timeout(self._request_timeout):
-                async with self._session.get(
-                    url, headers={"Content-Type": "application/json"}
-                ) as resp:
-                    return await self._parse_response(resp)
-        except (aiohttp.ClientError, TimeoutError) as exc:
-            _raise_transport_error(exc)
 
     async def get_favorites_raw(
         self, app_edition: str | None = "1"
@@ -700,22 +691,81 @@ class CloudRestClient:
         return cast("dict[str, Any]", await self._request(method, url, **kwargs))
 
     async def _parse_response(self, resp: aiohttp.ClientResponse) -> Any:
-        text = await resp.text()
-        if resp.status >= 400:
-            raise _http_error(
-                resp.status, f"HTTP {resp.status} from {redact_url(resp.url)}", text,
-                # getattr: a real response always has headers; the check
-                # keeps minimal test doubles working.
-                getattr(resp, "headers", None),
-            )
-        if not text:
-            return {}
-        try:
-            return json.loads(text)
-        except JSONDecodeError as exc:
-            raise RestError(
-                f"Non-JSON response from {redact_url(resp.url)}: {text[:300]}", status=resp.status, raw_response=text
-            ) from exc
+        return await _parse_response(resp)
+
+
+async def _parse_response(resp: aiohttp.ClientResponse) -> Any:
+    """A response's JSON, or the RestError its status or body calls for."""
+    text = await resp.text()
+    if resp.status >= 400:
+        raise _http_error(
+            resp.status, f"HTTP {resp.status} from {redact_url(resp.url)}", text,
+            # getattr: a real response always has headers; the check
+            # keeps minimal test doubles working.
+            getattr(resp, "headers", None),
+        )
+    if not text:
+        return {}
+    try:
+        return json.loads(text)
+    except JSONDecodeError as exc:
+        raise RestError(
+            f"Non-JSON response from {redact_url(resp.url)}: {text[:300]}", status=resp.status, raw_response=text
+        ) from exc
+
+
+async def _get_content(
+    session: aiohttp.ClientSession, url: str, request_timeout: float | None
+) -> Any:
+    """An unauthenticated GET on the content host (no signature)."""
+    try:
+        async with asyncio.timeout(request_timeout):
+            async with session.get(url, headers={"Content-Type": "application/json"}) as resp:
+                return await _parse_response(resp)
+    except (aiohttp.ClientError, TimeoutError) as exc:
+        _raise_transport_error(exc)
+
+
+async def fetch_parts_catalog_raw(
+    session: aiohttp.ClientSession,
+    sku: str,
+    language: str = "en-US",
+    country: str = "US",
+    *,
+    request_timeout: float | None = DEFAULT_REQUEST_TIMEOUT,
+) -> Any:
+    """The parts catalogue for a model, unparsed, WITHOUT A LOGIN (1.0).
+
+    The catalogue host is unauthenticated (see
+    CloudRestClient.get_parts_catalog_raw()); until 1.0 the only way to
+    it was through a REST client, which needs login credentials.
+    Public as roombapy_prime.content.get_parts_catalog_raw()."""
+    url = (
+        f"{_CONTENT_HOST}/v2/{_path_segment(language)}/{_path_segment(country)}"
+        f"/{_path_segment(sku)}/parts"
+    )
+    return await _get_content(session, url, request_timeout)
+
+
+async def fetch_help_catalog_raw(
+    session: aiohttp.ClientSession,
+    sku: str,
+    language: str = "en-US",
+    country: str = "US",
+    *,
+    request_timeout: float | None = DEFAULT_REQUEST_TIMEOUT,
+) -> Any:
+    """The help catalogue for a model (error and readiness articles),
+    unparsed, without a login (1.0): GET
+    content-prod.iot.irobotapi.com/v2/help/{language}/{country}/{sku}.
+    Roomba+ fetched it with its own HTTP until 1.0. Returned raw:
+    the library has no model for it. Public as
+    roombapy_prime.content.get_help_catalog_raw()."""
+    url = (
+        f"{_CONTENT_HOST}/v2/help/{_path_segment(language)}/{_path_segment(country)}"
+        f"/{_path_segment(sku)}"
+    )
+    return await _get_content(session, url, request_timeout)
 
 
 class PrimeRestClient(CloudRestClient):
