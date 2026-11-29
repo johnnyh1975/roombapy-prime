@@ -2167,3 +2167,61 @@ class TestARobotsChannel:
         connection = self._connection()
         assert connection.covers(self._A) and connection.covers(self._B)
         assert not connection.covers("0000000000000000")
+
+
+class TestNoRobotIdInTheDebugLines:
+    """0.9.6: the documentation promises no robot id in the log, and
+    three debug lines still printed one -- the connect line (BLID and
+    client id), a late SUBACK and an unconfirmed unsubscribe (topics)."""
+
+    _BLID = "0123456789ABCDEF"
+
+    @pytest.mark.asyncio
+    async def test_the_connect_line(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        caplog.set_level(logging.DEBUG, logger="roombapy_prime.mqtt_client")
+        client = PrimeMqttClient(
+            token=_dummy_token(client_id="FEDCBA9876543210"), endpoint="e", blid=self._BLID,
+        )
+        monkeypatch.setattr(client, "_build_client", lambda timeout: _LiveFake())
+        await client.connect(timeout=1.0)
+
+        assert "connecting blid=…CDEF with client_id=…3210" in caplog.text
+        assert self._BLID not in caplog.text and "FEDCBA9876543210" not in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_a_late_suback(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level(logging.DEBUG, logger="roombapy_prime.mqtt_client")
+        release = asyncio.Event()
+
+        async def late(_topic: str) -> list[int]:
+            await release.wait()
+            return [1]
+
+        client, _fake = _connected_client(blid=self._BLID, fake=_FakeAioClient(suback=late))
+        await client._subscribe_and_wait([f"$aws/things/{self._BLID}/shadow/get/accepted"], timeout=0.02)
+        release.set()
+        await asyncio.sleep(0.01)
+
+        assert "late SUBACK for $aws/things/…CDEF/" in caplog.text
+        assert self._BLID not in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_an_unconfirmed_unsubscribe(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level(logging.DEBUG, logger="roombapy_prime.mqtt_client")
+        client, fake = _connected_client(blid=self._BLID)
+        topic = f"$aws/things/{self._BLID}/shadow/update/documents"
+
+        async def unconfirmed(_topic: str, timeout: float | None = None) -> None:
+            raise MqttError("Operation timed out")
+
+        def callback(_r: ShadowResponse) -> None:
+            return None
+
+        await client.subscribe(topic, callback)
+        fake.unsubscribe = unconfirmed  # type: ignore[method-assign]
+        await client.unsubscribe(topic, callback)
+
+        assert "unsubscribe from $aws/things/…CDEF/" in caplog.text
+        assert self._BLID not in caplog.text

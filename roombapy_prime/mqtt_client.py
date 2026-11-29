@@ -611,7 +611,8 @@ class PrimeMqttClient:
         # unexplained drop. Run a check with the phone app closed and
         # Home Assistant stopped to rule it out.
         _LOGGER.debug(
-            "roombapy-prime: connecting blid=%s with client_id=%s", self._blid, self._token.client_id
+            "roombapy-prime: connecting blid=%s with client_id=%s",
+            mask_id(self._blid), mask_id(self._token.client_id),
         )
         await self._settle_late_connection()
         client = self._build_client(timeout)
@@ -1095,7 +1096,7 @@ class PrimeMqttClient:
                 redact_topic(topic),
             )
         else:
-            _LOGGER.debug("roombapy-prime: late SUBACK for %s", topic)
+            _LOGGER.debug("roombapy-prime: late SUBACK for %s", redact_topic(topic))
 
     def resubscribe_still_unconfirmed(self) -> list[str]:
         """Topics of the last subscribe with no SUBACK, re-checked now
@@ -1764,7 +1765,9 @@ class PrimeMqttClient:
         try:
             await self._client.unsubscribe(topic, timeout=3.0)
         except MqttError as exc:
-            _LOGGER.debug("roombapy-prime: unsubscribe from %s not confirmed -- %s", topic, exc)
+            _LOGGER.debug(
+                "roombapy-prime: unsubscribe from %s not confirmed -- %s", redact_topic(topic), exc,
+            )
 
     async def _request(
         self,
