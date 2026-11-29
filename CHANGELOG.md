@@ -8,8 +8,9 @@ This file only tracks what changed from a user's point of view.
 
 ## [1.0.0b1] - 2026-11-29
 
-The first beta of 1.0: additions only, nothing removed or renamed.
-Summary for upgraders: `release-notes/v1.0.0b1.md`.
+The first beta of 1.0: nothing removed or renamed, in this release or
+in 1.x; forms with a better replacement warn instead. Summary for
+upgraders: `release-notes/v1.0.0b1.md`.
 
 ### Added
 
@@ -35,8 +36,18 @@ Summary for upgraders: `release-notes/v1.0.0b1.md`.
 - Models: `NamedShadow`, `SignedUrl`, `MapLink`, `ObstacleCounts`;
   `MissionHistoryEntry.mission_number` and `.obstacle_counts`.
 
+### Deprecated
+
+- `PrimeFactory.create_prime_robot()` (use `CloudAccount`; the builder
+  is `prime_factory.build_prime_robot()`), `PrimeRobot.send_mission_command()`,
+  `edit_map_v2()` and `edit_map_v2_checked()` on robot and REST client.
+  Each warns with a `DeprecationWarning` and works as before.
+
 ### Changed
 
+- `PrimeRobot.get_mission_history()` defaults `blid` to the robot's.
+- Examples use `CloudAccount`; `clean_regions.py` sends through
+  `send_routine_command_via_cmd_topic()` with an initiator.
 - Every models module has an `__all__`; `roombapy_prime.models` no
   longer exports the names its modules import (`Any`, `dataclass`,
   `json` ...).
