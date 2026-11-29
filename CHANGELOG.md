@@ -6,6 +6,45 @@ any of this (what was tried, what's still uncertain, why), see
 [`docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md`](docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md).
 This file only tracks what changed from a user's point of view.
 
+## [1.0.0b1] - 2026-11-29
+
+The first beta of 1.0: additions only, nothing removed or renamed.
+Summary for upgraders: `release-notes/v1.0.0b1.md`.
+
+### Added
+
+- The public API is stated (package docstring, README "Stability"):
+  `roombapy_prime.__all__`, `roombapy_prime.models.__all__`,
+  `roombapy_prime.content`, the vendor error lookups; semantic
+  versioning with a deprecation release before any removal.
+- Top level: `is_prime_sku`, `is_classic_sku`, `sku_generation`,
+  `PRIME_SKU_PREFIXES`, `CLASSIC_SKU_PREFIXES`, `CloudCredentials`,
+  `ConnectionToken`, `RobotNotReadyError`, `InvalidArgumentError`,
+  `SubscriptionRejectedError`.
+- `errors.RobotNotReadyError(CloudError, RuntimeError, ValueError)` for
+  a robot without its topic prefix, `errors.InvalidArgumentError
+  (CloudError, ValueError)` for an argument that cannot be sent.
+- `roombapy_prime.content`: `get_parts_catalog()`,
+  `get_parts_catalog_raw()`, `get_help_catalog_raw()`, no login.
+- `CloudAccount.close()`, `async with account`,
+  `CloudAccount.ensure_mqtt_token()`.
+- `PrimeRobot.irbt_topic_prefix`, `token_expires_at`,
+  `token_seconds_remaining()`, `get_map_link()`, `list_maps()`;
+  `PrimeRestClient.get_map_link()`, `list_maps()`;
+  `download_map_bundle()` accepts a `SignedUrl`.
+- Models: `NamedShadow`, `SignedUrl`, `MapLink`, `ObstacleCounts`;
+  `MissionHistoryEntry.mission_number` and `.obstacle_counts`.
+
+### Changed
+
+- Every models module has an `__all__`; `roombapy_prime.models` no
+  longer exports the names its modules import (`Any`, `dataclass`,
+  `json` ...).
+- The prefix checks of `PrimeRobot` raise `RobotNotReadyError`, the
+  argument checks of `CloudAccount` and `reset_robot_parts()`
+  `InvalidArgumentError` (both keep the old base classes).
+- README quick start uses `CloudAccount`.
+
 ## [0.9.6] - 2026-11-29
 
 No secret in an error, no robot id in the log, bounded write
