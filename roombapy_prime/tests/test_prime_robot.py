@@ -2663,3 +2663,35 @@ class TestTopicPrefixChangeSignal:
         await robot._relogin()
         assert robot.topic_prefix_changed is False
         assert not caplog.records
+
+
+class TestWhatAnApplicationMayReadOffTheRobot:
+    """1.0: Roomba+ read `robot._irbt_topic_prefix` and
+    `robot._mqtt._token` with getattr, out of sight of mypy."""
+
+    def test_the_prefix_and_the_token_lifetime(self) -> None:
+        import time
+
+        from roombapy_prime.auth import ConnectionToken
+        from roombapy_prime.mqtt_client import PrimeMqttClient
+
+        token = ConnectionToken(
+            client_id="c", iot_token="t", iot_signature="s", iot_authorizer_name="a",
+            expires=int(time.time()) + 600, devices=[],
+        )
+        robot = PrimeRobot(
+            blid="0123456789ABCDEF",
+            mqtt_client=PrimeMqttClient(token=token, endpoint="e.example.invalid", blid="0123456789ABCDEF"),
+            rest_client=MagicMock(),
+            irbt_topic_prefix="v011-irbthbu",
+        )
+        assert robot.irbt_topic_prefix == "v011-irbthbu"
+        assert robot.token_expires_at == token.expires
+        remaining = robot.token_seconds_remaining()
+        assert remaining is not None and 590 < remaining <= 600
+
+    def test_shadow_names_compare_as_strings(self) -> None:
+        from roombapy_prime.models import NamedShadow
+
+        assert NamedShadow.CURRENT_STATE == "ro-currentstate"
+        assert {NamedShadow.SETTINGS: 1}["rw-settings"] == 1

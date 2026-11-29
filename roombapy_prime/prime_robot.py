@@ -377,6 +377,23 @@ class PrimeRobot:
         self._refresh_task: asyncio.Task[None] | None = None
 
     @property
+    def irbt_topic_prefix(self) -> str | None:
+        """The topic prefix commands and watchers are sent under, from
+        the login (1.0). None when the login did not carry one: then
+        those calls raise RobotNotReadyError."""
+        return self._irbt_topic_prefix
+
+    @property
+    def token_expires_at(self) -> float | None:
+        """When this robot's MQTT token expires, as epoch seconds, or
+        None when the login gave no lifetime (1.0). Never the token."""
+        return self._mqtt._token.expires  # noqa: SLF001 - own transport
+
+    def token_seconds_remaining(self, now: float | None = None) -> float | None:
+        """Seconds until the MQTT token expires, or None (1.0)."""
+        return self._mqtt._token.seconds_until_expiry(now)  # noqa: SLF001 - own transport
+
+    @property
     def topic_prefix_changed(self) -> bool:
         """A renewed login resolved a different known robot prefix.
 

@@ -100,6 +100,11 @@ PARTIAL: dict[str, tuple[str, frozenset[str], str]] = {
 #: "I searched for the field name and found nothing" is NOT a reason --
 #: that is precisely the failure this file exists to prevent.
 NO_VENDOR_ENUM: dict[str, str] = {
+    "NamedShadow": (
+        "Shadow names are MQTT topic segments, not a payload value; the "
+        "app builds them as strings (MQTTTopics). The members are the "
+        "names confirmed to answer on real robots."
+    ),
     "MissionCommandType": (
         "Spans Classic and Prime. The Prime half is confirmed from "
         "mission_model.toPayload; the Classic values (clean, quick, "

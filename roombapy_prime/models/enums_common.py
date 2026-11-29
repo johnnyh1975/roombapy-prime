@@ -10,6 +10,28 @@ from enum import IntEnum, StrEnum
 from typing import Any
 
 
+class NamedShadow(StrEnum):
+    """The robot's named device shadows (1.0).
+
+    Every method that takes a shadow name accepts one of these or the
+    plain string; a StrEnum compares equal to its value. The unnamed
+    (classic) shadow is None, not a member.
+
+    ro- shadows are read only, rw- shadows take writes; na-irbtfeatures
+    answers on some robots only.
+    """
+
+    CURRENT_STATE = "ro-currentstate"
+    STATS = "ro-stats"
+    SERVICES = "ro-services"
+    CONFIG_INFO = "ro-configinfo"
+    SETTINGS = "rw-settings"
+    CONNECTION_STATUS = "rw-constatus"
+    SCHEDULE = "rw-schedule"
+    SOFTWARE = "rw-software"
+    FEATURES = "na-irbtfeatures"
+
+
 class RoomType(IntEnum):
     NOT_RECOGNIZED = 2100
     BEDROOM = 2101
