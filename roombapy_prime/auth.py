@@ -43,6 +43,7 @@ from typing import Any, NoReturn
 
 import aiohttp
 
+from ._redact import redact_secrets
 from .errors import CloudError, CloudErrorReason, reason_for_status
 
 _LOGGER = logging.getLogger(__name__)
@@ -156,7 +157,11 @@ class AuthError(CloudError):
         self, message: str, raw_response: Any = None, *, reason: CloudErrorReason | None = None
     ) -> None:
         super().__init__(message, reason=reason)
-        self.raw_response = raw_response
+        # REDACTED ON THE WAY IN (0.9.6): the stage's answer is attached
+        # for debugging, and the login answer carries every robot's
+        # password and the AWS session. Whoever prints `raw_response`
+        # gets the shape and the harmless values, never those.
+        self.raw_response = redact_secrets(raw_response)
 
 
 class AuthCredentialsError(AuthError):

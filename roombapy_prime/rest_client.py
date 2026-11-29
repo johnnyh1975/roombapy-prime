@@ -49,6 +49,7 @@ from typing import Any, NoReturn, cast
 import aiohttp
 
 from .auth import DEFAULT_REQUEST_TIMEOUT, CloudCredentials, LoginResult, _ssl_diagnosis
+from ._redact import redact_url
 from .aws_sigv4 import AwsSigV4Signer
 from .errors import CloudError, CloudErrorReason, reason_for_status
 from .models.enums_common import _enum_or_none
@@ -702,7 +703,7 @@ class CloudRestClient:
         text = await resp.text()
         if resp.status >= 400:
             raise _http_error(
-                resp.status, f"HTTP {resp.status} from {resp.url}", text,
+                resp.status, f"HTTP {resp.status} from {redact_url(resp.url)}", text,
                 # getattr: a real response always has headers; the check
                 # keeps minimal test doubles working.
                 getattr(resp, "headers", None),
@@ -713,7 +714,7 @@ class CloudRestClient:
             return json.loads(text)
         except JSONDecodeError as exc:
             raise RestError(
-                f"Non-JSON response from {resp.url}: {text[:300]}", status=resp.status, raw_response=text
+                f"Non-JSON response from {redact_url(resp.url)}: {text[:300]}", status=resp.status, raw_response=text
             ) from exc
 
 
@@ -937,7 +938,7 @@ class PrimeRestClient(CloudRestClient):
                         text = await resp.text()
                         raise _http_error(
                             resp.status,
-                            f"HTTP {resp.status} downloading map bundle from {url}",
+                            f"HTTP {resp.status} downloading map bundle from {redact_url(url)}",
                             text,
                             getattr(resp, "headers", None),
                         )

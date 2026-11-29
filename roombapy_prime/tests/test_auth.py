@@ -1818,3 +1818,25 @@ def test_ecovictor75s_account_as_he_reported_it() -> None:
     assert result.irbt_topic_prefix_for("0123456789ABCDE1") == "v011-irbthbu"
     assert result.irbt_topic_prefix_for("0123456789ABCDE2") == "v007-irbthbu"
     assert result.irbt_topic_prefix_for("0123456789ABCDE3") == "v007-irbthbu"
+
+
+class TestAnAuthErrorCarriesNoSecrets:
+    """0.9.6: a LoginResult that found no connection tokens raised with
+    the whole login answer attached -- every robot's password and the
+    AWS session -- for anyone who prints `raw_response`."""
+
+    def test_the_answer_keeps_its_shape_without_the_secrets(self) -> None:
+        from roombapy_prime._redact import REDACTED
+        from roombapy_prime.auth import AuthError
+
+        answer = {
+            "credentials": {"SecretKey": "SK", "SessionToken": "ST"},
+            "robots": {"0123456789ABCDEF": {"password": ":1:0000000000:FAKE", "sku": "R980040"}},
+        }
+        error = AuthError("Login succeeded but no connection_tokens were returned", answer)
+
+        assert error.raw_response == {
+            "credentials": {"SecretKey": REDACTED, "SessionToken": REDACTED},
+            "robots": {"0123456789ABCDEF": {"password": REDACTED, "sku": "R980040"}},
+        }
+        assert answer["credentials"]["SecretKey"] == "SK"

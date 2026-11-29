@@ -871,6 +871,44 @@ async def test_download_map_bundle_error_response_raises() -> None:
     assert exc_info.value.status == 403
 
 
+class TestAnErrorDoesNotCarryTheSignature:
+    """0.9.6: a failed bundle download put the whole presigned URL --
+    signature, credential and session token -- into the exception text,
+    and applications log exceptions."""
+
+    _URL = (
+        "https://presigned.example.invalid/p2maps/0123456789ABCDEF/bundle.tgz"
+        "?X-Amz-Credential=ASIAEXAMPLEKEY000000&X-Amz-Signature=deadbeef"
+    )
+
+    @pytest.mark.asyncio
+    async def test_a_failed_download(self) -> None:
+        session = _FakeSession()
+        session.queue_response(status=403, raw_body="expired")
+        client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+
+        with pytest.raises(RestError) as exc_info:
+            await client.download_map_bundle(self._URL)
+
+        text = str(exc_info.value)
+        assert "deadbeef" not in text and "ASIAEXAMPLEKEY000000" not in text
+        assert "0123456789ABCDEF" not in text
+        assert "presigned.example.invalid" in text
+
+    @pytest.mark.asyncio
+    async def test_a_failed_request(self) -> None:
+        session = _FakeSession()
+        session.queue_response(status=404, raw_body="no")
+        session._responses[0].url = self._URL
+        client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+
+        with pytest.raises(RestError) as exc_info:
+            await client.get_map_metadata("m")
+
+        assert "deadbeef" not in str(exc_info.value)
+        assert "HTTP 404 from https://presigned.example.invalid/" in str(exc_info.value)
+
+
 @pytest.mark.asyncio
 async def test_403_without_relogin_raises_immediately() -> None:
     session = _FakeSession()

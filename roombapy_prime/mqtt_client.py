@@ -44,7 +44,6 @@ import functools
 import json
 import logging
 import math
-import re
 import ssl
 import time
 from dataclasses import dataclass
@@ -57,36 +56,14 @@ import paho.mqtt.client as mqtt
 from aiomqtt import MqttCodeError, MqttError
 from aiomqtt.exceptions import MqttConnectError
 
+from ._redact import mask_id as mask_id
+from ._redact import redact_topic as redact_topic
+from ._redact import redact_topics as redact_topics
 from .errors import CloudError, CloudErrorReason
 
 from .auth import ConnectionToken, _ssl_diagnosis
 
 _LOGGER = logging.getLogger(__name__)
-
-
-def mask_id(value: object) -> str:
-    """A robot id as a log may show it: its last four characters (0.8.2).
-
-    THE FULL ID WAS IN EVERY RECONNECT WARNING. The topics this library
-    logs are `$aws/things/<blid>/...`, and Home Assistant users paste
-    those lines into public issues (@glowpartyy noticed, and kept them
-    out). Four characters still tell two robots of one account apart.
-    """
-    text = str(value)
-    return "…" + text[-4:] if len(text) > 4 else "…"
-
-
-_THING = re.compile(r"(?<=/things/)[^/]+")
-
-
-def redact_topic(topic: object) -> str:
-    """A topic with its robot id masked (mask_id), for a log line."""
-    return _THING.sub(lambda m: mask_id(m.group(0)), str(topic))
-
-
-def redact_topics(topics: Any) -> list[str]:
-    """Several topics, each masked (redact_topic)."""
-    return [redact_topic(t) for t in topics]
 
 
 # HISTORICAL NOTE -- do not re-add a User-Agent header without new
