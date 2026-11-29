@@ -1256,11 +1256,11 @@ class TestPreflightTargetRobotCheck:
         """DaRealGuGu's real account: a 16-character BLID and a
         32-character robot_id, with the favorite's map id carrying the
         robot_id's prefix rather than the BLID's."""
-        entry = self._check("0B710054CA277C04B2700374A8349C9A", "3178480C91223620")
+        entry = self._check("FEDCBA9876543210FEDCBA9876543210", "0123456789ABCDEF")
 
         assert entry.status == "FAILED"
-        assert "0B710054CA277C04B2700374A8349C9A" in entry.detail
-        assert "3178480C91223620" in entry.detail
+        assert "FEDCBA9876543210FEDCBA9876543210" in entry.detail
+        assert "0123456789ABCDEF" in entry.detail
 
     def test_it_now_blocks_and_names_the_correct_blid(self):
         """REVERSED after a field run. The first version only warned, on

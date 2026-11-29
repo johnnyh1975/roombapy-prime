@@ -306,8 +306,8 @@ def preflight_target_robot_check(command, blid: str, report: Report) -> bool:
 
     FOUND IN THE FIELD (DaRealGuGu, v0.1.11a22) and not something anyone
     thought to check: his login BLID was a 16-character
-    "3178480C91223620" while the stored favorite's own robot_id was a
-    32-character "0B710054CA277C04B2700374A8349C9A" -- and the
+    "0123456789ABCDEF" while the stored favorite's own robot_id was a
+    32-character "FEDCBA9876543210FEDCBA9876543210" -- and the
     favorite's p2map_id carried that same 32-character prefix, not the
     BLID's.
 

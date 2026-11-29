@@ -1655,8 +1655,8 @@ class TestGetHouseholdId:
 
 class TestHouseholdLookupWithMismatchedIdentifiers:
     """REAL FIELD CASE (DaRealGuGu): a 16-character BLID
-    "3178480C91223620" alongside a 32-character robot_id
-    "0B710054CA277C04B2700374A8349C9A".
+    "0123456789ABCDEF" alongside a 32-character robot_id
+    "FEDCBA9876543210FEDCBA9876543210".
 
     The household lookup used to compare only robot_id == blid, so on
     that account it returned None -- silently, with no error. Every
@@ -1685,10 +1685,10 @@ class TestHouseholdLookupWithMismatchedIdentifiers:
         assert self._robot("SAME123").robot_id == "SAME123"
 
     def test_a_supplied_robot_id_is_kept_distinct_from_the_blid(self):
-        robot = self._robot("3178480C91223620", "0B710054CA277C04B2700374A8349C9A")
+        robot = self._robot("0123456789ABCDEF", "FEDCBA9876543210FEDCBA9876543210")
 
-        assert robot.blid == "3178480C91223620"
-        assert robot.robot_id == "0B710054CA277C04B2700374A8349C9A"
+        assert robot.blid == "0123456789ABCDEF"
+        assert robot.robot_id == "FEDCBA9876543210FEDCBA9876543210"
 
     @pytest.mark.asyncio
     async def test_household_is_found_via_robot_id_not_blid(self):
@@ -1696,10 +1696,10 @@ class TestHouseholdLookupWithMismatchedIdentifiers:
         its robot_id, and we know that value only from the login."""
         from unittest.mock import AsyncMock
 
-        robot = self._robot("3178480C91223620", "0B710054CA277C04B2700374A8349C9A")
+        robot = self._robot("0123456789ABCDEF", "FEDCBA9876543210FEDCBA9876543210")
         robot.get_user_households = AsyncMock(return_value={
             "household_id": "HH-1",
-            "household_robots": [{"robot_id": "0B710054CA277C04B2700374A8349C9A"}],
+            "household_robots": [{"robot_id": "FEDCBA9876543210FEDCBA9876543210"}],
         })
 
         assert await robot.get_household_id() == "HH-1"

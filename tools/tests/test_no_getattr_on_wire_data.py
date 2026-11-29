@@ -84,7 +84,7 @@ class TestFieldHelperHandlesBothShapes:
         from roombapy_prime_tools._cli import field
 
         # Values taken from a real field report where this returned None.
-        raw = {"p2map_id": "0B710054CA277C04B2700374A8349C9A-1767019490",
+        raw = {"p2map_id": "FEDCBA9876543210FEDCBA9876543210-1767019490",
                "active_p2mapv_id": "260725T101729.167"}
 
         assert field(raw, "p2map_id").endswith("-1767019490")

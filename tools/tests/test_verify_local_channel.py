@@ -48,8 +48,8 @@ class TestDiscovery:
 
         sock = MagicMock()
         sock.recvfrom.side_effect = [
-            (b'{"hostname": "iRobot-ABC", "ip": "192.168.1.50"}',
-             ("192.168.1.50", 5678)),
+            (b'{"hostname": "iRobot-ABC", "ip": "192.0.2.50"}',
+             ("192.0.2.50", 5678)),
             TimeoutError(),
         ]
 
@@ -57,7 +57,7 @@ class TestDiscovery:
             found = _discover()
 
         assert found[0]["hostname"] == "iRobot-ABC"
-        assert found[0]["_from"] == "192.168.1.50"
+        assert found[0]["_from"] == "192.0.2.50"
 
     def test_a_non_json_answer_is_reported_not_dropped(self):
         """Something else on port 5678 is a finding too, and silently
@@ -66,7 +66,7 @@ class TestDiscovery:
 
         sock = MagicMock()
         sock.recvfrom.side_effect = [
-            (b"\x00\x01not json", ("192.168.1.9", 5678)),
+            (b"\x00\x01not json", ("192.0.2.9", 5678)),
             TimeoutError(),
         ]
 
@@ -93,7 +93,7 @@ class TestTheHandshakeReportsHowItFails:
             "socket.create_connection",
             side_effect=ConnectionRefusedError("refused"),
         ):
-            ok, detail = _port_open("192.168.1.50", 8883)
+            ok, detail = _port_open("192.0.2.50", 8883)
 
         assert not ok
         assert "ConnectionRefusedError" in detail
@@ -109,7 +109,7 @@ class TestTheHandshakeReportsHowItFails:
             "socket.create_connection",
             side_effect=ssl.SSLError("CERTIFICATE_VERIFY_FAILED unusual"),
         ):
-            ok, detail = _tls_handshake("192.168.1.50", 8883)
+            ok, detail = _tls_handshake("192.0.2.50", 8883)
 
         assert not ok
         assert "unusual" in detail
@@ -300,9 +300,9 @@ class TestDiscoveryRobustness:
         from roombapy_prime_tools import verify_local_channel
 
         fake = MagicMock()
-        fake.getsockname.return_value = ("192.168.1.217", 54321)
+        fake.getsockname.return_value = ("192.0.2.217", 54321)
         with patch.object(verify_local_channel.socket, "socket", return_value=fake):
-            assert verify_local_channel._subnet_broadcast() == "192.168.1.255"
+            assert verify_local_channel._subnet_broadcast() == "192.0.2.255"
         # Nothing was transmitted.
         fake.send.assert_not_called()
         fake.sendto.assert_not_called()

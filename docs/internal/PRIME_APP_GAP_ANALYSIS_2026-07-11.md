@@ -154,7 +154,7 @@ by ha_roomba_plus for `RoutineCommand.ordered` (see addendum, eleventh session).
 
 ## Addendum (twentieth session): FIRST successful live run ever
 
-A user (johnnyh1975 themselves, real Prime account, BLID 80B2841450310780) ran
+A user (johnnyh1975 themselves, real Prime account, BLID 0123456789ABCDEF) ran
 `roombapy-prime-validate` for the first time in this project's history against a real
 server. Result: **7 OK, 1 failed, 4 skipped.**
 

@@ -1381,8 +1381,8 @@ class PrimeRobot:
         compare only `robot.robot_id == self.blid`, i.e. it silently
         assumed those two identifiers are the same value. On one real
         account they are not -- a 16-character BLID
-        ("3178480C91223620") alongside a 32-character robot_id
-        ("0B710054CA277C04B2700374A8349C9A"), with the robot's own map
+        ("0123456789ABCDEF") alongside a 32-character robot_id
+        ("FEDCBA9876543210FEDCBA9876543210"), with the robot's own map
         id carrying the robot_id's prefix rather than the BLID's. On
         another account they are identical, so the assumption held
         everywhere it had been tested.

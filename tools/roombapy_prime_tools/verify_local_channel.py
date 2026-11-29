@@ -82,7 +82,7 @@ USAGE
     roombapy-prime-verify-local-channel
 
 **No credentials, no account, no cloud.** Everything here happens on
-your own network. Add `--ip 192.168.1.50` if the robot is on another
+your own network. Add `--ip 192.0.2.50` if the robot is on another
 subnet where a broadcast will not reach it.
 
 THE FIRST STAGE MAY BE THE WHOLE ANSWER

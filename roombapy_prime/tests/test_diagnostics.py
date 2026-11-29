@@ -556,7 +556,7 @@ def test_redact_aws_url_secrets_strips_signature_and_token_but_keeps_path() -> N
         "https://s3.amazonaws.com/elpasodata018-pmaptransferbucket-1pckk9n2mafep/"
         "p2maps/v011/dload_livemap/BLID/p2mapv_geojson.tgz"
         "?X-Amz-Algorithm=AWS4-HMAC-SHA256"
-        "&X-Amz-Credential=ASIAU3IUYSB7OJ4JSPFJ%2F20260720%2Fus-east-1%2Fs3%2Faws4_request"
+        "&X-Amz-Credential=ASIAEXAMPLEKEY000000%2F20260720%2Fus-east-1%2Fs3%2Faws4_request"
         "&X-Amz-Date=20260720T145204Z"
         "&X-Amz-Expires=3600"
         "&X-Amz-SignedHeaders=host"
@@ -566,7 +566,7 @@ def test_redact_aws_url_secrets_strips_signature_and_token_but_keeps_path() -> N
 
     redacted = redact_aws_url_secrets(url)
 
-    assert "ASIAU3IUYSB7OJ4JSPFJ" not in redacted
+    assert "ASIAEXAMPLEKEY000000" not in redacted
     assert "IQoJb3JpZ2luX2VjEN3abcdefghijklmnopqrstuvwxyz" not in redacted
     assert "72e03b4e53b0c02c8c1027cd3493cbc421abd850348789d18388938660353d0e" not in redacted
     assert redacted.count("[REDACTED]") == 3

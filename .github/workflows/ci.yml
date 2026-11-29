@@ -100,6 +100,23 @@ jobs:
         # mitgeprueft, CI selbst tat das bisher nicht -- Inkonsistenz
         # zwischen tatsaechlicher Verifikationspraxis und dem Gate.
 
+  private-data:
+    name: No private data
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # EVERY TRACKED FILE, not only the added lines (0.9.6). The tree
+      # was cleaned of the robot ids a review found, so the whole of it
+      # can be held to the rule; the git history keeps what it had.
+      - name: Check every tracked file
+        run: python3 scripts/check_private_data.py --all
+
   typing:
     name: Typing (mypy)
     runs-on: ubuntu-latest
