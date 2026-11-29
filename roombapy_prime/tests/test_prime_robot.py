@@ -1814,7 +1814,7 @@ class TestLiveMapKeepAlivePingsBeforeSleeping:
         src = self._loop_source()
         body = src[src.index("_keep_alive_loop"):]
         reset = body.index("self._live_map_ping_failures = 0")
-        increment = body.index("getattr(self, \"_live_map_ping_failures\", 0) + 1")
+        increment = body.index("self._live_map_ping_failures + 1")
         assert reset < increment, "the reset must sit on the success path"
 
 

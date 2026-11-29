@@ -361,6 +361,8 @@ class PrimeRobot:
         self._irbt_topic_prefix = irbt_topic_prefix
         self._topic_prefix_changed = False
         self._topic_prefix_changed_callback: Callable[[], None] | None = None
+        #: Live map keep-alive failures in a row (see watch_live_map()).
+        self._live_map_ping_failures = 0
         if relogin is not None:
             async def observed_relogin() -> LoginResult:
                 result = await relogin()
@@ -2205,7 +2207,7 @@ class PrimeRobot:
                     self._live_map_ping_failures = 0
                 except Exception as exc:
                     self._live_map_ping_failures = (
-                        getattr(self, "_live_map_ping_failures", 0) + 1
+                        self._live_map_ping_failures + 1
                     )
                     # BACK OFF, AND ESPECIALLY ON 429.
                     #

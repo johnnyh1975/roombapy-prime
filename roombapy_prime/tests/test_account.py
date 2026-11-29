@@ -554,3 +554,19 @@ async def test_an_own_prefix_named_unlike_its_deployment_is_not_replaced_by_the_
     with patch.object(account_module, 'login', AsyncMock(return_value=_discovery('v011', None, ('v011',)))):
         await account.relogin()
     assert robot.topic_prefix_changed is False
+
+
+@pytest.mark.asyncio
+async def test_closing_the_account_closes_its_robots_and_connections() -> None:
+    """1.0: nothing closed an account. A caller disconnected each robot,
+    and the account kept its connections listed for good."""
+    account = _account()
+    robot = await account.prime_robot(_PRIME_BLID)
+    connection = account._connections[0]
+
+    async with account:
+        pass
+
+    assert robot._mqtt.closed and connection.closed
+    assert account._connections == []
+    await account.close()  # again: nothing left to close

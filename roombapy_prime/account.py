@@ -124,6 +124,26 @@ class CloudAccount:
         #: and every client it hands out (None: no limit).
         self.request_timeout = request_timeout
 
+    async def close(self) -> None:
+        """Disconnects every robot this account built and closes their
+        shared connections (1.0). Idempotent. The aiohttp session is the
+        caller's and stays open.
+
+        Until 1.0 nothing did this: a caller had to disconnect each robot,
+        and the account kept its connections listed for good."""
+        for robot in list(self._prime_robots):
+            await robot.disconnect()
+        for connection in self._connections:
+            if not connection.closed:
+                await connection.disconnect()
+        self._connections.clear()
+
+    async def __aenter__(self) -> CloudAccount:
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        await self.close()
+
     @classmethod
     async def login(
         cls,
