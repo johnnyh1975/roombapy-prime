@@ -23,7 +23,7 @@ from roombapy_prime import (
     AuthRateLimitedError,
     AuthSSLError,
     AuthTimeoutError,
-    PrimeFactory,
+    CloudAccount,
     RestError,
     ShadowError,
 )
@@ -49,9 +49,10 @@ async def connect_with_retry(
     """
     for attempt in range(1, attempts + 1):
         try:
-            return await PrimeFactory.create_prime_robot(
-                session, username, password, country
-            )
+            account = await CloudAccount.login(session, username, password, country)
+            # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
+            blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
+            return await account.prime_robot(blid)
 
         except AuthCredentialsError:
             # Terminal. Ask the user for new credentials.

@@ -14,7 +14,7 @@ import sys
 import aiohttp
 
 from roombapy_prime.models import parse_mission_history
-from roombapy_prime import PrimeFactory
+from roombapy_prime import CloudAccount
 
 
 async def main() -> None:
@@ -27,7 +27,10 @@ async def main() -> None:
         sys.exit(1)
 
     async with aiohttp.ClientSession() as session:
-        robot = await PrimeFactory.create_prime_robot(session, username, password, country_code)
+        account = await CloudAccount.login(session, username, password, country_code)
+        # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
+        blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
+        robot = await account.prime_robot(blid)
 
         print("== Favorites ==")
         favorites = await robot.get_favorites()

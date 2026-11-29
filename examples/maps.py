@@ -16,7 +16,7 @@ import sys
 
 import aiohttp
 
-from roombapy_prime import PrimeFactory
+from roombapy_prime import CloudAccount
 from roombapy_prime.models import parse_map_bundle
 from roombapy_prime.models.robot_info import parse_active_map_versions
 
@@ -30,9 +30,10 @@ async def main() -> int:
     country = os.environ.get("ROOMBAPY_PRIME_COUNTRY", "US")
 
     async with aiohttp.ClientSession() as session:
-        robot = await PrimeFactory.create_prime_robot(
-            session, username, password, country
-        )
+        account = await CloudAccount.login(session, username, password, country)
+        # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
+        blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
+        robot = await account.prime_robot(blid)
         await robot.connect()
         try:
             # The account lists which map versions are active; the

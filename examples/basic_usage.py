@@ -6,6 +6,7 @@ and share — nothing sensitive is hardcoded:
     export ROOMBAPY_PRIME_USERNAME=you@example.com
     export ROOMBAPY_PRIME_PASSWORD=hunter2
     export ROOMBAPY_PRIME_COUNTRY=US   # optional, defaults to US
+    export ROOMBAPY_PRIME_BLID=...     # needed when the account has several robots
     python examples/basic_usage.py
 """
 
@@ -15,7 +16,7 @@ import sys
 
 import aiohttp
 
-from roombapy_prime import PrimeFactory
+from roombapy_prime import CloudAccount
 
 
 async def main() -> None:
@@ -28,7 +29,10 @@ async def main() -> None:
         sys.exit(1)
 
     async with aiohttp.ClientSession() as session:
-        robot = await PrimeFactory.create_prime_robot(session, username, password, country_code)
+        account = await CloudAccount.login(session, username, password, country_code)
+        # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
+        blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
+        robot = await account.prime_robot(blid)
         await robot.connect()
         print(f"Connected to robot {robot.blid}")
 

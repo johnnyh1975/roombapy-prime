@@ -43,7 +43,7 @@ from roombapy_prime.models import (
     RoutineCommand,
 )
 from roombapy_prime.models.robot_info import parse_active_map_versions
-from roombapy_prime import PrimeFactory
+from roombapy_prime import CloudAccount
 
 
 async def main() -> None:
@@ -63,9 +63,10 @@ async def main() -> None:
         sys.exit(1)
 
     async with aiohttp.ClientSession() as session:
-        robot = await PrimeFactory.create_prime_robot(
-            session, username, password, country_code
-        )
+        account = await CloudAccount.login(session, username, password, country_code)
+        # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
+        blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
+        robot = await account.prime_robot(blid)
         await robot.connect()
 
         try:
@@ -115,6 +116,9 @@ async def main() -> None:
             command = RoutineCommand(
                 command_type=MissionCommandType.START,
                 asset_id=robot.blid,
+                # Mandatory on this path: without it the robot acknowledges
+                # the command and ignores it.
+                initiator="rmtApp",
                 map_id=p2map_id,
                 regions=[
                     Region(
@@ -127,11 +131,11 @@ async def main() -> None:
 
             names = ", ".join(known[rid].name or rid for rid in wanted)
             print(f"\nSending: clean {names}")
-            response = await robot.send_mission_command(command)
-            print(f"Response: {response.payload}")
+            sent = await robot.send_routine_command_via_cmd_topic(command)
+            print(f"Sent: {sent}")
 
             print(
-                "\nA response means the broker accepted it. Watch the robot, "
+                "\nSent means the broker accepted it. Watch the robot, "
                 "or watch_mission_timeline(), to see what it actually does."
             )
 
