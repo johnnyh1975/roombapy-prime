@@ -395,6 +395,49 @@ class MapEditRejectionReason(StrEnum):
     MAP_NOT_READY = "map_not_ready"
 from .map_bundle import PolicyZoneFeature
 
+__all__ = [
+    "AddCleanZones",
+    "AdjustFurnitureV1",
+    "CleanZone",
+    "DeleteCleanZones",
+    "DeletePermanentAreasV1",
+    "FloorTypeEntry",
+    "Furniture",
+    "FurnitureItemV1",
+    "KeepOutZone",
+    "MapEditCommand",
+    "MapEditCommandV1",
+    "MapEditRejectionReason",
+    "MapEditResult",
+    "MapEditStatus",
+    "MapEditingError",
+    "MapVerifyResult",
+    "MergeRooms",
+    "MergeRoomsV1",
+    "PermanentAreaV1",
+    "RenameRoomV1",
+    "RevertUserEdits",
+    "SetFloorTypes",
+    "SetFurniture",
+    "SetKeepOutZones",
+    "SetPermanentAreasV1",
+    "SetRoomMetadata",
+    "SetRoomMetadataV1",
+    "SetRoomType",
+    "SetRoomTypeV1",
+    "SetThresholds",
+    "SetVirtualWallsV1",
+    "SplitRoom",
+    "SplitRoomV1",
+    "ThresholdEntry",
+    "VirtualWallLinearV1",
+    "VirtualWallNoMopZoneV1",
+    "VirtualWallRectangleV1",
+    "VirtualWallV1",
+    "policy_zone_to_virtual_wall",
+    "policy_zones_to_virtual_walls",
+]
+
 
 @dataclass(frozen=True)
 class SetRoomMetadata:

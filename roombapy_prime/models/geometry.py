@@ -9,6 +9,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+__all__ = [
+    "LineString",
+    "MultiPolygon",
+    "Point",
+    "Polygon",
+    "Position",
+]
+
 
 Position = tuple[float, float]  # (x, y) -- z isn't used anywhere so far
 

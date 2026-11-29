@@ -39,6 +39,44 @@ from .geometry import (
     _polygon_from_geojson,
 )
 
+__all__ = [
+    "AdHocCleanZoneFeature",
+    "BorderFeature",
+    "BundleManifest",
+    "BundleMetadataSource",
+    "CleanScoreData",
+    "CleanScoreRegion",
+    "CleanScoreResponse",
+    "CleanZoneFeature",
+    "CleanZoneFeatureProperties",
+    "CoverageFeature",
+    "CoverageFeatureProperties",
+    "DockFeature",
+    "DockFeatureProperties",
+    "FloorPlanFeature",
+    "FloorPlanFeatureProperties",
+    "FloorTypeFeature",
+    "FloorTypeFeatureProperties",
+    "FurnitureFeature",
+    "FurnitureFeatureProperties",
+    "HazardFeature",
+    "HazardFeatureProperties",
+    "HazardType",
+    "KNOWN_BUNDLE_INFO_TYPES",
+    "ManifestFeature",
+    "PolicyZoneCategory",
+    "PolicyZoneFeature",
+    "PolicyZoneFeatureProperties",
+    "RoomFeature",
+    "RoomFeatureProperties",
+    "RoomTypeSource",
+    "RoomTypeSourceValue",
+    "ThresholdStatus",
+    "TrajectoryFeature",
+    "TrajectoryFeatureProperties",
+    "parse_map_bundle",
+]
+
 
 class RoomTypeSource(StrEnum):
     """Confirmed from P2MapRoomInfo$RoomType$Source -- HOW a room type

@@ -13,6 +13,22 @@ from typing import Any
 from .enums_common import _enum_or_none
 from .mission_control import RoutineCommand
 
+__all__ = [
+    "Automation",
+    "DNDDailySchedule",
+    "DNDEndsAt",
+    "DNDStatusResponse",
+    "HouseholdSchedule",
+    "HouseholdScheduleUpdate",
+    "ScheduleDateEntry",
+    "ScheduleFrequency",
+    "ScheduleOptions",
+    "ScheduleTime",
+    "SchedulesList",
+    "SchedulesResponse",
+    "parse_automations",
+]
+
 
 class ScheduleFrequency(StrEnum):
     """Confirmed (jadx source, @SerialName per value, identical to the

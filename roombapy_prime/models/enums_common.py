@@ -9,6 +9,14 @@ from __future__ import annotations
 from enum import IntEnum, StrEnum
 from typing import Any
 
+__all__ = [
+    "FurnitureType",
+    "NamedShadow",
+    "RoomCategory",
+    "RoomType",
+    "RoomTypeValue",
+]
+
 
 class NamedShadow(StrEnum):
     """The robot's named device shadows (1.0).

@@ -13,6 +13,32 @@ from typing import Any
 from .enums_common import _enum_or_none
 from .geometry import Position
 
+__all__ = [
+    "CarpetBoostSettings",
+    "CleaningMode",
+    "CleaningPasses",
+    "CommandParams",
+    "CommandPolygon",
+    "CommandPolygonMetadata",
+    "LiquidAmountLevel",
+    "MissionCommandType",
+    "MissionPreferenceSelector",
+    "MissionPreferenceSwitcher",
+    "MissionPreferenceSwitcherType",
+    "MopInstallDetails",
+    "OperatingModeBitmask",
+    "PadCategory",
+    "PadWetnessParam",
+    "Region",
+    "RegionType",
+    "RobotReadinessState",
+    "RoutineCommand",
+    "RoutineTypeParam",
+    "SoftwareScrub",
+    "SuctionLevel",
+    "VacuumPowerLevel",
+]
+
 
 #: THE CASE CONFLICT THIS COMMENT USED TO DESCRIBE NEVER EXISTED.
 #:

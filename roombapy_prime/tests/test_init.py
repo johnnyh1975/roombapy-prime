@@ -92,3 +92,25 @@ def test_version_still_accessible() -> None:
     -- must keep working regardless of what else __init__.py exports."""
     assert isinstance(roombapy_prime.__version__, str)
     assert roombapy_prime.__version__
+
+
+def test_every_models_module_names_what_it_exports() -> None:
+    """1.0: models/__init__ said the star imports carry each module's
+    own __all__, and none had one -- `roombapy_prime.models` exported
+    `Any`, `dataclass`, `json` and the like as if they were models."""
+    import ast
+    from pathlib import Path
+
+    import roombapy_prime.models as models
+
+    folder = Path(models.__file__).parent
+    for path in sorted(folder.glob("*.py")):
+        if path.name == "__init__.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        assert any(
+            isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "__all__" for t in node.targets)
+            for node in tree.body
+        ), path.name
+    for foreign in ("Any", "dataclass", "field", "json", "datetime", "BytesIO", "StrEnum"):
+        assert not hasattr(models, foreign), foreign

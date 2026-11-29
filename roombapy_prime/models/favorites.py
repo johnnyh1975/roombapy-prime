@@ -12,6 +12,13 @@ from typing import Any
 
 from .mission_control import RoutineCommand
 
+__all__ = [
+    "FavoriteTimeEstimate",
+    "FavoriteV1",
+    "TimeEstimateConfidence",
+    "TimeEstimateTimeUnit",
+]
+
 
 class TimeEstimateConfidence(StrEnum):
     """TWO VOCABULARIES, BOTH REAL, and this enum had only one.

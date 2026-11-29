@@ -130,6 +130,50 @@ class DoneCode(StrEnum):
 #: string, which is what an unrecognised value has always become here.
 from .mission_control import CommandParams, PadCategory, Region
 
+__all__ = [
+    "CommandEvent",
+    "CoverageStrategy",
+    "DiscoveryEvent",
+    "DoneCode",
+    "ErrorEvent",
+    "EvacEvent",
+    "FaultScene",
+    "Initiator",
+    "LiveViewEvent",
+    "MissionCommandRecord",
+    "MissionHistoryEntry",
+    "MissionTimelineEvent",
+    "MissionTimelineReport",
+    "MissionType",
+    "PadDryEvent",
+    "PadWashEvent",
+    "PadWashReason",
+    "PanoramaEvent",
+    "PlanEvent",
+    "PlanType",
+    "PlanUpcoming",
+    "PolygonEvent",
+    "RankOverlap",
+    "RefillEvent",
+    "RoomEvent",
+    "RoomStatus",
+    "SubRoomEvent",
+    "TentativeLocationEvent",
+    "TimelineEventPhase",
+    "TravelDestination",
+    "TravelEvent",
+    "TravelReason",
+    "TravelStatus",
+    "TraversalEvent",
+    "TraversalType",
+    "WaypointEvent",
+    "WetOutEvent",
+    "WetOutStatus",
+    "ZoneEvent",
+    "parse_mission_history",
+    "parse_mission_timeline",
+]
+
 
 class RankOverlap(StrEnum):
     """Confirmed (androguard): 3 values."""

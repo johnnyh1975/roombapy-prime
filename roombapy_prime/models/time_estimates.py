@@ -57,6 +57,11 @@ from typing import Any
 
 from .favorites import TimeEstimateConfidence
 
+__all__ = [
+    "TimeEstimate",
+    "TimeEstimates",
+]
+
 #: Seconds per unit. The enum carries singular and plural spellings and
 #: the payload may use either, so both map here.
 _UNIT_SECONDS: dict[str, float] = {
