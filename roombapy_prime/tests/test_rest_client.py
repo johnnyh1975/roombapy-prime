@@ -2467,3 +2467,36 @@ def test_count_associated_robots_counts_without_guessing_zero(answer, expected) 
     from roombapy_prime.rest_client import count_associated_robots
 
     assert count_associated_robots(answer) == expected
+
+
+
+class TestTypedMapCalls:
+    """1.0: Roomba+ parsed the active map versions by hand in three
+    places and searched the link answer for any http value."""
+
+    @pytest.mark.asyncio
+    async def test_list_maps(self) -> None:
+        session = _FakeSession()
+        session.queue_response(raw_body=json.dumps([
+            {"p2map_id": "m1", "active_p2mapv_id": "v1", "name": "Home", "state": "active"},
+        ]))
+        client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+
+        maps = await client.list_maps("0123456789ABCDEF")
+
+        assert [m.p2map_id for m in maps] == ["m1"]
+
+    @pytest.mark.asyncio
+    async def test_the_link_and_the_download_with_it(self) -> None:
+        from roombapy_prime.models import SignedUrl
+
+        url = "https://presigned.example.invalid/b.tgz?X-Amz-Signature=deadbeef"
+        session = _FakeSession()
+        session.queue_response(payload={"map_url": url})
+        session.queue_response(raw_bytes=b"tgz")
+        client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+
+        link = await client.get_map_link("m1", "v1")
+        assert isinstance(link.url, SignedUrl)
+        assert await client.download_map_bundle(link.url) == b"tgz"
+        assert session.calls[1].url == url

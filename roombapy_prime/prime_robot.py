@@ -81,6 +81,9 @@ from .mqtt_client import (
 from .rest_client import PrimeRestClient
 from .models import (
     DNDStatusResponse,
+    MapLink,
+    P2MapVersion,
+    SignedUrl,
     FavoriteV1,
     FirmwareItem,
     HouseholdSchedule,
@@ -1153,7 +1156,16 @@ class PrimeRobot:
         tester's whole run died before a request left the machine."""
         return await self._rest.get_map_raw_link(map_id, map_version, response_type)
 
-    async def download_map_bundle(self, url: str) -> bytes:
+    async def get_map_link(self, map_id: str, map_version: str) -> MapLink:
+        """The map bundle's download link, parsed (1.0); see
+        PrimeRestClient.get_map_link()."""
+        return await self._rest.get_map_link(map_id, map_version)
+
+    async def list_maps(self) -> list[P2MapVersion]:
+        """This robot's active map versions, parsed (1.0)."""
+        return await self._rest.list_maps(self.blid)
+
+    async def download_map_bundle(self, url: str | SignedUrl) -> bytes:
         """NEW (thirteenth session) -- was missing as a wrapper, even
         though the diagnostics script and parse_map_bundle() depend on
         it. Deliberately WITHOUT SigV4 signing -- see rest_client.py's

@@ -14,6 +14,7 @@ builds on those and, in a few cases, on mission_control's
 CommandParams/Region."""
 
 from .geometry import *  # noqa: F401,F403
+from .links import *  # noqa: F401,F403
 from .enums_common import *  # noqa: F401,F403
 from .livemap import *  # noqa: F401,F403
 from .map_bundle import *  # noqa: F401,F403

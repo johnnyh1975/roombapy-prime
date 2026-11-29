@@ -55,6 +55,10 @@ from .errors import CloudError, CloudErrorReason, InvalidArgumentError, reason_f
 from .models.enums_common import _enum_or_none
 from .models import (
     DNDStatusResponse,
+    MapLink,
+    P2MapVersion,
+    SignedUrl,
+    parse_active_map_versions,
     FavoriteV1,
     HouseholdSchedule,
     LiveMapStreamInit,
@@ -927,6 +931,17 @@ class PrimeRestClient(CloudRestClient):
         url = f"{self._http_base_auth}/v1/p2maps/{_path_segment(map_id)}/versions/{_path_segment(map_version)}/geojson"
         return await self._request_object("GET", url, query={"response_type": "link"})
 
+    async def get_map_link(self, map_id: str, map_version: str) -> MapLink:
+        """get_map_geojson_link(), parsed (1.0): the bundle's download URL
+        as a SignedUrl, which prints without its signature. Pass it to
+        download_map_bundle() as it is."""
+        return MapLink.from_json(await self.get_map_geojson_link(map_id, map_version))
+
+    async def list_maps(self, blid: str) -> list[P2MapVersion]:
+        """get_active_map_versions(), parsed (1.0). Roomba+ parsed the
+        raw list by hand in three places, beside a parser that existed."""
+        return parse_active_map_versions(await self.get_active_map_versions(blid))
+
     async def get_map_raw_link(
         self, map_id: str, map_version: str, response_type: str | None = "link"
     ) -> dict[str, Any]:
@@ -962,7 +977,7 @@ class PrimeRestClient(CloudRestClient):
         query = {"response_type": response_type} if response_type else {}
         return await self._request_object("GET", url, query=query)
 
-    async def download_map_bundle(self, url: str) -> bytes:
+    async def download_map_bundle(self, url: str | SignedUrl) -> bytes:
         """NEW (July 11, fifth session). Downloads the raw tar.gz map
         bundle from a PRESIGNED URL (see get_map_geojson_link()).
 
@@ -981,9 +996,10 @@ class PrimeRestClient(CloudRestClient):
         self._http_base_auth (typically an S3 bucket or similar CDN
         host) and therefore shouldn't go through this class's SigV4
         signing scheme."""
+        target = url.reveal() if isinstance(url, SignedUrl) else url
         try:
             async with asyncio.timeout(self._request_timeout):
-                async with self._session.get(url) as resp:
+                async with self._session.get(target) as resp:
                     if resp.status >= 400:
                         text = await resp.text()
                         raise _http_error(
