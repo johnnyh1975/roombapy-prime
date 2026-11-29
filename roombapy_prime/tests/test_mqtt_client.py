@@ -533,6 +533,43 @@ class TestGetSubscriptionsAreBounded:
         assert watched not in fake.unsubscribed
 
     @pytest.mark.asyncio
+    async def test_five_robots_reading_and_writing_stay_under_the_limit(self) -> None:
+        """0.9.6: every write subscribed its three UPDATE topics again and
+        never released them. Five robots with four watches each, nine
+        shadows read and one written per robot, stay under the 50."""
+        client, fake = _connected_client(blid="A")
+
+        def answer(topic: str, _payload: object) -> None:
+            for request in ("get", "update"):
+                if topic.endswith(f"/{request}"):
+                    client._dispatch(f"{topic}/accepted", b"{}")
+
+        fake.on_publish_react = answer
+        robots = ("A", "B", "C", "D", "E")
+        for blid in robots:
+            for n in range(4):
+                await client.subscribe(f"$aws/things/{blid}/watch-{n}", lambda _r: None)
+        most = 0
+        for blid in robots:
+            for n in range(9):
+                await client.get_shadow(named=f"shadow-{n}", timeout=1.0, blid=blid)
+                most = max(most, len(self._active(fake)))
+            await client.update_shadow({"x": 1}, named="rw-settings", timeout=1.0, blid=blid)
+            most = max(most, len(self._active(fake)))
+
+        assert most < 50
+
+    @pytest.mark.asyncio
+    async def test_a_second_write_of_the_same_shadow_does_not_subscribe(self) -> None:
+        client, fake = _connected_client(blid="A")
+        fake.on_publish_react = _react_with(client, "update", "accepted", {})
+
+        await client.update_shadow({"x": 1}, named="rw-settings", timeout=1.0)
+        await client.update_shadow({"x": 2}, named="rw-settings", timeout=1.0)
+
+        assert len(fake.subscribed) == 3  # accepted, rejected, delta: once
+
+    @pytest.mark.asyncio
     async def test_an_unconfirmed_release_stays_recorded(self) -> None:
         """It may not have happened; re-subscribing a granted topic is
         what left @DaRealGuGu's second read without an answer."""

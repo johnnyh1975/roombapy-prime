@@ -984,17 +984,18 @@ class PrimeMqttClient:
 
     SUBACK_TIMEOUT_SECONDS = 3.0
 
-    #: GET answer topics kept subscribed between reads, the oldest
-    #: released beyond that (0.9.5, @levidus). AWS IoT allows 50
-    #: subscriptions per connection, and since 0.9.0 one connection
-    #: serves every robot of a token, up to five. Kept for good, the GET
-    #: topics alone reached 54 for three robots with nine shadows each:
-    #: the broker then refused further subscriptions with "Unspecified
-    #: error", the status watch among them. 16 is eight shadows, which
-    #: leaves room for each robot's watches and update topics.
-    GET_SUBSCRIPTION_CACHE = 16
     """How long a subscribe waits for its SUBACK before carrying on
     unconfirmed (see _subscribe_and_wait())."""
+
+    #: Answer topics of reads AND writes kept subscribed between
+    #: requests, the least recently used released beyond that. AWS IoT
+    #: allows 50 subscriptions per connection, and one connection serves
+    #: every robot of a token, up to five. Kept for good, the GET topics
+    #: of three robots with nine shadows each reached 54 (@levidus,
+    #: 0.9.5); until 0.9.6 every write also subscribed its three UPDATE
+    #: topics again and never released them. 16 leaves room for five
+    #: robots' persistent watches (four each).
+    GET_SUBSCRIPTION_CACHE = 16
 
     async def _subscribe_and_wait(
         self, topics: list[str], timeout: float | None = None, *, revive: bool = True
@@ -1795,8 +1796,6 @@ class PrimeMqttClient:
         payload: str | bytes,
         answers: tuple[str, ...],
         timeout: float,
-        *,
-        subscribe_every_time: bool,
     ) -> ShadowResponse:
         """One shadow request: register for the answers, subscribe,
         publish, wait for the first answer. Caller holds the lock."""
@@ -1815,25 +1814,22 @@ class PrimeMqttClient:
             self._pending.setdefault(topic, []).append(_capture)
             topics.append(topic)
         try:
-            if subscribe_every_time:
-                await self._subscribe_and_wait(topics)
-            else:
-                # ONLY SUBSCRIBE TO WHAT IS NOT ALREADY SUBSCRIBED.
-                # @DaRealGuGu's second `rw-settings` read in one session
-                # re-subscribed to topics the broker had already granted,
-                # got no SUBACK, and then no answer -- while the first read
-                # had worked. Deleting the redundant step, not retrying it.
-                fresh = [t for t in topics if t not in self._subscribed_topics]
-                for topic in topics:
-                    # Most recently read last: released last.
-                    if topic in self._subscribed_topics:
-                        self._subscribed_topics[topic] = self._subscribed_topics.pop(topic)
-                if fresh:
-                    session = self._client
-                    await self._subscribe_and_wait(fresh)
-                    # Only for the connection that granted them.
-                    if self._client is session and self._connected:
-                        self._subscribed_topics.update(dict.fromkeys(fresh))
+            # ONLY SUBSCRIBE TO WHAT IS NOT ALREADY SUBSCRIBED, for reads
+            # and writes alike. @DaRealGuGu's second `rw-settings` read in
+            # one session re-subscribed to topics the broker had already
+            # granted, got no SUBACK, and then no answer -- while the first
+            # read had worked. Deleting the redundant step, not retrying it.
+            fresh = [t for t in topics if t not in self._subscribed_topics]
+            for topic in topics:
+                # Most recently used last: released last.
+                if topic in self._subscribed_topics:
+                    self._subscribed_topics[topic] = self._subscribed_topics.pop(topic)
+            if fresh:
+                session = self._client
+                await self._subscribe_and_wait(fresh)
+                # Only for the connection that granted them.
+                if self._client is session and self._connected:
+                    self._subscribed_topics.update(dict.fromkeys(fresh))
             # THE PUBLISH IS CONFIRMED, not fired and forgotten: a request
             # that never left and a robot with no such shadow otherwise
             # look the same. An answer that arrived anyway wins.
@@ -1859,12 +1855,12 @@ class PrimeMqttClient:
                     if not waiters:
                         self._pending.pop(topic, None)
             task = asyncio.current_task()
-            if not subscribe_every_time and (task is None or not task.cancelling()):
+            if task is None or not task.cancelling():
                 await self._release_oldest_answers()
 
     async def _release_oldest_answers(self) -> None:
-        """Unsubscribe the oldest GET answer topics beyond
-        GET_SUBSCRIPTION_CACHE (0.9.5, @levidus).
+        """Unsubscribe the least recently used answer topics (GET and
+        UPDATE) beyond GET_SUBSCRIPTION_CACHE.
 
         A topic that is still in use stays: a reader waiting on it, a
         persistent subscription on it, or a SUBSCRIBE still waiting for
@@ -1920,7 +1916,6 @@ class PrimeMqttClient:
             base = _shadow_base(blid or self._blid, named)
             response = await self._request(
                 base, "get", b"", ("get/accepted", "get/rejected"), timeout,
-                subscribe_every_time=False,
             )
             if response.topic.endswith("/get/rejected"):
                 raise ShadowError(
@@ -1947,7 +1942,6 @@ class PrimeMqttClient:
             response = await self._request(
                 base, "update", json.dumps({"state": {"desired": desired}}),
                 ("update/accepted", "update/rejected", "update/delta"), timeout,
-                subscribe_every_time=True,
             )
             if response.topic.endswith("/update/rejected"):
                 raise ShadowError(
