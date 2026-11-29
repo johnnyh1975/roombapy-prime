@@ -68,6 +68,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, 
 from typing import Any, TypeVar
 
 from .auth import LoginResult
+from .errors import RobotNotReadyError
 from .mqtt_client import (
     ConnectionShare,
     PrimeMqttClient,
@@ -844,7 +845,7 @@ class PrimeRobot:
         docs/internal/EVIDENCE_TRAIL.md#prime_robotsend_simple_command
         """
         if self._irbt_topic_prefix is None:
-            raise RuntimeError(
+            raise RobotNotReadyError(
                 "send_simple_command() needs irbt_topic_prefix (from LoginResult) -- "
                 "missing here, so the correct topic can't be built."
             )
@@ -998,7 +999,7 @@ class PrimeRobot:
     docs/internal/EVIDENCE_TRAIL.md#prime_robotsend_routine_command_via_cmd_topic
     """
         if self._irbt_topic_prefix is None:
-            raise RuntimeError(
+            raise RobotNotReadyError(
                 "send_routine_command_via_cmd_topic() needs irbt_topic_prefix (from LoginResult) "
                 "-- missing here, so the correct topic can't be built."
             )
@@ -1037,7 +1038,7 @@ class PrimeRobot:
     docs/internal/EVIDENCE_TRAIL.md#prime_robotsend_umi_get_request
     """
         if self._irbt_topic_prefix is None:
-            raise RuntimeError(
+            raise RobotNotReadyError(
                 "send_umi_get_request() needs irbt_topic_prefix (from LoginResult) -- "
                 "missing here, so the correct topic can't be built."
             )
@@ -1557,7 +1558,7 @@ class PrimeRobot:
             # Same guard the watch_*() methods carry; this one was
             # missing, so a robot constructed without a LoginResult
             # would have sent the request to "None/things/...".
-            raise ValueError(
+            raise RobotNotReadyError(
                 "request_mission_timeline() needs irbt_topic_prefix (from LoginResult) -- "
                 "this was None."
             )
@@ -1576,7 +1577,7 @@ class PrimeRobot:
     docs/internal/EVIDENCE_TRAIL.md#prime_robotwatch_mission_timeline
     """
         if self._irbt_topic_prefix is None:
-            raise ValueError(
+            raise RobotNotReadyError(
                 "watch_mission_timeline() needs irbt_topic_prefix (from LoginResult) -- "
                 "this was None."
             )
@@ -1615,7 +1616,7 @@ class PrimeRobot:
         -- use watch_raw_topic for it.
         """
         if self._irbt_topic_prefix is None:
-            raise ValueError(
+            raise RobotNotReadyError(
                 "watch_dock_reports() needs irbt_topic_prefix (from LoginResult) -- "
                 "this was None."
             )
@@ -1657,7 +1658,7 @@ class PrimeRobot:
         methods -- see _watch_topic()'s docstring.
         """
         if self._irbt_topic_prefix is None:
-            raise ValueError(
+            raise RobotNotReadyError(
                 "watch_rejected_commands() needs irbt_topic_prefix (from LoginResult) -- "
                 "this was None."
             )
@@ -2129,7 +2130,7 @@ class PrimeRobot:
                 "(uncertain-named) field, or the field name was a wrong guess. See "
                 "auth.py's LoginResult docstring."
             )
-            raise RuntimeError(msg)
+            raise RobotNotReadyError(msg)
 
         topic = self._mqtt.livemap_topic(self._irbt_topic_prefix)
         loop = asyncio.get_running_loop()

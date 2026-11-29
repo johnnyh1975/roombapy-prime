@@ -73,6 +73,7 @@ from .auth import (
     is_prime_sku,
     login,
 )
+from .errors import InvalidArgumentError
 from .mqtt_client import PrimeMqttClient
 from .prime_factory import PrimeFactory
 from .prime_robot import PrimeRobot
@@ -208,7 +209,7 @@ class CloudAccount:
             return self.prime_rest()
         if generation == CLASSIC:
             return self.classic_rest()
-        raise ValueError(
+        raise InvalidArgumentError(
             f"sku={self.robots[blid].sku!r} of {blid} is in neither SKU table; "
             "use classic_rest() or prime_rest() if you know which it is"
         )
@@ -232,7 +233,7 @@ class CloudAccount:
         commands, and on some the cloud refused the status subscriptions.
         The caller decides, and says so."""
         if self.generation(blid) == CLASSIC and not allow_classic:
-            raise ValueError(f"{blid} is a Classic robot; PrimeRobot is for Prime robots")
+            raise InvalidArgumentError(f"{blid} is a Classic robot; PrimeRobot is for Prime robots")
         robot = await PrimeFactory.create_prime_robot(
             mqtt_client=self._connection_for(blid).channel(blid),
             session=self._session,

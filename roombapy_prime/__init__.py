@@ -60,12 +60,18 @@ from .auth import (
     RobotLoginEntry,
     login,
 )
-from .mqtt_client import ShadowConnectionError, ShadowError, ShadowResponse, ShadowSSLError
+from .mqtt_client import (
+    ShadowConnectionError,
+    ShadowError,
+    ShadowResponse,
+    ShadowSSLError,
+    SubscriptionRejectedError,
+)
 from .prime_factory import PrimeFactory
 from .prime_robot import PrimeRobot
 from .ids import id_problem, is_valid_id, normalise_id
 from .account import CloudAccount
-from .errors import CloudError, CloudErrorReason
+from .errors import CloudError, CloudErrorReason, InvalidArgumentError, RobotNotReadyError
 from .rest_client import (
     ClassicRestClient,
     CloudRestClient,
@@ -95,6 +101,7 @@ __all__ = [
     "CloudError",
     "CloudErrorReason",
     "CloudRestClient",
+    "InvalidArgumentError",
     "LoginResult",
     "PrimeFactory",
     "PrimeRestClient",
@@ -111,11 +118,13 @@ __all__ = [
     "RestSSLError",
     "RestTimeoutError",
     "RobotLoginEntry",
+    "RobotNotReadyError",
     "count_associated_robots",
     "ShadowConnectionError",
     "ShadowError",
     "ShadowResponse",
     "ShadowSSLError",
+    "SubscriptionRejectedError",
     "login",
 ]
 

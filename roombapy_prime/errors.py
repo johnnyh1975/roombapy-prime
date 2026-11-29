@@ -127,3 +127,21 @@ class CloudError(Exception):
         super().__init__(*args)
         if reason is not None:
             self.reason = reason
+
+
+class RobotNotReadyError(CloudError, RuntimeError, ValueError):
+    """The robot object lacks something a call needs from the login --
+    the robot topic prefix, above all (1.0).
+
+    Until 1.0 these were plain RuntimeError (the command calls) or
+    ValueError (the timeline and report watchers), and an application
+    catching CloudError let them through. It is both, so either
+    `except` keeps working."""
+
+    reason = CloudErrorReason.RESPONSE_MALFORMED
+
+
+class InvalidArgumentError(CloudError, ValueError):
+    """A call's argument cannot be sent (1.0). Still a ValueError."""
+
+    reason = CloudErrorReason.REQUEST_REFUSED

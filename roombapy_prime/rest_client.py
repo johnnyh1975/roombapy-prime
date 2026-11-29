@@ -51,7 +51,7 @@ import aiohttp
 from .auth import DEFAULT_REQUEST_TIMEOUT, CloudCredentials, LoginResult, _ssl_diagnosis
 from ._redact import redact_url
 from .aws_sigv4 import AwsSigV4Signer
-from .errors import CloudError, CloudErrorReason, reason_for_status
+from .errors import CloudError, CloudErrorReason, InvalidArgumentError, reason_for_status
 from .models.enums_common import _enum_or_none
 from .models import (
     DNDStatusResponse,
@@ -1732,7 +1732,7 @@ class PrimeRestClient(CloudRestClient):
         list -- although the app only ever sends one."""
         ids = [str(part_id) for part_id in part_ids]
         if not ids or not all(ids):
-            raise ValueError("reset_robot_parts() needs at least one part id")
+            raise InvalidArgumentError("reset_robot_parts() needs at least one part id")
         url = f"{self._http_base_auth}/v1/robots/{_path_segment(blid)}/parts"
         # Keyed as the ids are sent, so {35: 5} and {"35": 5} mean the same.
         values = {str(k): v for k, v in (counters or {}).items()}

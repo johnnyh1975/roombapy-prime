@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import roombapy_prime
-from roombapy_prime import auth, mqtt_client, rest_client
+from roombapy_prime import auth, errors, mqtt_client, rest_client
 from roombapy_prime.errors import CloudError, CloudErrorReason, reason_for_status
 
 
@@ -25,6 +25,7 @@ from roombapy_prime.errors import CloudError, CloudErrorReason, reason_for_statu
         rest_client.RestRateLimitedError, rest_client.RestServerError,
         mqtt_client.ShadowError, mqtt_client.ShadowSSLError,
         mqtt_client.ShadowConnectionError, mqtt_client.SubscriptionRejectedError,
+        errors.RobotNotReadyError, errors.InvalidArgumentError,
     ],
     ids=lambda c: c.__name__,
 )
@@ -194,3 +195,31 @@ def test_the_guard_can_fail(source: str, found: bool) -> None:
 def test_every_error_class_default_is_a_member_of_the_set(error: type[CloudError]) -> None:
     """Class defaults are members of the set, never a stray string."""
     assert isinstance(error.reason, CloudErrorReason)
+
+
+class TestEveryErrorTheLibraryRaisesIsACloudError:
+    """1.0: a robot without its topic prefix raised RuntimeError or
+    ValueError, and Roomba+ catches CloudError -- the error went past
+    it. Both are CloudErrors now and keep their old base classes."""
+
+    def test_not_ready_is_both_old_kinds(self) -> None:
+        assert issubclass(errors.RobotNotReadyError, RuntimeError)
+        assert issubclass(errors.RobotNotReadyError, ValueError)
+        assert issubclass(errors.InvalidArgumentError, ValueError)
+
+    def test_they_are_exported(self) -> None:
+        for name in ("RobotNotReadyError", "InvalidArgumentError", "SubscriptionRejectedError"):
+            assert name in roombapy_prime.__all__
+
+    def test_no_bare_runtime_or_value_error_is_raised(self) -> None:
+        """Outside the models (parsing) and the diagnostics tool."""
+        offenders = []
+        for path in sorted(_PACKAGE.glob("*.py")):
+            if path.name in ("diagnostics.py", "errors.py"):
+                continue
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call):
+                    func = node.exc.func
+                    if isinstance(func, ast.Name) and func.id in ("RuntimeError", "ValueError"):
+                        offenders.append(f"{path.name}:{node.lineno}")
+        assert offenders == []
