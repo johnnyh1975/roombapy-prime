@@ -265,7 +265,8 @@ async def test_send_mission_command_uses_classic_shadow() -> None:
     mqtt.update_shadow.return_value = ShadowResponse(topic="t", payload={})
 
     cmd = RoutineCommand(command_type=MissionCommandType.START, asset_id="BLID123")
-    await robot.send_mission_command(cmd)
+    with pytest.warns(DeprecationWarning, match="send_simple_command"):
+        await robot.send_mission_command(cmd)
 
     mqtt.update_shadow.assert_called_once_with({"cmd": cmd.to_json()}, None, 8.0)
 
@@ -1241,7 +1242,7 @@ async def test_download_map_bundle_delegates() -> None:
 async def test_edit_map_and_edit_map_v2_delegate() -> None:
     robot, rest = _robot_with_autospec_rest()
     rest.edit_map.return_value = {"v1": True}
-    rest.edit_map_v2.return_value = {"v2": True}
+    rest._edit_map_v2.return_value = {"v2": True}
     command = MagicMock()
 
     assert await robot.edit_map("map1", command) == {"v1": True}
@@ -1250,8 +1251,10 @@ async def test_edit_map_and_edit_map_v2_delegate() -> None:
     # with TypeError before a single request left the machine.
     rest.edit_map.assert_awaited_once_with("map1", command, response_type="link")
 
-    assert await robot.edit_map_v2("map1", command) == {"v2": True}
-    rest.edit_map_v2.assert_awaited_once_with("map1", command)
+    # Deprecated (1.0): warns, and still sends.
+    with pytest.warns(DeprecationWarning, match="edit_map"):
+        assert await robot.edit_map_v2("map1", command) == {"v2": True}
+    rest._edit_map_v2.assert_awaited_once_with("map1", command)
 
 
 @pytest.mark.asyncio
@@ -2695,3 +2698,15 @@ class TestWhatAnApplicationMayReadOffTheRobot:
 
         assert NamedShadow.CURRENT_STATE == "ro-currentstate"
         assert {NamedShadow.SETTINGS: 1}["rw-settings"] == 1
+
+
+
+@pytest.mark.asyncio
+async def test_the_mission_history_defaults_to_the_robots_own_blid() -> None:
+    """1.0: it had to be passed again (robot.get_mission_history(robot.blid))."""
+    robot, rest = _robot_with_autospec_rest()
+    rest.get_mission_history.return_value = []
+
+    await robot.get_mission_history(max_reports=5)
+
+    assert rest.get_mission_history.await_args.args[0] == robot.blid

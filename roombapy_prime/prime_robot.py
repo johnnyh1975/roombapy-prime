@@ -68,6 +68,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, 
 from typing import Any, TypeVar
 
 from .auth import LoginResult
+from ._deprecation import warn_deprecated
 from .errors import RobotNotReadyError
 from .mqtt_client import (
     ConnectionShare,
@@ -825,6 +826,11 @@ class PrimeRobot:
     Full evidence trail, correction history and open questions:
     docs/internal/EVIDENCE_TRAIL.md#prime_robotsend_mission_command
     """
+        warn_deprecated(
+            "PrimeRobot.send_mission_command()",
+            "use send_simple_command() or send_routine_command_via_cmd_topic(); "
+            "this shadow write is confirmed not to work for basic commands",
+        )
         return await self._mqtt.update_shadow(command.to_shadow_desired(), None, timeout)
 
     async def send_simple_command(self, command: str, initiator: str = "localApp") -> bool:
@@ -1220,15 +1226,21 @@ class PrimeRobot:
 
     async def edit_map_v2(self, p2map_id: str, command: MapEditCommand) -> dict[str, Any]:
         """The V2 path never called by the app itself -- see
-        edit_map()'s docstring and rest_client.py::edit_map_v2()."""
-        return await self._rest.edit_map_v2(p2map_id, command)
+        edit_map()'s docstring and rest_client.py::edit_map_v2().
+        Deprecated (1.0): the app never sends it; use edit_map()."""
+        warn_deprecated("PrimeRobot.edit_map_v2()", "use edit_map(); the app never calls V2")
+        return await self._rest._edit_map_v2(p2map_id, command)  # noqa: SLF001 - own client
 
     async def edit_map_v2_checked(
         self, p2map_id: str, command: MapEditCommand
     ) -> MapEditResult:
-        """edit_map_v2(), with the answer read. See edit_map_checked()."""
+        """edit_map_v2(), with the answer read. See edit_map_checked().
+        Deprecated (1.0): use edit_map_checked()."""
+        warn_deprecated(
+            "PrimeRobot.edit_map_v2_checked()", "use edit_map_checked(); the app never calls V2",
+        )
         return MapEditResult.from_json(
-            await self._rest.edit_map_v2(p2map_id, command)
+            await self._rest._edit_map_v2(p2map_id, command)  # noqa: SLF001 - own client
         )
 
     async def get_live_map_stream(self) -> LiveMapStreamInit:
@@ -1293,7 +1305,7 @@ class PrimeRobot:
 
     async def get_mission_history(
         self,
-        blid: str,
+        blid: str | None = None,
         *,
         max_reports: int | None = None,
         max_age: int | None = None,
@@ -1303,9 +1315,12 @@ class PrimeRobot:
     ) -> Any:
         """See rest_client.py::get_mission_history() -- fully
         confirmed from FetchMissionHistoryRequest.java. Returns a list
-        of records in practice (annotated `dict` until 0.4.0)."""
+        of records in practice (annotated `dict` until 0.4.0).
+
+        `blid` defaults to this robot's (1.0); it had to be passed
+        again although the robot knows its own."""
         return await self._rest.get_mission_history(
-            blid,
+            blid or self.blid,
             max_reports=max_reports,
             max_age=max_age,
             filter_type=filter_type,

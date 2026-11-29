@@ -49,6 +49,7 @@ from typing import Any, NoReturn, cast
 import aiohttp
 
 from .auth import DEFAULT_REQUEST_TIMEOUT, CloudCredentials, LoginResult, _ssl_diagnosis
+from ._deprecation import warn_deprecated
 from ._redact import redact_url
 from .aws_sigv4 import AwsSigV4Signer
 from .errors import CloudError, CloudErrorReason, InvalidArgumentError, reason_for_status
@@ -1072,6 +1073,11 @@ class PrimeRestClient(CloudRestClient):
 
         Response shape (the updated P2PersistentMap, per the Kotlin
         repository interfaces) not modeled -- raw JSON."""
+        warn_deprecated("PrimeRestClient.edit_map_v2()", "use edit_map(); the app never calls V2")
+        return await self._edit_map_v2(p2map_id, command)
+
+    async def _edit_map_v2(self, p2map_id: str, command: MapEditCommand) -> dict[str, Any]:
+        """edit_map_v2() without the warning, for PrimeRobot's own forms."""
         url = f"{self._http_base_auth}/v2/p2maps/{_path_segment(p2map_id)}/versions"
         return await self._request_object("POST", url, body=command.to_command_body())
 

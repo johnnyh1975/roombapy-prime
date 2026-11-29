@@ -714,7 +714,8 @@ async def test_edit_map_v2_sends_command_envelope() -> None:
     session.queue_response(payload={"updated": True})
     client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
 
-    result = await client.edit_map_v2("map123", MergeRooms(room_ids=["a", "b"]))
+    with pytest.warns(DeprecationWarning, match="edit_map"):
+        result = await client.edit_map_v2("map123", MergeRooms(room_ids=["a", "b"]))
 
     call = session.calls[0]
     assert result == {"updated": True}
