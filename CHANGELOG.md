@@ -6,7 +6,11 @@ any of this (what was tried, what's still uncertain, why), see
 [`docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md`](docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md).
 This file only tracks what changed from a user's point of view.
 
-## [Unreleased]
+## [1.0.0b2] - 2026-11-29
+
+Obstacle images for Classic robots with a camera, read from the Classic
+app and not yet run against a robot. Summary for upgraders:
+`release-notes/v1.0.0b2.md`; from 0.9.x to 1.0: `docs/UPGRADING-1.0.md`.
 
 ### Added
 
@@ -22,12 +26,15 @@ This file only tracks what changed from a user's point of view.
     (writes to the account: `CreateAppCertificate`,
     `AssociateUserToRobot`), `read_bundle()`,
     `decrypt_mission_images()`, `ImageBundleError`. Needs the new
-    optional extra `[images]` (`cryptography`).
+    optional extra `[images]` (`cryptography`). Outside the stable API
+    until it has run against a robot.
   - `GigyaSession` and `LoginResult.gigya`: the Gigya login, kept for
     the registration (uid and signature out of repr).
 - tools: `roombapy-prime-obstacle-images`, a prototype with `register`
   (writes to the account, no undo) and `fetch` (decrypts one later
   mission's photos; writes them only to `--save-dir`).
+- `docs/UPGRADING-1.0.md`: what changes from 0.9.x to 1.0, old form to
+  new.
 
 ## [1.0.0b1] - 2026-11-29
 

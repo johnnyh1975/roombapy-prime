@@ -552,7 +552,9 @@ its state — is plain JSON: `ClassicRestClient.get_mission_image_review()`
 **The images** are encrypted for each registered app installation
 (`edek_list_kek` per `association_id`). Reading them takes a key of one's
 own, registered as a phone registers it — `roombapy_prime.obstacle_images`,
-with `pip install "roombapy-prime[images]"`:
+with `pip install "roombapy-prime[images]"`. That module is not part of
+the stable API yet (it is outside `roombapy_prime.__all__`) and may
+change until it has run against a robot; the review's models above are.
 
 | Name | What it does |
 |---|---|

@@ -1,6 +1,8 @@
 """Registering an app key for obstacle images, and reading the images.
 
-NEW IN 1.0. Classic robots with a camera only (the Classic app 7.18.0;
+NEW IN 1.0, NOT YET PART OF THE STABLE API: this module is outside
+`roombapy_prime.__all__` and may change in any release until it has run
+against a robot. Classic robots with a camera only (the Classic app 7.18.0;
 the Prime app 3.2.0 has no image review). Needs the optional
 `cryptography` package: `pip install "roombapy-prime[images]"`.
 
