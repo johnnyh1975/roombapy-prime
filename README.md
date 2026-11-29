@@ -58,6 +58,7 @@ One login per account serves every robot on it (`CloudAccount`).
 - [Installation](#installation)
 - [Quick start](#quick-start)
 - [Testing](#testing)
+- [Stability](#stability)
 - [Contributing](#contributing)
 - [Confidence & known gaps](#confidence--known-gaps)
 - [What the vendor's own app told us](#what-the-vendors-own-app-told-us)
@@ -150,34 +151,37 @@ successful logins for every handle it built, including REST-only renewal.
 ```python
 import asyncio
 import aiohttp
-from roombapy_prime import PrimeFactory
+from roombapy_prime import CloudAccount
 
 async def main():
     async with aiohttp.ClientSession() as session:
-        robot = await PrimeFactory.create_prime_robot(
-            session=session,
-            username="you@example.com",
-            password="hunter2",
-            country_code="US",
-            # blid="0123456789ABCDEF",  # needed when the account has more than one robot
-        )
-        await robot.connect()
+        account = await CloudAccount.login(session, "you@example.com", "hunter2", "US")
+        print(account.robots)  # {blid: RobotLoginEntry(sku=...)} for every robot
 
-        state = await robot.get_state()
-        print(state.payload)
+        async with account:  # closes the robots and connections at the end
+            robot = await account.prime_robot("0123456789ABCDEF", auto_refresh=True)
+            await robot.connect()
 
-        async for delta in robot.watch_state():  # runs until cancelled
-            print(delta.payload)
+            state = await robot.get_state()
+            print(state.payload)
+
+            async for delta in robot.watch_state():  # runs until cancelled
+                print(delta.payload)
 
 asyncio.run(main())
 ```
+
+One login serves every robot of the account: `account.prime_robot()`
+for each Prime robot (they share one MQTT connection), `account.rest(blid)`
+for the REST calls of either generation. `auto_refresh=True` renews the
+MQTT token before it expires.
 
 A few other things you can do with the same `robot` object, once connected:
 
 ```python
 favorites = await robot.get_favorites()
 history = await robot.get_mission_history(robot.blid, max_reports=10)
-maps = await robot.get_active_map_versions()
+maps = await robot.list_maps()  # list[P2MapVersion]
 
 # Sends a real command to the robot — confirmed working live (see the
 # status note above), but it still moves your actual robot.
@@ -230,6 +234,17 @@ the diagnostics script below can do that. See
 [`docs/internal/DEVELOPMENT_NOTES.md`](docs/internal/DEVELOPMENT_NOTES.md) for the
 detailed breakdown (German; all code, comments, and this README are in
 English per project convention).
+
+## Stability
+
+From 1.0 the public API follows semantic versioning: a minor release
+adds, only a major release removes or changes, and what goes away is
+deprecated with a `DeprecationWarning` at least one minor release
+before. The public API is `roombapy_prime.__all__`,
+`roombapy_prime.models.__all__`, `roombapy_prime.content` and the
+lookup functions of `roombapy_prime.vendor_errors` and
+`roombapy_prime.vendor_errors_classic`. Anything else, including where
+a name lives inside the package, may change in any release.
 
 ## Contributing
 

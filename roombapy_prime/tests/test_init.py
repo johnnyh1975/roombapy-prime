@@ -45,6 +45,13 @@ def test_all_matches_actual_exports() -> None:
     """__all__ is the documented stability contract -- keep it in sync
     with what's actually importable, rather than letting it drift."""
     expected = {
+        "CLASSIC_SKU_PREFIXES",
+        "CloudCredentials",
+        "ConnectionToken",
+        "PRIME_SKU_PREFIXES",
+        "is_classic_sku",
+        "is_prime_sku",
+        "sku_generation",
         "AuthConnectionError",
         "AuthCredentialsError",
         "AuthError",
