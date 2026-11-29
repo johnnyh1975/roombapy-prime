@@ -94,7 +94,9 @@ jobs:
 
       - name: Install package + test dependencies
         run: |
-          pip install -e ".[test,map]"
+          # [images] since 1.0.0b2: the obstacle image tests need cryptography,
+          # as in ci.yml.
+          pip install -e ".[test,map,images]"
           # --no-deps: the tools distribution pins the core by git tag, and
           # that tag does not exist until this very workflow creates it.
           # Without this, pip would fetch a second, unrelated core from
