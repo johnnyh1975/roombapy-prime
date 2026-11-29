@@ -19,6 +19,10 @@ This file only tracks what changed from a user's point of view.
   presigned and content-host downloads and the certificate requests of
   `obstacle_images` share one timeout block and one mapping of what
   goes wrong to a `RestError`. Before, each had its own copy.
+- `models/robot_info.py` (4309 lines) is split into `routines`,
+  `p2map_info`, `parts`, `households`, `robot_settings`, `shadow_state`,
+  `shadow_stats`, `shadow_config` and `robot_status`. `robot_info` still
+  exports all 94 names it did, as the same objects.
 
 ## [1.0.0b2] - 2026-11-29
 

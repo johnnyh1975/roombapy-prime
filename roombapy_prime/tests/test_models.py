@@ -6798,9 +6798,9 @@ class TestTheNsmipFamilyWasNeverAGap:
     def test_the_reasoning_is_recorded_where_the_field_is(self):
         import inspect
 
-        from roombapy_prime.models import robot_info
+        from roombapy_prime.models import shadow_state
 
-        source = inspect.getsource(robot_info)
+        source = inspect.getsource(shadow_state)
 
         assert "NAMED ONCE PER SHADOW" in source
 
@@ -7529,3 +7529,28 @@ class TestThePartsCatalogueModel:
 
         assert CatalogPart.from_json({"part_id": None}).part_id == ""
         assert CatalogPart.from_json({"part_id": 0}).part_id == "0"
+
+
+def test_robot_info_still_holds_every_name_after_the_split() -> None:
+    """1.0 split robot_info.py (4309 lines) into themed modules. Every
+    name it exported is still importable from it and from the package,
+    as the very same object, and lives in exactly one new module."""
+    import importlib
+
+    from roombapy_prime import models
+    from roombapy_prime.models import robot_info
+
+    parts = [
+        "routines", "p2map_info", "parts", "households", "robot_settings",
+        "shadow_state", "shadow_stats", "shadow_config", "robot_status",
+    ]
+    homes: dict[str, list[str]] = {}
+    for part in parts:
+        module = importlib.import_module(f"roombapy_prime.models.{part}")
+        for name in module.__all__:
+            homes.setdefault(name, []).append(part)
+    assert len(robot_info.__all__) == 94
+    for name in robot_info.__all__:
+        assert getattr(robot_info, name) is getattr(models, name), name
+        assert len(homes.get(name, [])) == 1, (name, homes.get(name))
+    assert set(homes) == set(robot_info.__all__)

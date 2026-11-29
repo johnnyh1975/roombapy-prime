@@ -121,7 +121,7 @@ for blid in account.robots:
 |---|---|---|
 | `robot.get_state(timeout=8.0) -> ShadowResponse` | 🟢 | The classic/unnamed shadow — identity, capabilities, current mission status. `models.parse_robot_status_v2(state.payload...)` can attempt to extract a structured `RobotStatusV2` (bytecode-confirmed fields) from the reported state, but this specific structure is confirmed to NOT appear here — battery/charging/dock status actually lives in the named shadow `"ro-currentstate"` instead, see `get_named_shadow()`'s own row below and `CurrentStateShadow`. |
 | `robot.get_settings(timeout=8.0) -> ShadowResponse` | 🟢 | The named `"rw-settings"` shadow — only responds on SMART-tier devices, per binary analysis. |
-| `robot.get_named_shadow(name, timeout=8.0) -> ShadowResponse` | 🟢 (method) / 🟢 (content, now confirmed) | General form of the above two. Nine named shadows are now fully confirmed live: `"rw-constatus"`/`"rw-schedule"`/`"rw-software"` (chairstacker) — see `ConnectionStatusShadow`/`ScheduleShadow`/`SoftwareStatusShadow` in `models/robot_info.py` — plus four previously-unknown read-only shadows found via `MQTTTopics.java`: `"ro-currentstate"`/`"ro-stats"`/`"ro-services"`/`"ro-configinfo"`. **`"ro-currentstate"` is where battery/charging status actually lives** — `batPct` (int, 0-100), charging state in `cleanMissionStatus.phase` (e.g. `"charge"`) — see `CurrentStateShadow`/`StatsShadow`/`ServicesShadow`/`ConfigInfoShadow`, all with real, live-confirmed structure, not placeholders. See `roombapy-prime-verify-named-shadows` in the README (recommend pairing with `--delay-seconds 2` for reliability). |
+| `robot.get_named_shadow(name, timeout=8.0) -> ShadowResponse` | 🟢 (method) / 🟢 (content, now confirmed) | General form of the above two. Nine named shadows are now fully confirmed live: `"rw-constatus"`/`"rw-schedule"`/`"rw-software"` (chairstacker) — see `ConnectionStatusShadow`/`ScheduleShadow`/`SoftwareStatusShadow` in `models/shadow_state.py` — plus four previously-unknown read-only shadows found via `MQTTTopics.java`: `"ro-currentstate"`/`"ro-stats"`/`"ro-services"`/`"ro-configinfo"`. **`"ro-currentstate"` is where battery/charging status actually lives** — `batPct` (int, 0-100), charging state in `cleanMissionStatus.phase` (e.g. `"charge"`) — see `CurrentStateShadow`/`StatsShadow`/`ServicesShadow`/`ConfigInfoShadow`, all with real, live-confirmed structure, not placeholders. See `roombapy-prime-verify-named-shadows` in the README (recommend pairing with `--delay-seconds 2` for reliability). |
 | `robot.set_setting(key, value, timeout=8.0) -> ShadowResponse` | 🟢 **confirmed live** (one setting end-to-end) | Writes into the `rw-settings` shadow. `childLock` is confirmed all the way through — the change appeared in the iRobot app and the robot announced it audibly. `ecoCharge`, `noAutoPasses` and `vacHigh` write and read back cleanly but have no easily observable effect, so their real-world behaviour is untested. **`schedHold` is accepted but does nothing**, and APK analysis now explains why: the field appears exactly once in iRobot's Prime app, with no serialisation annotation and no consumer across 3801 classes. It is inherited plumbing. Prime pauses schedules by setting `enabled` on each one instead. **One key, one value is the vendor's own write shape** (`RobotServiceHandler.updateSetting`), and dotted keys such as `padWetness.padPlate` are addressed directly — the read-modify-write advice this project carried described the older app. Notably, this project's cross-check against the classic shadow flagged that divergence before anyone looked in the app, which makes it a usable signal rather than a curiosity. |
 
 | `robot.watch_state(named=None, *, queue_maxsize=100) -> AsyncIterator[ShadowResponse]` | 🟢 | Yields every shadow delta as it arrives, until the generator is closed/cancelled. Bounded queue, drops oldest on overflow (logged). Pass `named="rw-settings"` to watch that shadow instead of the default. |
@@ -191,7 +191,7 @@ paired-`CommandPolygon` requirements — see `RegionType.TID`'s docstring) with 
 
 | Method | Confidence | Notes |
 |---|---|---|
-| `robot.get_active_map_versions() -> list[dict]` | 🟢 | Confirmed field names from a real response (26th session): `p2map_id`, `active_p2mapv_id` (the map version), `name`, `state`, `visible`, `rooms_metadata`. For a typed result use `models/robot_info.py::parse_active_map_versions()` — includes per-room `operating_mode_defaults`, which reuse `CommandParams` directly. |
+| `robot.get_active_map_versions() -> list[dict]` | 🟢 | Confirmed field names from a real response (26th session): `p2map_id`, `active_p2mapv_id` (the map version), `name`, `state`, `visible`, `rooms_metadata`. For a typed result use `models.parse_active_map_versions()` — includes per-room `operating_mode_defaults`, which reuse `CommandParams` directly. |
 | `robot.get_map_metadata(p2map_id) -> P2MapData` | 🟢 | Now returns a parsed `P2MapData` (`p2map_id`, `active_p2mapv_id`, `name`, `visible`, `user_orientation_rad`, etc.), confirmed via bytecode — previously raw JSON. |
 | `robot.delete_map(p2map_id) -> dict` | 🟢 | Despite the name, NOT an HTTP DELETE — confirmed from `DeleteMapRequest.java` to be a "soft delete" via the same settings endpoint as `set_map_name()`/`set_map_orientation()`: `POST /v1/p2maps/{p2mapId}/settings`, body `{"visible": false}`. |
 | `robot.download_map_bundle(url) -> bytes` | 🟢 | Downloads the raw `tar.gz` map bundle from a presigned URL (see `get_map_geojson_link()` below). Deliberately sent **without** SigV4 signing — confirmed from `P2MapAPI.MapUnpacker`, since presigned URLs carry their own auth in the query string. For parsing, see `models/map_bundle.py::parse_map_bundle()`. |
@@ -837,11 +837,14 @@ Everything above covers the models you're likely to construct or read
 directly. `models.py` was split into a `models/` package (session 55)
 for navigability — `from roombapy_prime.models import X` still works
 exactly the same either way, since `roombapy_prime/models/__init__.py`
-re-exports everything. The package (~150 classes total, across ten
+re-exports everything. The package (~150 classes total, across
 files organized by feature area — `geometry`, `mission_control`,
 `map_bundle`, `map_editing`, `favorites`, `schedules_dnd`,
-`mission_history`, `robot_info`, `livemap`, `enums_common`) breaks
-down as:
+`mission_history`, `livemap`, `enums_common`, `obstacle_review`, and
+what used to be `robot_info`: since 1.0 `routines`, `p2map_info`,
+`parts`, `households`, `robot_settings`, `shadow_state`, `shadow_stats`,
+`shadow_config` and `robot_status`, with `robot_info` re-exporting them)
+breaks down as:
 
 | Category | Examples | Where to look |
 |---|---|---|
@@ -868,7 +871,7 @@ about it.
 
 `base_roomba_config.json` lists 47 `namedShadow: "rw-settings"` commands total. As of the 32nd
 session, a real `get_settings()` response (chairstacker) confirmed the actual field names for
-most of the settings below — `models/robot_info.py::RobotSettings.from_json()` now covers them. Apply it to
+most of the settings below — `models.RobotSettings.from_json()` now covers them. Apply it to
 `response.payload["state"]["reported"]` (same nesting as `get_state()`).
 
 | commandId (write-side, still unconfirmed) | Confirmed field on `RobotSettings` |
