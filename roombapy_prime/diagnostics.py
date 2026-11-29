@@ -28,7 +28,7 @@ Usage:
     (Password is prompted interactively, never as a command-line
     argument -- that would end up in shell history.)
 
-    Optional: --blid BLID123 (otherwise the first robot found is used)
+    Optional: --blid 0123456789ABCDEF (needed when the account has several robots)
     Optional: --allow-writes (see above)
     Optional: --output report.md (additionally save the result report as markdown)
     Optional: --dump-config diagnose.json (see DIAGNOSTIC DUMP below)

@@ -159,7 +159,7 @@ async def main():
             username="you@example.com",
             password="hunter2",
             country_code="US",
-            # blid="BLID123",  # optional — first robot on the account is used otherwise
+            # blid="0123456789ABCDEF",  # needed when the account has more than one robot
         )
         await robot.connect()
 

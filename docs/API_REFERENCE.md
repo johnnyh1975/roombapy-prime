@@ -67,7 +67,7 @@ except where noted.
 
 | Method | Confidence | Notes |
 |---|---|---|
-| `PrimeFactory.create_prime_robot(session, username, password, country_code, blid=None, *, auto_refresh=False)` | 🟢 | Logs in, picks a robot (first found if `blid` omitted), wires MQTT+REST. Returns a **not-yet-connected** `PrimeRobot` — call `.connect()` yourself. `auto_refresh=True` keeps credentials in a closure for automatic re-login before token expiry; see the module docstring in `prime_robot.py` for the credentials-in-memory tradeoff this implies. |
+| `PrimeFactory.create_prime_robot(session, username, password, country_code, blid=None, *, auto_refresh=False, login_result=None, relogin=None, mqtt_client=None, app_id="roombapy-prime", request_timeout=30.0)` | 🟢 | Logs in, picks the robot (`blid`; without it, the account's only robot — an account with several raises `AuthError` with reason `ROBOT_AMBIGUOUS`), wires MQTT+REST. Returns a **not-yet-connected** `PrimeRobot` — call `.connect()` yourself. `auto_refresh=True` keeps credentials in a closure for automatic re-login before token expiry; see the module docstring in `prime_robot.py` for the credentials-in-memory tradeoff this implies. |
 | `robot.connect(timeout=10.0)` | 🟢 | Asynchronous MQTT-over-WebSocket handshake (aiomqtt). Nothing blocks the event loop. |
 | `robot.disconnect()` | 🟢 | Stops the token refresh and closes the connection for good: running watchers stay and wait, shadow reads and commands raise `NOT_CONNECTED`, and nothing reconnects until `robot.connect()` is called again (since 0.5.0b1; before, a watcher could reconnect right after it). |
 
@@ -90,7 +90,7 @@ and hands out what each robot on the account needs:
 | `account.login_result.irbt_topic_prefix_for(blid) -> str \| None` | 🟢 (0.8.3, confirmed on a real robot) | The irbt topic prefix for **this robot**, as the Prime app resolves it: the prefix of the robot's own deployment (`svcDeplId` in the login answer) from the discovery response's deployment list (`login_result.deployments`), else the account's prefix. A robot on another deployment than the account's current one takes its commands only under its own prefix: @ecovictor75's Combo 105 was on `v011` while the account said `v007-irbthbu`, and every command was acknowledged and ignored. A robot whose deployment the discovery does not list keeps the account prefix, with a warning. `PrimeFactory` uses it; `robot.svc_deployment_id` holds the robot's deployment, and the diagnostics report it next to the prefix. |
 | `account.generation(blid) -> "prime" \| "classic" \| None` | From the SKU. `None` means **unknown** — the SKU tables are incomplete — and is not guessed. `KeyError` for a BLID not on the account. |
 | `account.rest(blid)` | `ClassicRestClient` or `PrimeRestClient` for that robot's generation; `ValueError` when it is unknown. `account.classic_rest()` / `account.prime_rest()` when you know better. |
-| `await account.prime_robot(blid, *, auto_refresh=False)` | 🟢 (0.9.0, one connection confirmed on a real account with two robots) | A `PrimeRobot` from this login, no second one. Refuses a Classic robot. **Robots of one connection token share one MQTT connection** (0.9.0, #91): the login gives them one client id, and AWS IoT drops the older of two connections that use it. Each robot gets a channel of the shared connection; `robot.disconnect()` closes its channel, and the connection closes with the last one. A drop is rebuilt once for all of them, and the token is renewed once. |
+| `await account.prime_robot(blid, *, auto_refresh=False, allow_classic=False)` | 🟢 (0.9.0, one connection confirmed on a real account with two robots) | A `PrimeRobot` from this login, no second one, with the account's app id and request timeout. Refuses a Classic robot unless `allow_classic=True` (0.9.4). **Robots of one connection token share one MQTT connection** (0.9.0, #91): the login gives them one client id, and AWS IoT drops the older of two connections that use it. Each robot gets a channel of the shared connection; `robot.disconnect()` closes its channel, and the connection closes with the last one. A drop is rebuilt once for all of them, and the token is renewed once. |
 | `await account.relogin()` | A fresh login now. |
 
 Every REST client the account hands out relogs **through the account** on
@@ -139,8 +139,8 @@ async for delta in robot.watch_state():
 | `RoutineCommand.to_json(legacy_map_keys=False)` | 🟢 (default), 🔴 (the switch) | `CommandDTO` carries `p2map_id`/`user_p2mapv_id` **and** `pmap_id`/`user_pmapv_id` as four separate nullable fields, and the app decides per device via `allowLegacyReportedValuesInCommand`. We cannot evaluate that flag. **Off by default** because @Echovictor37's confirmed region clean did not carry the old name — a confirmed shape outranks a plausible one. Turn it on if a legacy-SKU robot ignores a region command; a robot receiving no map it recognises cleans the whole house rather than erroring. |
 | `MissionCommandType.STARTDONOTDISTURB` / `.STOPDONOTDISTURB` | 🟡 (shape confirmed, never sent) | New in app 3.0.0 and usable through `send_simple_command()`. `BasicCommandBuilder` lists both in its supported types and emits `command`, `initiator` and `time` with every other field null — **no window parameter**. These switch Do Not Disturb on and off *ad hoc*; the period itself is set separately through the household settings call. Spelled camelCase here, unlike the lowercase multi-word commands: nobody has sent these, so there is no confirmed form to prefer over the vendor's. |
 | `MissionCommandType.RESET` | 🟢 (path confirmed in app 3.0.0) | **Reboots the robot.** `device_restart_page` -> `ControlSettingsRepo.restartDevice` -> `MissionCommandType.reset` (index 7), sent on the same channel as `start` via `send_simple_command("reset")`. The robot drops offline for about a minute. Independently found in app 1.6.0 by samm-git/irobot-explore, whose binary carries the string "Sending reset command to reboot robot" -- 3.0.0 logs `Restart device failed` instead, same command. |
-| `robot.send_simple_command(command: str, initiator="localApp") -> None` | 🟢 **confirmed live** | `"start"`/`"stop"`/`"pause"`/`"resume"`/`"dock"`/`"find"` — all six live-tested against real robots, watched and confirmed by real users actually reacting, not just an error-free response. Publishes `{"command", "time", "initiator"}` to a dedicated non-shadow MQTT topic (`{irbt_topic_prefix}/things/{blid}/cmd`) — see `mqtt_client.py`'s `cmd_topic()`/`publish_cmd()` for the full evidence trail. Fire-and-forget: no response wait, since there's no known server acknowledgment for this topic — poll `get_state()` afterward if you want confirmation. This is now the recommended way to do basic mission control AND locate ("find my robot") — `"find"` produces a genuine, audible chime with no robot movement (jayjay); two OTHER find-my-robot mechanisms (a REST endpoint, a shadow write) were tried first and confirmed **not working** — this is the one that actually works. |
-| `robot.send_routine_command_via_cmd_topic(command: RoutineCommand) -> None` | 🟢 **confirmed live** | Region-aware cleaning — specific rooms, from a saved favorite or built from scratch. Confirmed on real hardware: the robot travelled to the named room and cleaned it. **Two requirements, neither obvious.** (1) `initiator` is **mandatory** — a stored favorite does not carry one, the app adds it at send time, and without it the command is delivered, acknowledged with a PUBACK, and silently ignored. (2) The wire keys are `command="start"` and `region_id` — not `"clean"` and `id`, which was an assumption in this project's own code until field data settled it. A map version is **not** required: the robot re-versions its map every few seconds while cleaning, so any stored `user_p2mapv_id` is stale within a minute, and confirmed-working commands carried versions hours out of date or none at all. Fire-and-forget like `send_simple_command()`; watch `mission/timeline/report` for the robot's own echo of what it received. See EVIDENCE_TRAIL.md for why this took three field sessions to establish — the first two appeared to disprove it, both confounded by sends that never reached the broker. |
+| `robot.send_simple_command(command: str, initiator="localApp") -> bool` | 🟢 **confirmed live** | `"start"`/`"stop"`/`"pause"`/`"resume"`/`"dock"`/`"find"` — all six live-tested against real robots, watched and confirmed by real users actually reacting, not just an error-free response. Publishes `{"command", "time", "initiator"}` to a dedicated non-shadow MQTT topic (`{irbt_topic_prefix}/things/{blid}/cmd`) — see `mqtt_client.py`'s `cmd_topic()`/`publish_cmd()` for the full evidence trail. Fire-and-forget: no response wait, since there's no known server acknowledgment for this topic — poll `get_state()` afterward if you want confirmation. This is now the recommended way to do basic mission control AND locate ("find my robot") — `"find"` produces a genuine, audible chime with no robot movement (jayjay); two OTHER find-my-robot mechanisms (a REST endpoint, a shadow write) were tried first and confirmed **not working** — this is the one that actually works. |
+| `robot.send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | 🟢 **confirmed live** | Region-aware cleaning — specific rooms, from a saved favorite or built from scratch. Confirmed on real hardware: the robot travelled to the named room and cleaned it. **Two requirements, neither obvious.** (1) `initiator` is **mandatory** — a stored favorite does not carry one, the app adds it at send time, and without it the command is delivered, acknowledged with a PUBACK, and silently ignored. (2) The wire keys are `command="start"` and `region_id` — not `"clean"` and `id`, which was an assumption in this project's own code until field data settled it. A map version is **not** required: the robot re-versions its map every few seconds while cleaning, so any stored `user_p2mapv_id` is stale within a minute, and confirmed-working commands carried versions hours out of date or none at all. Fire-and-forget like `send_simple_command()`; watch `mission/timeline/report` for the robot's own echo of what it received. See EVIDENCE_TRAIL.md for why this took three field sessions to establish — the first two appeared to disprove it, both confounded by sends that never reached the broker. |
 | `robot.send_mission_command(command: RoutineCommand, timeout=8.0) -> ShadowResponse` | 🔴 **confirmed NOT working for basic commands** | The original approach (device shadow) — live-tested and found to time out with zero response for `start`/`stop`/etc. Kept only for the region-based use case above, which no source has verified either way. Do not use this for basic mission control — use `send_simple_command()` instead. |
 
 **`RoutineCommand`** — the payload for the two `RoutineCommand`-based methods above. Key fields:
@@ -149,7 +149,7 @@ async for delta in robot.watch_state():
 from roombapy_prime.models import RoutineCommand, MissionCommandType, CommandParams
 
 RoutineCommand(
-    command_type=MissionCommandType.CLEAN,   # 🟢 30-value enum: CLEAN, START, STOP, PAUSE, RESUME, DOCK, SPOT, ...
+    command_type=MissionCommandType.CLEAN,   # 🟢 32-value enum: CLEAN, START, STOP, PAUSE, RESUME, DOCK, SPOT, ...
     asset_id=robot.blid,                     # 🟢 -> wire key "robot_id"
     map_id=None,                             # 🟢 -> "p2map_id"
     clean_all=False,                         # 🟢 -> "select_all"
@@ -159,7 +159,7 @@ RoutineCommand(
 )
 ```
 
-`CommandParams` (🟢 all 39 fields confirmed via `$$serializer.<clinit>` inspection — 18 were
+`CommandParams` (🟢 all 43 fields confirmed via `$$serializer.<clinit>` inspection — 18 were
 found to be wrong camelCase guesses in an earlier pass based on a weaker DEX-field-list reading,
 now corrected to the real wire keys) covers things like `suction_level`, `pad_wetness` (a
 `PadWetnessParam`), `carpet_boost`, `room_confine`, `timebox_minutes`, and drive-command fields
@@ -204,7 +204,7 @@ paired-`CommandPolygon` requirements — see `RegionType.TID`'s docstring) with 
 | `robot.get_live_map_stream() -> LiveMapStreamInit` | 🟢 | REST call that's actually a keep-alive ping, not a topic fetch — see `watch_live_map()`. |
 | `robot.watch_live_map(*, queue_maxsize=100, keep_alive_interval=10.0) -> AsyncIterator[...]` | 🟢 (topic pattern), 🟡 (concatenation order) | Subscribes to the fixed livemap topic directly; the REST call above just keeps the stream alive in the background. |
 | `robot.get_map_geojson_link(map_id, map_version) -> dict` | 🟢 | Fetches the presigned download URL for the map bundle below. Response key confirmed via bytecode (session 48): `map_url` — read directly from the native Kotlin `P2MapURL` class's serializer (not a Python model in this library, just the evidence source — a single field wasn't worth its own dataclass; use `result["map_url"]` directly). Previously entirely unconfirmed. |
-| `robot._rest.download_map_bundle(url) -> bytes` + `models.parse_map_bundle(data) -> dict` | 🟢 (mechanism + content structure, session 47), 🟡 (manifest's own filename in the archive) | Deliberately unsigned GET — the app opens the pre-signed URL directly, no auth headers. Every content type (rooms, borders, hazards, etc.) is a confirmed GeoJSON Feature — see the map read-models table below. The bundle's own `BundleManifest` names the real filepath for every OTHER content type; only the manifest's own filename within the archive is still unconfirmed. |
+| `robot.download_map_bundle(url) -> bytes` + `models.parse_map_bundle(data) -> dict` | 🟢 (mechanism + content structure, session 47), 🟡 (manifest's own filename in the archive) | Deliberately unsigned GET — the app opens the pre-signed URL directly, no auth headers. Every content type (rooms, borders, hazards, etc.) is a confirmed GeoJSON Feature — see the map read-models table below. The bundle's own `BundleManifest` names the real filepath for every OTHER content type; only the manifest's own filename within the archive is still unconfirmed. |
 
 `edit_map()` takes one of 9 V1 command dataclasses: `RenameRoomV1`,
 `SplitRoomV1`, `MergeRoomsV1`, `SetRoomTypeV1`, `SetRoomMetadataV1`,
@@ -212,10 +212,12 @@ paired-`CommandPolygon` requirements — see `RegionType.TID`'s docstring) with 
 `AdjustFurnitureV1`.
 
 **Not all nine behave the same.** `RenameRoomV1` is confirmed live
-(twice, with a revert). `SetVirtualWallsV1` is **known broken**: reading
-zones works and both zone types are confirmed against real data
-(`1 = KeepOutZone`, `6 = NoMopZone`), but the write returns HTTP 500 and
-the cause is not yet found. Two candidates have been ruled out by field
+(twice, with a revert). `SetVirtualWallsV1` **works** on two independent
+accounts, including the write / re-read / write round trip; both zone
+types are confirmed against real data (`1 = KeepOutZone`,
+`6 = NoMopZone`). The HTTP 500 it used to return was solved: `virwall`
+starts with a count of the walls (see README). What follows is how that
+500 was narrowed down, kept for the record. Two candidates have been ruled out by field
 testing — a duplicated closing coordinate in the polygon, and the
 request envelope's `response_type`. That it returns 500 rather than 400
 suggests a body that parses and then fails downstream. The remaining
@@ -274,7 +276,7 @@ is a shorter list than it was.
 |---|---|
 | `robot.watch_named_shadows_updates(...)` | every named shadow's `update/accepted` traffic |
 | `robot.watch_mission_timeline(...)` | mission events as they happen. Pair with `request_mission_timeline()` if you want one now rather than when the robot offers it |
-| `robot.watch_rejected_commands(...)` | commands the robot refused — **unused by this project so far**, and the obvious next place to look when a command is accepted and does nothing |
+| `robot.watch_rejected_commands(...)` | commands the robot refused — Roomba+ watches it, and it is the obvious next place to look when a command is accepted and does nothing |
 | `robot.watch_dock_reports(report_type=None, ...)` | the `dock/{reportType}/report` family. `dock/paddry/report` is confirmed live; with no argument this subscribes the whole family via a `+` wildcard, which is the only way to find out whether a `reportType` other than `paddry` exists. A `charge` or `battery` sibling would be the real find |
 | `robot.watch_raw_topic(topic, ...)` | anything else, including wildcards |
 
@@ -308,7 +310,7 @@ able to test. Use `send_simple_command("find")` to actually locate a robot.
 `robot.send_umi_get_request(...)` sits with these — a lower-level request path kept for the cases
 the typed calls do not cover.
 
-**The models are not listed individually here either.** There are 163 dataclasses, most of them
+**The models are not listed individually here either.** There are more than 180 dataclasses, most of them
 nested inside the ones this reference names — shadow blocks, capability flags, per-event payloads.
 A table of all of them would go stale faster than it could be read, and their field docstrings carry
 things a table cannot: which values are field-confirmed, which came from the vendor's app, and which
@@ -430,6 +432,20 @@ regenerated with `scripts/generate_vendor_errors_classic.py` from the extraction
 | `robot.get_map_region_ids(map_id, map_version) -> list[str]` | 🟢 | Every region id the CURRENT map version carries, named or not. The p2map's own `rooms_metadata` is a snapshot and can lag zone edits -- a tester with twelve zones saw eight from it. Use this when the question is "which regions exist"; use `get_map_region_names()` when the question is what they are called. |
 | `robot.get_mission_history(blid, *, max_reports=None, max_age=None, filter_type=None, exclusive_start_timestamp=None, supported_done_codes=None) -> Any` | 🟢 | **Returns a list of records**, not an object (annotated `dict` until 0.4.0; the Classic capture shows the list). Classic robots are asked with other parameter names — see [Classic robots (REST)](#classic-robots-rest). Query params all confirmed from source, including the comma-join for `supported_done_codes`. The app's own default call uses `filter_type="omit_quickly_canceled_not_scheduled"` and `supported_done_codes=["dndEnd", "returnHomeEnd"]` (from `base_roomba_config.json`) — not required, but a reasonable default if you want to match the app's own behavior. |
 
+
+```python
+from roombapy_prime.models import parse_mission_history
+
+# THIS RETURNS RAW JSON. Conversion is a separate step, and forgetting it
+# is not loud: `parse_mission_history()` produces typed entries, while the
+# raw dicts silently answer None to every attribute a consumer asks for.
+# A downstream importer read 0 of 46 missions this way for three releases.
+raw = await robot.get_mission_history(robot.blid, max_reports=10)
+entries = parse_mission_history(raw)  # -> list[MissionHistoryEntry]
+for e in entries:
+    print(e.mission_id, e.done_code, e.duration_m, e.square_feet_covered)
+```
+
 ---
 
 ## Classic robots (REST)
@@ -440,7 +456,7 @@ The cloud REST side serves **both generations**, through three classes in
 | Class | What it is |
 |---|---|
 | `CloudRestClient` | The base: SigV4 signing, request handling, one relogin on HTTP 403, and the calls both generations make identically — `get_robot_parts(blid)` / `get_robot_parts_raw(blid)`, `get_parts_catalog(sku, language, country)` / `get_parts_catalog_raw(…)` (0.6.0), `get_favorites_raw(app_edition=…)`, `get_automations_raw()`, `get_associated_robots_raw()` (0.7.1). |
-| `PrimeRestClient` | Prime/V4: everything above this section. Unchanged since 0.3.x — constructor, methods, import path. |
+| `PrimeRestClient` | Prime/V4: everything above this section. Import path unchanged since 0.3.x; methods were added since, and 0.6.0 changed `reset_robot_parts` (see CHANGELOG). |
 | `ClassicRestClient` | Classic (900 series, i/s/j series): the calls below. New in 0.4.0. |
 
 Get them from a [`CloudAccount`](#one-account-every-robot--cloudaccount-040);
@@ -542,22 +558,9 @@ listed here so the decision is visible and reversible:
 | `SetNotificationResponse` | POST | `/v1/user/timeline/events/{id}/response` | Same |
 | `GetSurveyData` | GET | `/v1/insights/surveys/{blid}?event_id={id}` | App feedback/survey system, not device control |
 | `SetSurveyResponse` | POST | `/v1/robots/{blid}/timeline/surveys/{id}/response` | Same |
-| `GetMissionImageMetadata` | GET | (no path in config) | Dirt-detection photo review — camera-equipped robots only, complex workflow |
+| `GetMissionImageMetadata` | GET | (no path in config) | Obstacle image review (deep link `obstacle-review`, push type `ir`) — camera-equipped robots only; planned for 1.0 after a read-only capture (`roombapy-prime-capture-obstacle-review`, 0.9.6) |
 | `ApproveMissionImages` | POST | `/v1/{blid}/imageupload/approval?mssnN={n}&approvals={list}` | Same |
 
-```python
-from roombapy_prime.models import parse_mission_history
-
-# THIS RETURNS RAW JSON. Conversion is a separate step, and forgetting it
-# is not loud: `parse_mission_history()` produces typed entries, while the
-# raw dicts silently answer None to every attribute a consumer asks for.
-# A downstream importer read 0 of 46 missions this way for three releases.
-raw = await robot.get_mission_history(robot.blid, max_reports=10)
-entries = parse_mission_history(raw)
-entries = parse_mission_history(raw)  # -> list[MissionHistoryEntry]
-for e in entries:
-    print(e.mission_id, e.done_code, e.duration_m, e.square_feet_covered)
-```
 
 `MissionHistoryEntry.done_code` is a `DoneCode` enum (19 values: `OK`,
 `STUCK`, `BATTERY`, `USER_END`, ...) — falls back to the raw string if
