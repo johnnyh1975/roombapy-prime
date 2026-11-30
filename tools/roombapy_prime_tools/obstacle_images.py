@@ -109,12 +109,28 @@ async def local_robot(host: str, blid: str, password: str) -> AsyncIterator[Loca
     context.verify_mode = ssl.CERT_NONE
     with contextlib.suppress(ssl.SSLError):
         context.set_ciphers("DEFAULT@SECLEVEL=1")
-    async with aiomqtt.Client(
-        host, port=8883, username=blid, password=password, identifier=blid,
-        tls_context=context, protocol=aiomqtt.ProtocolVersion.V311,
-    ) as client:
+    async with contextlib.AsyncExitStack() as stack:
+        try:
+            client = await stack.enter_async_context(aiomqtt.Client(
+                host, port=8883, username=blid, password=password, identifier=blid,
+                tls_context=context, protocol=aiomqtt.ProtocolVersion.V311,
+            ))
+        except (aiomqtt.MqttError, OSError) as exc:
+            raise SystemExit(_no_local_connection(host, exc)) from None
         await client.subscribe("#")
         yield _MqttRobot(client)
+
+
+def _no_local_connection(host: str, exc: BaseException) -> str:
+    """Why the robot most likely refused: it takes ONE local client.
+    Home Assistant (Roomba+ or the core Roomba integration) holds that
+    connection while it runs, and the iRobot app can too."""
+    return (
+        f"Could not connect to the robot at {host} ({type(exc).__name__}). "
+        "A Classic robot takes one local connection at a time: disable the "
+        "robot's entry in Home Assistant and close the iRobot app for a minute, "
+        "then try again. Check the address too."
+    )
 
 
 def save_registration(path: Path, registration: oi.DeviceRegistration) -> None:

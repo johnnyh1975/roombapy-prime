@@ -300,6 +300,22 @@ class TestLocalRobot:
         assert fake.subscribed == ["#"]
 
 
+    def test_a_robot_that_refuses_says_why(self) -> None:
+        """It takes one local client; Home Assistant usually holds it."""
+        @contextlib.asynccontextmanager
+        async def client(host: str, **kwargs: Any) -> Any:
+            raise tool.aiomqtt.MqttError("Connection refused")
+            yield  # pragma: no cover
+
+        async def run() -> None:
+            async with tool.local_robot("192.0.2.10", BLID, "PW"):
+                pass  # pragma: no cover
+
+        with patch.object(tool.aiomqtt, "Client", client), \
+                pytest.raises(SystemExit, match="one local connection at a time"):
+            asyncio.run(run())
+
+
 class TestCommandLine:
     def test_register_asks_first(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("builtins.input", lambda: "no")
