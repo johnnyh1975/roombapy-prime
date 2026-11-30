@@ -6,7 +6,6 @@
     "models/map_bundle.py": 90.8,
     "models/map_editing.py": 94.7,
     "models/schedules_dnd.py": 85.7,
-    "models/time_estimates.py": 91.1,
-    "prime_robot.py": 90.9
+    "models/time_estimates.py": 91.1
   }
 }

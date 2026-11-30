@@ -67,6 +67,7 @@ async def main() -> None:
         # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
         blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
         robot = await account.prime_robot(blid)
+        rest = account.prime_rest()
         await robot.connect()
 
         try:
@@ -74,7 +75,7 @@ async def main() -> None:
             # turns them into `P2MapVersion` -- reaching for `.p2map_id`
             # on the raw form fails at runtime, not at import.
             versions = parse_active_map_versions(
-                await robot.get_active_map_versions()
+                await rest.get_active_map_versions(blid)
             )
             if not versions:
                 print("No active map versions -- has the robot mapped your home?")
@@ -87,7 +88,7 @@ async def main() -> None:
             p2map_id = version.p2map_id
             print(f"Map: {p2map_id}")
 
-            metadata = await robot.get_map_metadata(p2map_id)
+            metadata = await rest.get_map_metadata(p2map_id)
             regions = metadata.rooms_metadata or []
 
             if not regions:

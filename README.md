@@ -180,12 +180,14 @@ for each Prime robot (they share one MQTT connection), `account.rest(blid)`
 for the REST calls of either generation. `auto_refresh=True` renews the
 MQTT token before it expires.
 
-A few other things you can do with the same `robot` object, once connected:
+REST calls go through the account's REST client, no robot connection
+needed; the robot object is the MQTT side:
 
 ```python
-favorites = await robot.get_favorites()
-history = await robot.get_mission_history(robot.blid, max_reports=10)
-maps = await robot.list_maps()  # list[P2MapVersion]
+rest = account.prime_rest()
+favorites = await rest.get_favorites()
+history = await rest.get_mission_history(robot.blid, max_reports=10)
+maps = await rest.list_maps(robot.blid)  # list[P2MapVersion]
 
 # Sends a real command to the robot — confirmed working live (see the
 # status note above), but it still moves your actual robot.
@@ -228,7 +230,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-1630+ tests for the library, plus 640 for the command-line tools —
+1680+ tests for the library, plus 640 for the command-line tools —
 structural checks against decompiled source,
 a byte-for-byte regression pin for the SigV4 signer, concurrency
 tests for the connection lock and reconnects, and more. This validates

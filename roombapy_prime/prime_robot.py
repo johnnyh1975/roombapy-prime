@@ -60,16 +60,38 @@ Notes:
 from __future__ import annotations
 
 import asyncio
-import time as _time
-from datetime import UTC, datetime
 import contextlib
 import logging
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping, Sequence
+import time as _time
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Mapping,
+    Sequence,
+)
+from datetime import UTC, datetime
 from typing import Any, TypeVar
 
-from .auth import LoginResult
 from ._deprecation import warn_deprecated
+from .auth import LoginResult
 from .errors import RobotNotReadyError
+from .models import (
+    DNDStatusResponse,
+    FavoriteV1,
+    HouseholdSchedule,
+    MapUpdateMessage,
+    P2MapData,
+    PositionUpdateMessage,
+    RobotPartsInfo,
+    RobotSerialInfo,
+    RoutineCommand,
+    ScheduleOptions,
+    SchedulesResponse,
+    SignedUrl,
+    parse_livemap_message_data,
+)
 from .mqtt_client import (
     ConnectionShare,
     PrimeMqttClient,
@@ -80,29 +102,6 @@ from .mqtt_client import (
     redact_topics,
 )
 from .rest import PrimeRestClient
-from .models import (
-    DNDStatusResponse,
-    MapLink,
-    P2MapVersion,
-    SignedUrl,
-    FavoriteV1,
-    FirmwareItem,
-    HouseholdSchedule,
-    LiveMapStreamInit,
-    MapEditCommand,
-    MapEditCommandV1,
-    MapEditResult,
-    MapUpdateMessage,
-    P2MapData,
-    PositionUpdateMessage,
-    RobotPartsInfo,
-    RobotSerialInfo,
-    RoutineCommand,
-    RoutinesDefaultsResponse,
-    ScheduleOptions,
-    SchedulesResponse,
-    parse_livemap_message_data,
-)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -815,24 +814,6 @@ class PrimeRobot:
     """
         return await self._mqtt.update_shadow({"echo": value}, "rw-constatus", timeout)
 
-    async def send_mission_command(self, command: RoutineCommand, timeout: float = 8.0) -> ShadowResponse:
-        """STRONGLY SUSPECTED WRONG (session 39) -- kept for the
-        region-based/richer use case (RoutineCommand.regions/params),
-        which remains unconfirmed by any source. For basic mission
-        control (start/pause/stop/resume/dock/etc.), use
-        send_simple_command() instead -- see its docstring for the full
-        story of why this method is now believed incorrect.
-
-    Full evidence trail, correction history and open questions:
-    docs/internal/EVIDENCE_TRAIL.md#prime_robotsend_mission_command
-    """
-        warn_deprecated(
-            "PrimeRobot.send_mission_command()",
-            "use send_simple_command() or send_routine_command_via_cmd_topic(); "
-            "this shadow write is confirmed not to work for basic commands",
-        )
-        return await self._mqtt.update_shadow(command.to_shadow_desired(), None, timeout)
-
     async def send_simple_command(self, command: str, initiator: str = "localApp") -> bool:
         """A CORRECT COMMAND CAN STILL DO NOTHING, and nothing on the
         wire says so.
@@ -1079,24 +1060,20 @@ class PrimeRobot:
         """NEW (July 11, eleventh session) -- was missing as a wrapper
         until now, even though rest_client.py's version had already
         existed for a while."""
+        warn_deprecated(
+            "PrimeRobot.get_active_map_versions()",
+            "use account.prime_rest().get_active_map_versions(blid); REST calls live on the REST client",
+        )
         return await self._rest.get_active_map_versions(self.blid)
 
     async def get_map_metadata(self, p2map_id: str) -> P2MapData:
         """UPDATED (session 51) -- now returns a parsed P2MapData, see
         rest_client.py::get_map_metadata()'s docstring."""
+        warn_deprecated(
+            "PrimeRobot.get_map_metadata()",
+            "use account.prime_rest().get_map_metadata(...); REST calls live on the REST client",
+        )
         return await self._rest.get_map_metadata(p2map_id)
-
-    async def set_map_name(self, p2map_id: str, name: str) -> dict[str, Any]:
-        return await self._rest.set_map_name(p2map_id, name)
-
-    async def set_map_orientation(self, p2map_id: str, orientation_rad: float) -> dict[str, Any]:
-        return await self._rest.set_map_orientation(p2map_id, orientation_rad)
-
-    async def delete_map(self, p2map_id: str) -> dict[str, Any]:
-        """NEW (thirteenth session) -- was missing as a wrapper despite
-        a rest_client.py version having existed for a while (found
-        during a systematic review)."""
-        return await self._rest.delete_map(p2map_id)
 
     async def get_map_region_names(
         self, map_id: str, map_version: str
@@ -1116,26 +1093,13 @@ class PrimeRobot:
         Returns {} rather than raising when the key is absent, because
         this project has not seen the response on a robot.
         """
+        warn_deprecated(
+            "PrimeRobot.get_map_region_names()",
+            "use account.prime_rest().get_map_region_names(map_id, map_version); REST calls live on the REST client",
+        )
         from .models.robot_info import parse_map_version_regions
 
         return parse_map_version_regions(
-            await self._rest.get_map_version(map_id, map_version)
-        )
-
-    async def get_map_region_ids(
-        self, map_id: str, map_version: str
-    ) -> list[str]:
-        """Every region id the CURRENT map version carries.
-
-        The p2map's own `rooms_metadata` is a snapshot and can lag
-        behind zone edits -- @chairstacker had twelve zones and a
-        listing built from it showed eight. The version is what the
-        robot is actually working from, so it is the honest source for
-        "which regions exist".
-        """
-        from .models.robot_info import parse_map_version_region_ids
-
-        return parse_map_version_region_ids(
             await self._rest.get_map_version(map_id, map_version)
         )
 
@@ -1148,112 +1112,22 @@ class PrimeRobot:
         unconfirmed guess among candidate keys the way this docstring
         used to say. See rest_client.py's own get_map_geojson_link()
         docstring for the full evidence trail."""
+        warn_deprecated(
+            "PrimeRobot.get_map_geojson_link()",
+            "use account.prime_rest().get_map_link(map_id, map_version), which returns a MapLink; REST calls live on the REST client",
+        )
         return await self._rest.get_map_geojson_link(map_id, map_version)
-
-    async def get_map_raw_link(
-        self, map_id: str, map_version: str, response_type: str | None = "link"
-    ) -> dict[str, Any]:
-        """The same map version in the vendor's raw format -- see
-        rest_client.py::get_map_raw_link().
-
-        Wrapped at the same time as the REST method rather than a
-        release later: this project has twice shipped a REST call whose
-        wrapper was missing or dropped a parameter, and both times a
-        tester's whole run died before a request left the machine."""
-        return await self._rest.get_map_raw_link(map_id, map_version, response_type)
-
-    async def get_map_link(self, map_id: str, map_version: str) -> MapLink:
-        """The map bundle's download link, parsed (1.0); see
-        PrimeRestClient.get_map_link()."""
-        return await self._rest.get_map_link(map_id, map_version)
-
-    async def list_maps(self) -> list[P2MapVersion]:
-        """This robot's active map versions, parsed (1.0)."""
-        return await self._rest.list_maps(self.blid)
 
     async def download_map_bundle(self, url: str | SignedUrl) -> bytes:
         """NEW (thirteenth session) -- was missing as a wrapper, even
         though the diagnostics script and parse_map_bundle() depend on
         it. Deliberately WITHOUT SigV4 signing -- see rest_client.py's
         docstring."""
-        return await self._rest.download_map_bundle(url)
-
-    async def edit_map(
-        self, p2map_id: str, command: MapEditCommandV1,
-        response_type: str | None = "link",
-    ) -> dict[str, Any]:
-        """command is one of the 9 V1 command dataclasses from
-        models/map_editing.py (RenameRoomV1, SplitRoomV1, MergeRoomsV1,
-        ...) -- the actually active path (see rest_client.py's
-        docstring, PRIME_APP_GAP_ANALYSIS). For the unused V2 path see
-        edit_map_v2().
-
-        response_type forwarded to the REST client -- see its own
-        docstring for why it is a parameter at all.
-
-        ADDED HERE ONE RELEASE LATE (a29). a28 added it to the REST
-        client and not to this wrapper, so all three variants of a
-        field experiment died with TypeError before a single request
-        left the machine. The tester's whole run was wasted, and the
-        script then printed "that rules out response_type as the
-        cause" -- which was false, because nothing had been tested."""
-        return await self._rest.edit_map(p2map_id, command, response_type=response_type)
-
-    async def edit_map_checked(
-        self, p2map_id: str, command: MapEditCommandV1,
-        response_type: str | None = "link",
-    ) -> MapEditResult:
-        """edit_map(), with the answer read instead of handed back raw.
-
-        SAME REQUEST, PARSED RESPONSE. edit_map() stays exactly as it
-        is -- callers relying on the raw dict keep working, and a first
-        real response can still be inspected whole through `.raw`.
-
-        WHY A SECOND METHOD RATHER THAN A CHANGED RETURN TYPE: nothing
-        here has ever sent a map edit outside a dry run, so the four
-        response shapes are documented and unobserved. Changing what
-        edit_map() returns would bet a working signature on that; adding
-        a method next to it does not.
-
-        The distinction worth having is partial success -- a new map
-        version with no URL, meaning the edit applied and the rendered
-        map did not follow. Raw JSON made that indistinguishable from
-        success, and a caller would have shown a stale map without
-        knowing."""
-        return MapEditResult.from_json(
-            await self._rest.edit_map(p2map_id, command, response_type=response_type)
-        )
-
-    async def edit_map_v2(self, p2map_id: str, command: MapEditCommand) -> dict[str, Any]:
-        """The V2 path never called by the app itself -- see
-        edit_map()'s docstring and rest_client.py::edit_map_v2().
-        Deprecated (1.0): the app never sends it; use edit_map()."""
-        warn_deprecated("PrimeRobot.edit_map_v2()", "use edit_map(); the app never calls V2")
-        return await self._rest._edit_map_v2(p2map_id, command)  # noqa: SLF001 - own client
-
-    async def edit_map_v2_checked(
-        self, p2map_id: str, command: MapEditCommand
-    ) -> MapEditResult:
-        """edit_map_v2(), with the answer read. See edit_map_checked().
-        Deprecated (1.0): use edit_map_checked()."""
         warn_deprecated(
-            "PrimeRobot.edit_map_v2_checked()", "use edit_map_checked(); the app never calls V2",
+            "PrimeRobot.download_map_bundle()",
+            "use account.prime_rest().download_map_bundle(url); REST calls live on the REST client",
         )
-        return MapEditResult.from_json(
-            await self._rest._edit_map_v2(p2map_id, command)  # noqa: SLF001 - own client
-        )
-
-    async def get_live_map_stream(self) -> LiveMapStreamInit:
-        """CORRECTED UNDERSTANDING (July 11, see
-        docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md point B1): this REST
-        call is likely a KEEP-ALIVE ping, not a "give me the topic"
-        call -- in the real app, the response
-        (LiveMapStreamResponse.mqtt_topic) is never read anywhere, only
-        parsed. watch_live_map() accordingly no longer uses this
-        method to determine the topic, only as a periodic background
-        keep-alive. Still public for callers who need the raw REST
-        call itself."""
-        return await self._rest.get_live_map_stream(self.blid)
+        return await self._rest.download_map_bundle(url)
 
     # --- Favorites (FavoriteV1) ------------------------------------------
 
@@ -1263,6 +1137,10 @@ class PrimeRobot:
         """See rest_client.py::get_favorites() -- the only one of the
         five favorite endpoints whose HTTP method AND response shape
         are both fully confirmed."""
+        warn_deprecated(
+            "PrimeRobot.get_favorites()",
+            "use account.prime_rest().get_favorites(); REST calls live on the REST client",
+        )
         # Only forwarded when it differs from the client's own default,
         # so the plain call stays a plain call.
         if app_edition == "1":
@@ -1274,34 +1152,13 @@ class PrimeRobot:
     ) -> list[dict[str, Any]]:
         """See rest_client.py::get_favorites_raw() -- diagnostic
         round-trip fidelity check, not part of the normal path."""
+        warn_deprecated(
+            "PrimeRobot.get_favorites_raw()",
+            "use account.prime_rest().get_favorites_raw(); REST calls live on the REST client",
+        )
         if app_edition == "1":
             return await self._rest.get_favorites_raw()
         return await self._rest.get_favorites_raw(app_edition)
-
-    async def create_favorite(self, favorite: FavoriteV1) -> dict[str, Any]:
-        """See rest_client.py::create_favorite() -- HTTP method
-        (POST) confirmed (eighth session)."""
-        return await self._rest.create_favorite(favorite)
-
-    async def update_favorite(self, favorite_id: str, favorite: FavoriteV1) -> dict[str, Any]:
-        """See rest_client.py::update_favorite() -- HTTP method
-        (PUT) confirmed (eighth session)."""
-        return await self._rest.update_favorite(favorite_id, favorite)
-
-    async def delete_favorite(self, favorite_id: str) -> dict[str, Any]:
-        return await self._rest.delete_favorite(favorite_id)
-
-    async def order_favorite(
-        self,
-        favorite_id: str,
-        *,
-        insert_at: int | None = None,
-        insert_before: str | None = None,
-        insert_after: str | None = None,
-    ) -> dict[str, Any]:
-        return await self._rest.order_favorite(
-            favorite_id, insert_at=insert_at, insert_before=insert_before, insert_after=insert_after
-        )
 
     async def get_mission_history(
         self,
@@ -1319,6 +1176,10 @@ class PrimeRobot:
 
         `blid` defaults to this robot's (1.0); it had to be passed
         again although the robot knows its own."""
+        warn_deprecated(
+            "PrimeRobot.get_mission_history()",
+            "use account.prime_rest().get_mission_history(blid, ...); REST calls live on the REST client",
+        )
         return await self._rest.get_mission_history(
             blid or self.blid,
             max_reports=max_reports,
@@ -1332,77 +1193,55 @@ class PrimeRobot:
         """UPDATED (session 51) -- now returns a parsed
         SchedulesResponse, see rest_client.py::get_schedules()'s
         docstring."""
+        warn_deprecated(
+            "PrimeRobot.get_schedules()",
+            "use account.prime_rest().get_schedules(household_id); REST calls live on the REST client",
+        )
         return await self._rest.get_schedules(household_id)
-
-    async def get_dnd_settings_raw(self, household_id: str) -> Any:
-        """See rest_client.py::get_dnd_settings_raw() -- the first
-        populated quiet-hours response is what unblocks the feature."""
-        return await self._rest.get_dnd_settings_raw(household_id)
-
-    async def get_automations_raw(self) -> Any:
-        """See rest_client.py::get_automations_raw() -- third-party
-        triggers and geofencing, NOT schedules. Endpoint liveness
-        unproven."""
-        return await self._rest.get_automations_raw()
-
-    async def get_firmware_raw(self, sku: str | None = None) -> Any:
-        """See rest_client.py::get_firmware_raw() -- available releases,
-        method and envelope both unconfirmed.
-
-        Takes the sku because this object does not have one: the sku is
-        on the login entry, not on the robot. Writing `self.sku` here was
-        the fifth invented attribute in a single day, and @DaRealGuGu
-        found it on the first run.
-        """
-        # NO `self.sku` EXISTS, and writing one was the fifth invented
-        # attribute in a single day (@DaRealGuGu found it on the first
-        # run). The sku lives on the login entry, not on the robot
-        # object -- and a caller who has one can pass it.
-        return await self._rest.get_firmware_raw(sku)
-
-    async def get_firmware(self, sku: str | None = None) -> list[FirmwareItem]:
-        """Available firmware releases, parsed.
-
-        The envelope is `{"firmware": [item, ...]}`, confirmed against a
-        live response (SKU W155040). Returns the items; an empty list
-        means the catalogue had nothing for this sku rather than an
-        error. See get_firmware_raw() for the unparsed form and the
-        host/parameter history.
-        """
-        raw = await self._rest.get_firmware_raw(sku)
-        items = raw.get("firmware") if isinstance(raw, dict) else None
-        if not isinstance(items, list):
-            return []
-        return [FirmwareItem.from_json(item) for item in items if isinstance(item, dict)]
 
     async def get_clean_score_raw(self, p2map_id: str) -> Any:
         """See rest_client.py::get_clean_score_raw() -- per-room
         cleanliness, request body still a guess."""
+        warn_deprecated(
+            "PrimeRobot.get_clean_score_raw()",
+            "use account.prime_rest().get_clean_score_raw(p2map_id); REST calls live on the REST client",
+        )
         return await self._rest.get_clean_score_raw(p2map_id)
 
     async def get_schedules_raw(self, household_id: str) -> Any:
         """See rest_client.py::get_schedules_raw() -- field diagnosis,
         not part of the normal path."""
+        warn_deprecated(
+            "PrimeRobot.get_schedules_raw()",
+            "use account.prime_rest().get_schedules_raw(household_id); REST calls live on the REST client",
+        )
         return await self._rest.get_schedules_raw(household_id)
 
     async def create_schedules(self, household_id: str, schedules: list[ScheduleOptions]) -> dict[str, Any]:
         """HTTP method (POST) confirmed (eighth session), see
         rest_client.py::create_schedules()."""
+        warn_deprecated(
+            "PrimeRobot.create_schedules()",
+            "use account.prime_rest().create_schedules(...); REST calls live on the REST client",
+        )
         return await self._rest.create_schedules(household_id, schedules)
 
     async def update_schedules(
         self, household_id: str, household_schedule_id: str, schedules: list[HouseholdSchedule]
     ) -> dict[str, Any]:
         """HTTP method (PUT) confirmed (eighth session)."""
+        warn_deprecated(
+            "PrimeRobot.update_schedules()",
+            "use account.prime_rest().update_schedules(...); REST calls live on the REST client",
+        )
         return await self._rest.update_schedules(household_id, household_schedule_id, schedules)
 
     async def delete_schedule(self, household_id: str, household_schedule_id: str) -> dict[str, Any]:
+        warn_deprecated(
+            "PrimeRobot.delete_schedule()",
+            "use account.prime_rest().delete_schedule(...); REST calls live on the REST client",
+        )
         return await self._rest.delete_schedule(household_id, household_schedule_id)
-
-    async def get_user_households(self) -> dict[str, Any]:
-        """Not used by the current app version -- see
-        rest_client.py::get_user_households()'s docstring."""
-        return await self._rest.get_user_households()
 
     async def get_household_id(self) -> str | None:
         """Convenience wrapper: finds the household_id of the
@@ -1447,7 +1286,7 @@ class PrimeRobot:
         identifier we need was in the login response all along."""
         from .models import parse_user_households
 
-        raw = await self.get_user_households()
+        raw = await self._rest.get_user_households()
         if isinstance(raw, dict) and "household_robots" in raw:
             raw_list = [raw]
         elif isinstance(raw, list):
@@ -1463,24 +1302,26 @@ class PrimeRobot:
     async def get_dnd_settings(self, household_id: str) -> DNDStatusResponse:
         """UPDATED (session 53) -- now returns a parsed
         DNDStatusResponse, see rest_client.py's docstring."""
+        warn_deprecated(
+            "PrimeRobot.get_dnd_settings()",
+            "use account.prime_rest().get_dnd_settings(household_id); REST calls live on the REST client",
+        )
         return await self._rest.get_dnd_settings(household_id)
 
     async def set_dnd_settings(self, household_id: str, settings: dict[str, Any]) -> dict[str, Any]:
+        warn_deprecated(
+            "PrimeRobot.set_dnd_settings()",
+            "use account.prime_rest().set_dnd_settings(...); REST calls live on the REST client",
+        )
         return await self._rest.set_dnd_settings(household_id, settings)
-
-    async def get_cleaning_profiles(self, asset_id: str, p2map_id: str | None = None) -> dict[str, Any]:
-        """NEW (session 6) -- see rest_client.py::get_cleaning_profiles(). `p2map_id` is
-        optional, matching the real query construction (session 38)."""
-        return await self._rest.get_cleaning_profiles(asset_id, p2map_id)
-
-    async def get_default_routines(self, p2map_id: str) -> RoutinesDefaultsResponse:
-        """UPDATED (session 53) -- now returns a parsed
-        RoutinesDefaultsResponse, see rest_client.py's docstring."""
-        return await self._rest.get_default_routines(p2map_id)
 
     async def get_robot_parts(self) -> RobotPartsInfo:
         """NEW (session 15) -- see rest_client.py::get_robot_parts().
         UPDATED (session 53) -- now returns a parsed RobotPartsInfo."""
+        warn_deprecated(
+            "PrimeRobot.get_robot_parts()",
+            "use account.prime_rest().get_robot_parts(blid); REST calls live on the REST client",
+        )
         return await self._rest.get_robot_parts(self.blid)
 
     async def reset_robot_parts(
@@ -1497,17 +1338,20 @@ class PrimeRobot:
 
         `part_ids` is required since 0.6.0: the call without it sent a
         body naming no part, which nothing could act on."""
+        warn_deprecated(
+            "PrimeRobot.reset_robot_parts()",
+            "use account.prime_rest().reset_robot_parts(blid, part_ids); REST calls live on the REST client",
+        )
         return await self._rest.reset_robot_parts(self.blid, part_ids, counters)
 
     async def get_serial_number_data(self) -> RobotSerialInfo:
         """NEW (session 15) -- see rest_client.py::get_serial_number_data().
         UPDATED (session 53) -- now returns a parsed RobotSerialInfo."""
+        warn_deprecated(
+            "PrimeRobot.get_serial_number_data()",
+            "use account.prime_rest().get_serial_number_data(blid); REST calls live on the REST client",
+        )
         return await self._rest.get_serial_number_data(self.blid)
-
-    async def poll_echo_value(self) -> dict[str, Any]:
-        """NEW (session 16) -- "find my robot" feature, see
-        rest_client.py::poll_echo_value()."""
-        return await self._rest.poll_echo_value(self.blid)
 
     async def get_time_estimates(
         self,
@@ -1522,6 +1366,10 @@ class PrimeRobot:
         took a raw dict because the body shape was unknown -- see
         rest_client.py::get_time_estimates() for how it was traced.
         """
+        warn_deprecated(
+            "PrimeRobot.get_time_estimates()",
+            "use account.prime_rest().get_time_estimates(blid, ...); REST calls live on the REST client",
+        )
         # Only what was asked for is forwarded, so the plain call stays
         # a plain call -- a caller that names nothing produces exactly
         # the request this library has field-confirmed.
@@ -1533,28 +1381,6 @@ class PrimeRobot:
             ) if v is not None
         }
         return await self._rest.get_time_estimates(self.blid, **narrowing)
-
-    async def reset_robot(
-        self,
-        robot_password: str | None = None,
-        synchronous: bool | None = None,
-        send_wipe: bool | None = None,
-    ) -> dict[str, Any]:
-        """NEW (session 16) -- WARNING: likely a consequential action,
-        see rest_client.py::reset_robot().
-
-        The three body fields are forwarded because a wrapper that drops
-        a parameter is how a tester's whole run once died on
-        `response_type` -- and on this endpoint the dropped parameter
-        would be `send_wipe`."""
-        return await self._rest.reset_robot(
-            self.blid, robot_password, synchronous, send_wipe
-        )
-
-    async def get_notifications(self, app_version: str = "2.2.4") -> dict[str, Any]:
-        """NEW (session 16) -- see rest_client.py::get_notifications(). Default
-        `app_version` updated in session 36, see that method's docstring."""
-        return await self._rest.get_notifications(self.blid, app_version)
 
     # --- Continuous dispatch loops --------------------------------------
 
@@ -2230,7 +2056,7 @@ class PrimeRobot:
             while True:
                 backoff: float | None = None
                 try:
-                    await self.get_live_map_stream()
+                    await self._rest.get_live_map_stream(self.blid)
                     self._live_map_ping_failures = 0
                 except Exception as exc:
                     self._live_map_ping_failures = (

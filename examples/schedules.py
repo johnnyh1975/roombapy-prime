@@ -58,21 +58,20 @@ async def main() -> None:
 
     async with aiohttp.ClientSession() as session:
         account = await CloudAccount.login(session, username, password, country_code)
-        # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
-        blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
-        robot = await account.prime_robot(blid)
-        await robot.connect()
+        # Everything here is REST: the account's REST client, no robot
+        # connection needed.
+        rest = account.prime_rest()
 
         try:
             # `get_user_households` returns the raw response.
-            households = await robot.get_user_households()
+            households = await rest.get_user_households()
             entries = households.get("household") or households.get("households") or []
             if not entries:
                 print("No households in the response.")
                 return
 
             household_id = entries[0].get("household_id")
-            response = await robot.get_schedules(household_id)
+            response = await rest.get_schedules(household_id)
             containers = response.household_schedules
 
             if not containers:
@@ -114,7 +113,7 @@ async def main() -> None:
                         schedule.options.enabled = False
                         print(f"\nDisabling {disable_id}")
 
-                await robot.update_schedules(
+                await rest.update_schedules(
                     household_id,
                     container.household_schedule_id,
                     schedules,
@@ -125,7 +124,7 @@ async def main() -> None:
             print(f"\nNo schedule with id {disable_id}.")
 
         finally:
-            await robot.disconnect()
+            await account.close()
 
 
 if __name__ == "__main__":

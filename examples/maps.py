@@ -33,20 +33,21 @@ async def main() -> int:
         account = await CloudAccount.login(session, username, password, country)
         # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
         blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
-        robot = await account.prime_robot(blid)
-        await robot.connect()
+        # Everything here is REST: the account's REST client, no robot
+        # connection needed.
+        rest = account.prime_rest()
         try:
             # The account lists which map versions are active; the
             # metadata call then gives the full P2MapData for one map.
             versions = parse_active_map_versions(
-                await robot.get_active_map_versions()
+                await rest.get_active_map_versions(blid)
             )
             if not versions:
                 print("This robot has no saved maps.")
                 return 0
 
             for entry in versions:
-                map_data = await robot.get_map_metadata(entry.p2map_id)
+                map_data = await rest.get_map_metadata(entry.p2map_id)
                 print(f"\nMap {map_data.p2map_id}: {map_data.name or '(unnamed)'}")
 
                 # ASK THE MAP WHICH VERSION IS CURRENT, do not read a
@@ -77,25 +78,22 @@ async def main() -> int:
                 # `policyZones` has no name field at all — keep-out and
                 # no-mop zones are unnamed by design, confirmed from a
                 # raw dump. Absence there is not a parsing failure.
-                names = await robot.get_map_region_names(
+                names = await rest.get_map_region_names(
                     map_data.p2map_id, version
                 )
                 for rid, name in sorted(names.items()):
                     print(f"    {rid}: {name}  [bundle]")
 
                 # The bundle itself, if you want the geometry rather
-                # than just the names. Returns a dict, not a URL string.
-                link = await robot.get_map_geojson_link(
-                    map_data.p2map_id, version
-                )
-                url = link.get("url") if isinstance(link, dict) else None
-                if url:
-                    raw = await robot.download_map_bundle(url)
-                    parsed = parse_map_bundle(raw)
-                    print(f"  Bundle layers: {', '.join(sorted(parsed))}")
+                # than just the names. The link's URL prints without its
+                # signature; download_map_bundle() takes it as it is.
+                link = await rest.get_map_link(map_data.p2map_id, version)
+                raw = await rest.download_map_bundle(link.url)
+                parsed = parse_map_bundle(raw)
+                print(f"  Bundle layers: {', '.join(sorted(parsed))}")
 
         finally:
-            await robot.disconnect()
+            await account.close()
 
     return 0
 

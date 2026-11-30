@@ -710,12 +710,14 @@ class TestExamplesUseRealNames:
         import re
 
         from roombapy_prime.account import CloudAccount
-        from roombapy_prime.rest_client import ClassicRestClient
+        from roombapy_prime.rest_client import ClassicRestClient, PrimeRestClient
 
         missing = []
         for path in self._example_files():
             text = path.read_text(encoding="utf-8")
-            for variable, cls in (("account", CloudAccount), ("classic", ClassicRestClient)):
+            for variable, cls in (
+                ("account", CloudAccount), ("classic", ClassicRestClient), ("rest", PrimeRestClient),
+            ):
                 missing += [
                     f"{path.name}: {variable}.{m}()"
                     for m in sorted(set(re.findall(rf"\b{variable}\.(\w+)\(", text)))
@@ -747,12 +749,20 @@ class TestExamplesUseRealNames:
 
         assert not missing, f"examples import names that do not exist: {missing}"
 
-    def test_the_factory_method_examples_call_is_real(self):
-        """The specific mistake, named so a rename breaks this test
-        rather than the examples."""
-        from roombapy_prime import PrimeFactory
+    def test_no_example_or_tool_uses_the_deprecated_factory(self):
+        """1.0 deprecates PrimeFactory; CloudAccount is the way in. This tool
+        once called `factory.create_robot()`, which never existed."""
+        import re
+        from pathlib import Path
 
-        assert hasattr(PrimeFactory, "create_prime_robot")
+        root = Path(__file__).resolve().parents[2]
+        users = [
+            path.name
+            for folder in (root / "examples", root / "tools" / "roombapy_prime_tools")
+            for path in folder.glob("*.py")
+            if re.search(r"PrimeFactory[(.]|import PrimeFactory", path.read_text(encoding="utf-8"))
+        ]
+        assert not users, users
 
 
 class TestNoDirectUrlDependencies:

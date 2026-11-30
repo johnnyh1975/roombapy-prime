@@ -89,13 +89,19 @@ def _fmt_zone(zone: Any) -> str:
 
 
 async def _run(args: argparse.Namespace) -> int:
-    from roombapy_prime import PrimeFactory
+    import aiohttp
 
-    factory = PrimeFactory()
-    robot = await factory.create_robot(
-        username=args.username, password=args.password, blid=args.blid
-    )
+    from roombapy_prime import CloudAccount
+    from roombapy_prime_tools._cli import with_rest
 
+    async with aiohttp.ClientSession() as session, await CloudAccount.login(
+        session, args.username, args.password, args.country_code
+    ) as account:
+        robot = with_rest(await account.prime_robot(args.blid))
+        return await _rename(args, robot)
+
+
+async def _rename(args: argparse.Namespace, robot: Any) -> int:
     try:
         await robot.connect()
 
@@ -241,6 +247,7 @@ def main() -> None:
     parser.add_argument("--username", required=True)
     parser.add_argument("--password", required=True)
     parser.add_argument("--blid", required=True)
+    parser.add_argument("--country-code", default="US")
     parser.add_argument("--map-id", default=None)
     parser.add_argument("--zone-id", default=None)
     parser.add_argument("--name", default=None)

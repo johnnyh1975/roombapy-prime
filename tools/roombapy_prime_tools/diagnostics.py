@@ -483,7 +483,9 @@ async def run(
     async with aiohttp.ClientSession() as session:
         print("\n== Login ==")
         try:
-            robot = await build_prime_robot(session, username, password, country_code, blid)
+            from roombapy_prime_tools._cli import with_rest  # noqa: PLC0415 - _cli imports this module
+
+            robot = with_rest(await build_prime_robot(session, username, password, country_code, blid))
             report.add("Login (Discovery + Gigya + iRobot auth chain)", "OK", f"BLID={robot.blid}")
         except Exception as exc:  # noqa: BLE001
             report.add("Login", "FAILED", f"{type(exc).__name__}: {exc}")

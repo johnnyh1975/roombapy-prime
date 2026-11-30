@@ -26,7 +26,9 @@ from __future__ import annotations
 import asyncio
 
 import argparse
+import functools
 import getpass
+import inspect
 import os
 import sys
 from collections.abc import AsyncIterator
@@ -38,6 +40,7 @@ from roombapy_prime_tools.diagnostics import Report
 from roombapy_prime.auth import is_prime_sku, login
 from roombapy_prime.prime_factory import build_prime_robot
 from roombapy_prime.account import CloudAccount
+from roombapy_prime.prime_robot import PrimeRobot
 from roombapy_prime.rest_client import ClassicRestClient, PrimeRestClient
 
 
@@ -261,6 +264,49 @@ def confirm(prompt: str) -> bool:
     return answer in ("j", "ja", "y", "yes")
 
 
+class RobotWithRest:
+    """A PrimeRobot whose REST calls go to its REST client (1.0).
+
+    Until 1.0 PrimeRobot passed every REST call through to its client;
+    1.0 keeps only the ones ha_roomba_plus uses, warning, and the calls
+    live on PrimeRestClient. The tools' call sites read `robot.<call>()`
+    throughout, so this view keeps them: a name PrimeRestClient has goes
+    to the robot's client, with the robot's BLID filled in where the
+    call takes one first; every other name goes to the robot.
+
+    A test double is passed through unchanged: only a real PrimeRobot
+    has a client to route to."""
+
+    def __init__(self, robot: PrimeRobot) -> None:
+        self._robot = robot
+        self._rest = robot._rest  # noqa: SLF001 - the tools pin this exact core version
+
+    def __getattr__(self, name: str) -> object:
+        call = None if name.startswith("_") else getattr(PrimeRestClient, name, None)
+        if call is None or not inspect.iscoroutinefunction(call):
+            return getattr(self._robot, name)
+        bound = getattr(self._rest, name)
+        params = list(inspect.signature(call).parameters)[1:2]
+        if params != ["blid"]:
+            return bound
+        blid = self._robot.blid
+
+        @functools.wraps(bound)
+        async def with_blid(*args: object, **kwargs: object) -> object:
+            if "blid" in kwargs or (args and args[0] == blid):
+                return await bound(*args, **kwargs)
+            if args and args[0] is None:  # robot.get_mission_history(None)
+                args = args[1:]
+            return await bound(blid, *args, **kwargs)
+
+        return with_blid
+
+
+def with_rest(robot: object) -> object:
+    """RobotWithRest for a real PrimeRobot; anything else unchanged."""
+    return RobotWithRest(robot) if isinstance(robot, PrimeRobot) else robot
+
+
 @asynccontextmanager
 async def connected_robot(
     username: str, password: str, country_code: str, blid: str,
@@ -317,7 +363,7 @@ async def connected_robot(
             if connect_mqtt:
                 await robot.connect()
                 report.add("MQTT connection", "OK")
-            yield robot, report
+            yield with_rest(robot), report
         finally:
             report.redact(username, password)
             if print_summary:

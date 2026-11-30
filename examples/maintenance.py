@@ -32,10 +32,11 @@ async def main() -> int:
         account = await CloudAccount.login(session, username, password, country)
         # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
         blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
-        robot = await account.prime_robot(blid)
-        await robot.connect()
+        # Everything here is REST: the account's REST client, no robot
+        # connection needed.
+        rest = account.prime_rest()
         try:
-            info = await robot.get_robot_parts()
+            info = await rest.get_robot_parts(blid)
             print(f"{info.num_parts} part(s):\n")
 
             filter_id = None
@@ -68,11 +69,11 @@ async def main() -> int:
             # WRITES TO IROBOT'S CLOUD. The app will show the new value
             # too, and there is no undo — the previous counter is gone.
             print(f"\nResetting part {filter_id}...")
-            result = await robot.reset_robot_parts(part_ids=[filter_id])
+            result = await rest.reset_robot_parts(blid, part_ids=[filter_id])
             print(f"Response: {result}")
 
         finally:
-            await robot.disconnect()
+            await account.close()
 
     return 0
 

@@ -250,28 +250,6 @@ async def test_trigger_echo_via_shadow_accepts_a_custom_value() -> None:
 
 
 @pytest.mark.asyncio
-async def test_send_mission_command_uses_classic_shadow() -> None:
-    """Tests the mechanics of send_mission_command() (still routes
-    through update_shadow() with the classic/unnamed shadow) --
-    NOT a claim that this is the correct transport for mission
-    control anymore. See that method's docstring (session 39): this
-    approach is now STRONGLY SUSPECTED WRONG for basic commands,
-    superseded by send_simple_command(). Kept here only to verify the
-    method still does what it's documented to do, for the
-    region-based use case that remains a possible fallback."""
-    from roombapy_prime.models import MissionCommandType, RoutineCommand
-
-    robot, mqtt, _rest = _robot_with_mocks()
-    mqtt.update_shadow.return_value = ShadowResponse(topic="t", payload={})
-
-    cmd = RoutineCommand(command_type=MissionCommandType.START, asset_id="BLID123")
-    with pytest.warns(DeprecationWarning, match="send_simple_command"):
-        await robot.send_mission_command(cmd)
-
-    mqtt.update_shadow.assert_called_once_with({"cmd": cmd.to_json()}, None, 8.0)
-
-
-@pytest.mark.asyncio
 async def test_send_simple_command_publishes_via_cmd_topic() -> None:
     """NEW (session 39) -- the corrected mission-control path. Verifies
     routing only (real topic/payload construction is tested in
@@ -382,6 +360,7 @@ async def test_send_umi_get_request_without_topic_prefix_raises_immediately() ->
     mqtt.publish_cmd_payload.assert_not_called()
 
 
+@pytest.mark.filterwarnings("ignore:PrimeRobot.*:DeprecationWarning")
 @pytest.mark.asyncio
 async def test_rest_backed_methods_delegate_directly() -> None:
     robot, _mqtt, rest = _robot_with_mocks()
@@ -394,30 +373,6 @@ async def test_rest_backed_methods_delegate_directly() -> None:
 
     result = await robot.get_map_metadata("map1")
     assert result == {"id": "map1"}
-
-
-@pytest.mark.asyncio
-async def test_get_live_map_stream_uses_robot_blid() -> None:
-    robot, _mqtt, rest = _robot_with_mocks()
-    calls = []
-
-    async def fake_get_live_map_stream(blid: str):
-        calls.append(blid)
-        return "stream-init-sentinel"
-
-    rest.get_live_map_stream = fake_get_live_map_stream
-
-    result = await robot.get_live_map_stream()
-
-    assert calls == ["BLID123"]
-    assert result == "stream-init-sentinel"
-
-
-# --- watch_state / watch_live_map (continuous dispatch) -----------------
-#
-# subscribe()/unsubscribe() on the mocked mqtt client are driven directly
-# here -- simulating "paho's background thread just delivered a message"
-# without any real network, real paho client, or real thread involved.
 
 
 async def _wait_until(predicate, timeout: float = 1.0) -> None:
@@ -1180,6 +1135,7 @@ def _robot_with_autospec_rest() -> tuple[PrimeRobot, MagicMock]:
     return robot, rest
 
 
+@pytest.mark.filterwarnings("ignore:PrimeRobot.*:DeprecationWarning")
 @pytest.mark.asyncio
 async def test_get_active_map_versions_delegates() -> None:
     robot, rest = _robot_with_autospec_rest()
@@ -1191,29 +1147,7 @@ async def test_get_active_map_versions_delegates() -> None:
     assert result == [{"id": "map1"}]
 
 
-@pytest.mark.asyncio
-async def test_set_map_name_delegates() -> None:
-    robot, rest = _robot_with_autospec_rest()
-    rest.set_map_name.return_value = {"ok": True}
-
-    result = await robot.set_map_name("map1", "Ground Floor")
-
-    rest.set_map_name.assert_awaited_once_with("map1", "Ground Floor")
-    assert result == {"ok": True}
-
-
-@pytest.mark.asyncio
-async def test_delete_map_delegates() -> None:
-    """NEW (thirteenth session) -- the wrapper itself was the review finding."""
-    robot, rest = _robot_with_autospec_rest()
-    rest.delete_map.return_value = {"deleted": True}
-
-    result = await robot.delete_map("map1")
-
-    rest.delete_map.assert_awaited_once_with("map1")
-    assert result == {"deleted": True}
-
-
+@pytest.mark.filterwarnings("ignore:PrimeRobot.*:DeprecationWarning")
 @pytest.mark.asyncio
 async def test_get_map_geojson_link_delegates() -> None:
     """NEW (thirteenth session)."""
@@ -1226,6 +1160,7 @@ async def test_get_map_geojson_link_delegates() -> None:
     assert result == {"link": "https://example.invalid/x"}
 
 
+@pytest.mark.filterwarnings("ignore:PrimeRobot.*:DeprecationWarning")
 @pytest.mark.asyncio
 async def test_download_map_bundle_delegates() -> None:
     """NEW (thirteenth session)."""
@@ -1239,26 +1174,7 @@ async def test_download_map_bundle_delegates() -> None:
 
 
 @pytest.mark.asyncio
-async def test_edit_map_and_edit_map_v2_delegate() -> None:
-    robot, rest = _robot_with_autospec_rest()
-    rest.edit_map.return_value = {"v1": True}
-    rest._edit_map_v2.return_value = {"v2": True}
-    command = MagicMock()
-
-    assert await robot.edit_map("map1", command) == {"v1": True}
-    # response_type is forwarded explicitly -- it was added to the REST
-    # client in a28 and NOT to this wrapper, so a field experiment died
-    # with TypeError before a single request left the machine.
-    rest.edit_map.assert_awaited_once_with("map1", command, response_type="link")
-
-    # Deprecated (1.0): warns, and still sends.
-    with pytest.warns(DeprecationWarning, match="edit_map"):
-        assert await robot.edit_map_v2("map1", command) == {"v2": True}
-    rest._edit_map_v2.assert_awaited_once_with("map1", command)
-
-
-@pytest.mark.asyncio
-async def test_favorites_crud_delegate() -> None:
+async def test_get_favorites_delegates_and_warns() -> None:
     robot, rest = _robot_with_autospec_rest()
     rest.get_favorites.return_value = []
     rest.create_favorite.return_value = {"created": True}
@@ -1266,32 +1182,13 @@ async def test_favorites_crud_delegate() -> None:
     rest.delete_favorite.return_value = {"deleted": True}
     favorite = MagicMock()
 
-    assert await robot.get_favorites() == []
+    with pytest.warns(DeprecationWarning, match=r"prime_rest\(\)\.get_favorites"):
+        assert await robot.get_favorites() == []
     rest.get_favorites.assert_awaited_once_with()
-
-    assert await robot.create_favorite(favorite) == {"created": True}
-    rest.create_favorite.assert_awaited_once_with(favorite)
-
-    assert await robot.update_favorite("fav1", favorite) == {"updated": True}
-    rest.update_favorite.assert_awaited_once_with("fav1", favorite)
-
-    assert await robot.delete_favorite("fav1") == {"deleted": True}
-    rest.delete_favorite.assert_awaited_once_with("fav1")
+    del favorite
 
 
-@pytest.mark.asyncio
-async def test_order_favorite_delegates_with_kwargs() -> None:
-    robot, rest = _robot_with_autospec_rest()
-    rest.order_favorite.return_value = {"ok": True}
-
-    result = await robot.order_favorite("fav1", insert_before="fav0")
-
-    rest.order_favorite.assert_awaited_once_with(
-        "fav1", insert_at=None, insert_before="fav0", insert_after=None
-    )
-    assert result == {"ok": True}
-
-
+@pytest.mark.filterwarnings("ignore:PrimeRobot.*:DeprecationWarning")
 @pytest.mark.asyncio
 async def test_get_mission_history_delegates_with_kwargs() -> None:
     robot, rest = _robot_with_autospec_rest()
@@ -1310,6 +1207,7 @@ async def test_get_mission_history_delegates_with_kwargs() -> None:
     assert result == {"missions": []}
 
 
+@pytest.mark.filterwarnings("ignore:PrimeRobot.*:DeprecationWarning")
 @pytest.mark.asyncio
 async def test_schedules_crud_delegate() -> None:
     robot, rest = _robot_with_autospec_rest()
@@ -1332,7 +1230,7 @@ async def test_schedules_crud_delegate() -> None:
 
 
 @pytest.mark.asyncio
-async def test_household_and_settings_delegate() -> None:
+async def test_dnd_settings_delegate_and_warn() -> None:
     robot, rest = _robot_with_autospec_rest()
     rest.get_user_households.return_value = {"households": []}
     rest.get_dnd_settings.return_value = {"enabled": False}
@@ -1340,22 +1238,16 @@ async def test_household_and_settings_delegate() -> None:
     rest.get_cleaning_profiles.return_value = {"profiles": []}
     rest.get_default_routines.return_value = {"routines": []}
 
-    assert await robot.get_user_households() == {"households": []}
-    rest.get_user_households.assert_awaited_once_with()
-
-    assert await robot.get_dnd_settings("hh1") == {"enabled": False}
+    with pytest.warns(DeprecationWarning):
+        assert await robot.get_dnd_settings("hh1") == {"enabled": False}
     rest.get_dnd_settings.assert_awaited_once_with("hh1")
 
-    assert await robot.set_dnd_settings("hh1", {"enabled": True}) == {"ok": True}
+    with pytest.warns(DeprecationWarning):
+        assert await robot.set_dnd_settings("hh1", {"enabled": True}) == {"ok": True}
     rest.set_dnd_settings.assert_awaited_once_with("hh1", {"enabled": True})
 
-    assert await robot.get_cleaning_profiles("BLID123", "map1") == {"profiles": []}
-    rest.get_cleaning_profiles.assert_awaited_once_with("BLID123", "map1")
 
-    assert await robot.get_default_routines("map1") == {"routines": []}
-    rest.get_default_routines.assert_awaited_once_with("map1")
-
-
+@pytest.mark.filterwarnings("ignore:PrimeRobot.*:DeprecationWarning")
 @pytest.mark.asyncio
 async def test_robot_parts_and_serial_number_delegate() -> None:
     """NEW (session 15) -- confirmed from base_roomba_config.json."""
@@ -1375,31 +1267,18 @@ async def test_robot_parts_and_serial_number_delegate() -> None:
 
 
 @pytest.mark.asyncio
-async def test_echo_time_estimates_reset_notifications_delegate() -> None:
-    """NEW (session 16) -- confirmed from base_roomba_config.json."""
+async def test_time_estimates_delegate_with_the_robots_blid() -> None:
     robot, rest = _robot_with_autospec_rest()
     rest.poll_echo_value.return_value = {"ok": True}
     rest.get_time_estimates.return_value = {"minutes": 30}
     rest.reset_robot.return_value = {"reset": True}
     rest.get_notifications.return_value = {"events": []}
 
-    assert await robot.poll_echo_value() == {"ok": True}
-    rest.poll_echo_value.assert_awaited_once_with("BLID123")
-
     # No argument: the wrapper knows its own blid, and the body is a
     # single robot_id field.
-    assert await robot.get_time_estimates() == {"minutes": 30}
+    with pytest.warns(DeprecationWarning):
+        assert await robot.get_time_estimates() == {"minutes": 30}
     rest.get_time_estimates.assert_awaited_once_with(robot.blid)
-
-    # The three ResetRequest$Body fields are forwarded, None when not
-    # given -- so a bodyless reset stays bodyless and `send_wipe` is
-    # expressible. A wrapper that dropped them would drop the one
-    # parameter that decides how destructive this endpoint is.
-    assert await robot.reset_robot() == {"reset": True}
-    rest.reset_robot.assert_awaited_once_with("BLID123", None, None, None)
-
-    assert await robot.get_notifications() == {"events": []}
-    rest.get_notifications.assert_awaited_once_with("BLID123", "2.2.4")
 
 
 # =========================================================================
@@ -1700,7 +1579,7 @@ class TestHouseholdLookupWithMismatchedIdentifiers:
         from unittest.mock import AsyncMock
 
         robot = self._robot("0123456789ABCDEF", "FEDCBA9876543210FEDCBA9876543210")
-        robot.get_user_households = AsyncMock(return_value={
+        robot._rest.get_user_households = AsyncMock(return_value={
             "household_id": "HH-1",
             "household_robots": [{"robot_id": "FEDCBA9876543210FEDCBA9876543210"}],
         })
@@ -1714,7 +1593,7 @@ class TestHouseholdLookupWithMismatchedIdentifiers:
         from unittest.mock import AsyncMock
 
         robot = self._robot("BLID-A", "ROBOT-A")
-        robot.get_user_households = AsyncMock(return_value={
+        robot._rest.get_user_households = AsyncMock(return_value={
             "household_id": "HH-1",
             "household_robots": [{"robot_id": "SOMEONE-ELSE"}],
         })
@@ -1794,7 +1673,7 @@ class TestLiveMapKeepAlivePingsBeforeSleeping:
     def test_the_ping_comes_before_the_sleep(self):
         src = self._loop_source()
         body = src[src.index("_keep_alive_loop"):]
-        ping = body.index("await self.get_live_map_stream()")
+        ping = body.index("await self._rest.get_live_map_stream(self.blid)")
         # MATCHED LOOSELY, ON PURPOSE. This asserted on the exact text
         # `await asyncio.sleep(expiry.next_delay(` and broke when a
         # backoff branch made the call multi-line -- a passing behaviour
@@ -2441,44 +2320,6 @@ class TestRatpic83sFiftyFiveMinuteClock:
 
 
 @pytest.mark.asyncio
-async def test_get_firmware_unwraps_the_envelope():
-    """The response is `{"firmware": [item, ...]}` (confirmed live,
-    SKU W155040). get_firmware() returns the items; get_firmware_raw()
-    still hands back the whole thing."""
-    from roombapy_prime.models.robot_info import FirmwareItem
-
-    mqtt = _mqtt_mock()
-    rest = MagicMock()
-    rest.get_firmware_raw = AsyncMock(
-        return_value={"firmware": [{"version": "8.6.2", "fused": 3}]}
-    )
-    robot = PrimeRobot(
-        blid="B", mqtt_client=mqtt, rest_client=rest, irbt_topic_prefix=None
-    )
-
-    items = await robot.get_firmware("W155040")
-
-    assert len(items) == 1
-    assert isinstance(items[0], FirmwareItem)
-    assert items[0].version == "8.6.2"
-    assert items[0].fused == 3
-
-
-@pytest.mark.asyncio
-async def test_get_firmware_returns_empty_list_for_a_missing_key():
-    """An empty catalogue is a list of nothing, not an error -- a
-    caller iterates it either way."""
-    mqtt = _mqtt_mock()
-    rest = MagicMock()
-    rest.get_firmware_raw = AsyncMock(return_value={})
-    robot = PrimeRobot(
-        blid="B", mqtt_client=mqtt, rest_client=rest, irbt_topic_prefix=None
-    )
-
-    assert await robot.get_firmware() == []
-
-
-@pytest.mark.asyncio
 async def test_keep_alive_backs_off_after_a_failure() -> None:
     """A failing ping must not be retried at the same cadence.
 
@@ -2701,6 +2542,7 @@ class TestWhatAnApplicationMayReadOffTheRobot:
 
 
 
+@pytest.mark.filterwarnings("ignore:PrimeRobot.*:DeprecationWarning")
 @pytest.mark.asyncio
 async def test_the_mission_history_defaults_to_the_robots_own_blid() -> None:
     """1.0: it had to be passed again (robot.get_mission_history(robot.blid))."""
@@ -2710,3 +2552,82 @@ async def test_the_mission_history_defaults_to_the_robots_own_blid() -> None:
     await robot.get_mission_history(max_reports=5)
 
     assert rest.get_mission_history.await_args.args[0] == robot.blid
+
+
+# --- 1.0: REST lives on the REST client ------------------------------------
+
+#: The REST passthroughs PrimeRobot had and neither Roomba+ nor a known
+#: outside user called; 1.0 removed them.
+#: The calls are on account.prime_rest().
+_REMOVED = (
+    "set_map_name", "set_map_orientation", "delete_map", "get_map_region_ids",
+    "get_map_raw_link", "get_map_link", "list_maps", "edit_map", "edit_map_checked",
+    "edit_map_v2", "edit_map_v2_checked", "get_live_map_stream", "create_favorite",
+    "update_favorite", "delete_favorite", "order_favorite", "get_dnd_settings_raw",
+    "get_automations_raw", "get_firmware_raw", "get_firmware", "get_user_households",
+    "get_cleaning_profiles", "get_default_routines", "poll_echo_value", "reset_robot",
+    "get_notifications", "send_mission_command",
+)
+
+#: The passthroughs ha_roomba_plus 4.7 calls: kept until 2.0, warning.
+_KEPT_WITH_WARNING = (
+    "get_active_map_versions", "get_map_metadata", "get_map_region_names",
+    "get_map_geojson_link", "download_map_bundle", "get_favorites", "get_favorites_raw",
+    "get_mission_history", "get_schedules", "get_clean_score_raw", "get_schedules_raw",
+    "create_schedules", "update_schedules", "delete_schedule", "get_dnd_settings",
+    "set_dnd_settings", "get_robot_parts", "reset_robot_parts", "get_serial_number_data",
+    "get_time_estimates",
+)
+
+
+@pytest.mark.parametrize("name", _REMOVED)
+def test_a_removed_passthrough_is_gone_and_the_rest_client_has_the_call(name: str) -> None:
+    assert not hasattr(PrimeRobot, name)
+    if name != "send_mission_command" and not name.startswith("edit_map_v2"):
+        assert callable(getattr(PrimeRestClient, name))
+
+
+def _dummy_args(method: object) -> list[object]:
+    import inspect
+
+    params = list(inspect.signature(method).parameters.values())[1:]
+    return [
+        f"arg-{p.name}" for p in params
+        if p.default is inspect.Parameter.empty
+        and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", _KEPT_WITH_WARNING)
+async def test_a_kept_passthrough_warns_with_its_replacement_and_still_answers(name: str) -> None:
+    robot, rest = _robot_with_autospec_rest()
+    rest.get_map_version.return_value = {}
+    method = getattr(robot, name)
+
+    with pytest.warns(DeprecationWarning, match=r"account\.prime_rest\(\)\.") as caught:
+        await method(*_dummy_args(getattr(PrimeRobot, name)))
+
+    assert f"PrimeRobot.{name}()" in str(caught[0].message)
+    target = "get_map_version" if name == "get_map_region_names" else name
+    getattr(rest, target).assert_awaited_once()
+
+
+def test_prime_robot_keeps_exactly_the_rest_passthroughs_ha_roomba_plus_uses() -> None:
+    """Every method on PrimeRobot that still calls the REST client is in
+    _KEPT_WITH_WARNING, apart from get_household_id (a lookup over the
+    households, not a passthrough) and watch_live_map (MQTT; it pings the
+    REST stream endpoint to keep it alive)."""
+    import ast
+    import inspect
+
+    from roombapy_prime import prime_robot
+
+    tree = ast.parse(inspect.getsource(prime_robot))
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "PrimeRobot")
+    calling_rest = {
+        f.name for f in cls.body
+        if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and not f.name.startswith("_") and "self._rest." in ast.unparse(f)
+    }
+    assert calling_rest - {"get_household_id", "watch_live_map"} == set(_KEPT_WITH_WARNING)

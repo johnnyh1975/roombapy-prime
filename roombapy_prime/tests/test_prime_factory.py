@@ -198,6 +198,7 @@ async def test_the_robot_publishes_under_its_own_deployment() -> None:
     assert robot.svc_deployment_id == "v011"
 
 
+@pytest.mark.filterwarnings("ignore:PrimeRobot.*:DeprecationWarning")
 @pytest.mark.asyncio
 async def test_standalone_rest_renewal_exposes_prefix_signal(monkeypatch, deployment_login):
     from unittest.mock import AsyncMock

@@ -40,30 +40,30 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-
-from .._deprecation import warn_deprecated
 from ..errors import InvalidArgumentError
-from ..models.enums_common import _enum_or_none
 from ..models import (
     DNDStatusResponse,
-    MapLink,
-    P2MapVersion,
-    SignedUrl,
-    parse_active_map_versions,
     FavoriteV1,
+    FirmwareItem,
     HouseholdSchedule,
     LiveMapStreamInit,
-    MapEditCommand,
     MapEditCommandV1,
+    MapEditResult,
+    MapLink,
     MissionCommandType,
     P2MapData,
+    P2MapVersion,
     RobotSerialInfo,
     RoutineCommand,
     RoutinesDefaultsResponse,
     ScheduleOptions,
     SchedulesResponse,
+    SignedUrl,
+    parse_active_map_versions,
+    parse_map_version_region_ids,
+    parse_map_version_regions,
 )
-
+from ..models.enums_common import _enum_or_none
 from ._transport import _LOGGER, _path_segment
 from .cloud import CloudRestClient, _either
 
@@ -212,6 +212,17 @@ class PrimeRestClient(CloudRestClient):
         )
         return dict(await self._request("GET", url))
 
+    async def get_map_region_names(self, map_id: str, map_version: str) -> dict[str, str]:
+        """Region id -> name for rooms and zones of one map version, read
+        from get_map_version()'s `geojson_details.regions` (1.0: here,
+        formerly only on PrimeRobot)."""
+        return parse_map_version_regions(await self.get_map_version(map_id, map_version))
+
+    async def get_map_region_ids(self, map_id: str, map_version: str) -> list[str]:
+        """The region ids of one map version, in the document's order
+        (1.0: here, formerly only on PrimeRobot)."""
+        return parse_map_version_region_ids(await self.get_map_version(map_id, map_version))
+
     async def get_map_geojson_link(self, map_id: str, map_version: str) -> dict[str, Any]:
         """NEW (July 11, third session -- after renewed, targeted
         searching). Finally resolves how fetchPersistentMap/
@@ -340,27 +351,6 @@ class PrimeRestClient(CloudRestClient):
         url = f"{self._http_base_auth}/v1/p2maps/{_path_segment(p2map_id)}/settings"
         return await self._request_object("POST", url, query={"trigger_fast_updates": "true"}, body=body)
 
-    async def edit_map_v2(self, p2map_id: str, command: MapEditCommand) -> dict[str, Any]:
-        """POST /v2/p2maps/{p2mapId}/versions -- NOTE (July 11, fourth
-        session): after a full re-decompilation of the app, confirmed
-        that requestEditV2() is NEVER called anywhere in the ENTIRE app
-        code. This path presumably still exists server-side (the
-        endpoint itself isn't made up), but isn't used anywhere by the
-        current app version (2.2.4). edit_map() (V1) is the actually
-        active path -- see there. Kept available here, renamed from
-        edit_map() to edit_map_v2(), so the name no longer suggests
-        this is the standard way.
-
-        Response shape (the updated P2PersistentMap, per the Kotlin
-        repository interfaces) not modeled -- raw JSON."""
-        warn_deprecated("PrimeRestClient.edit_map_v2()", "use edit_map(); the app never calls V2")
-        return await self._edit_map_v2(p2map_id, command)
-
-    async def _edit_map_v2(self, p2map_id: str, command: MapEditCommand) -> dict[str, Any]:
-        """edit_map_v2() without the warning, for PrimeRobot's own forms."""
-        url = f"{self._http_base_auth}/v2/p2maps/{_path_segment(p2map_id)}/versions"
-        return await self._request_object("POST", url, body=command.to_command_body())
-
     async def edit_map(
         self, p2map_id: str, command: MapEditCommandV1,
         response_type: str | None = "link",
@@ -412,6 +402,13 @@ class PrimeRestClient(CloudRestClient):
         if response_type is not None:
             body["response_type"] = response_type
         return await self._request_object("POST", url, body=body)
+
+    async def edit_map_checked(
+        self, p2map_id: str, command: MapEditCommandV1, response_type: str | None = "link"
+    ) -> MapEditResult:
+        """edit_map(), its answer read as a MapEditResult (1.0: here,
+        formerly only on PrimeRobot)."""
+        return MapEditResult.from_json(await self.edit_map(p2map_id, command, response_type=response_type))
 
     async def get_live_map_stream(self, blid: str) -> LiveMapStreamInit:
         """GET /v1/p2maps/livemap?robotId={blid} -> the MQTT topic to
@@ -1047,6 +1044,16 @@ class PrimeRestClient(CloudRestClient):
 
         return await self._request("GET", f"{base}?{urlencode(params)}")
 
+
+    async def get_firmware(self, sku: str | None = None) -> list[FirmwareItem]:
+        """get_firmware_raw()'s `firmware` list as FirmwareItem; an answer
+        without one is an empty list (1.0: here, formerly only on
+        PrimeRobot)."""
+        raw = await self.get_firmware_raw(sku)
+        items = raw.get("firmware") if isinstance(raw, dict) else None
+        if not isinstance(items, list):
+            return []
+        return [FirmwareItem.from_json(item) for item in items if isinstance(item, dict)]
     async def reset_robot_parts(
         self,
         blid: str,

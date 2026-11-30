@@ -15,7 +15,7 @@ interactive confirmation before sending anything, on purpose.
 Available commands: start, stop, pause, resume, dock (the confirmed
 verb set — see prime_robot.py's send_simple_command() docstring for
 why this is a plain string, not an enum, and for the richer,
-region-aware — but unconfirmed — send_mission_command() alternative).
+region-aware command path).
 """
 
 import asyncio

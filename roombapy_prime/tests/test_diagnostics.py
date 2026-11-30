@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import runpy
+import sys
 
 import pytest
 
@@ -19,7 +20,11 @@ def test_a_name_from_it_says_where_it_went() -> None:
     assert not hasattr(module, "__path__")
 
 
-def test_running_it_says_where_it_went(capsys: pytest.CaptureFixture[str]) -> None:
+def test_running_it_says_where_it_went(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # As `python -m` finds it: not imported yet.
+    monkeypatch.delitem(sys.modules, "roombapy_prime.diagnostics", raising=False)
     with pytest.raises(SystemExit) as caught:
         runpy.run_module("roombapy_prime.diagnostics", run_name="__main__")
     assert caught.value.code == 2

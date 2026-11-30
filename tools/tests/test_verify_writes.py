@@ -23,21 +23,34 @@ class TestTheChecksMatchTheLibrary:
     for exactly this class of mistake."""
 
     def _robot_signature(self, name):
+        """What `robot.<name>` resolves to in the tools: PrimeRestClient
+        for a REST call (see _cli.RobotWithRest), PrimeRobot otherwise.
+        For a REST call taking the BLID first, the view fills it in, so
+        it is left out of the signature."""
         from roombapy_prime.prime_robot import PrimeRobot
+        from roombapy_prime.rest_client import PrimeRestClient
 
-        return inspect.signature(getattr(PrimeRobot, name))
+        rest = getattr(PrimeRestClient, name, None)
+        if rest is None:
+            return inspect.signature(getattr(PrimeRobot, name))
+        signature = inspect.signature(rest)
+        params = list(signature.parameters.values())
+        if len(params) > 1 and params[1].name == "blid":
+            params.pop(1)
+        return signature.replace(parameters=params)
 
     def test_every_method_the_runners_call_exists(self):
         import re
 
         from roombapy_prime.prime_robot import PrimeRobot
+        from roombapy_prime.rest_client import PrimeRestClient
         from roombapy_prime_tools import verify_writes
 
         source = inspect.getsource(verify_writes)
         called = set(re.findall(r"robot\.([a-z_]+)\(", source))
 
         for method in called:
-            assert hasattr(PrimeRobot, method), method
+            assert hasattr(PrimeRobot, method) or hasattr(PrimeRestClient, method), method
 
     def test_household_scoped_calls_pass_a_household_id(self):
         """set_dnd_settings, create_schedules and delete_schedule all take

@@ -24,7 +24,7 @@ import pytest
 
 from roombapy_prime.auth import CloudCredentials
 from roombapy_prime.errors import CloudErrorReason, InvalidArgumentError, reason_for_status
-from roombapy_prime.models import HouseholdSchedule, MergeRooms, ScheduleFrequency, ScheduleOptions
+from roombapy_prime.models import HouseholdSchedule, ScheduleFrequency, ScheduleOptions
 from roombapy_prime.rest_client import (
     ClassicRestClient,
     CloudRestClient,
@@ -704,23 +704,6 @@ async def test_get_serial_number_data_query() -> None:
     assert call.params == {"robot_id": "BLID123"}
     assert result.sku == "i7"
     assert result.name == "House_Bot"
-
-
-@pytest.mark.asyncio
-async def test_edit_map_v2_sends_command_envelope() -> None:
-    """edit_map_v2() -- the unused path, see rest_client.py's
-    docstring. Stays tested since the endpoint still exists."""
-    session = _FakeSession()
-    session.queue_response(payload={"updated": True})
-    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
-
-    with pytest.warns(DeprecationWarning, match="edit_map"):
-        result = await client.edit_map_v2("map123", MergeRooms(room_ids=["a", "b"]))
-
-    call = session.calls[0]
-    assert result == {"updated": True}
-    assert call.url == f"{HTTP_BASE_AUTH}/v2/p2maps/map123/versions"
-    assert call.body_json == {"command": "merge_rooms", "params": {"ids": ["a", "b"]}}
 
 
 @pytest.mark.asyncio
@@ -2732,3 +2715,58 @@ async def test_a_favorite_that_cannot_be_parsed_costs_only_itself(
 
     assert [f.favorite_id for f in kept] == ["good"] and none == []
     assert "id=bad" in caplog.text and "none" in caplog.text
+
+
+# --- 1.0: typed forms that lived only on PrimeRobot ---------------------------
+
+
+def _prime_with(**methods: object) -> PrimeRestClient:
+    client = PrimeRestClient(_FakeSession(), HTTP_BASE_AUTH, _dummy_credentials())  # type: ignore[arg-type]
+    for name, value in methods.items():
+        setattr(client, name, value)
+    return client
+
+
+@pytest.mark.asyncio
+async def test_region_names_and_ids_come_from_the_map_version() -> None:
+    from unittest.mock import AsyncMock
+
+    document = {"geojson_details": {"regions": [
+        {"id": "7", "name": "Kitchen"}, {"id": "12", "name": "Hall"},
+    ]}}
+    client = _prime_with(get_map_version=AsyncMock(return_value=document))
+
+    assert await client.get_map_region_names("MAP-1", "V1") == {"7": "Kitchen", "12": "Hall"}
+    assert await client.get_map_region_ids("MAP-1", "V1") == ["7", "12"]
+    client.get_map_version.assert_awaited_with("MAP-1", "V1")  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_edit_map_checked_reads_the_answer_as_a_result() -> None:
+    from unittest.mock import AsyncMock
+
+    from roombapy_prime.models import MapEditResult
+
+    client = _prime_with(edit_map=AsyncMock(return_value={}))
+    command = object()
+
+    result = await client.edit_map_checked("MAP-1", command, response_type=None)  # type: ignore[arg-type]
+
+    assert isinstance(result, MapEditResult)
+    client.edit_map.assert_awaited_once_with("MAP-1", command, response_type=None)  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_get_firmware_unwraps_the_envelope_and_an_empty_one_is_no_items() -> None:
+    """The response is `{"firmware": [item, ...]}` (confirmed live)."""
+    from unittest.mock import AsyncMock
+
+    from roombapy_prime.models import FirmwareItem
+
+    client = _prime_with(get_firmware_raw=AsyncMock(
+        side_effect=[{"firmware": [{"version": "8.6.2", "fused": 3}, "junk"]}, {}]
+    ))
+
+    items = await client.get_firmware("W155040")
+    assert [(type(i), i.version, i.fused) for i in items] == [(FirmwareItem, "8.6.2", 3)]
+    assert await client.get_firmware() == []

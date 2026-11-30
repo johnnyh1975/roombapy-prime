@@ -161,7 +161,8 @@ class PrimeFactory:
         """Deprecated; see the class docstring. Same arguments as before."""
         warn_deprecated(
             "PrimeFactory.create_prime_robot()",
-            "use CloudAccount.login() and account.prime_robot()",
+            "use CloudAccount.login() and account.prime_robot() "
+            "(allow_classic=True for a Classic robot on the cloud)",
         )
         return await build_prime_robot(*args, **kwargs)
 

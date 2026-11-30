@@ -33,6 +33,7 @@ async def main() -> int:
         # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
         blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
         robot = await account.prime_robot(blid)
+        rest = account.prime_rest()
         await robot.connect()
         try:
             # DND is a HOUSEHOLD setting, not a robot one. It applies to
@@ -43,7 +44,7 @@ async def main() -> int:
                 print("No household id — cannot read DND settings.")
                 return 1
 
-            current = await robot.get_dnd_settings(household_id)
+            current = await rest.get_dnd_settings(household_id)
             print(f"Current DND settings: {current}")
 
             if not do_write:
@@ -66,7 +67,7 @@ async def main() -> int:
             )
             print(f"\nSetting quiet hours: {schedule.to_json()}")
 
-            result = await robot.set_dnd_settings(
+            result = await rest.set_dnd_settings(
                 household_id, schedule.to_json()
             )
             print(f"Response: {result}")

@@ -8,6 +8,35 @@ This file only tracks what changed from a user's point of view.
 
 ## [Unreleased]
 
+**Breaking for code that called what is listed under Removed.** 1.0
+removes what neither ha_roomba_plus nor a known outside user calls; b1
+and b2 said nothing would be removed. `docs/UPGRADING-1.0.md` has the
+list and the replacements.
+
+### Removed
+
+- **REST passthroughs on `PrimeRobot`** that nobody known calls (24 of
+  46): the map, favourite-write, firmware, household, cleaning-profile,
+  routine, echo, reset and notification calls. They are on
+  `PrimeRestClient` (`account.prime_rest()`), with the BLID first where
+  the call is about one robot.
+- `PrimeRobot.send_mission_command()`: the shadow write does not work for
+  basic commands.
+- `edit_map_v2()` and `edit_map_v2_checked()` on `PrimeRobot` and
+  `PrimeRestClient`: the app never sends V2.
+
+### Deprecated
+
+- **The 20 REST passthroughs on `PrimeRobot` that ha_roomba_plus 4.7
+  calls.** Each warns, naming its `account.prime_rest()` form, and works
+  through 1.x. `PrimeRobot` is the robot's cloud MQTT side.
+
+### Added
+
+- `PrimeRestClient.get_map_region_names()`, `get_map_region_ids()`,
+  `edit_map_checked()` and `get_firmware()`: the typed forms that were
+  only on `PrimeRobot`.
+
 ### Changed
 
 - The REST layer is a package, `roombapy_prime.rest`: `errors`, a shared
@@ -30,6 +59,11 @@ This file only tracks what changed from a user's point of view.
   `p2map_info`, `parts`, `households`, `robot_settings`, `shadow_state`,
   `shadow_stats`, `shadow_config` and `robot_status`. `robot_info` still
   exports all 94 names it did, as the same objects.
+- Examples and the README use `account.prime_rest()` for REST calls.
+- tools: the scripts' `robot.<call>()` sites route REST calls to the
+  robot's REST client (`_cli.RobotWithRest`). `roombapy-prime-name-clean-zone`
+  logs in through `CloudAccount` (it called `PrimeFactory().create_robot()`,
+  which never existed) and takes `--country-code`.
 
 ## [1.0.0b2] - 2026-11-29
 
