@@ -34,7 +34,7 @@ from contextlib import asynccontextmanager
 
 import aiohttp
 
-from roombapy_prime.diagnostics import Report
+from roombapy_prime_tools.diagnostics import Report
 from roombapy_prime.auth import is_prime_sku, login
 from roombapy_prime.prime_factory import build_prime_robot
 from roombapy_prime.account import CloudAccount

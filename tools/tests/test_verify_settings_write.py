@@ -183,7 +183,7 @@ class TestCrossCheckFailureDoesNotDestroyTheRun:
         return robot
 
     def _run(self, robot):
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools import verify_settings_write as mod
 
         report = Report()

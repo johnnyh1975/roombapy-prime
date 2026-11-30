@@ -2,10 +2,10 @@
 
 Applies to: every application that uses roombapy-prime 0.9.x.
 
-**Nothing has to change.** 1.0 removes and renames nothing that 0.9.6
-published, and that holds for all of 1.x. A form with a better
-replacement warns with a `DeprecationWarning` that names the
-replacement, and keeps working. Removal comes at the earliest in 2.0.
+**Almost nothing has to change.** A form with a better replacement
+warns with a `DeprecationWarning` that names the replacement, and keeps
+working through 1.x. The one move: the validation program
+`roombapy_prime.diagnostics` went to the tools package (table below).
 
 What follows is what is worth changing when you touch the code anyway.
 
@@ -43,6 +43,7 @@ has run against a robot.
 | shadow names as strings (`"ro-currentstate"`) | `models.NamedShadow.CURRENT_STATE` and friends | A member equals its string; both forms keep working. |
 | parts and help catalogues through a logged-in client | `roombapy_prime.content.get_parts_catalog(session, sku, language, country)` | No login needed. |
 | `robot.get_mission_history(robot_blid)` | `robot.get_mission_history()` | The robot's own BLID is the default. |
+| `python -m roombapy_prime.diagnostics`, `from roombapy_prime.diagnostics import Report` | `roombapy-prime-validate`, `from roombapy_prime_tools.diagnostics import Report` (`pip install --pre roombapy-prime-tools`) | Moved to the tools in 1.0.0b3; the old module only says where it went. |
 | `from roombapy_prime.models import Any, dataclass, json` | import them from `typing`, `dataclasses`, `json` | `roombapy_prime.models` exports only its own names. |
 
 ## Errors

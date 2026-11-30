@@ -58,7 +58,7 @@ import uuid
 from typing import Any
 
 from roombapy_prime.auth import is_prime_sku
-from roombapy_prime.diagnostics import Report
+from roombapy_prime_tools.diagnostics import Report
 from roombapy_prime.rest_client import ClassicRestClient, PrimeRestClient, RestError
 
 from ._cli import (

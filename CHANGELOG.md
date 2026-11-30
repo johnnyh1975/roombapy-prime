@@ -19,6 +19,13 @@ This file only tracks what changed from a user's point of view.
   presigned and content-host downloads and the certificate requests of
   `obstacle_images` share one timeout block and one mapping of what
   goes wrong to a `RestError`. Before, each had its own copy.
+- **`roombapy_prime.diagnostics` moved to the tools**
+  (`roombapy_prime_tools.diagnostics`, command `roombapy-prime-validate`
+  as before). It is a command-line program that can write to the
+  account (`--allow-writes`), and the tools imported its `Report` and
+  private helpers from the core. The core keeps a module of that name
+  until 2.0: importing a name from it, or running it with `python -m`,
+  says where it went. Nothing that Roomba+ uses changes.
 - `models/robot_info.py` (4309 lines) is split into `routines`,
   `p2map_info`, `parts`, `households`, `robot_settings`, `shadow_state`,
   `shadow_stats`, `shadow_config` and `robot_status`. `robot_info` still

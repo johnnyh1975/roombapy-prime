@@ -228,7 +228,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-1690+ tests for the library, plus 590 for the command-line tools —
+1630+ tests for the library, plus 640 for the command-line tools —
 structural checks against decompiled source,
 a byte-for-byte regression pin for the SigV4 signer, concurrency
 tests for the connection lock and reconnects, and more. This validates
@@ -291,8 +291,8 @@ output alone answers several open questions.
 
 > If `roombapy-prime-validate` is not found, you have the library
 > installed but not the tools — the two commands above are different
-> packages. `python -m roombapy_prime.diagnostics` runs the same thing
-> from the library alone. Full setup, the staged
+> packages. Since 1.0 the validation lives in the tools only
+> (`roombapy_prime_tools.diagnostics`). Full setup, the staged
 safety model, and what each script does:
 **[`tools/README.md`](tools/README.md)**.
 

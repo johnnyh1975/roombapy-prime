@@ -115,7 +115,7 @@ class TestRunSessionFlowControl:
 
     def _patched(self, answers, sends):
         """answers: replies to the between-stage prompts, in order."""
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools import verify_region_commands_session as mod
 
         robot = AsyncMock()
@@ -125,7 +125,7 @@ class TestRunSessionFlowControl:
 
     @pytest.mark.asyncio
     async def test_declining_the_first_prompt_stops_after_stage_one(self):
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools import verify_region_commands_session as mod
 
         robot = AsyncMock()
@@ -149,7 +149,7 @@ class TestRunSessionFlowControl:
     async def test_agreeing_throughout_runs_all_three_stages(self):
         """The mirror image -- otherwise a passing stop-test would also
         pass for a session that never runs anything."""
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools import verify_region_commands_session as mod
 
         robot = AsyncMock()
@@ -171,7 +171,7 @@ class TestRunSessionFlowControl:
 
     @pytest.mark.asyncio
     async def test_an_unknown_favorite_id_sends_nothing(self):
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools import verify_region_commands_session as mod
 
         robot = AsyncMock()

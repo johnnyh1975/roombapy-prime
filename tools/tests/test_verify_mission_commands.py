@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from roombapy_prime.diagnostics import Report
+from roombapy_prime_tools.diagnostics import Report
 from roombapy_prime.mqtt_client import ShadowResponse
 from roombapy_prime_tools.verify_mission_commands import (
     _capture_mid_mission_state,

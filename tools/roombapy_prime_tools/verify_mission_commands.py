@@ -67,7 +67,7 @@ from typing import Any
 
 
 from ._cli import add_account_arguments, confirm, connected_robot, require_blid, resolve_credentials, run_and_keep
-from roombapy_prime.diagnostics import Report, _redact_raw_capture, _report_topic_prefix_status, build_issue_url, redact_aws_url_secrets
+from roombapy_prime_tools.diagnostics import Report, _redact_raw_capture, _report_topic_prefix_status, build_issue_url, redact_aws_url_secrets
 from roombapy_prime.models import parse_robot_status_v2
 
 

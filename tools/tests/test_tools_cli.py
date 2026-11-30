@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from roombapy_prime.diagnostics import Report
+from roombapy_prime_tools.diagnostics import Report
 from roombapy_prime_tools import _cli
 from roombapy_prime_tools._cli import (
     add_account_arguments,

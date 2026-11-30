@@ -22,7 +22,7 @@ from unittest.mock import patch
 
 import pytest
 
-from roombapy_prime.diagnostics import Report
+from roombapy_prime_tools.diagnostics import Report
 
 # (module name, no-action argv, action-without-gate argv, the gate flag)
 _SCRIPTS = [

@@ -85,7 +85,7 @@ import sys
 
 
 from ._cli import add_account_arguments, confirm, connected_robot, require_blid, resolve_credentials, run_script
-from roombapy_prime.diagnostics import Report
+from roombapy_prime_tools.diagnostics import Report
 
 
 

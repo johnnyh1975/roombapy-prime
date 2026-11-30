@@ -20,7 +20,7 @@ from unittest.mock import patch
 
 import pytest
 
-from roombapy_prime.diagnostics import Report
+from roombapy_prime_tools.diagnostics import Report
 
 # (module, extra argv to get past its gates, whether confirm() is asked)
 _SCRIPTS = [

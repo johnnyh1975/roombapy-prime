@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from roombapy_prime.diagnostics import Report
+from roombapy_prime_tools.diagnostics import Report
 from roombapy_prime_tools.verify_mission_timeline import (
     _add_topic_grouped_views,
     _build_watch_specs,

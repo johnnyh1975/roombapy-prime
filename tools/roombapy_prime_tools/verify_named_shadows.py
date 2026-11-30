@@ -66,7 +66,7 @@ from typing import Any
 
 
 from ._cli import add_account_arguments, connected_robot, require_blid, resolve_credentials, run_and_keep
-from roombapy_prime.diagnostics import Report, _redact_raw_capture, build_issue_url, redact_aws_url_secrets
+from roombapy_prime_tools.diagnostics import Report, _redact_raw_capture, build_issue_url, redact_aws_url_secrets
 
 # The five shadows already confirmed queryable (content known, none
 # battery-related), included as a baseline/sanity-check so a tester can

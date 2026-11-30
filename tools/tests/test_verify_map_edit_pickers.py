@@ -117,7 +117,7 @@ class TestRunFlowControl:
         yield robot, report
 
     def _run_with(self, robot, confirm_answer=True):
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools import verify_map_edit as mod
 
         report = Report()

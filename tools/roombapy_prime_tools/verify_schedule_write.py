@@ -79,7 +79,7 @@ from typing import Any
 
 
 from ._cli import add_account_arguments, confirm, connected_robot, require_blid, resolve_credentials, run_script
-from roombapy_prime.diagnostics import Report, _extract_first_id, _try_silent
+from roombapy_prime_tools.diagnostics import Report, _extract_first_id, _try_silent
 
 
 

@@ -142,7 +142,7 @@ class TestScheduleWriteFlowControl:
         yield robot, report
 
     def _run(self, func_name, robot, *, confirm_answer=True, **kwargs):
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools import verify_schedule_write as mod
 
         report = Report()

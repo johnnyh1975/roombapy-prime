@@ -56,7 +56,7 @@ import aiohttp
 
 from roombapy_prime.account import CloudAccount
 from roombapy_prime.auth import ConnectionToken, LoginResult, is_prime_sku
-from roombapy_prime.diagnostics import Report
+from roombapy_prime_tools.diagnostics import Report
 from roombapy_prime.mqtt_client import PrimeMqttClient, ShadowError, ShadowResponse
 
 # Absolute, not relative: the file also runs on its own, downloaded next

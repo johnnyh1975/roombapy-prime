@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from roombapy_prime.diagnostics import Report
+from roombapy_prime_tools.diagnostics import Report
 from roombapy_prime_tools.verify_named_shadows import (
     CANDIDATE_SHADOWS,
     KNOWN_SHADOWS,
@@ -139,7 +139,7 @@ class TestRunOrchestration:
         yield robot, report
 
     def _run(self, robot, delay_seconds=0.0):
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools import verify_named_shadows as mod
 
         report = Report()

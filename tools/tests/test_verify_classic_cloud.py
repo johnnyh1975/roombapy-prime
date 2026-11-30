@@ -11,7 +11,7 @@ import asyncio
 import contextlib
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from roombapy_prime.diagnostics import Report
+from roombapy_prime_tools.diagnostics import Report
 from roombapy_prime.models.robot_info import RobotPartsInfo
 from roombapy_prime.rest_client import RestError
 from roombapy_prime_tools import verify_classic_cloud as vcc

@@ -23,7 +23,7 @@ import paho.mqtt.client as mqtt
 import pytest
 
 from roombapy_prime.auth import ConnectionToken
-from roombapy_prime.diagnostics import Report
+from roombapy_prime_tools.diagnostics import Report
 from roombapy_prime.mqtt_client import ShadowError, ShadowResponse, SubscriptionRejectedError
 from roombapy_prime_tools import verify_shared_connection as mod
 from roombapy_prime_tools.verify_shared_connection import (

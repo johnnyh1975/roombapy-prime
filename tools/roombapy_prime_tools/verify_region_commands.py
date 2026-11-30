@@ -91,7 +91,7 @@ from typing import Any
 
 from ._cli import add_account_arguments, confirm, connected_robot, field, require_blid, resolve_credentials, run_script
 from roombapy_prime.vendor_errors import vendor_error
-from roombapy_prime.diagnostics import Report
+from roombapy_prime_tools.diagnostics import Report
 from roombapy_prime.models.mission_control import Region, RegionType
 
 _LOGGER = logging.getLogger(__name__)

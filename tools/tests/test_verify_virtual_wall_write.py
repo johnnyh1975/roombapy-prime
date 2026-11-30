@@ -108,7 +108,7 @@ class TestStaleMapVersionIsDetected:
         return robot
 
     def _check(self, robot, passed_version):
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools.verify_virtual_wall_write import warn_if_map_version_is_stale
 
         report = Report()

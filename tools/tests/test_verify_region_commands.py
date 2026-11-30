@@ -642,7 +642,7 @@ class TestReportMissionStatus:
     them during a test. This is what reading them looks like."""
 
     def _report(self):
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         return Report()
 
     def test_not_ready_set_is_flagged_as_a_probable_refusal(self):
@@ -728,7 +728,7 @@ class TestRobotReadinessStateNaming:
         assert RobotReadinessState.name_for(None) == "None"
 
     def test_report_names_the_code_in_its_detail_text(self):
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools.verify_region_commands import _report_mission_status
 
         report = Report()
@@ -758,7 +758,7 @@ class TestPreflightMapVersionCheck:
 
     @pytest.mark.asyncio
     async def test_matching_version_reports_ok(self):
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools.verify_region_commands import _preflight_map_version_check
 
         report = Report()
@@ -782,7 +782,7 @@ class TestPreflightMapVersionCheck:
         check firing on every run for something demonstrably harmless
         is not a signal; worse, noise sitting beside genuine failures
         makes those easier to skip past."""
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools.verify_region_commands import _preflight_map_version_check
 
         report = Report()
@@ -797,7 +797,7 @@ class TestPreflightMapVersionCheck:
     @pytest.mark.asyncio
     async def test_a_fetch_failure_is_skipped_not_failed(self):
         """Diagnostics must never make the actual test look failed."""
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools.verify_region_commands import _preflight_map_version_check
 
         robot = AsyncMock()
@@ -830,7 +830,7 @@ class TestPreflightPadVsModeCheck:
         return cmd
 
     def _report(self):
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         return Report()
 
     def test_mopping_mode_with_no_pad_is_flagged(self):
@@ -962,7 +962,7 @@ class TestRoundtripFidelityCheck:
     @pytest.mark.asyncio
     async def test_flags_a_dropped_top_level_field(self):
         """e.g. a legacy-format field our models don't know."""
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools.verify_region_commands import _preflight_roundtrip_fidelity_check
 
         report = Report()
@@ -978,7 +978,7 @@ class TestRoundtripFidelityCheck:
 
     @pytest.mark.asyncio
     async def test_flags_a_dropped_region_level_field(self):
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools.verify_region_commands import _preflight_roundtrip_fidelity_check
 
         report = Report()
@@ -996,7 +996,7 @@ class TestRoundtripFidelityCheck:
     async def test_added_fields_are_not_treated_as_a_problem(self):
         """initiator/favorite_id are deliberately ADDED by us -- only
         DROPPED fields matter."""
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools.verify_region_commands import _preflight_roundtrip_fidelity_check
 
         report = Report()
@@ -1010,7 +1010,7 @@ class TestRoundtripFidelityCheck:
 
     @pytest.mark.asyncio
     async def test_unavailable_raw_favorites_is_skipped_not_failed(self):
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools.verify_region_commands import _preflight_roundtrip_fidelity_check
 
         robot = AsyncMock()
@@ -1190,7 +1190,7 @@ class TestPreflightChecksActuallySeeRealData:
 
     @pytest.mark.asyncio
     async def test_fidelity_check_finds_the_lowercase_wire_key(self):
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools.verify_region_commands import _preflight_roundtrip_fidelity_check
 
         robot = AsyncMock()
@@ -1209,7 +1209,7 @@ class TestPreflightChecksActuallySeeRealData:
         assert "somethingWeDrop" in entry.detail
 
     def test_pad_check_reads_operating_mode_from_dict_regions(self):
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools.verify_region_commands import preflight_pad_vs_mode_check
 
         command = MagicMock()
@@ -1239,7 +1239,7 @@ class TestPreflightTargetRobotCheck:
         return cmd
 
     def _check(self, robot_id, blid):
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools.verify_region_commands import preflight_target_robot_check
 
         report = Report()
@@ -1269,7 +1269,7 @@ class TestPreflightTargetRobotCheck:
         Roomba 980 (classic protocol) while the favorite belonged to the
         Prime robot. A mismatch means the run is noise, so it stops --
         and tells you the exact --blid to use instead."""
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools.verify_region_commands import preflight_target_robot_check
 
         report = Report()
@@ -1281,7 +1281,7 @@ class TestPreflightTargetRobotCheck:
         assert "--i-know-the-robot-id-differs" in detail, "must offer the deliberate override"
 
     def test_a_matching_pair_returns_true_so_the_send_proceeds(self):
-        from roombapy_prime.diagnostics import Report
+        from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools.verify_region_commands import preflight_target_robot_check
 
         same = "0ECDE8AF7343838938E479DAFECD831B"
