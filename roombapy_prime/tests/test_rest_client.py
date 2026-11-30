@@ -1403,8 +1403,7 @@ class TestEditMapResponseType:
 
         from roombapy_prime.rest_client import PrimeRestClient
 
-        client = object.__new__(PrimeRestClient)
-        client._http_base_auth = "https://auth.example"
+        client = PrimeRestClient(_FakeSession(), "https://auth.example", _dummy_credentials())  # type: ignore[arg-type]
         client._request = AsyncMock(return_value={"ok": True})
         return client
 
@@ -1552,8 +1551,7 @@ class TestTheTimeEstimateBodyHasFourFields:
 
         from roombapy_prime.rest_client import PrimeRestClient
 
-        client = object.__new__(PrimeRestClient)
-        client._http_base_auth = "https://x"
+        client = PrimeRestClient(_FakeSession(), "https://x", _dummy_credentials())  # type: ignore[arg-type]
         with patch.object(
             client, "_request", AsyncMock(return_value={}), create=True
         ) as req:
@@ -1600,8 +1598,7 @@ class TestThePartResetCarriesTheAppsBody:
 
         from roombapy_prime.rest_client import PrimeRestClient
 
-        client = object.__new__(PrimeRestClient)
-        client._http_base_auth = "https://x"
+        client = PrimeRestClient(_FakeSession(), "https://x", _dummy_credentials())  # type: ignore[arg-type]
         with patch.object(
             client, "_request", AsyncMock(return_value={}), create=True
         ) as req:
@@ -1753,8 +1750,7 @@ class TestFavouritesArriveInTwoShapes:
 
         from roombapy_prime.rest_client import PrimeRestClient
 
-        client = object.__new__(PrimeRestClient)
-        client._http_base_auth = "https://x"
+        client = PrimeRestClient(_FakeSession(), "https://x", _dummy_credentials())  # type: ignore[arg-type]
         with patch.object(
             client, "_request", AsyncMock(return_value=response), create=True
         ):
@@ -1803,8 +1799,7 @@ class TestTheResetBodyIsAvailableButNotForced:
 
         from roombapy_prime.rest_client import PrimeRestClient
 
-        client = object.__new__(PrimeRestClient)
-        client._http_base_auth = "https://x"
+        client = PrimeRestClient(_FakeSession(), "https://x", _dummy_credentials())  # type: ignore[arg-type]
         with patch.object(
             client, "_request", AsyncMock(return_value={}), create=True
         ) as req:
@@ -1853,8 +1848,7 @@ class TestTheRawMapEndpointWasNeverImplemented:
 
         from roombapy_prime.rest_client import PrimeRestClient
 
-        client = object.__new__(PrimeRestClient)
-        client._http_base_auth = "https://x"
+        client = PrimeRestClient(_FakeSession(), "https://x", _dummy_credentials())  # type: ignore[arg-type]
         with patch.object(
             client, "_request", AsyncMock(return_value={}), create=True
         ) as req:
@@ -1899,7 +1893,7 @@ class TestFirmwareCatalogueParameters:
 
         from roombapy_prime.rest_client import PrimeRestClient
 
-        client = object.__new__(PrimeRestClient)
+        client = PrimeRestClient(_FakeSession(), HTTP_BASE_AUTH, _dummy_credentials())  # type: ignore[arg-type]
         client._request = AsyncMock(return_value={})
         await PrimeRestClient.get_firmware_raw(client, **kwargs)
         return client._request.call_args.args[1]

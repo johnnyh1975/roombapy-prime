@@ -30,11 +30,20 @@ establish for virtual walls.
 import asyncio
 import os
 import sys
+from typing import Any
 
 import aiohttp
 
 from roombapy_prime import CloudAccount
 
+
+
+def _reported(payload: dict[str, Any] | str) -> dict[str, Any]:
+    """The shadow's reported state; a payload that is not JSON has none."""
+    if not isinstance(payload, dict):
+        return {}
+    reported = payload.get("state", {}).get("reported", {})
+    return reported if isinstance(reported, dict) else {}
 
 async def main() -> None:
     username = os.environ.get("ROOMBAPY_PRIME_USERNAME")
@@ -58,7 +67,7 @@ async def main() -> None:
 
         try:
             settings = await robot.get_settings()
-            reported = (settings.payload or {}).get("state", {}).get("reported", {})
+            reported = _reported(settings.payload)
 
             print(f"Robot {robot.blid} reports {len(reported)} setting(s):\n")
             for key in sorted(reported):
@@ -85,7 +94,7 @@ async def main() -> None:
 
             # The read-back, which is the point of this example.
             after = await robot.get_settings()
-            stored = (after.payload or {}).get("state", {}).get("reported", {}).get(key)
+            stored = _reported(after.payload).get(key)
 
             if stored == target:
                 print(f"  stored: {stored!r} -- write confirmed")

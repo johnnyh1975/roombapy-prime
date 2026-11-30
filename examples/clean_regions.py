@@ -46,6 +46,14 @@ from roombapy_prime.models.robot_info import parse_active_map_versions
 from roombapy_prime import CloudAccount
 
 
+
+def _region_type(value: RegionType | str | None) -> RegionType | None:
+    """The metadata's region type as the command wants it, or None."""
+    try:
+        return RegionType(value) if value is not None else None
+    except ValueError:
+        return None
+
 async def main() -> None:
     username = os.environ.get("ROOMBAPY_PRIME_USERNAME")
     password = os.environ.get("ROOMBAPY_PRIME_PASSWORD")
@@ -113,6 +121,13 @@ async def main() -> None:
                 # what was asked for looks like success from the outside.
                 print(f"\nNot on this map: {missing}. Nothing sent.")
                 return
+            kinds = {rid: _region_type(known[rid].region_type) for rid in wanted}
+            unknown = [rid for rid, kind in kinds.items() if kind is None]
+            if unknown:
+                # The command needs `rid` or `zid`; guessing one sends a
+                # room id as a zone or the other way round.
+                print(f"\nNo known region type for: {unknown}. Nothing sent.")
+                return
 
             command = RoutineCommand(
                 command_type=MissionCommandType.START,
@@ -124,7 +139,7 @@ async def main() -> None:
                 regions=[
                     Region(
                         region_id=str(known[rid].room_id),
-                        region_type=known[rid].region_type,
+                        region_type=kinds[rid] or RegionType.RID,
                     )
                     for rid in wanted
                 ],

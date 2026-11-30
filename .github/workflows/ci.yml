@@ -137,6 +137,7 @@ jobs:
       - name: Install package + typing dependencies
         run: |
           pip install -e ".[test,map,images]"
+          pip install -e ./tools --no-deps
           pip install "mypy==2.4.1"
 
       # --strict SINCE 0.4.0. The 57 findings it reported on production
@@ -198,6 +199,11 @@ jobs:
       # Actions already parses; there is nothing to opt into.
       - name: mypy --strict (production code)
         run: mypy --strict roombapy_prime --exclude 'tests/'
+
+      # The examples are what people copy: zero, like the library. The
+      # tools carry 209 older findings and may only go down.
+      - name: mypy --strict (examples and tools, against their baseline)
+        run: python scripts/check_typing_baseline.py
 
   version-badge:
     name: README version/test-count check

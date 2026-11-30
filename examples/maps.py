@@ -48,7 +48,8 @@ async def main() -> int:
 
             for entry in versions:
                 map_data = await rest.get_map_metadata(entry.p2map_id)
-                print(f"\nMap {map_data.p2map_id}: {map_data.name or '(unnamed)'}")
+                map_id = map_data.p2map_id or entry.p2map_id
+                print(f"\nMap {map_id}: {map_data.name or '(unnamed)'}")
 
                 # ASK THE MAP WHICH VERSION IS CURRENT, do not read a
                 # field directly. Robots disagree about which one they
@@ -78,16 +79,17 @@ async def main() -> int:
                 # `policyZones` has no name field at all — keep-out and
                 # no-mop zones are unnamed by design, confirmed from a
                 # raw dump. Absence there is not a parsing failure.
-                names = await rest.get_map_region_names(
-                    map_data.p2map_id, version
-                )
+                names = await rest.get_map_region_names(map_id, version)
                 for rid, name in sorted(names.items()):
                     print(f"    {rid}: {name}  [bundle]")
 
                 # The bundle itself, if you want the geometry rather
                 # than just the names. The link's URL prints without its
                 # signature; download_map_bundle() takes it as it is.
-                link = await rest.get_map_link(map_data.p2map_id, version)
+                link = await rest.get_map_link(map_id, version)
+                if link.url is None:
+                    print("  The answer carried no bundle link.")
+                    continue
                 raw = await rest.download_map_bundle(link.url)
                 parsed = parse_map_bundle(raw)
                 print(f"  Bundle layers: {', '.join(sorted(parsed))}")

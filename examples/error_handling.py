@@ -24,9 +24,11 @@ from roombapy_prime import (
     AuthSSLError,
     AuthTimeoutError,
     CloudAccount,
+    PrimeRobot,
     RestError,
     ShadowError,
 )
+from roombapy_prime.models import CurrentStateShadow, NamedShadow
 
 
 async def connect_with_retry(
@@ -35,7 +37,7 @@ async def connect_with_retry(
     password: str,
     country: str = "US",
     attempts: int = 3,
-):
+) -> PrimeRobot:
     """Log in, retrying only the failures that can succeed on retry.
 
     THE ONE DISTINCTION THAT MATTERS. `AuthCredentialsError` means the
@@ -108,8 +110,14 @@ async def main() -> int:
 
         try:
             await robot.connect()
-            state = await robot.get_state()
-            print(f"Connected. Phase: {state.clean_mission_status.phase}")
+            # The mission phase lives in the "ro-currentstate" shadow.
+            shadow = await robot.get_named_shadow(NamedShadow.CURRENT_STATE)
+            payload = shadow.payload if isinstance(shadow.payload, dict) else {}
+            state = CurrentStateShadow.from_json(
+                payload.get("state", {}).get("reported", {})
+            )
+            mission = state.clean_mission_status
+            print(f"Connected. Phase: {mission.phase if mission else 'unknown'}")
 
         except ShadowError as err:
             # MQTT: the robot may simply be offline. This is the normal

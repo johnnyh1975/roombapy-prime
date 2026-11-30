@@ -74,6 +74,17 @@ def _never_disconnects(mqtt: MagicMock) -> None:
     mqtt.wait_for_disconnect = AsyncMock(side_effect=_forever)
 
 
+@pytest.fixture(autouse=True)
+def _short_reconnect_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The watchers' reconnect waits, scaled down: the same doubling and
+    the same order of events, in hundredths of a second. Six tests slept
+    11 s of real time on the defaults (1 s first backoff, 1 s SUBACK
+    recheck). A test about the defaults themselves reads them from the
+    class, which this leaves alone."""
+    monkeypatch.setattr(PrimeRobot, "_FIRST_RECONNECT_BACKOFF", 0.01)
+    monkeypatch.setattr(PrimeRobot, "_SUBACK_RECHECK_SECONDS", 0.01)
+
+
 def _robot_with_mocks() -> tuple[PrimeRobot, MagicMock, MagicMock]:
     mqtt = _mqtt_mock()
     # A bare MagicMock answers truthy to every attribute, so the watcher
@@ -677,10 +688,9 @@ async def test_an_unacknowledged_resubscribe_really_is_retried() -> None:
 async def test_watch_state_retries_reconnect_with_backoff_on_failure() -> None:
     """If mqtt.reconnect() itself fails, watch_state() must retry rather
     than give up -- verified here with a fake that fails twice before
-    succeeding. Real (short) backoff delays, not mocked -- patching
-    asyncio.sleep globally risks starving other coroutines this same
-    test relies on (the callback/subscribe simulation), for a saving of
-    only ~3 real seconds (1s + 2s backoff)."""
+    succeeding. Real asyncio waits, not a patched asyncio.sleep (that
+    would starve the callback/subscribe simulation this test relies
+    on), scaled down by `_short_reconnect_waits`."""
     robot, mqtt, _rest = _robot_with_mocks()
     captured: dict = {}
     mqtt.subscribe.side_effect = lambda topic, cb: captured.update(topic=topic, callback=cb)
@@ -1904,17 +1914,13 @@ class TestTheDoNotDisturbCommands:
         from roombapy_prime.models.mission_control import MissionCommandType
         from roombapy_prime.prime_robot import PrimeRobot
 
-        robot = object.__new__(PrimeRobot)
-        robot._mqtt = _mqtt_mock()
-        # A bare MagicMock answers truthy to every attribute, so
-        # the watcher would treat every drop as one of ours and
-        # skip the reconnect. These fixtures describe real drops.
-        robot._mqtt.last_disconnect_was_deliberate = False
-        robot._mqtt.publish_cmd = AsyncMock(return_value=True)
-        robot.blid = "B"
-        robot._irbt_topic_prefix = "irbt"
+        mqtt = _mqtt_mock()
+        mqtt.publish_cmd = AsyncMock(return_value=True)
+        robot = PrimeRobot(
+            blid="B", mqtt_client=mqtt, rest_client=MagicMock(), irbt_topic_prefix="irbt"
+        )
 
-        await PrimeRobot.send_simple_command(robot, MissionCommandType.START_DND.value)
+        await robot.send_simple_command(MissionCommandType.START_DND.value)
 
         # publish_cmd takes the command as a string and builds the
         # envelope itself -- which is precisely why no new path was
@@ -1948,14 +1954,9 @@ class TestTheTimelineCanBeAskedFor:
 
         from roombapy_prime.prime_robot import PrimeRobot
 
-        robot = object.__new__(PrimeRobot)
-        robot._mqtt = _mqtt_mock()
-        # A bare MagicMock answers truthy to every attribute, so
-        # the watcher would treat every drop as one of ours and
-        # skip the reconnect. These fixtures describe real drops.
-        robot._mqtt.last_disconnect_was_deliberate = False
-        robot._irbt_topic_prefix = "irbt"
-        robot._timeline_request_id = 0
+        robot = PrimeRobot(
+            blid="B", mqtt_client=_mqtt_mock(), rest_client=MagicMock(), irbt_topic_prefix="irbt"
+        )
         return robot
 
     @pytest.mark.asyncio
@@ -1993,11 +1994,16 @@ class TestTheTimelineCanBeAskedFor:
 
         from roombapy_prime.mqtt_client import PrimeMqttClient
 
-        client = object.__new__(PrimeMqttClient)
-        client._blid = "B"
+        from roombapy_prime.auth import ConnectionToken
 
-        report = PrimeMqttClient.mission_timeline_topic(client, "irbt", report=True)
-        request = PrimeMqttClient.mission_timeline_topic(client, "irbt", report=False)
+        token = ConnectionToken(
+            client_id="c", iot_token="t", iot_signature="s",
+            iot_authorizer_name="a", expires=999999, devices=["B"],
+        )
+        client = PrimeMqttClient(token, "mqtt.example.invalid", "B")
+
+        report = client.mission_timeline_topic("irbt", report=True)
+        request = client.mission_timeline_topic("irbt", report=False)
 
         assert report.endswith("/report")
         assert request.endswith("/request")
@@ -2149,18 +2155,13 @@ class TestAnIdleRobotDoesNotAnswerATimelineRequest:
 
         from roombapy_prime.prime_robot import PrimeRobot
 
-        robot = object.__new__(PrimeRobot)
-        robot._mqtt = _mqtt_mock()
-        # A bare MagicMock answers truthy to every attribute, so
-        # the watcher would treat every drop as one of ours and
-        # skip the reconnect. These fixtures describe real drops.
-        robot._mqtt.last_disconnect_was_deliberate = False
-        robot._irbt_topic_prefix = "irbt"
-        robot._timeline_request_id = 0
+        robot = PrimeRobot(
+            blid="B", mqtt_client=_mqtt_mock(), rest_client=MagicMock(), irbt_topic_prefix="irbt"
+        )
 
         import asyncio
 
-        assert asyncio.run(PrimeRobot.request_mission_timeline(robot)) == 1
+        assert asyncio.run(robot.request_mission_timeline()) == 1
 
 
 class TestFrequentDropsAreNamedWithoutClaimingACause:
@@ -2177,14 +2178,6 @@ class TestFrequentDropsAreNamedWithoutClaimingACause:
     though that were the answer. It was written the day before his data
     arrived.
     """
-
-    @staticmethod
-    def _robot():
-        from roombapy_prime.prime_robot import PrimeRobot
-
-        robot = object.__new__(PrimeRobot)
-        robot._recent_drops = []
-        return robot
 
     def test_three_drops_in_five_minutes_is_the_threshold(self):
         """Two could be one bad minute. Three is a pattern, and the

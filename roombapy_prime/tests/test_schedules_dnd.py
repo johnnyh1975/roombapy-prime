@@ -1,5 +1,14 @@
 
 
+
+def _credentials():
+    from roombapy_prime.auth import CloudCredentials
+
+    return CloudCredentials(
+        access_key_id="AKIDEXAMPLE", secret_key="secret",
+        session_token="token", cognito_id="us-east-1:0",
+    )
+
 class TestUnknownScheduleFieldsSurviveAWrite:
     """The server is ahead of the app this model was built from.
 
@@ -84,8 +93,9 @@ class TestTheScheduleEndpointsHaveTwoTraps:
 
         from roombapy_prime.rest_client import PrimeRestClient
 
-        client = PrimeRestClient.__new__(PrimeRestClient)
-        client._http_base_auth = "https://example.invalid"
+        client = PrimeRestClient(
+            MagicMock(), "https://example.invalid", _credentials()
+        )
         client._request = AsyncMock(return_value={})
 
         one = MagicMock()
@@ -105,8 +115,9 @@ class TestTheScheduleEndpointsHaveTwoTraps:
 
         from roombapy_prime.rest_client import PrimeRestClient
 
-        client = PrimeRestClient.__new__(PrimeRestClient)
-        client._http_base_auth = "https://example.invalid"
+        client = PrimeRestClient(
+            MagicMock(), "https://example.invalid", _credentials()
+        )
         client._request = AsyncMock(return_value={})
 
         one = MagicMock()

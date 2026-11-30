@@ -17,11 +17,11 @@ import sys
 
 import aiohttp
 
-from roombapy_prime import CloudAccount
+from roombapy_prime import CloudAccount, PrimeRobot
 from roombapy_prime.models import MapUpdateMessage, PositionUpdateMessage
 
 
-async def watch_positions(robot) -> None:
+async def watch_positions(robot: PrimeRobot) -> None:
     """The robot's own position stream.
 
     WHY WATCH RATHER THAN POLL. Position arrives as the robot moves, so
@@ -40,7 +40,7 @@ async def watch_positions(robot) -> None:
             print(f"  map updated: {message}")
 
 
-async def watch_dock(robot) -> None:
+async def watch_dock(robot: PrimeRobot) -> None:
     """Dock reports: evacuation, pad washing, pad drying.
 
     A separate stream from position, and the one that tells you what

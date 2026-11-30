@@ -30,12 +30,14 @@ full-replace shape as virtual walls and clean zones.
 """
 
 import asyncio
+import dataclasses
 import os
 import sys
 
 import aiohttp
 
 from roombapy_prime import CloudAccount
+from roombapy_prime.models import HouseholdSchedule
 
 _WIRE_DAYS = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
 
@@ -71,6 +73,9 @@ async def main() -> None:
                 return
 
             household_id = entries[0].get("household_id")
+            if not household_id:
+                print("The first household has no id.")
+                return
             response = await rest.get_schedules(household_id)
             containers = response.household_schedules
 
@@ -81,14 +86,15 @@ async def main() -> None:
             for container in containers:
                 print(f"\nContainer {container.household_schedule_id}:")
 
-                for schedule in container.schedules or []:
+                # The container keeps its schedules as the server sent
+                # them; HouseholdSchedule reads one.
+                for schedule in map(HouseholdSchedule.from_json, container.schedules):
                     options = schedule.options
                     # The days live on `start`, a ScheduleTime of
                     # (day, hour, min) -- not on the options directly.
-                    start = options.start
                     days = ", ".join(
                         _WIRE_DAYS[d] if isinstance(d, int) and 0 <= d < 7 else str(d)
-                        for d in (getattr(start, "day", None) or [])
+                        for d in (options.start.day if options.start else None) or []
                     )
                     state = "on " if options.enabled else "off"
                     print(
@@ -104,14 +110,22 @@ async def main() -> None:
             # with one field changed on one of them. Sending only the
             # changed schedule deletes the rest.
             for container in containers:
-                schedules = list(container.schedules or [])
-                if not any(s.schedule_id == disable_id for s in schedules):
+                schedules = [HouseholdSchedule.from_json(s) for s in container.schedules]
+                if not container.household_schedule_id or not any(
+                    s.schedule_id == disable_id for s in schedules
+                ):
                     continue
 
-                for schedule in schedules:
-                    if schedule.schedule_id == disable_id:
-                        schedule.options.enabled = False
-                        print(f"\nDisabling {disable_id}")
+                # The models are frozen: a changed schedule is a new one.
+                schedules = [
+                    dataclasses.replace(
+                        s, options=dataclasses.replace(s.options, enabled=False)
+                    )
+                    if s.schedule_id == disable_id
+                    else s
+                    for s in schedules
+                ]
+                print(f"\nDisabling {disable_id}")
 
                 await rest.update_schedules(
                     household_id,
