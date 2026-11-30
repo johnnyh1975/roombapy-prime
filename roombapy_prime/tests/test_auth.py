@@ -1855,3 +1855,64 @@ class TestAnAuthErrorCarriesNoSecrets:
             "robots": {"0123456789ABCDEF": {"password": REDACTED, "sku": "R980040"}},
         }
         assert answer["credentials"]["SecretKey"] == "SK"
+
+
+# ── A country iRobot does not serve ──────────────────────────────────────
+#
+# The discovery answers its `gigya` block only for countries iRobot serves;
+# for New Caledonia, Vanuatu, an unknown code or a lower-case one it sends the
+# deployments alone, and the login stopped with "missing 'gigya'".
+
+_DISCOVERY_WITHOUT_LOGIN = {k: v for k, v in _DISCOVERY_RESPONSE.items() if k != "gigya"}
+
+
+def _discovery_countries(session: _FakeSequentialSession) -> list[str]:
+    return [c.rsplit("country_code=", 1)[1] for c in session.calls if c.startswith("GET")]
+
+
+@pytest.mark.asyncio
+async def test_a_country_without_login_settings_uses_those_of_the_us(caplog) -> None:
+    session = _FakeSequentialSession([
+        _FakeResp(200, json_body=_DISCOVERY_WITHOUT_LOGIN),
+        _FakeResp(200, json_body=_DISCOVERY_RESPONSE),
+        _FakeResp(200, text_body=json.dumps(_GIGYA_RESPONSE)),
+        _FakeResp(200, text_body=json.dumps(_IROBOT_LOGIN_RESPONSE)),
+    ])
+
+    with caplog.at_level(logging.INFO, logger="roombapy_prime.auth"):
+        result = await login(session, "user@example.com", "hunter2", "NC")
+
+    assert result.mqtt_endpoint == "mqtt.example.invalid"
+    assert _discovery_countries(session) == ["NC", "US"]
+    assert "no login settings for country 'NC'" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_without_login_settings_anywhere_the_error_says_so() -> None:
+    session = _FakeSequentialSession([
+        _FakeResp(200, json_body=_DISCOVERY_WITHOUT_LOGIN),
+        _FakeResp(200, json_body=_DISCOVERY_WITHOUT_LOGIN),
+    ])
+
+    with pytest.raises(AuthError, match="no login settings for country 'NC'"):
+        await login(session, "user@example.com", "hunter2", "NC")
+    assert _discovery_countries(session) == ["NC", "US"]
+
+
+@pytest.mark.asyncio
+async def test_the_us_is_not_asked_twice() -> None:
+    session = _FakeSequentialSession([_FakeResp(200, json_body=_DISCOVERY_WITHOUT_LOGIN)])
+
+    with pytest.raises(AuthError, match="no login settings for country 'US'"):
+        await login(session, "user@example.com", "hunter2", "US")
+    assert _discovery_countries(session) == ["US"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("written", ["au", " AU", "Au "])
+async def test_the_country_is_asked_as_the_discovery_reads_it(written) -> None:
+    session = _full_success_session()
+
+    await login(session, "user@example.com", "hunter2", written)
+
+    assert _discovery_countries(session) == ["AU"]

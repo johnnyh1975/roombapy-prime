@@ -8,6 +8,21 @@ This file only tracks what changed from a user's point of view.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A country without login settings uses those of the US** (field
+  report, Roomba+). iRobot's endpoint discovery sends its `gigya` block
+  only for the countries it serves; for New Caledonia, Vanuatu, the
+  Solomon Islands, Fiji, Norfolk Island, an unknown code and others it
+  sends the deployments alone, and `login()` failed with "Unexpected
+  discovery response shape, missing 'gigya'". It now asks the discovery
+  for `US` as well, logs that at info, and raises "no login settings for
+  country …" only when that has none either. Every served country gets
+  the same login service and deployments (checked on 30 Nov 2026; RU
+  alone gets `eu1`).
+- **The country code is normalised** (`strip().upper()`). The discovery
+  gives `au` and `AU ` no login settings.
+
 ## [1.0.0b3] - 2026-11-30
 
 **Breaking for code that called what is listed under Removed.** 1.0

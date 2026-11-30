@@ -1237,6 +1237,24 @@ def _discovery_url(country_code: str) -> str:
     return f"https://disc-prod.iot.irobotapi.com/v1/discover/endpoints?country_code={country_code}"
 
 
+#: The country asked when a country's discovery carries no login settings.
+#:
+#: iRobot's discovery answers its `gigya` block only for the countries it
+#: serves. Checked on 30 Nov 2026: AU, NZ, US, CA, BR, the EU, GB, JP, KR,
+#: IN, ZA and others all get `us1.gigya.com` (RU gets `eu1`), and every
+#: one gets the same deployments. NC, VU, SB, FJ, NF, PF, CN, an unknown
+#: code and a lower-case one get the deployments without `gigya`, and the
+#: login stopped there. An account made in a served country works from
+#: anywhere, so the login settings of the US are the ones to use.
+_FALLBACK_DISCOVERY_COUNTRY = "US"
+
+
+def _normalised_country(country_code: str) -> str:
+    """A country code as the discovery reads it: `au` and `AU ` get no
+    login settings, `AU` does."""
+    return str(country_code or "").strip().upper()
+
+
 async def login(
     session: aiohttp.ClientSession,
     username: str,
@@ -1259,7 +1277,23 @@ async def login(
     country_code -- see _get_discovery()'s own docstring for why this
     specific response (unlike credentials) is safe to cache at all.
     """
+    country_code = _normalised_country(country_code)
     disc = await _get_discovery(session, country_code, request_timeout=request_timeout)
+    if "gigya" not in disc and country_code != _FALLBACK_DISCOVERY_COUNTRY:
+        # A country iRobot does not serve (_FALLBACK_DISCOVERY_COUNTRY).
+        _LOGGER.info(
+            "iRobot's endpoint discovery has no login settings for country %r; "
+            "using those of %s",
+            country_code, _FALLBACK_DISCOVERY_COUNTRY,
+        )
+        disc = await _get_discovery(
+            session, _FALLBACK_DISCOVERY_COUNTRY, request_timeout=request_timeout
+        )
+    if "gigya" not in disc:
+        raise AuthError(
+            f"iRobot's endpoint discovery has no login settings for country {country_code!r}",
+            disc,
+        )
 
     try:
         deployment = disc["deployments"][disc["current_deployment"]]
