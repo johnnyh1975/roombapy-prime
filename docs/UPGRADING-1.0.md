@@ -38,6 +38,9 @@ inside the package. Import from the top level or from
 `roombapy_prime.obstacle_images` (1.0.0b2) is outside this API until it
 has run against a robot.
 
+[`reference/api.md`](reference/api.md) lists all of it with every
+signature, generated from the code.
+
 ## Old form → new form
 
 | 0.9.x | 1.0 | Why |
@@ -55,6 +58,7 @@ has run against a robot.
 | parts and help catalogues through a logged-in client | `roombapy_prime.content.get_parts_catalog(session, sku, language, country)` | No login needed. |
 | `python -m roombapy_prime.diagnostics`, `from roombapy_prime.diagnostics import Report` | `roombapy-prime-validate`, `from roombapy_prime_tools.diagnostics import Report` (`pip install --pre roombapy-prime-tools`) | Moved to the tools in 1.0.0b3; the old module only says where it went. |
 | `from roombapy_prime.models import Any, dataclass, json` | import them from `typing`, `dataclasses`, `json` | `roombapy_prime.models` exports only its own names. |
+| `from roombapy_prime.models import *` | the same, now limited to `roombapy_prime.models.__all__` (1.0.0b3) | The submodule names (`robot_info`, `map_bundle`, ...) no longer come along; import a submodule by its path. |
 
 ## REST calls move to the REST client
 

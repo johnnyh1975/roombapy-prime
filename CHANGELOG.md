@@ -8,6 +8,8 @@ This file only tracks what changed from a user's point of view.
 
 ## [Unreleased]
 
+## [1.0.0b3] - 2026-11-30
+
 **Breaking for code that called what is listed under Removed.** 1.0
 removes what neither ha_roomba_plus nor a known outside user calls; b1
 and b2 said nothing would be removed. `docs/UPGRADING-1.0.md` has the
@@ -36,6 +38,15 @@ list and the replacements.
 - `PrimeRestClient.get_map_region_names()`, `get_map_region_ids()`,
   `edit_map_checked()` and `get_firmware()`: the typed forms that were
   only on `PrimeRobot`.
+- **`roombapy_prime.models.__all__`**, which the package docstring
+  already named as public: the submodules' own lists, 278 names. A star
+  import or a strict type checker saw 300 before, the submodule names
+  among them.
+- **`docs/reference/api.md`**, generated from the code by
+  `scripts/build_reference.py`: every public name, the clients' methods
+  with their signatures and first docstring sentence, a deprecated
+  method's replacement, the content and vendor-error functions, the
+  models by module. A test fails when it is out of date.
 
 ### Changed
 
@@ -64,6 +75,28 @@ list and the replacements.
   robot's REST client (`_cli.RobotWithRest`). `roombapy-prime-name-clean-zone`
   logs in through `CloudAccount` (it called `PrimeFactory().create_robot()`,
   which never existed) and takes `--country-code`.
+- **Docstrings and comments say what the code does, not when it was
+  found out.** The "Session N", "this session", "NEW (...)" and "review
+  finding" markers are gone from the library (329 lines); the evidence
+  notes stay. `scripts/check_history_markers.py` keeps them out, in CI.
+  The deprecated passthroughs say what replaces them and nothing else;
+  `watch_mission_timeline()` says it is confirmed live.
+
+### Fixed
+
+- Four examples could not run as written. `schedules.py` read the raw
+  schedule dicts as models and assigned to a frozen dataclass;
+  `error_handling.py` read `clean_mission_status` off the classic
+  shadow answer; `maps.py` and `clean_regions.py` passed values that
+  may be None, or an unknown region type, straight on. CI now runs
+  `mypy --strict` over the examples and holds them at zero findings,
+  and holds the tools at their 209 (`scripts/check_typing_baseline.py`).
+
+### Tests
+
+- No test builds an object around its constructor any more (14 did),
+  and a test keeps it that way. The robot tests scale the reconnect
+  waits down; the suite takes about 14 s instead of 24.
 
 ## [1.0.0b2] - 2026-11-29
 
