@@ -1,7 +1,6 @@
 """Mission history response models, including all 20 MissionTimelineEvent sub-event types.
 
-Part of roombapy_prime.models (split into a package for navigability,
-session 55). See roombapy_prime/models/__init__.py for the full
+Part of roombapy_prime.models. See roombapy_prime/models/__init__.py for the full
 picture and docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md for the
 evidence trail behind any individual field."""
 from __future__ import annotations
@@ -15,7 +14,7 @@ from .obstacle_review import OdoaFeatures
 
 
 class DoneCode(StrEnum):
-    """REVISED (session 27): real mission history (chairstacker) shows
+    """Real mission history (chairstacker) shows
     "ok" (lowercase) as the done_code value -- not "OK" as originally
     derived from androguard bytecode constant names. Exactly the same
     pattern as RegionType (see its docstring): bytecode constant names
@@ -393,7 +392,7 @@ class Initiator(StrEnum):
 
 @dataclass(frozen=True)
 class MissionCommandRecord:
-    """CORRECTED (session 27): mapId/mapVersionId had been wrongly
+    """mapId/mapVersionId had been wrongly
     guessed, confirmed wrong by real mission history (chairstacker) --
     the real field names are p2map_id and user_p2mapv_id (the latter
     sometimes null). cleanAll was never observed in the available real
@@ -403,7 +402,7 @@ class MissionCommandRecord:
     (params/region_id/type) is now known -- params within it are
     CommandParams-shaped.
 
-    ADDED (session 30): a dedicated, TOP-LEVEL "params" field was
+    A dedicated, TOP-LEVEL "params" field was
     completely missing -- separate from regions[].params, sometimes
     set (e.g. {"profile": "light"}), sometimes explicitly null.
     Overlooked, even though the data had been available for a long
@@ -520,7 +519,7 @@ class MissionHistoryEntry:
     #: category, NOT a count of detections (see models.obstacle_review).
     #: None when the mission carries no such object.
     odoa_features: OdoaFeatures | None = None
-    """NEW (session 18) -- all 20 sub-event types now typed, see
+    """All 20 sub-event types now typed, see
     MissionTimelineEvent further below in this file."""
     raw: dict[str, Any] = field(default_factory=dict)
     """The complete, unchanged server response for this element -- for
@@ -528,7 +527,7 @@ class MissionHistoryEntry:
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> MissionHistoryEntry:
-        """CORRECTED (session 27): almost all field names had been
+        """Almost all field names had been
         wrongly guessed (camelCase assumptions), confirmed wrong by a
         complete, real response (chairstacker). The actual fields are
         mostly short abbreviations, some snake_case: robot_id (not
@@ -562,7 +561,7 @@ class MissionHistoryEntry:
         timeline_events = (
             timeline_data.get("finEvents") if isinstance(timeline_data, dict) else timeline_data
         )
-        # CORRECTED (session 31): "events" didn't exist at all in real
+        # "events" didn't exist at all in real
         # data -- the rich sub-events are under "finEvents", a
         # separate, sparse "event" list (just type+ts) exists
         # alongside it and is deliberately NOT used here (contains no
@@ -677,7 +676,7 @@ class PlanUpcoming(StrEnum):
 
 class TravelDestination(StrEnum):
     """Confirmed (androguard for constant names), values CHANGED to
-    lowercase (session 31) -- real data shows "dest": "dock"/"zone"/
+    lowercase -- real data shows "dest": "dock"/"zone"/
     "room" (lowercase), the same pattern as RegionType/DoneCode.
 
     FOUR OF FIVE NOW CONFIRMED FROM A SECOND SOURCE (app 3.0.0): "zone"
@@ -701,7 +700,7 @@ class TravelDestination(StrEnum):
 
 class TraversalType(StrEnum):
     """Confirmed (androguard for constant names), value changed to
-    lowercase (session 31) -- real data shows "type": "region"
+    lowercase -- real data shows "type": "region"
     (lowercase) within the traversal sub-object. Only REGION directly
     observed, ZONE changed along with it following the same pattern."""
 
@@ -812,7 +811,7 @@ class PadDryEvent:
 
 @dataclass(frozen=True)
 class PadWashEvent:
-    """REVISED (session 31, programmatic full comparison): real data
+    """Real data
     shows flAmt (not fluidAmount), pwState (not padWashState) --
     error/reason were already correct."""
 
@@ -891,7 +890,7 @@ class PlanEvent:
 
 @dataclass(frozen=True)
 class PolygonEvent:
-    """CORRECTED (this session, parallel native-analysis track,
+    """CORRECTED (parallel native-analysis track,
     $$serializer.<clinit> inspection): 4 of 7 wire keys were wrong --
     mapId->p2mapId, mapVersion->p2mapvId, polyId->polyid (fully
     lowercase, not a casing variant of the property name at all),
@@ -899,7 +898,7 @@ class PolygonEvent:
     the Kotlin property name by any casing transformation -- exactly
     why the earlier "Confirmed (androguard)" DEX-field-list reading
     couldn't have caught this (same category as the CommandParams
-    wire-format bug this project fixed earlier this session; see that
+    wire-format bug this project fixed earlier; see that
     class's own to_json() docstring for the general lesson). area/
     areaCleaned/poly were already correct and are unchanged.
 
@@ -1048,7 +1047,7 @@ class WetOutStatus(IntEnum):
 
 @dataclass(frozen=True)
 class RoomEvent:
-    """REVISED (session 31, programmatic full comparison): the most
+    """The most
     recent jadx reading (mapId/mapVersion/regionId) was wrong -- real
     finEvents data shows the short forms p2mapId/p2mapvId/rid,
     consistent with the pattern in Travel-/Traversal-/ZoneEvent.
@@ -1056,7 +1055,7 @@ class RoomEvent:
     examples (neither confirmed nor disproven) -- field names for
     these left unchanged.
 
-    HYPOTHESIS, not confirmed (this session, chairstacker, an
+    HYPOTHESIS, not confirmed (chairstacker, an
     interrupted mid-cleaning mission): area appears to be the room's
     total/target size (354 in every capture of this same room,
     unchanged whether the room was fully cleaned or barely started),
@@ -1195,7 +1194,7 @@ class SubRoomEvent:
 
 @dataclass(frozen=True)
 class TentativeLocationEvent:
-    """REVISED (session 31, programmatic full comparison): the real
+    """The real
     wire key for this event is "reloc", NOT "relocalizing" or
     "tentativeLocation" as originally assumed (see
     MissionTimelineEvent.from_json()). Field names themselves also
@@ -1230,7 +1229,7 @@ class TentativeLocationEvent:
 
 @dataclass(frozen=True)
 class TravelEvent:
-    """REVISED (session 31, programmatic full comparison): almost all
+    """Almost all
     field names were wrong -- real data shows dest (not destination),
     p2mapId (not mapId), p2mapvId (not mapVersion), rid (not
     regionId), zid (not zoneId). polyId/waypointId never observed in
@@ -1270,7 +1269,7 @@ class TravelEvent:
 
 @dataclass(frozen=True)
 class TraversalEvent:
-    """REVISED (session 31, programmatic full comparison): real data
+    """Real data
     shows p2mapId (not mapId), p2mapvId (not mapVersion), rid (not
     regionId) -- zoneId/zid never observed in the available real
     examples."""
@@ -1325,7 +1324,7 @@ class WetOutEvent:
 
 @dataclass(frozen=True)
 class ZoneEvent:
-    """REVISED (session 31, programmatic full comparison): real data
+    """Real data
     shows p2mapId (not mapId), p2mapvId (not mapVersion), zid (not
     zoneId) -- passArea never observed in the available real examples."""
 
@@ -1395,7 +1394,7 @@ class MissionTimelineEvent:
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> MissionTimelineEvent:
-        """CORRECTED (session 31, programmatic full comparison against
+        """CORRECTED (programmatic full comparison against
         real data): startTime/endTime do NOT exist in real finEvents
         entries -- the actual timestamp keys are "ts" (event time) and
         "ets" (presumably "event timestamp", often close to ts). Both
@@ -1452,7 +1451,7 @@ class MissionTimelineEvent:
 
 def parse_mission_timeline(data: dict[str, Any] | list[dict[str, Any]] | None) -> list[MissionTimelineEvent]:
     """Converts MissionHistoryEntry.raw["timeline"] into a list of
-    typed MissionTimelineEvent objects. NEW (session 18). Tolerates
+    typed MissionTimelineEvent objects. Tolerates
     both a raw list and a dict with an enclosing key (envelope shape
     not confirmed, analogous to parse_mission_history())."""
     if data is None:
@@ -1466,7 +1465,7 @@ def parse_mission_timeline(data: dict[str, Any] | list[dict[str, Any]] | None) -
 
 @dataclass(frozen=True)
 class MissionTimelineReport:
-    """CONFIRMED LIVE (this session, chairstacker -- a real, active
+    """CONFIRMED LIVE (chairstacker -- a real, active
     mission, via prime_robot.py's watch_mission_timeline()). The actual
     message shape arriving on mission/timeline/report.
 

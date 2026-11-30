@@ -22,7 +22,7 @@ __all__ = [
 
 @dataclass(frozen=True)
 class DockPadDryReport:
-    """NEW (this session, live capture, chairstacker) -- CONFIRMED LIVE,
+    """CONFIRMED LIVE,
     not decompiled: a push message on a completely new topic family,
     "{prefix}/things/{blid}/dock/paddry/report", fired essentially
     immediately after a mission's "start" command (well before any
@@ -99,7 +99,7 @@ DockReport = DockPadDryReport
 
 @dataclass(frozen=True)
 class DockControl:
-    """NEW (session 49). CONFIRMED via DockControl$$serializer:
+    """CONFIRMED via DockControl$$serializer:
     control, status. Element type of RobotStatusV2.dock_controls."""
 
     control: Any | None = None
@@ -114,7 +114,7 @@ class DockControl:
 
 @dataclass(frozen=True)
 class RobotStatusButton:
-    """NEW (session 49). CONFIRMED via RobotStatusV2$Button$$serializer:
+    """CONFIRMED via RobotStatusV2$Button$$serializer:
     status, action. Element type of RobotStatusV2.buttons. Named
     RobotStatusButton (not plain Button) to avoid collision with any
     future, unrelated "Button" concept elsewhere in this library."""
@@ -131,7 +131,7 @@ class RobotStatusButton:
 
 @dataclass(frozen=True)
 class RobotStatusError:
-    """NEW (session 49). CONFIRMED via
+    """CONFIRMED via
     RobotStatusV2$RobotError$$serializer AND
     RobotStatusV2$ConditionalRobotError$$serializer -- both have the
     EXACT SAME confirmed fields (error_id, bucket, allowed_modes),
@@ -214,7 +214,7 @@ class RobotStatusV2:
 
 
 def parse_robot_status_v2(data: dict[str, Any] | None) -> RobotStatusV2 | None:
-    """NEW (session 40). Attempts to parse RobotStatusV2 out of a dict --
+    """Attempts to parse RobotStatusV2 out of a dict --
     typically get_state()'s `state.reported` (or `state.desired`)
     sub-object, though where this structure actually lives is itself
     unconfirmed, see the module section comment above. Returns None if

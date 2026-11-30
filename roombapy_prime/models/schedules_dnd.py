@@ -1,7 +1,6 @@
 """Schedules and Do-Not-Disturb settings.
 
-Part of roombapy_prime.models (split into a package for navigability,
-session 55). See roombapy_prime/models/__init__.py for the full
+Part of roombapy_prime.models. See roombapy_prime/models/__init__.py for the full
 picture and docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md for the
 evidence trail behind any individual field."""
 from __future__ import annotations
@@ -47,7 +46,7 @@ class ScheduleTime:
     int or string abbreviation like "MO"/"TU"), hour (Integer), min
     (Integer).
 
-    CONFIRMED (session 57, real live response, chairstacker): "day" is
+    CONFIRMED (real live response, chairstacker): "day" is
     indeed a list of plain ints (e.g. [6], [1, 4]) -- weekday numbers,
     not string abbreviations. The other hedged guess in this docstring
     is now settled."""
@@ -155,9 +154,9 @@ class ScheduleOptions:
     from literals, which is the only reliable way to produce something
     the server accepts.
 
-    CORRECTED (session 46): real wire keys directly confirmed via
+    Real wire keys directly confirmed via
     the `ScheduleOptions$$serializer` companion class's `<clinit>`
-    (the same technique that resolved RobotStatusV2 in session 40) --
+    (the same technique that resolved RobotStatusV2) --
     a stronger basis than the previous "no @SerialName found, presumed
     = Kotlin property name" guess, which turned out WRONG for four of
     the 17 fields: `robot_id` (not `assetId`), `end_commands` (not
@@ -176,7 +175,7 @@ class ScheduleOptions:
     confirmed via a generic signature. append/exclude similarly
     uncertain (content unknown, left here as a raw list).
 
-    CONFIRMED (session 57, real live get_schedules() response,
+    CONFIRMED (real live get_schedules() response,
     chairstacker): each commands/end_commands entry is wrapped as
     {"command": {...RoutineCommand-shaped...}}, NOT a bare
     RoutineCommand dict as previously assumed -- to_json() corrected
@@ -363,7 +362,7 @@ class ScheduleOptions:
 
 @dataclass(frozen=True)
 class HouseholdSchedule:
-    """CORRECTED (session 46): confirmed directly from
+    """Confirmed directly from
     `HouseholdSchedule$$serializer`'s `<clinit>` -- real key is
     `schedule_id` (snake_case), not `scheduleId` as previously guessed
     from the androguard field name alone. `options` was already
@@ -407,7 +406,7 @@ class HouseholdSchedule:
 
 @dataclass(frozen=True)
 class HouseholdScheduleUpdate:
-    """CORRECTED (session 46): confirmed directly from
+    """Confirmed directly from
     `HouseholdScheduleUpdate$$serializer`'s `<clinit>` -- identical
     field shape to HouseholdSchedule (`schedule_id`, `options`, both
     snake_case) -- a separate class exists in the bytecode, presumably
@@ -423,7 +422,7 @@ class HouseholdScheduleUpdate:
 
 @dataclass(frozen=True)
 class SchedulesList:
-    """NEW (session 51). CONFIRMED via SchedulesList$$serializer:
+    """CONFIRMED via SchedulesList$$serializer:
     household_schedule_id, schedules (a list of HouseholdSchedule,
     presumably -- the generic list element type isn't resolvable via
     the bytecode field signature, but this is the only plausible
@@ -447,7 +446,7 @@ class SchedulesList:
 
 @dataclass(frozen=True)
 class SchedulesResponse:
-    """NEW (session 51) -- the confirmed TOP-LEVEL envelope for
+    """The confirmed TOP-LEVEL envelope for
     get_schedules(), previously entirely unmodeled ("Response shape
     (SchedulesList) not modeled -- raw JSON" -- that docstring had
     already found the CLASS NAME, just not its fields). CONFIRMED via
@@ -478,9 +477,8 @@ class SchedulesResponse:
 
 @dataclass(frozen=True)
 class DNDStatusResponse:
-    """CONFIRMED (session 46, via `DNDStatusResponse$$serializer`'s
-    `<clinit>` -- the same technique that resolved ScheduleOptions'
-    wrong field names in this same session): dailyStart/dailyEnd
+    """CONFIRMED (via `DNDStatusResponse$$serializer`'s
+    `<clinit>`, as for ScheduleOptions): dailyStart/dailyEnd
     (Integer, presumably minutes since midnight), endsAt (Long,
     presumably epoch millis for a one-time DND exception), status
     (Map -- structure not investigated). All four keys already matched
@@ -511,7 +509,7 @@ class DNDStatusResponse:
 
 @dataclass(frozen=True)
 class DNDDailySchedule:
-    """NEW (session 46). Confirmed directly from
+    """Confirmed directly from
     `DNDSchedule$DailySchedule$$serializer`'s `<clinit>`: dailyStart,
     dailyEnd (both camelCase, matching DNDStatusResponse's own
     confirmed keys for the same concept). This is one of two variants
@@ -583,7 +581,7 @@ class DNDDailySchedule:
 
 @dataclass(frozen=True)
 class DNDEndsAt:
-    """NEW (session 46). Confirmed directly from
+    """Confirmed directly from
     `DNDSchedule$EndsAt$$serializer`'s `<clinit>`: endsAt (Long,
     presumably epoch millis, matching DNDStatusResponse's own
     confirmed key for the same concept) -- the other of the two

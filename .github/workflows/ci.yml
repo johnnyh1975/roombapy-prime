@@ -42,6 +42,9 @@ jobs:
       - name: Check for stale files from a previous layout
         run: python scripts/check_stale_files.py
 
+      - name: Check the library text for development history
+        run: python scripts/check_history_markers.py
+
       # In CI since 0.6.0. It existed from 0.3.0 and was run by hand,
       # which is how 0.5.0 shipped with it failing on an enum nobody
       # had declared.

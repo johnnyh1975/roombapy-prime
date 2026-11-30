@@ -75,7 +75,7 @@ def add_account_arguments(parser: argparse.ArgumentParser) -> None:
 def field(obj, name: str, default=None):
     """Reads a field whether the object is a dict or a typed model.
 
-    THIRD OCCURRENCE OF THE SAME BUG (this session). Several REST
+    THIRD OCCURRENCE OF THE SAME BUG. Several REST
     wrappers return plain `list[dict]` -- get_active_map_versions()
     among them -- while others return parsed models, and the call sites
     could not tell which. getattr() on a dict silently returns the

@@ -110,7 +110,7 @@ async def _fetch_current_walls(robot, p2map_id: str, p2mapv_id: str):
 
 
 async def list_maps(username: str, password: str, country_code: str, blid: str) -> None:
-    """NEW (this session): stage 0 needs BOTH --p2map-id and
+    """Stage 0 needs BOTH --p2map-id and
     --p2mapv-id, but nothing in this project actually printed the
     latter -- and taking it from a stored favorite would be actively
     wrong, since a favorite carries the version that was current when
@@ -258,7 +258,7 @@ async def send_update_unchanged(
         report.add("Reading current policy zones", "OK", f"{len(features)} feature(s), {len(walls)} wall(s)")
 
         if only_first_wall and len(walls) > 1:
-            # NARROWING TEST (this session). Three request envelopes have
+            # NARROWING TEST. Three request envelopes have
             # now been genuinely sent and all rejected with HTTP 500, so
             # response_type is ruled out -- the first negative result in
             # this investigation that was actually earned.
@@ -304,7 +304,7 @@ async def send_update_unchanged(
             print("Aborted by user -- nothing sent.")
             return
 
-        # TRIES SEVERAL ENVELOPES IN ONE RUN (this session).
+        # TRIES SEVERAL ENVELOPES IN ONE RUN.
         #
         # Two field runs resent two untouched zones and got HTTP 500
         # both times -- once with a payload carrying a genuine extra
@@ -320,7 +320,7 @@ async def send_update_unchanged(
         #
         # The variants stop at the first success, so a working one ends
         # the run rather than sending the same edit repeatedly.
-        # TYPE VARIANTS REMOVED AGAIN (this session), unused.
+        # TYPE VARIANTS REMOVED AGAIN, unused.
         #
         # They were built to probe whether the wall id should be an Int
         # and the type code a String -- and APK bytecode then settled
@@ -808,7 +808,7 @@ def main() -> None:
         )
     )
     add_account_arguments(parser)
-    # NOT required=True (this session): --list-maps exists precisely to
+    # NOT required=True: --list-maps exists precisely to
     # OBTAIN these two, so demanding them up front made it unusable.
     # Checked below, only for the stages that actually need them.
     parser.add_argument("--p2map-id", default=None)

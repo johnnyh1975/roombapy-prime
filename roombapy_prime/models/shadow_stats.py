@@ -26,7 +26,7 @@ __all__ = [
 
 @dataclass(frozen=True)
 class BbChgStats:
-    """CONFIRMED, REAL VALUES (this session, chairstacker's raw_shadows.json
+    """CONFIRMED, REAL VALUES (chairstacker's raw_shadows.json
     capture): lifetime charge-cycle counters. Real values seen: n_chg_ok=561,
     n_chg_err=0 -- plausible for a device registered roughly 10 months
     before the capture.
@@ -80,7 +80,7 @@ class BbChgStats:
 
 @dataclass(frozen=True)
 class BbChg3Stats:
-    """CONFIRMED, REAL VALUES (this session, chairstacker): n_avail=285,
+    """CONFIRMED, REAL VALUES (chairstacker): n_avail=285,
     hours_on_dock=293109 -- units unconfirmed (if hours, an implausibly
     large number for a ~10-month-old device; more likely a different,
     finer-grained tick unit, or a counter that isn't literally "hours").
@@ -124,7 +124,7 @@ class BbChg3Stats:
 
 @dataclass(frozen=True)
 class BbMssnStats:
-    """CONFIRMED, REAL VALUES (this session, chairstacker): lifetime
+    """CONFIRMED, REAL VALUES (chairstacker): lifetime
     mission-outcome counters, and a strong internal-consistency check
     that these are exactly what they appear to be: n_mssn_canceled (25)
     + n_mssn_failed (4) + n_mssn_ok (247) = 276 = n_mssn, an exact match.
@@ -160,7 +160,7 @@ class BbMssnStats:
 
 @dataclass(frozen=True)
 class BbPauseStats:
-    """CONFIRMED, REAL VALUES (this session, chairstacker): a plain list
+    """CONFIRMED, REAL VALUES (chairstacker): a plain list
     of ints, real value seen [1, 48, 48, 48, 48, 48, 48, 48, 48, 48] (10
     entries) -- likely a histogram/duration-bucket array (10 buckets?)
     rather than one entry per pause event; exact semantics unconfirmed.
@@ -187,7 +187,7 @@ class BbPauseStats:
 
 @dataclass(frozen=True)
 class BbRstInfoStats:
-    """CONFIRMED, REAL VALUE (this session, chairstacker): n_nav_rst=22
+    """CONFIRMED, REAL VALUE (chairstacker): n_nav_rst=22
     (navigation resets, lifetime). n_mob_rst/n_saf_rst/saf_causes are NOT
     present at all in the one real capture seen -- kept as optional
     fields on the same cross-reference basis as BbChg3Stats's absent
@@ -271,7 +271,7 @@ class BbSysStats:
 
 @dataclass(frozen=True)
 class BbRunStats:
-    """NEW (app 3.0.0, `model/stats/bbrun`) -- sixteen lifetime fault
+    """(app 3.0.0, `model/stats/bbrun`) -- sixteen lifetime fault
     and event counters, none of which this library could read before.
 
     The largest of the blackbox models and the one closest to a wear
@@ -286,8 +286,7 @@ class BbRunStats:
     counts is read off the name and not confirmed.
 
     THE ONE CROSS-CHECK AVAILABLE: ha_roomba_plus reads Classic-tier
-    `bbrun` already and its field vocabulary matches (see
-    MISSIONSTORE_FIELD_REGISTRY.md) -- the same blackbox subsystem over
+    `bbrun` already and its field vocabulary matches -- the same blackbox subsystem over
     a different transport, which is the pattern `bbchg3` and
     `bbrstinfo` already showed."""
 
@@ -336,7 +335,7 @@ class BbRunStats:
 
 @dataclass(frozen=True)
 class BbSwitchStats:
-    """NEW (app 3.0.0, `model/stats/bbswitch`) -- eight lifetime button
+    """(app 3.0.0, `model/stats/bbswitch`) -- eight lifetime button
     and switch counters: Clean, Dock and Spot presses, bumper hits, lid
     openings, lifts, drops, and a generic key count.
 
@@ -374,7 +373,7 @@ class BbSwitchStats:
 
 @dataclass(frozen=True)
 class BbNavStats:
-    """NEW (app 3.0.0, `model/stats/bbnav`) -- four navigation figures:
+    """(app 3.0.0, `model/stats/bbnav`) -- four navigation figures:
     average camera exposure and gain, motion-track quality, and a count
     of good landmarks.
 
@@ -404,7 +403,7 @@ class BbNavStats:
 
 @dataclass(frozen=True)
 class BbPanicStats:
-    """NEW (app 3.0.0, `model/stats/bbpanic`) -- a single `panics`
+    """(app 3.0.0, `model/stats/bbpanic`) -- a single `panics`
     field.
 
     SHAPE DELIBERATELY PERMISSIVE. `bbpause` is the only structurally
@@ -425,7 +424,7 @@ class BbPanicStats:
 
 @dataclass(frozen=True)
 class MssnNavStats:
-    """NEW (app 3.0.0, `model/stats/mssn_nav_stats`) -- seventeen
+    """(app 3.0.0, `model/stats/mssn_nav_stats`) -- seventeen
     per-mission navigation diagnostics, and the only model here scoped
     to a single mission rather than the robot's lifetime: it carries
     its own `missionId`.
@@ -503,7 +502,7 @@ class MssnNavStats:
 
 @dataclass(frozen=True)
 class StatsShadow:
-    """CONFIRMED LIVE, STRUCTURE AND REAL VALUES (this session,
+    """CONFIRMED LIVE, STRUCTURE AND REAL VALUES (
     chairstacker's raw_shadows.json capture) -- complete key list AND
     real values of the named "ro-stats" shadow, the second of the four
     previously-unknown read-only shadows found via MQTTTopics.java.

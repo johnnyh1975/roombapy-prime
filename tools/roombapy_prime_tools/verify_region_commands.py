@@ -317,7 +317,7 @@ def preflight_target_robot_check(command, blid: str, report: Report) -> bool:
     has never heard of that map or those regions, and "no reaction" is
     the only possible outcome. No protocol mystery required.
 
-    NOW BLOCKS RATHER THAN WARNS (this session). The first version only
+    NOW BLOCKS RATHER THAN WARNS. The first version only
     reported, on the reasoning that the two identifiers might live in
     different namespaces on some device generations. A field run settled
     that: DaRealGuGu's account has a Roomba 980 (sku R980040, a CLASSIC
@@ -429,7 +429,7 @@ async def _preflight_map_version_check(robot, command, report: Report) -> None:
         )
     else:
         report.add(
-            # DOWNGRADED FROM "FAILED" (this session, settled by field
+            # DOWNGRADED FROM "FAILED" (settled by field
             # data). The robot re-versions its map CONSTANTLY -- one
             # tester's own mission events show five different
             # p2mapvId values inside 37 seconds of cleaning. A stored
@@ -529,7 +529,7 @@ async def fetch_current_state(robot) -> dict | None:
     """Fetches ro-currentstate's reported block once, for whichever
     checks need it.
 
-    EXTRACTED (this session) because the pad/mode pre-flight and the
+    EXTRACTED because the pad/mode pre-flight and the
     before-send status snapshot each fetched this SAME shadow, back to
     back, microseconds apart. That is not just wasteful -- it is a real
     hazard here: a field tester already hit server-side throttling
@@ -551,8 +551,7 @@ async def fetch_current_state(robot) -> dict | None:
 
 
 def mission_status_from(reported: dict | None) -> dict | None:
-    """NEW (this session, directly acting on the parallel APK-research
-    chat's strongest finding): the app's own
+    """The app's own
     CloudCapableMissionUIService::applyConditionalChecks() runs a
     READINESS check over a CommandDef's regions before the command
     takes effect, and a refusal surfaces as a ResolvedMissionStatus
@@ -579,7 +578,7 @@ def mission_status_from(reported: dict | None) -> dict | None:
         if status is None:
             return None
         return {
-            # NEW (parallel research): regions_left would directly show
+            # regions_left would directly show
             # whether a REGION-based mission actually started -- the
             # single most on-point field for this project's core open
             # question. Read straight from the raw payload, since it is
@@ -620,7 +619,7 @@ def _report_mission_status(report: Report, before: dict | None, after: dict | No
     if not_ready or cond_not_ready:
         from roombapy_prime.models import RobotReadinessState
 
-        # NEW (this session): name the codes instead of printing raw
+        # Name the codes instead of printing raw
         # ints. RobotReadinessState is deliberately partial (only the
         # values actually confirmed by the research are listed), so an
         # unrecognized value comes back as UNKNOWN_<n> rather than a
@@ -660,13 +659,13 @@ async def _confirm_show_send_watch(
     stages is HOW `command` was constructed before reaching this
     point.
 
-    RETURNS (timeline_events, rejected_events) (this session) --
+    RETURNS (timeline_events, rejected_events) --
     previously returned just a plain list of timeline events. Every
     existing caller either ignores the return value (the four
     standalone stage functions) or has been updated to unpack the
     tuple (verify_region_commands_session.py).
 
-    NOW ALSO WATCHES watch_rejected_commands() (this session) --
+    NOW ALSO WATCHES watch_rejected_commands() --
     genuinely never done before in this script, despite the method
     existing and already being proven functional elsewhere
     (verify_mission_timeline.py's own combined watch). Every region-
@@ -677,7 +676,7 @@ async def _confirm_show_send_watch(
     prior "nothing happened" results have never actually
     distinguished between.
 
-    REAL RACE CONDITION FOUND AND FIXED (this session): this used to
+    REAL RACE CONDITION FOUND AND this used to
     SEND the command FIRST, then start watching -- but _watch_topic()
     (prime_robot.py) subscribes fresh on every call, not from a
     persistent subscription held since connect(). A response arriving
@@ -691,7 +690,7 @@ async def _confirm_show_send_watch(
     subscriptions to actually establish with the broker, THEN sends,
     THEN lets the same tasks keep running for watch_seconds."""
     payload = command.to_json()
-    # REAL DISPLAY BUG FOUND AND FIXED (this session): what we printed
+    # REAL DISPLAY BUG FOUND AND what we printed
     # was command.to_json() -- but publish_cmd_payload() then adds a
     # "time" field (setdefault, mqtt_client.py) just before publishing.
     # The displayed payload was therefore NOT the payload that actually
@@ -738,7 +737,7 @@ async def _confirm_show_send_watch(
             "a rejection, could otherwise arrive before we're listening) =="
         )
         timeline_task = asyncio.create_task(_watch_timeline())
-        # rejected/report is OFF BY DEFAULT (this session) -- see
+        # rejected/report is OFF BY DEFAULT -- see
         # watch_rejected_commands()'s own docstring: it is EXPLORATORY,
         # never confirmed live, and this module's header warns in as many
         # words that subscribing to an unconfirmed topic causes immediate
@@ -844,7 +843,7 @@ async def _confirm_show_send_watch(
                 "region-command test has ever watched this channel. =="
             )
         else:
-            # CORRECTED (this session, per the parallel APK-research
+            # CORRECTED (per the parallel APK-research
             # chat's own finding): rejected/report is published BY THE
             # ROBOT when it receives and rejects a command. If the
             # broker's IoT policy silently dropped the publish before
@@ -884,7 +883,7 @@ def _summarize_events(events: list) -> str:
     still a judgment call for whoever watched the robot, this just
     makes the judgment easier to make correctly.
 
-    NEW (this session), built specifically because "zero events in
+    Built specifically because "zero events in
     the watch window" (chairstacker/jayjay13011's real stage 1/1b
     results) and "events arrived but don't mention the requested
     region" are two different findings that raw printing didn't
@@ -1033,7 +1032,7 @@ async def send_stage_one(
     as stored -- see this module's own docstring for the full
     staged-risk reasoning.
 
-    REAL GAP FOUND AND FIXED (this session, re-analyzing this
+    REAL GAP FOUND AND FIXED (re-analyzing this
     project's own prior research after two negative field results):
     the command_def as stored on a favorite apparently never carries
     its OWN favorite_id (that lives on the parent favorite object, not
@@ -1120,8 +1119,7 @@ def build_stage_two_command(original, favorite_id: str, suction_level: int):
 
 
 def _add_favorite_id_if_missing(original, favorite_id: str) -> object | None:
-    """NEW (this session, real gap found while re-analyzing this
-    project's own prior research): confirmed directly through the
+    """Confirmed directly through the
     real app's own RoutineCommandBuilder (see
     send_routine_command_via_cmd_topic()'s own docstring,
     prime_robot.py) -- setFromFavorite(favoriteId, commandDefs) stores
@@ -1166,7 +1164,7 @@ def _add_initiator_if_missing(original) -> object | None:
     the command with initiator="rmtApp" added, everything else
     unchanged.
 
-    CORRECTED (this session, real capture from chairstacker's
+    CORRECTED (real capture from chairstacker's
     raw_shadows.json): this used to default to "localApp" -- borrowed
     from send_simple_command()'s own default, which is itself
     documented (mqtt_client.py's publish_cmd()) as CLASSIC's literal
@@ -1419,7 +1417,7 @@ async def send_stage_two(
     favorite this came from), True is the correct value to send, not
     an arbitrary guess.
 
-    REAL GAP FOUND AND FIXED (this session, jayjay13011's own field
+    REAL GAP FOUND AND FIXED (jayjay13011's own field
     report): this used to never add "initiator", regardless of
     whether the favorite had one -- meaning stage 2 always tested the
     SAME "no initiator" shape as stage 1, never actually exercising
@@ -1860,7 +1858,7 @@ async def send_stage_three(
     whether the real app ever constructs a from-scratch command this
     way at all, let alone what it would set this to if so.
 
-    REAL GAP FOUND AND FIXED (this session, jayjay13011's own field
+    REAL GAP FOUND AND FIXED (jayjay13011's own field
     report): this never set "initiator" either, for the same reason
     stage 2 didn't -- nobody had connected stage 1b's own finding back
     to stages 2/3 until a real field test showed all three payloads
@@ -1877,7 +1875,7 @@ async def send_stage_three(
     ) as (robot, report):
 
         command = RoutineCommand(
-            # "start", NOT "clean" (this session, settled by field data).
+            # "start", NOT "clean" (settled by field data).
             #
             # Stage 3 was written when nothing worked at all, and its
             # command verb was never revisited afterwards. Both
@@ -1971,7 +1969,7 @@ async def send_stage_four(
     ) as (robot, report):
 
         command = RoutineCommand(
-            # "start", NOT "clean" (this session, settled by field data).
+            # "start", NOT "clean" (settled by field data).
             #
             # Stage 3 was written when nothing worked at all, and its
             # command verb was never revisited afterwards. Both

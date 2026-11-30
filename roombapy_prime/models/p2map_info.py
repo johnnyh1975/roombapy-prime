@@ -67,7 +67,7 @@ class RoomMetadataEntry:
 
 @dataclass(frozen=True)
 class P2MapData:
-    """NEW (session 51) -- the confirmed response shape for
+    """The confirmed response shape for
     get_map_metadata() (GET /v1/p2maps/{p2mapId}), previously entirely
     unmodeled ("P2MapMetadata's real fields weren't captured in the
     analysis session"). CONFIRMED via P2MapData$$serializer's
@@ -78,7 +78,7 @@ class P2MapData:
     genuinely the same map-settings concept, read and write sides
     agreeing.
 
-    EXTENDED (session 57): a real live response (chairstacker,
+    A real live response (chairstacker,
     --dump-config) showed this endpoint's actual response includes
     MORE fields than the bytecode-confirmed 8 above -- entity_type,
     robot_id, sku, and (most notably) a full rooms_metadata list,
@@ -158,7 +158,7 @@ class P2MapData:
 
 @dataclass(frozen=True)
 class P2MapEditPartialSuccess:
-    """NEW (session 51). CONFIRMED via
+    """CONFIRMED via
     P2MapEditPartialSuccess$$serializer: status, p2mapv_id,
     p2map_metadata -- one of (at least) three response shapes edit_map()
     might get back, alongside P2MapEditSuccessFallback and P2MapError.
@@ -198,7 +198,7 @@ class P2MapEditPartialSuccess:
 
 @dataclass(frozen=True)
 class P2MapEditSuccessFallback:
-    """NEW (session 51). CONFIRMED via
+    """CONFIRMED via
     P2MapEditSuccessFallback$$serializer: status, map_url, p2mapv_id,
     p2map_metadata -- see P2MapEditPartialSuccess's docstring for the
     same "which shape actually comes back" caveat. The extra `map_url`
@@ -226,7 +226,7 @@ class P2MapEditSuccessFallback:
 
 @dataclass(frozen=True)
 class ResponseError:
-    """NEW (session 51). CONFIRMED via ResponseError$$serializer (data/
+    """CONFIRMED via ResponseError$$serializer (data/
     restservices/utils) AND the essentially identical P2MapError
     (irobotdata/maps/.../responses) -- both share the same two fields
     (code, message) plus the same two wrapper shapes:
@@ -372,7 +372,7 @@ def parse_map_version_region_ids(data: dict[str, Any] | None) -> list[str]:
 
 def parse_active_map_versions(data: list[dict[str, Any]] | None) -> list[P2MapVersion]:
     """Converts the raw get_active_map_versions() response into a list
-    of typed P2MapVersion objects. NEW (session 26)."""
+    of typed P2MapVersion objects."""
     if not data:
         return []
     return [P2MapVersion.from_json(entry) for entry in data]

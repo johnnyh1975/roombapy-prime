@@ -158,7 +158,7 @@ async def _first_of(*tasks: asyncio.Future[Any]) -> set[asyncio.Future[Any]]:
     A CANCEL OF OUR OWN IS NEVER SWALLOWED. The losers used to be
     awaited under `suppress(BaseException)` -- a cancel landing on this
     task during that await was taken for the loser's, and the watcher
-    kept running (review finding; 0.4.x too). asyncio.wait() does not
+    kept running. asyncio.wait() does not
     raise the tasks' outcomes, only our own cancellation."""
     try:
         done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -258,7 +258,7 @@ class PrimeRobot:
     immediately raise a clear error, instead of silently waiting on/
     publishing to the wrong topic.
 
-    deployment: NEW (session 41). The raw discovery-response deployment
+    Deployment: The Raw discovery-response deployment
     object, kept around so diagnostics.py can report its actual keys
     when irbt_topic_prefix/iot_topic_prefix guessing turns out wrong (as
     a live test first showed) -- not used by PrimeRobot itself for
@@ -488,7 +488,7 @@ class PrimeRobot:
         return share if isinstance(share, ConnectionShare) else self._own_share
 
     _REFRESH_RETRY_SECONDS = 60.0
-    """NEW (this session, _refresh_loop() hardening). How long to wait
+    """How long to wait
     before retrying a FAILED proactive token refresh -- deliberately
     short and fixed (not exponential backoff, unlike _watch_topic()'s
     reconnect loop) since this task runs for the whole lifetime of the
@@ -505,7 +505,7 @@ class PrimeRobot:
         # would log in and swap the token in parallel with the first.
         # And none for a client a disconnect() closed while this connect
         # was running: it would log in every token lifetime, forever,
-        # for a connection nobody opens again (review finding).
+        # for a connection nobody opens again.
         if (
             self._relogin is not None
             and not self._mqtt.closed
@@ -533,7 +533,7 @@ class PrimeRobot:
         seconds_until_token_refresh_due()'s docstring for why that's a
         known limitation, not a silent bug.
 
-        HARDENED (this session, prompted by a real field report: an
+        HARDENED (prompted by a real field report: an
         integration stuck permanently reconnecting-but-never-
         succeeding, surviving even multiple full application restarts).
         Previously, a single failed relogin()/replace_token() call
@@ -569,7 +569,7 @@ class PrimeRobot:
                 # watcher that reconnected with a due token has logged in
                 # already; refreshing again on the old schedule would be
                 # a second login and a second reconnect for nothing
-                # (review finding).
+                #.
                 #
                 # AND UNDER THE CONNECTION'S LOCK (0.9.0): robots sharing a
                 # connection all wake for the same token. The first renews
@@ -585,7 +585,7 @@ class PrimeRobot:
                     await self._mqtt.replace_token(new_token)
                 # A TOKEN THAT IS DUE AT ONCE would make the next wait
                 # zero, and this loop would log in as fast as the server
-                # answers (review finding: thousands of logins in two
+                # answers (thousands of logins in two
                 # seconds, for a server that hands back a cached token or
                 # a host clock that is off). One refresh a minute at most.
                 if self._mqtt.seconds_until_token_refresh_due() == 0.0:
@@ -636,7 +636,7 @@ class PrimeRobot:
         mission status. Responds reliably on both tiers tested so
         far (EPHEMERAL + SMART).
 
-        Response shape CONFIRMED (this session, real live response,
+        Response shape CONFIRMED (real live response,
         chairstacker): for a typed result, apply
         models/robot_info.py::ClassicShadowState.from_json() to
         response.payload["state"]["reported"] (same nesting as
@@ -649,12 +649,10 @@ class PrimeRobot:
         return await self._mqtt.get_shadow(None, timeout)
 
     async def get_settings(self, timeout: float = 8.0) -> ShadowResponse:
-        """Named "rw-settings" shadow. IMPORTANT CORRECTION (session
-        25): the earlier "SMART tier live-confirmed" claim was
-        PREMATURE. The same user (chairstacker), the same device (SKU
-        G185020, same BLID), two consecutive runs -- once SUCCESSFUL,
-        once TIMEOUT. That's not a stable tier signal, but shows
-        either:
+        """Named "rw-settings" shadow.
+
+        An answer is not a tier signal: the same robot answered one read
+        and timed out on the next. That points to either:
         (a) a genuine inconsistency/race condition in this library when
             requesting the named shadow, or
         (b) a genuine, device-side state (e.g. the robot itself might
@@ -666,7 +664,7 @@ class PrimeRobot:
         but is NOT the sole explanation for every individual timeout --
         see mqtt_client.py's get_shadow docstring.
 
-        Response shape NOW fully confirmed (session 32, real live
+        Response shape NOW fully confirmed (real live
         response): for a typed result, apply
         models/robot_info.py::RobotSettings.from_json() to
         response.payload["state"]["reported"] (same nesting as
@@ -677,9 +675,7 @@ class PrimeRobot:
         return await self._mqtt.get_shadow("rw-settings", timeout)
 
     async def get_named_shadow(self, name: str, timeout: float = 8.0) -> ShadowResponse:
-        """NEW (this session, prompted by a person's own native-binary
-        symbol analysis, not this library's own investigation): fetches
-        an arbitrary named shadow. get_state() (unnamed/classic) and
+        """Fetches an arbitrary named shadow. get_state() (unnamed/classic) and
         get_settings() ("rw-settings") are thin, specifically-named
         convenience wrappers around this exact same underlying
         capability (mqtt_client.py's get_shadow(named=...), which
@@ -804,7 +800,7 @@ class PrimeRobot:
         return await self._mqtt.update_shadow({key: value}, "rw-settings", timeout)
 
     async def trigger_echo_via_shadow(self, value: object = True, timeout: float = 8.0) -> ShadowResponse:
-        """DISPROVEN (this session, chairstacker, real device test) --
+        """DISPROVEN (chairstacker, real device test) --
         writing to "rw-constatus"'s "echo" field does NOT trigger the
         "find my robot" chime. Kept for what it does confirm (see
         below), not as a working locate mechanism.
@@ -1038,7 +1034,7 @@ class PrimeRobot:
         return await self._mqtt.publish_cmd_payload(self._irbt_topic_prefix, payload)
 
     async def send_umi_get_request(self, args: list[str], request_id: int = 1) -> None:
-        """EXPERIMENTAL, UNCONFIRMED (this session) -- a well-reasoned
+        """EXPERIMENTAL, UNCONFIRMED -- a well-reasoned
         hypothesis found via native decompilation, NOT a confirmed
         working path. Read the linked evidence trail before using it
         against a real device.
@@ -1057,9 +1053,12 @@ class PrimeRobot:
     # --- REST-based p2maps operations (already natively async) -------
 
     async def get_active_map_versions(self) -> list[dict[str, Any]]:
-        """NEW (July 11, eleventh session) -- was missing as a wrapper
-        until now, even though rest_client.py's version had already
-        existed for a while."""
+        """Deprecated: use `account.prime_rest().get_active_map_versions()`.
+
+        Calls `PrimeRestClient.get_active_map_versions()` with this robot's
+        BLID; see there for the request and the answer. Warns with
+        `DeprecationWarning`; works through 1.x.
+        """
         warn_deprecated(
             "PrimeRobot.get_active_map_versions()",
             "use account.prime_rest().get_active_map_versions(blid); REST calls live on the REST client",
@@ -1067,8 +1066,11 @@ class PrimeRobot:
         return await self._rest.get_active_map_versions(self.blid)
 
     async def get_map_metadata(self, p2map_id: str) -> P2MapData:
-        """UPDATED (session 51) -- now returns a parsed P2MapData, see
-        rest_client.py::get_map_metadata()'s docstring."""
+        """Deprecated: use `account.prime_rest().get_map_metadata()`.
+
+        Calls `PrimeRestClient.get_map_metadata()`; see there for the request
+        and the answer. Warns with `DeprecationWarning`; works through 1.x.
+        """
         warn_deprecated(
             "PrimeRobot.get_map_metadata()",
             "use account.prime_rest().get_map_metadata(...); REST calls live on the REST client",
@@ -1078,20 +1080,11 @@ class PrimeRobot:
     async def get_map_region_names(
         self, map_id: str, map_version: str
     ) -> dict[str, str]:
-        """{region_id: name} for every named room AND zone on a map.
+        """Deprecated: use `account.prime_rest().get_map_region_names()`.
 
-        The third source of region names, and apparently the one the
-        other two are derived from. `rooms_metadata` carries rooms
-        only; the bundle's `cleanZones` layer was empty on the one
-        robot anyone has checked.
-
-        Reads `GET /v1/p2maps/{id}/versions/{vid}` and its
-        `geojson_details.regions` -- see `get_map_version()` in
-        rest_client for where this shape came from and what is not yet
-        verified about it.
-
-        Returns {} rather than raising when the key is absent, because
-        this project has not seen the response on a robot.
+        Calls `PrimeRestClient.get_map_region_names()`; see there for the
+        request and the answer. Warns with `DeprecationWarning`; works through
+        1.x.
         """
         warn_deprecated(
             "PrimeRobot.get_map_region_names()",
@@ -1104,14 +1097,12 @@ class PrimeRobot:
         )
 
     async def get_map_geojson_link(self, map_id: str, map_version: str) -> dict[str, Any]:
-        """NEW (thirteenth session) -- was missing as a wrapper. Returns
-        the presigned download URL for download_map_bundle() (see
-        there). CORRECTED (session 48, this docstring was outdated):
-        response shape IS confirmed -- the URL lives under the
-        "map_url" key (P2MapURL$$serializer's own <clinit>), not an
-        unconfirmed guess among candidate keys the way this docstring
-        used to say. See rest_client.py's own get_map_geojson_link()
-        docstring for the full evidence trail."""
+        """Deprecated: use `account.prime_rest().get_map_link()`.
+
+        Calls `PrimeRestClient.get_map_link()` and returns its raw answer;
+        `get_map_link()` returns a `MapLink`. Warns with `DeprecationWarning`;
+        works through 1.x.
+        """
         warn_deprecated(
             "PrimeRobot.get_map_geojson_link()",
             "use account.prime_rest().get_map_link(map_id, map_version), which returns a MapLink; REST calls live on the REST client",
@@ -1119,10 +1110,12 @@ class PrimeRobot:
         return await self._rest.get_map_geojson_link(map_id, map_version)
 
     async def download_map_bundle(self, url: str | SignedUrl) -> bytes:
-        """NEW (thirteenth session) -- was missing as a wrapper, even
-        though the diagnostics script and parse_map_bundle() depend on
-        it. Deliberately WITHOUT SigV4 signing -- see rest_client.py's
-        docstring."""
+        """Deprecated: use `account.prime_rest().download_map_bundle()`.
+
+        Calls `PrimeRestClient.download_map_bundle()`; see there for the
+        request and the answer. Warns with `DeprecationWarning`; works through
+        1.x.
+        """
         warn_deprecated(
             "PrimeRobot.download_map_bundle()",
             "use account.prime_rest().download_map_bundle(url); REST calls live on the REST client",
@@ -1134,9 +1127,11 @@ class PrimeRobot:
     async def get_favorites(
         self, app_edition: str | None = "1"
     ) -> list[FavoriteV1]:
-        """See rest_client.py::get_favorites() -- the only one of the
-        five favorite endpoints whose HTTP method AND response shape
-        are both fully confirmed."""
+        """Deprecated: use `account.prime_rest().get_favorites()`.
+
+        Calls `PrimeRestClient.get_favorites()`; see there for the request and
+        the answer. Warns with `DeprecationWarning`; works through 1.x.
+        """
         warn_deprecated(
             "PrimeRobot.get_favorites()",
             "use account.prime_rest().get_favorites(); REST calls live on the REST client",
@@ -1150,8 +1145,11 @@ class PrimeRobot:
     async def get_favorites_raw(
         self, app_edition: str | None = "1"
     ) -> list[dict[str, Any]]:
-        """See rest_client.py::get_favorites_raw() -- diagnostic
-        round-trip fidelity check, not part of the normal path."""
+        """Deprecated: use `account.prime_rest().get_favorites_raw()`.
+
+        Calls `PrimeRestClient.get_favorites_raw()`; see there for the request
+        and the answer. Warns with `DeprecationWarning`; works through 1.x.
+        """
         warn_deprecated(
             "PrimeRobot.get_favorites_raw()",
             "use account.prime_rest().get_favorites_raw(); REST calls live on the REST client",
@@ -1170,12 +1168,12 @@ class PrimeRobot:
         exclusive_start_timestamp: int | None = None,
         supported_done_codes: list[str] | None = None,
     ) -> Any:
-        """See rest_client.py::get_mission_history() -- fully
-        confirmed from FetchMissionHistoryRequest.java. Returns a list
-        of records in practice (annotated `dict` until 0.4.0).
+        """Deprecated: use `account.prime_rest().get_mission_history()`.
 
-        `blid` defaults to this robot's (1.0); it had to be passed
-        again although the robot knows its own."""
+        Calls `PrimeRestClient.get_mission_history()` with this robot's BLID;
+        see there for the request and the answer. Warns with
+        `DeprecationWarning`; works through 1.x.
+        """
         warn_deprecated(
             "PrimeRobot.get_mission_history()",
             "use account.prime_rest().get_mission_history(blid, ...); REST calls live on the REST client",
@@ -1190,9 +1188,11 @@ class PrimeRobot:
         )
 
     async def get_schedules(self, household_id: str) -> SchedulesResponse:
-        """UPDATED (session 51) -- now returns a parsed
-        SchedulesResponse, see rest_client.py::get_schedules()'s
-        docstring."""
+        """Deprecated: use `account.prime_rest().get_schedules()`.
+
+        Calls `PrimeRestClient.get_schedules()`; see there for the request and
+        the answer. Warns with `DeprecationWarning`; works through 1.x.
+        """
         warn_deprecated(
             "PrimeRobot.get_schedules()",
             "use account.prime_rest().get_schedules(household_id); REST calls live on the REST client",
@@ -1200,8 +1200,12 @@ class PrimeRobot:
         return await self._rest.get_schedules(household_id)
 
     async def get_clean_score_raw(self, p2map_id: str) -> Any:
-        """See rest_client.py::get_clean_score_raw() -- per-room
-        cleanliness, request body still a guess."""
+        """Deprecated: use `account.prime_rest().get_clean_score_raw()`.
+
+        Calls `PrimeRestClient.get_clean_score_raw()`; see there for the
+        request and the answer. Warns with `DeprecationWarning`; works through
+        1.x.
+        """
         warn_deprecated(
             "PrimeRobot.get_clean_score_raw()",
             "use account.prime_rest().get_clean_score_raw(p2map_id); REST calls live on the REST client",
@@ -1209,8 +1213,11 @@ class PrimeRobot:
         return await self._rest.get_clean_score_raw(p2map_id)
 
     async def get_schedules_raw(self, household_id: str) -> Any:
-        """See rest_client.py::get_schedules_raw() -- field diagnosis,
-        not part of the normal path."""
+        """Deprecated: use `account.prime_rest().get_schedules_raw()`.
+
+        Calls `PrimeRestClient.get_schedules_raw()`; see there for the request
+        and the answer. Warns with `DeprecationWarning`; works through 1.x.
+        """
         warn_deprecated(
             "PrimeRobot.get_schedules_raw()",
             "use account.prime_rest().get_schedules_raw(household_id); REST calls live on the REST client",
@@ -1218,8 +1225,11 @@ class PrimeRobot:
         return await self._rest.get_schedules_raw(household_id)
 
     async def create_schedules(self, household_id: str, schedules: list[ScheduleOptions]) -> dict[str, Any]:
-        """HTTP method (POST) confirmed (eighth session), see
-        rest_client.py::create_schedules()."""
+        """Deprecated: use `account.prime_rest().create_schedules()`.
+
+        Calls `PrimeRestClient.create_schedules()`; see there for the request
+        and the answer. Warns with `DeprecationWarning`; works through 1.x.
+        """
         warn_deprecated(
             "PrimeRobot.create_schedules()",
             "use account.prime_rest().create_schedules(...); REST calls live on the REST client",
@@ -1229,7 +1239,11 @@ class PrimeRobot:
     async def update_schedules(
         self, household_id: str, household_schedule_id: str, schedules: list[HouseholdSchedule]
     ) -> dict[str, Any]:
-        """HTTP method (PUT) confirmed (eighth session)."""
+        """Deprecated: use `account.prime_rest().update_schedules()`.
+
+        Calls `PrimeRestClient.update_schedules()`; see there for the request
+        and the answer. Warns with `DeprecationWarning`; works through 1.x.
+        """
         warn_deprecated(
             "PrimeRobot.update_schedules()",
             "use account.prime_rest().update_schedules(...); REST calls live on the REST client",
@@ -1237,6 +1251,11 @@ class PrimeRobot:
         return await self._rest.update_schedules(household_id, household_schedule_id, schedules)
 
     async def delete_schedule(self, household_id: str, household_schedule_id: str) -> dict[str, Any]:
+        """Deprecated: use `account.prime_rest().delete_schedule()`.
+
+        Calls `PrimeRestClient.delete_schedule()`; see there for the request
+        and the answer. Warns with `DeprecationWarning`; works through 1.x.
+        """
         warn_deprecated(
             "PrimeRobot.delete_schedule()",
             "use account.prime_rest().delete_schedule(...); REST calls live on the REST client",
@@ -1263,7 +1282,7 @@ class PrimeRobot:
         blid (including the case where the account genuinely has none) --
         never raises for a simple "not found".
 
-        MATCHING WIDENED (this session, real field report): this used to
+        This used to
         compare only `robot.robot_id == self.blid`, i.e. it silently
         assumed those two identifiers are the same value. On one real
         account they are not -- a 16-character BLID
@@ -1300,8 +1319,11 @@ class PrimeRobot:
         return None
 
     async def get_dnd_settings(self, household_id: str) -> DNDStatusResponse:
-        """UPDATED (session 53) -- now returns a parsed
-        DNDStatusResponse, see rest_client.py's docstring."""
+        """Deprecated: use `account.prime_rest().get_dnd_settings()`.
+
+        Calls `PrimeRestClient.get_dnd_settings()`; see there for the request
+        and the answer. Warns with `DeprecationWarning`; works through 1.x.
+        """
         warn_deprecated(
             "PrimeRobot.get_dnd_settings()",
             "use account.prime_rest().get_dnd_settings(household_id); REST calls live on the REST client",
@@ -1309,6 +1331,11 @@ class PrimeRobot:
         return await self._rest.get_dnd_settings(household_id)
 
     async def set_dnd_settings(self, household_id: str, settings: dict[str, Any]) -> dict[str, Any]:
+        """Deprecated: use `account.prime_rest().set_dnd_settings()`.
+
+        Calls `PrimeRestClient.set_dnd_settings()`; see there for the request
+        and the answer. Warns with `DeprecationWarning`; works through 1.x.
+        """
         warn_deprecated(
             "PrimeRobot.set_dnd_settings()",
             "use account.prime_rest().set_dnd_settings(...); REST calls live on the REST client",
@@ -1316,8 +1343,12 @@ class PrimeRobot:
         return await self._rest.set_dnd_settings(household_id, settings)
 
     async def get_robot_parts(self) -> RobotPartsInfo:
-        """NEW (session 15) -- see rest_client.py::get_robot_parts().
-        UPDATED (session 53) -- now returns a parsed RobotPartsInfo."""
+        """Deprecated: use `account.prime_rest().get_robot_parts()`.
+
+        Calls `PrimeRestClient.get_robot_parts()` with this robot's BLID; see
+        there for the request and the answer. Warns with `DeprecationWarning`;
+        works through 1.x.
+        """
         warn_deprecated(
             "PrimeRobot.get_robot_parts()",
             "use account.prime_rest().get_robot_parts(blid); REST calls live on the REST client",
@@ -1329,15 +1360,12 @@ class PrimeRobot:
         part_ids: Sequence[str],
         counters: Mapping[str, int] | None = None,
     ) -> dict[str, Any]:
-        """Mark parts as new -- see rest_client.py::reset_robot_parts().
+        """Deprecated: use `account.prime_rest().reset_robot_parts()`.
 
-        `counters` maps a part id to the value to write; anything not
-        named resets to zero. Forwarded because the REST client gained
-        it and a wrapper that drops a parameter is how a tester's whole
-        run once died on `response_type`.
-
-        `part_ids` is required since 0.6.0: the call without it sent a
-        body naming no part, which nothing could act on."""
+        Calls `PrimeRestClient.reset_robot_parts()` with this robot's BLID; see
+        there for the request and the answer. Warns with `DeprecationWarning`;
+        works through 1.x.
+        """
         warn_deprecated(
             "PrimeRobot.reset_robot_parts()",
             "use account.prime_rest().reset_robot_parts(blid, part_ids); REST calls live on the REST client",
@@ -1345,8 +1373,12 @@ class PrimeRobot:
         return await self._rest.reset_robot_parts(self.blid, part_ids, counters)
 
     async def get_serial_number_data(self) -> RobotSerialInfo:
-        """NEW (session 15) -- see rest_client.py::get_serial_number_data().
-        UPDATED (session 53) -- now returns a parsed RobotSerialInfo."""
+        """Deprecated: use `account.prime_rest().get_serial_number_data()`.
+
+        Calls `PrimeRestClient.get_serial_number_data()` with this robot's
+        BLID; see there for the request and the answer. Warns with
+        `DeprecationWarning`; works through 1.x.
+        """
         warn_deprecated(
             "PrimeRobot.get_serial_number_data()",
             "use account.prime_rest().get_serial_number_data(blid); REST calls live on the REST client",
@@ -1359,12 +1391,11 @@ class PrimeRobot:
         region_id: str | None = None,
         zone_id: str | None = None,
     ) -> dict[str, Any]:
-        """Per-room time estimates for this robot.
+        """Deprecated: use `account.prime_rest().get_time_estimates()`.
 
-        Takes no arguments now: the request body is `{"robot_id": blid}`
-        and this object already knows its blid. The previous signature
-        took a raw dict because the body shape was unknown -- see
-        rest_client.py::get_time_estimates() for how it was traced.
+        Calls `PrimeRestClient.get_time_estimates()` with this robot's BLID;
+        see there for the request and the answer. Warns with
+        `DeprecationWarning`; works through 1.x.
         """
         warn_deprecated(
             "PrimeRobot.get_time_estimates()",
@@ -1402,7 +1433,7 @@ class PrimeRobot:
         # contextlib.aclosing() (not a bare `async for`) is required here --
         # a bare `async for inner_gen(): yield ...` does NOT guarantee
         # inner_gen's .aclose() runs when THIS generator is closed (a real
-        # bug found this session: unsubscribe() in _watch_topic()'s finally
+        # bug: unsubscribe() in _watch_topic()'s finally
         # block never fired on agen.aclose(), only on natural exhaustion).
         async with contextlib.aclosing(
             self._watch_topic(
@@ -1443,11 +1474,16 @@ class PrimeRobot:
         queue_maxsize: int = DEFAULT_WATCH_QUEUE_MAXSIZE,
         max_reconnect_backoff: float = DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS,
     ) -> AsyncIterator[ShadowResponse]:
-        """NEW (this session) -- EXPLORATORY, not yet confirmed live.
+        """Yields this robot's `mission/timeline/report` messages.
 
-    Full evidence trail, correction history and open questions:
-    docs/internal/EVIDENCE_TRAIL.md#prime_robotwatch_mission_timeline
-    """
+        Confirmed live: a running mission reports its events here, `fin`
+        and `pause` among them; `MissionTimelineReport.from_json()` reads
+        a message. Raises `RobotNotReadyError` without
+        `irbt_topic_prefix`.
+
+        Evidence and open questions:
+        docs/internal/EVIDENCE_TRAIL.md#prime_robotwatch_mission_timeline
+        """
         if self._irbt_topic_prefix is None:
             raise RobotNotReadyError(
                 "watch_mission_timeline() needs irbt_topic_prefix (from LoginResult) -- "
@@ -1507,7 +1543,7 @@ class PrimeRobot:
         queue_maxsize: int = DEFAULT_WATCH_QUEUE_MAXSIZE,
         max_reconnect_backoff: float = DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS,
     ) -> AsyncIterator[ShadowResponse]:
-        """NEW (this session) -- EXPLORATORY, not yet confirmed live.
+        """EXPLORATORY, not yet confirmed live.
 
         Subscribes to {irbt_prefix}/things/{blid}/rejected/report,
         found via the same native decompilation pass as
@@ -1550,7 +1586,7 @@ class PrimeRobot:
         queue_maxsize: int = DEFAULT_WATCH_QUEUE_MAXSIZE,
         max_reconnect_backoff: float = DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS,
     ) -> AsyncIterator[ShadowResponse]:
-        """NEW (this session) -- a thin, public wrapper around
+        """A thin, public wrapper around
         _watch_topic() for ad-hoc diagnostic subscriptions to a topic
         this library has no dedicated method for yet.
 
@@ -1622,7 +1658,7 @@ class PrimeRobot:
         max_reconnect_backoff: float,
     ) -> AsyncGenerator[ShadowResponse, None]:
         """Shared core behind watch_state()/watch_mission_timeline() --
-        extracted (this session) when the second caller appeared, to
+        extracted when the second caller appeared, to
         avoid duplicating the reconnect-hardening logic.
 
         RECONNECTS TRANSPARENTLY (reconnect hardening): previously a
@@ -1687,7 +1723,7 @@ class PrimeRobot:
         woke only one), each one logged it and counted it: with Home
         Assistant's three watchers one ordinary drop made three WARNING
         lines and tripped the three-drops warning below on its own
-        (review finding, 0.5.0b1)."""
+        (0.5.0b1)."""
         share = self._share
         if generation <= share.drop_reported_generation:
             return False
@@ -1771,8 +1807,7 @@ class PrimeRobot:
         designed).
 
         A CLOSED CLIENT IS NOT REBUILT. After robot.disconnect() the
-        watcher waits until connect() opens it again (review finding:
-        watch_live_map() used to undo a disconnect at once)."""
+        watcher waits until connect() opens it again (watch_live_map() used to undo a disconnect at once)."""
         mqtt = self._mqtt
         # HOW LONG EACH STAGE TOOK (0.8.2, @glowpartyy): one resume took
         # 40.6 s with no warning in between, and the log could not say
@@ -1823,7 +1858,7 @@ class PrimeRobot:
                     # ONE watcher does it now, under this lock: with
                     # three watchers, a due token meant three logins and
                     # three reconnects, each tearing down the connection
-                    # the one before had built (review finding).
+                    # the one before had built.
                     relogin = self._relogin
                     if relogin is not None and mqtt.seconds_until_token_refresh_due() == 0.0:
                         login_result = await relogin()
@@ -1844,7 +1879,7 @@ class PrimeRobot:
                     )
                     # Ends early if a shadow read or a command rebuilds
                     # the connection meanwhile: the other watchers wait
-                    # behind this lock (review finding).
+                    # behind this lock.
                     started = _time.monotonic()
                     await mqtt.wait_for_state_change(backoff)
                     timing.backoff += _time.monotonic() - started
@@ -1982,7 +2017,7 @@ class PrimeRobot:
         #: mid-mission, which is worse.
         keep_alive_interval: float = 10.0,
     ) -> AsyncIterator[PositionUpdateMessage | MapUpdateMessage]:
-        """CONFIRMED LIVE (this session, jayjay13011, roombapy-prime
+        """CONFIRMED LIVE (jayjay13011, roombapy-prime
         v0.1.11a6): both PositionUpdateMessage and MapUpdateMessage
         deliveries via this exact method were verified against a real
         capture with topic tracking -- previously this whole method had
@@ -2146,7 +2181,7 @@ class PrimeRobot:
                 # client reconnect lazily -- a second reconnect path next
                 # to _watch_topic()'s, without its lock, its relogin or
                 # its backoff, and one that also reconnected after
-                # robot.disconnect() (review finding). A reconnect
+                # robot.disconnect(). A reconnect
                 # restores this topic like every other persistent one.
                 get_task = asyncio.ensure_future(queue.get())
                 end_task = asyncio.ensure_future(self._mqtt.wait_for_disconnect(generation))

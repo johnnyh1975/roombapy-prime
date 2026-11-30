@@ -18,7 +18,7 @@ __all__ = [
 
 @dataclass(frozen=True)
 class ServicesShadow:
-    """CONFIRMED LIVE, STRUCTURE AND REAL VALUE (this session,
+    """CONFIRMED LIVE, STRUCTURE AND REAL VALUE (
     chairstacker) -- complete key list AND real value of the named
     "ro-services" shadow, the third of the four previously-unknown
     read-only shadows found via MQTTTopics.java.
@@ -60,7 +60,7 @@ class ServicesShadow:
 
 @dataclass(frozen=True)
 class HwPartsRev:
-    """CONFIRMED LIVE, STRUCTURE AND REAL VALUES (this session,
+    """CONFIRMED LIVE, STRUCTURE AND REAL VALUES (
     chairstacker) -- the actual content of ro-configinfo's "hwPartsRev"
     object. Real capture: every string field empty ("") except
     nav_serial_no, which holds a real serial number
@@ -101,7 +101,7 @@ class HwPartsRev:
 
 @dataclass(frozen=True)
 class MiraSwVersion:
-    """NEW (app 3.0.0, `model/configinfo/mira_sw_ver`) -- a two-part
+    """(app 3.0.0, `model/configinfo/mira_sw_ver`) -- a two-part
     software version: `release` and `spec`."""
 
     release: Any | None = None
@@ -116,7 +116,7 @@ class MiraSwVersion:
 
 @dataclass(frozen=True)
 class BatInfo:
-    """NEW (app 3.0.0, `model/configinfo/bat_info`) -- the battery's
+    """(app 3.0.0, `model/configinfo/bat_info`) -- the battery's
     manufacturer details and wear counters.
 
         mName        manufacturer name
@@ -157,7 +157,7 @@ class BatInfo:
 
 @dataclass(frozen=True)
 class ConfigInfoShadow:
-    """CONFIRMED LIVE, STRUCTURE AND REAL VALUES (this session,
+    """CONFIRMED LIVE, STRUCTURE AND REAL VALUES (
     chairstacker) -- complete key list AND real values of the named
     "ro-configinfo" shadow, the last of the four previously-unknown
     read-only shadows found via MQTTTopics.java.

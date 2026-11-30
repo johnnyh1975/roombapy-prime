@@ -32,7 +32,7 @@ _LOGGER = logging.getLogger("roombapy_prime.rest_client")
 
 
 def _path_segment(value: str) -> str:
-    """NEW (session 54, security hardening pass). Every identifier this
+    """Every identifier this
     library embeds into a URL path (BLIDs, p2map IDs, favorite IDs,
     household IDs, etc.) was previously interpolated directly via an
     f-string, with no escaping at all. In this library's own normal
@@ -61,7 +61,7 @@ def _raise_clear_ssl_error(exc: aiohttp.ClientSSLError) -> NoReturn:
     RestSSLError instead of letting the raw aiohttp exception bubble
     up as an opaque "unknown error occurred".
 
-    NEW (V4/Prime prep, following the same fix in auth.py). This
+    (V4/Prime prep, following the same fix in auth.py). This
     class's own _request() is the single chokepoint nearly every
     endpoint method in this file goes through, so wrapping it there
     covers p2maps, favorites, schedules, DND, mission history, and map

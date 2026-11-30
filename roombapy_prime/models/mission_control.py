@@ -1,7 +1,6 @@
 """Mission command payload models (RoutineCommand/CommandParams/Region).
 
-Part of roombapy_prime.models (split into a package for navigability,
-session 55). See roombapy_prime/models/__init__.py for the full
+Part of roombapy_prime.models. See roombapy_prime/models/__init__.py for the full
 picture and docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md for the
 evidence trail behind any individual field."""
 from __future__ import annotations
@@ -262,7 +261,7 @@ class RoutineCommand:
         switch exists so a legacy-SKU owner can try the other shape; it
         does not flip itself.
 
-        NEW (July 11, eighth session): id_multipolys/params/regions
+        id_multipolys/params/regions
         now accept either the bytecode-confirmed types
         (CommandPolygon/CommandParams/Region, see below in the module)
         or still raw dicts (backward compatibility/escape hatch for
@@ -437,7 +436,7 @@ class RoutineCommand:
 
 
 class RegionType(StrEnum):
-    """REVISED (session 25): the actual wire values are LOWERCASE
+    """The actual wire values are LOWERCASE
     ("rid"/"zid"), confirmed by real mission history data
     (chairstacker, cmd.regions[].type). The original androguard
     reading (RID/TID/ZID, uppercase) correctly read the enum CONSTANT
@@ -447,7 +446,7 @@ class RegionType(StrEnum):
     member names stay uppercase (convention), only the VALUES were
     adjusted.
 
-    TID CONFIRMED (this session, parallel native-analysis track, via
+    TID CONFIRMED (parallel native-analysis track, via
     addAdhocRegion()): TID = ad-hoc/temporary zone, as opposed to RID
     (a real, persistent room from the map) and ZID (a real, persistent
     zone). Ad-hoc regions get IDs from a reserved, hardcoded range
@@ -505,8 +504,7 @@ class RegionType(StrEnum):
     # states its wire values outright: room -> "rid", zone -> "zid",
     # temporary -> "tid").
     #
-    # A previous session changed this to "furniture" and cited an
-    # @SerialName for it. There is no such annotation: the Kotlin
+    # It is not "furniture": no @SerialName says so; there is no such annotation: the Kotlin
     # `RegionDTO.RegionType` carries an EMPTY wire-value map, and its
     # member names are `room`/`zone`/`adHoc` -- "furniture" is not
     # among them either. The claim could not have come from where it
@@ -682,7 +680,7 @@ class PadWetnessParam:
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> PadWetnessParam:
-        """NEW (session 32) -- confirmed from a real get_settings()
+        """Confirmed from a real get_settings()
         response (chairstacker): {"disposable": 3, "reusable": 1,
         "padPlate": 1}."""
         if not isinstance(data, dict):
@@ -784,14 +782,13 @@ class MissionPreferenceSelector:
 
 @dataclass(frozen=True)
 class CommandPolygonMetadata:
-    """CORRECTED (this session, parallel native-analysis track,
+    """CORRECTED (parallel native-analysis track,
     $$serializer.<clinit> inspection): the wire key is snake_case
     "furniture_id", not camelCase "furnitureId". The original
     "Confirmed (androguard): furnitureId" reading had read the Kotlin
     PROPERTY name from the class declaration (val furnitureId: Int),
     not an actual @SerialName annotation or serializer table -- the
-    same category of mistake corrected across 18 CommandParams fields
-    in the same session (see that class's own to_json() docstring for
+    same category of mistake as in 18 CommandParams fields (see that class's own to_json() docstring for
     the full list and the general lesson: DEX/property-declaration
     reading is not equivalent to a wire-key confirmation, and
     kotlinx.serialization silently drops undeclared keys rather than
@@ -865,7 +862,7 @@ class CommandPolygon:
 #: it" reads like "stop using it" and here it means the opposite: they
 #: moved from a model to a codec and kept the numbers.
 class OperatingModeBitmask(IntFlag):
-    """CONFIRMED (parallel native-analysis track, this session), and
+    """CONFIRMED (parallel native-analysis track), and
     independently validated against this project's own real observed
     data (chairstacker) -- not just a theoretical bytecode reading.
     OperatingMode itself defines bit POSITIONS (0-9), not the final
@@ -1205,7 +1202,7 @@ class CommandParams:
     monitor_mode: int | None = None
     no_koz: int | None = None
     no_auto_passes: bool | None = None
-    """NEW (session 27) -- confirmed from real data: embedded in
+    """Confirmed from real data: embedded in
     get_state()'s cleanSchedule2[].cmdStr (a string-serialized,
     Python-repr-like object, not direct JSON -- an unusual place to
     find it). Wire key "noAutoPasses", observed value true."""
@@ -1213,12 +1210,12 @@ class CommandParams:
     odoa_mode: int | None = None
     open_only: bool | None = None
     operating_mode: int | None = None
-    """NEW (session 25) -- confirmed from real mission history
+    """Confirmed from real mission history
     (chairstacker), wire key "operatingMode". Observed values: 2, 32
     -- meaning not further investigated (presumably an operating-mode
     bit pattern, similar to cap.oMode from get_state()).
 
-    DECODED (this session, parallel native-analysis track): this is a
+    DECODED (parallel native-analysis track): this is a
     bitmask -- see OperatingModeBitmask (above in this module) for the
     confirmed bit-to-meaning mapping, independently validated against
     this project's own real data. Kept as a plain int here (not
@@ -1233,13 +1230,13 @@ class CommandParams:
     rank_overlap: int | None = None
     replay_of: str | None = None
     routine_type: str | None = None
-    """NEW (session 26) -- confirmed from real room_metadata data
+    """Confirmed from real room_metadata data
     (chairstacker), observed together with replay_of (value "REPLAY").
     Presumably the discriminator value indicating that this parameter
     set comes from a repeated earlier mission rather than a new
     configuration.
 
-    DECODED (this session, parallel native-analysis track): the full
+    DECODED (parallel native-analysis track): the full
     enum is RoutineTypeParam (above in this module) --
     FIRST_RUN/CLEAN_ALL/CLEAN_DIRTY/REPLAY/SPOT_CLEAN/UNKNOWN, wire
     format is the constant name itself as a string. Kept as a plain
@@ -1249,7 +1246,7 @@ class CommandParams:
     room_confine: bool | None = None
     rotate: int | None = None
     routine_modified: bool | None = None
-    """CONFIRMED (this session, parallel native-analysis track,
+    """CONFIRMED (parallel native-analysis track,
     RoutineCommandBuilder.calculateModifiedFlag()): this is a COMPUTED
     comparison value, not a free-form field to set arbitrarily. The
     real app derives it by comparing the command currently being
@@ -1266,7 +1263,7 @@ class CommandParams:
     rather than constructing a new one that would need this
     computed."""
     schedule_hold: bool | None = None
-    """CLOSED (this session, parallel native-analysis track): the only
+    """CLOSED (parallel native-analysis track): the only
     RoutineCommandBuilder field matching "schedule smart profile" is
     this one (wire key schedHold, already confirmed present in real
     shadow data independent of this question). setScheduleSmartProfile()
@@ -1277,7 +1274,7 @@ class CommandParams:
     practice and doesn't need to be modeled or set for an
     app-consistent command."""
     scrub: int | None = None
-    """CORRECTED (session 25): the real wire key is "swScrub", not
+    """The real wire key is "swScrub", not
     "scrub" -- confirmed from real mission history (chairstacker,
     cmd.regions[].params.swScrub). The original "scrub" key was a
     bytecode guess without strong confirmation (see class docstring:
@@ -1298,7 +1295,7 @@ class CommandParams:
     def to_json(self) -> dict[str, Any]:
         """Only set (non-None) fields are included.
 
-        CORRECTED (this session, parallel native-analysis track,
+        CORRECTED (parallel native-analysis track,
         $$serializer.<clinit> inspection -- the stronger evidence than
         the earlier "DEX field list" reading this class's own
         docstring used to cite, which read Kotlin PROPERTY names, not
@@ -1319,7 +1316,7 @@ class CommandParams:
         touched: it doesn't appear in the confirmed serializer list at
         all (that list has noPersistentPass/noPP instead), but is kept
         because it's independently confirmed from real live data
-        (chairstacker's cleanSchedule2[].cmdStr, session 27) -- a
+        (chairstacker's cleanSchedule2[].cmdStr) -- a
         genuinely different field, not a spelling variant of
         no_persistent_pass, confirmed by checking the Kotlin class's
         own field list directly (which DOES have both fields
@@ -1373,7 +1370,7 @@ class CommandParams:
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> CommandParams:
-        """NEW (July 11, ninth session) -- inverse function of
+        """Inverse function of
         to_json(), for response models like CleaningProfile that
         contain CommandParams. pad_wetness is deliberately not
         automatically built from nested JSON (PadWetnessParam.from_json()
@@ -1442,7 +1439,7 @@ class Region:
     (CommandParams), type (RegionType). Replaces the previous
     raw-dict element in RoutineCommand.regions.
 
-    CORRECTED/ADDED (session 27): from_json() was completely missing
+    CORRECTED/from_json() was completely missing
     until now (Region was only built for sending). Real mission
     history data (chairstacker) shows the key "region_id" when
     READING, not "id" as in to_json() when SENDING -- possibly two

@@ -22,7 +22,7 @@ OWN schedHold (ClassicShadowState) -- confirmed via a real capture
 in sync (different metadata timestamps for the two, in the one real
 capture seen so far). This script's --toggle sched_hold specifically
 re-fetches BOTH sources after the write, to surface whether they move
-together or diverge -- the actual open question raised this session,
+together or diverge -- the actual open question,
 not just "does set_setting() work at all".
 
 STAGED APPROACH:
@@ -140,7 +140,7 @@ async def list_settings(username: str, password: str, country_code: str, blid: s
             if classic_state.sched_hold != settings.sched_hold:
                 print(
                     "  NOTE: these two values DIFFER right now -- confirmed possible "
-                    "(this session, real capture): the two sources update independently."
+                    "(real capture): the two sources update independently."
                 )
 
     print(
@@ -233,7 +233,7 @@ async def send_toggle(username: str, password: str, country_code: str, blid: str
                     "classic/unnamed.schedHold cross-check", "FAILED",
                     f"rw-settings now {new_value!r}, but classic/unnamed still shows "
                     f"{classic_state.sched_hold!r} -- these two sources do NOT necessarily "
-                    "stay in sync (confirmed this session, real capture)",
+                    "stay in sync (confirmed in a real capture)",
                 )
 
     print(

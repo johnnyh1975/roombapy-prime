@@ -21,7 +21,7 @@ __all__ = [
 
 @dataclass(frozen=True)
 class PrecheckStatus:
-    """NEW (app 3.0.0, `model/settings/precheck`) -- the robot's own
+    """(app 3.0.0, `model/settings/precheck`) -- the robot's own
     pre-mission readiness check.
 
     `readiness` is the interesting field: it is the robot's verdict on
@@ -52,7 +52,7 @@ class PrecheckStatus:
 
 @dataclass(frozen=True)
 class FilterPackStatus:
-    """NEW (app 3.0.0, `model/settings/filter_pack_status`) -- filter
+    """(app 3.0.0, `model/settings/filter_pack_status`) -- filter
     life remaining as a percentage, plus when it was last reset.
 
     THE ONLY PERCENTAGE-BASED CONSUMABLE FIGURE in this library. Every
@@ -76,7 +76,7 @@ class FilterPackStatus:
 
 @dataclass(frozen=True)
 class CutHeightStatus:
-    """NEW (app 3.0.0, `model/settings/cut_height_status`) -- current,
+    """(app 3.0.0, `model/settings/cut_height_status`) -- current,
     desired, minimum and maximum cutting height in millimetres.
 
     NOT A VACUUM FIELD. A cutting height in millimetres with a desired
@@ -104,7 +104,7 @@ class CutHeightStatus:
 
 @dataclass(frozen=True)
 class Langs2Status:
-    """NEW (app 3.0.0, `model/settings/langs2`) -- the language pack
+    """(app 3.0.0, `model/settings/langs2`) -- the language pack
     state, previously kept whole as `RobotSettings.languages_raw`.
 
     Five of these eight keys are individually WRITABLE (`langs2.sLang`,
@@ -386,7 +386,7 @@ class RobotSettings:
 
 @dataclass(frozen=True)
 class DigiCap:
-    """CONFIRMED LIVE, REAL VALUES (this session, chairstacker's
+    """CONFIRMED LIVE, REAL VALUES (chairstacker's
     raw_shadows.json) -- a small, separate capability namespace from
     "cap" (see CapabilityFlags below), nested under the classic/
     unnamed shadow's own "digiCap" key. Real values seen: app_ver=1,
@@ -571,7 +571,7 @@ class DigiCap:
 
 @dataclass(frozen=True)
 class CapabilityFlags:
-    """CONFIRMED LIVE, REAL VALUES (this session, chairstacker's
+    """CONFIRMED LIVE, REAL VALUES (chairstacker's
     raw_shadows.json) -- the classic/unnamed shadow's "cap" object, 36
     fields. THE ONLY PLACE, across every shadow this project has ever
     queried (named or unnamed), that describes what a SPECIFIC device

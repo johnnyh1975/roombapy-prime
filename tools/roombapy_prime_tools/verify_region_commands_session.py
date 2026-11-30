@@ -51,7 +51,7 @@ from .verify_region_commands import (
 
 
 def _pick_favorite_interactively(favorites: list) -> tuple[object, int] | None:
-    """NEW (this session): --favorite-id is now optional. Since this
+    """--favorite-id is optional. Since this
     script already fetches every favorite anyway (needed regardless,
     to look up command_defs), requiring a separate --list-favorites
     run first just to copy an id was redundant friction -- this

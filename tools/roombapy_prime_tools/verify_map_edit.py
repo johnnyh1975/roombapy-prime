@@ -15,12 +15,12 @@ Mission commands, before their own live test, had two independently
 converging pieces of evidence for the correct transport (this
 project's own native disassembly, and a third-party project reporting
 success). Map editing (`edit_map()`, the V1 command family) had NO
-such corroboration until this session: the exact JSON envelope around
+such corroboration until: the exact JSON envelope around
 each command's `to_v1_command_body()` output (see models/map_editing.py's
 V1 section) was originally an ANALOGY assumption from the V2 pattern,
 never independently confirmed -- and a first live test against that
 assumption (chairstacker) failed with HTTP 500, prompting a full live
-APK decompilation of EditMapV1Request.java this session, which
+APK decompilation of EditMapV1Request.java, which
 confirmed the real envelope shape is structurally different
 ("command"/"params"-nested, not "type"/flat) across all nine V1
 commands.
@@ -82,7 +82,7 @@ FLOW:
   1. Fetch active map versions, then download+parse each one's map
      bundle to list rooms that currently HAVE a name (room names come
      exclusively from the map bundle, not from get_active_map_versions()
-     itself -- confirmed via APK decompilation this session, see
+     itself -- confirmed via APK decompilation, see
      _fetch_bundle_rooms()'s docstring). A room with no name is skipped
      entirely for this test -- see _pick_test_room()'s docstring for
      why: there'd be no reliable way to revert it back to "no name"
@@ -135,7 +135,7 @@ async def _fetch_bundle_rooms(robot: Any, typed_versions: list[P2MapVersion]) ->
     """Downloads and parses the map bundle for every active map version,
     returning (p2map_id, RoomFeature) pairs for every room feature
     found -- REPLACES the old get_active_map_versions()-based room
-    lookup entirely (this session).
+    lookup entirely.
 
     WHY THE SWITCH: a full APK decompilation, prompted by jadestar1864's
     real capture showing named rooms nested under
@@ -179,7 +179,7 @@ async def _fetch_bundle_rooms(robot: Any, typed_versions: list[P2MapVersion]) ->
             continue
         try:
             link = await robot.get_map_geojson_link(p2map_id, p2mapv_id)
-            # CONFIRMED (session 48): "map_url" via P2MapURL$$serializer.
+            # CONFIRMED: "map_url" via P2MapURL$$serializer.
             url = link.get("map_url") or next(
                 (v for v in link.values() if isinstance(v, str) and v.startswith("http")), None
             )
@@ -199,7 +199,7 @@ async def _fetch_bundle_rooms(robot: Any, typed_versions: list[P2MapVersion]) ->
         # check and moved on -- silently, because a `continue` looks
         # the same as an empty map.
         #
-        # `borders` really is a bare feature (confirmed session 58);
+        # `borders` really is a bare feature (confirmed);
         # `rooms` and `cleanZones` are collections. Both shapes are
         # accepted here rather than assuming either.
         rooms_file = parsed.get("rooms")
@@ -220,8 +220,7 @@ def _pick_test_room(rooms: list[tuple[str, RoomFeature]]) -> tuple[str, str, str
     """Returns (p2map_id, room_id, current_name) for the first named
     room found across all fetched map bundles, or None if no named
     room exists anywhere. See _fetch_bundle_rooms() for why this reads
-    from the map bundle rather than get_active_map_versions() (this
-    session's finding).
+    from the map bundle rather than get_active_map_versions()).
 
     Deliberately requires an EXISTING name, not just any room: this
     script's whole safety design rests on being able to revert to a
@@ -268,7 +267,7 @@ async def run(username: str, password: str, country_code: str, blid: str) -> tup
 
         typed_versions = parse_active_map_versions(map_versions)
 
-        # SOURCE SWITCH (this session): room names now come exclusively
+        # SOURCE SWITCH: room names now come exclusively
         # from the downloaded map bundle, not get_active_map_versions().
         # A full APK decompilation confirmed the app itself never reads
         # room names from that endpoint, at any level of richness (the
@@ -385,8 +384,8 @@ def _pick_test_room_with_category(rooms: list[tuple[str, RoomFeature]]) -> tuple
     """Returns (p2map_id, room_id, current_name, current_category) for
     the first bundle room found with BOTH a name (for display/
     identification) AND a category value that actually parses as a
-    known RoomCategory -- same bundle source switch as _pick_test_room()
-    (this session), for the same reason (see _fetch_bundle_rooms()).
+    known RoomCategory -- same bundle source as _pick_test_room(), for
+    the same reason (see _fetch_bundle_rooms()).
 
     THE ADDED WRINKLE HERE, specific to category: RoomFeatureProperties.
     room_type (models/map_bundle.py) is deliberately left as a raw,
@@ -442,7 +441,7 @@ async def run_category_test(username: str, password: str, country_code: str, bli
 
         typed_versions = parse_active_map_versions(map_versions)
 
-        # SOURCE SWITCH (this session) -- same reasoning as run()'s own
+        # SOURCE SWITCH -- same reasoning as run()'s own
         # comment: room data comes from the map bundle now, never from
         # get_active_map_versions(). See _fetch_bundle_rooms()'s docstring.
         bundle_rooms = await _fetch_bundle_rooms(robot, typed_versions)

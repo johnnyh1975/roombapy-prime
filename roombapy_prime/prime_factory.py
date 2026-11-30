@@ -63,8 +63,7 @@ async def build_prime_robot(
     (credentials expire after ~1h), no surprise for existing
     callers of this method.
 
-    login_result: NEW (this session, prompted by a real
-    "onboarding is slow" field report). If the caller already has a
+    login_result: if the caller already has a
     recent, still-valid LoginResult (e.g. ha_roomba_plus's
     config_flow already ran one to validate credentials and list
     robots, moments before this is called again for the real

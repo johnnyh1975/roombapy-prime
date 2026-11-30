@@ -12,7 +12,7 @@ ConnectionStatusShadow/ScheduleShadow/SoftwareStatusShadow
 (models/robot_info.py) for the full field lists, and RobotStatusV2's
 own docstring for the complete correction.
 
-NEW LEAD (this session, a separate native-analysis track, prompted by
+NEW LEAD (a separate native-analysis track, prompted by
 this exact five-shadow dead end): a class this project had never
 looked at, MQTTTopics.java, builds topics for FOUR MORE shadows this
 project never knew existed -- "ro-currentstate", "ro-services",
@@ -107,15 +107,13 @@ async def _fetch_and_report(
 async def run(
     username: str, password: str, country_code: str, blid: str, delay_seconds: float = 0.0
 ) -> tuple[Report, dict[str, Any]]:
-    """delay_seconds: NEW (this session, prompted by a real field
-    report -- chairstacker's own account has shown a genuine,
+    """delay_seconds: one account (chairstacker's) showed a genuine,
     unresolved connectivity issue across several runs: an original
     session with only 5 shadows queried had ALL 5 succeed; after 4
     more candidates were added (9 total), later runs showed 1 of 9,
     then 0 of 9, then 3 of 9 succeeding, in that order over time.
 
-    CORRECTED (this session, self-review after a direct challenge):
-    an earlier version of this docstring described this as "a strong
+    An earlier version of this docstring described this as "a strong
     signature of AWS IoT-side throttling" based on looking at only the
     MOST RECENT run's ordinal pattern (first 3 succeed, rest fail) in
     isolation. Checked against the FULL history above, that framing

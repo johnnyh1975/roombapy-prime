@@ -144,20 +144,20 @@ class CloudRestClient:
         self._request_timeout = request_timeout
 
     async def get_robot_parts(self, blid: str) -> RobotPartsInfo:
-        """GET /v1/robots/{blid}/parts -- NEW (session 15). CONFIRMED
+        """GET /v1/robots/{blid}/parts -- CONFIRMED
         from the actual APK configuration file
         (res/raw/base_roomba_config.json, commandId "GetRobotParts":
         httpMethod=GET, urlPath="/v1/robots/%s/parts",
         networkList=["awsApiGateway"]) -- a primary source, not
         bytecode interpretation.
 
-        Response shape confirmed (session 27, real live response from
+        Response shape confirmed (real live response from
         chairstacker): robot_id, num_parts, parts (list with part_id,
         counter, minutes_remaining, count_type e.g.
         "combo_missions"/"pad_washes_used"/"minutes"/"evacs",
         count_remaining, count_used, counter_category, reset_by).
 
-        CORRECTED (session 53): actually parsed into RobotPartsInfo
+        Actually parsed into RobotPartsInfo
         now, rather than returning raw JSON with a docstring pointing
         at a parser that was never called -- a genuine architectural
         gap found during a broader review, not new field-level
@@ -166,7 +166,7 @@ class CloudRestClient:
 
     async def get_robot_parts_raw(self, blid: str) -> Any:
         """GET /v1/robots/{blid}/parts, unparsed -- the object the server
-        sent, every key of it. NEW (0.4.0) for callers that keep the
+        sent, every key of it. For callers that keep the
         answer as it came, as ha_roomba_plus has for Classic robots:
         RobotPartsInfo carries the fields known today and drops any
         other, and converting back would lose them."""
@@ -232,7 +232,7 @@ class CloudRestClient:
         self, app_edition: str | None = "1"
     ) -> list[dict[str, Any]]:
         """Same endpoint as get_favorites(), but returns the UNPARSED
-        response. Added (this session) for a round-trip fidelity check:
+        response. Added for a round-trip fidelity check:
         if a stored favorite carries fields our own models don't know
         about, parsing and re-serializing it would silently DROP them,
         and we would resend a command that is subtly less complete than
@@ -335,7 +335,7 @@ class CloudRestClient:
         HOST AND SIGNING [inferred]: `AssetListRequest` goes to the
         app's `BaseAuthenticatedHost`, the host of
         `AssetHealthRequest` -- which is `GET /v1/robots/{id}/parts`,
-        answered on `http_base_auth` with SigV4 since session 27. Not yet
+        answered on `http_base_auth` with SigV4 since. Not yet
         called live.
 
         THE ANSWER'S SHAPE IS UNKNOWN; count_associated_robots() counts

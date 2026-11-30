@@ -49,7 +49,7 @@ __all__ = [
 
 @dataclass(frozen=True)
 class ClassicShadowState:
-    """CONFIRMED LIVE, STRUCTURE AND REAL VALUES (this session,
+    """CONFIRMED LIVE, STRUCTURE AND REAL VALUES (
     chairstacker's raw_shadows.json capture) -- the actual, complete
     content of get_state()'s classic/unnamed shadow, previously
     returned only as an untyped ShadowResponse with no dedicated model
@@ -98,7 +98,7 @@ class ClassicShadowState:
 
 @dataclass(frozen=True)
 class ScheduleShadow:
-    """CONFIRMED LIVE (this session, chairstacker) -- complete content
+    """CONFIRMED LIVE (chairstacker) -- complete content
     of the named "rw-schedule" shadow, the third of the three
     never-before-queried candidates checked in the same pass as
     ConnectionStatusShadow/SoftwareStatusShadow. Also not battery-
@@ -170,7 +170,7 @@ class ScheduleShadow:
 
 @dataclass(frozen=True)
 class ConnectionStatusShadow:
-    """CONFIRMED LIVE (this session, chairstacker) -- complete content
+    """CONFIRMED LIVE (chairstacker) -- complete content
     of the named "rw-constatus" shadow, the leading candidate for
     battery/charging status from a native-app symbol trace (this
     library had never queried it before). That hypothesis is now
@@ -1057,8 +1057,7 @@ class RuntimeStatsSummary:
     hours, see MISSIONSTORE_FIELD_REGISTRY.md) -- same underlying
     concept, not confirmed to be computed identically.
 
-    WHAT THE APPS DO WITH IT (APK research, 21 Oct 2026,
-    claude/APK_RUNTIMESTATS_RECHERCHE.md):
+    WHAT THE APPS DO WITH IT (APK research, 21 Oct 2026):
       * The Classic app (iRobot Home 7.18.0) reads `runtimeStats` in the
         same branch as `bbrun`: `hr` runtime hours, `min` the minutes
         left over (0-59), `sqft` in units of 100 ft² (it multiplies by
@@ -1149,7 +1148,7 @@ class OdoaLiteStatus:
 
 @dataclass(frozen=True)
 class TeamingStatus:
-    """NEW (app 3.0.0, `model/current_state/teaming_status`) -- two
+    """(app 3.0.0, `model/current_state/teaming_status`) -- two
     robots cleaning one home together.
 
     `teamId` groups them, `teamingType` says how they divide the work,
@@ -1180,7 +1179,7 @@ class TeamingStatus:
 
 @dataclass(frozen=True)
 class PmapShareStatus:
-    """NEW (app 3.0.0, `model/current_state/pmap_share`) -- whether this
+    """(app 3.0.0, `model/current_state/pmap_share`) -- whether this
     robot's maps may be copied, shared, or used natively.
 
     Household map sharing between robots. Note the neighbouring
@@ -1201,7 +1200,7 @@ class PmapShareStatus:
 
 @dataclass(frozen=True)
 class HwDebugStatus:
-    """NEW (app 3.0.0, `model/current_state/hw_dbgr`) -- a hardware
+    """(app 3.0.0, `model/current_state/hw_dbgr`) -- a hardware
     debugger's identity, status and software version.
 
     Meaning beyond the field names is not established. Modelled because
@@ -1227,7 +1226,7 @@ class HwDebugStatus:
 
 @dataclass(frozen=True)
 class StreamingVideoStatus:
-    """NEW (app 3.0.0, `model/current_state/streaming_video_status`) --
+    """(app 3.0.0, `model/current_state/streaming_video_status`) --
     channel and code for a robot with a camera stream.
 
     PRIVACY NOTE: this is a status object, not a stream. It says whether
@@ -1283,7 +1282,7 @@ class CurrentStateShadow:
     bin: BinStatus | None = None
     clean_mission_status: CleanMissionStatus | None = None
     detected_pad: str | None = None
-    # PLACEMENT UNCONFIRMED (this session): both fields are confirmed to
+    # PLACEMENT UNCONFIRMED: both fields are confirmed to
     # EXIST with their own deserializers, but no capture this project
     # has contains either, so which shadow actually carries them is a
     # best guess -- ro-currentstate is the most plausible home for

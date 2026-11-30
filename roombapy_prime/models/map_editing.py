@@ -105,12 +105,11 @@ established WITHOUT a write, by watching whether the robot publishes on
 
 Map edit commands -- both the V1 (actually used) and V2 (dead code) paths.
 
-Part of roombapy_prime.models (split into a package for navigability,
-session 55). See roombapy_prime/models/__init__.py for the full
+Part of roombapy_prime.models. See roombapy_prime/models/__init__.py for the full
 picture and docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md for the
 evidence trail behind any individual field.
 
-UPDATE (this session, live APK decompilation of the FULL
+UPDATE (live APK decompilation of the FULL
 EditMapV1Request.java source, prompted by a live HTTP 500 on a room
 rename -- chairstacker): the V1 outer envelope is now fully confirmed,
 not just the two top-level keys. Every V1 command's inner body is
@@ -267,7 +266,7 @@ class MapEditResult:
         the payload.
 
         `P2MapEditPartialSuccess` and `P2MapEditSuccessFallback` have
-        been in robot_info.py since session 51, added as "three
+        been in robot_info.py since, added as "three
         separately-found response classes, not a resolved discriminated
         union" for callers willing to guess which one applied. Nothing
         ever called them, and nothing decided between them.
@@ -699,7 +698,7 @@ def _flatten_ring(polygon: Polygon) -> list[float]:
 
     # take(4): EXACTLY the first four points, unconditionally.
     #
-    # CORRECTED (this session) from a "drop the closing point if the ring
+    # From a "drop the closing point if the ring
     # is closed" rule. Both produce identical output for a rectangle read
     # out of policyZones -- a closed 5-point ring becomes the same 4
     # points either way, which is why field payloads looked right.
@@ -725,11 +724,10 @@ def _flatten_ring(polygon: Polygon) -> list[float]:
 
 @dataclass(frozen=True)
 class RenameRoomV1:
-    """CONFIRMED (live APK decompilation of EditMapV1Request.java, this
-    session): outer envelope is {"command": "rename_room", "params":
+    """CONFIRMED (live APK decompilation of EditMapV1Request.java): outer envelope is {"command": "rename_room", "params":
     {"room_id": ..., "room_name": ...}} -- NOT the flat {"type":
     "RenameRoom", "room_id": ..., "room_name": ...} previously assumed
-    (session 48 confirmed the field NAMES room_id/room_name correctly,
+    (confirmed the field NAMES room_id/room_name correctly,
     but the outer shape -- discriminator key "type" vs "command", flat
     vs "params"-nested -- was wrong, since it predates finding the
     actual EditMapV1Request$Body$$serializer envelope class).
@@ -740,8 +738,7 @@ class RenameRoomV1:
     path at all, using SetRoomMetadataV1 instead. That is a statement
     about what the APP does, not evidence the SERVER has stopped
     accepting this command -- but there's equally no live confirmation
-    it still works, since a live rename test (chairstacker, this
-    session) went through this exact path and failed with HTTP 500 (a
+    it still works, since a live rename test (chairstacker) went through this exact path and failed with HTTP 500 (a
     failure now understood to be caused by the wrong envelope shape,
     not necessarily settling whether RenameRoom itself is still live).
     Prefer SetRoomMetadataV1 if unsure."""
@@ -758,11 +755,11 @@ class RenameRoomV1:
 
 @dataclass(frozen=True)
 class SplitRoomV1:
-    """CONFIRMED (live APK decompilation, this session): params are
+    """CONFIRMED (live APK decompilation): params are
     {"room_id": ..., "split_points": [x1, y1, x2, y2, ...]} -- a FLAT
     list of doubles (Kotlin `List<Double>`), not a list of [x,y] pairs
     as the previous [[x1,y1],[x2,y2]] shape assumed. room_id's field
-    name was already correct (session 48); the split_points VALUE shape
+    name was already correct; the split_points VALUE shape
     was not previously re-examined once envelope work started.
 
     FIELD-CONFIRMED ON HARDWARE (@bryznnguyen, Combo 105 / SKU
@@ -799,9 +796,9 @@ class SplitRoomV1:
 
 @dataclass(frozen=True)
 class MergeRoomsV1:
-    """CONFIRMED (live APK decompilation, this session): params are
+    """CONFIRMED (live APK decompilation): params are
     {"room_ids": [...]} under command "arrange_room" -- the field name
-    room_ids was already correct (session 48); the discriminator string
+    room_ids was already correct; the discriminator string
     is the surprise here (not "merge_rooms" as the class name would
     suggest).
 
@@ -833,9 +830,9 @@ class MergeRoomsV1:
 
 @dataclass(frozen=True)
 class SetRoomTypeV1:
-    """CONFIRMED (live APK decompilation, this session): params are
+    """CONFIRMED (live APK decompilation): params are
     {"room_id": ..., "type_id": ...} under command "set_room_type".
-    Field names were already correct (session 48). type_id presumably
+    Field names were already correct. type_id presumably
     still carries the same numeric RoomType codes -- that specific
     value-space assumption for the V1 edit path remains not
     independently confirmed beyond the field name, same caveat as
@@ -853,7 +850,7 @@ class SetRoomTypeV1:
 
 @dataclass(frozen=True)
 class PermanentAreaV1:
-    """CONFIRMED (live APK decompilation, this session): PermanentArea
+    """CONFIRMED (live APK decompilation): PermanentArea
     is NOT a JSON object (the geometry/id/name shape previously assumed
     from EditMapV1Request$PermanentArea's field names was read
     correctly, but the CLASS has its own custom serializer that emits a
@@ -873,10 +870,10 @@ class PermanentAreaV1:
 
 @dataclass(frozen=True)
 class SetPermanentAreasV1:
-    """CONFIRMED (live APK decompilation, this session): params are
+    """CONFIRMED (live APK decompilation): params are
     {"area_points": [...]} under command "set_permanent_area" (singular
     -- not "SetPermanentAreas"/plural as the class name suggests). The
-    area_points field name itself was already correct (session 48)."""
+    area_points field name itself was already correct."""
 
     areas: list[PermanentAreaV1]
 
@@ -889,10 +886,10 @@ class SetPermanentAreasV1:
 
 @dataclass(frozen=True)
 class DeletePermanentAreasV1:
-    """CONFIRMED (live APK decompilation, this session): params are
+    """CONFIRMED (live APK decompilation): params are
     {"area_ids": [...]} under command "del_permanent_area" (not
     "delete_permanent_areas" -- abbreviated "del", singular "area").
-    The area_ids field name itself was already correct (session 48)."""
+    The area_ids field name itself was already correct."""
 
     area_ids: list[str]
 
@@ -905,7 +902,7 @@ class DeletePermanentAreasV1:
 
 @dataclass(frozen=True)
 class VirtualWallLinearV1:
-    """CONFIRMED (live APK decompilation, this session): VirtualWall is
+    """CONFIRMED (live APK decompilation): VirtualWall is
     NOT a JSON object -- like PermanentArea, it has its own custom
     serializer emitting a positional array: [id, type_int, x1, y1, x2,
     y2, x3, y3, x4, y4], type_int=2 for Linear. A line segment has no
@@ -925,7 +922,7 @@ class VirtualWallLinearV1:
 
 @dataclass(frozen=True)
 class VirtualWallRectangleV1:
-    """CONFIRMED (live APK decompilation, this session): positional
+    """CONFIRMED (live APK decompilation): positional
     array [id, type_int, x1, y1, x2, y2, x3, y3, x4, y4], type_int=1 for
     Rectangle -- despite the name, still just a general 4-point polygon
     on the wire, no dedicated rectangle-specific encoding."""
@@ -939,7 +936,7 @@ class VirtualWallRectangleV1:
 
 @dataclass(frozen=True)
 class VirtualWallNoMopZoneV1:
-    """CONFIRMED (live APK decompilation, this session): positional
+    """CONFIRMED (live APK decompilation): positional
     array [id, type_int, x1, y1, x2, y2, x3, y3, x4, y4], type_int=6 for
     NoMopZone -- same array shape as Rectangle, only the discriminator
     int differs. Confirms the earlier finding that no-mop zones go
@@ -1015,10 +1012,10 @@ def policy_zones_to_virtual_walls(features: list[PolicyZoneFeature]) -> list[Vir
 
 @dataclass(frozen=True)
 class SetVirtualWallsV1:
-    """CONFIRMED (live APK decompilation, this session): params are
+    """CONFIRMED (live APK decompilation): params are
     {"virwall": [...]} under command "set_virtual_wall" (singular --
     not "SetVirtualWalls"/plural as the class name suggests). The
-    virwall field name itself was already correct (session 48). The
+    virwall field name itself was already correct. The
     previously-open question -- how the Linear/Rectangle/NoMopZone
     discriminator reaches the wire, since VirtualWall uses a custom
     serializer -- is now answered: see VirtualWall*V1.to_json()'s own
@@ -1030,7 +1027,7 @@ class SetVirtualWallsV1:
     def to_v1_command_body(self) -> dict[str, Any]:
         """THIS REPLACES THE ENTIRE LIST, and the list is shared.
 
-        Confirmed by a second APK read (this session), of
+        Confirmed by a second APK read, of
         P2MapAPIZoneEditing: every write follows the same shape --
         fetchLatestPersistentMap(), then getKeepOutZones() +
         getNoMopZones() + getVirtualWalls(), then send the COMBINED
@@ -1084,7 +1081,7 @@ class SetVirtualWallsV1:
 
 @dataclass(frozen=True)
 class FurnitureItemV1:
-    """CONFIRMED (live APK decompilation, this session): Furniture is
+    """CONFIRMED (live APK decompilation): Furniture is
     NOT a JSON object -- like PermanentArea/VirtualWall, a custom
     serializer emits a positional array: [id, type_int,
     user_modified(0/1), x1, y1, x2, y2, ...]. user_modified is an
@@ -1107,10 +1104,10 @@ class FurnitureItemV1:
 
 @dataclass(frozen=True)
 class AdjustFurnitureV1:
-    """CONFIRMED (live APK decompilation, this session): params are
+    """CONFIRMED (live APK decompilation): params are
     {"furniture_list": [...], "package": [1, 1], "timestamp": ...}
     under command "adjust_furniture". furniture_list/package/timestamp
-    field names were already correct (session 48) -- what's newly
+    field names were already correct -- what's newly
     confirmed is that "package" is simply a fixed 2-int default [1, 1]
     (Kotlin default parameter value), not a complex, per-call-computed
     structure as the earlier "meaning not confirmed, passed through as

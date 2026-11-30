@@ -57,10 +57,9 @@ class CleaningProfileType(StrEnum):
 
 @dataclass(frozen=True)
 class CleaningProfile:
-    """CORRECTED (this session, parallel native-analysis track,
+    """CORRECTED (parallel native-analysis track,
     DOUBLY confirmed -- both by $$serializer.<clinit> inspection AND
-    against chairstacker's real get_cleaning_profiles() response from
-    an earlier session, which had this exact shape the whole time):
+    against chairstacker's real get_cleaning_profiles() response):
     the wire key is "params", not "commandParams". The real,
     already-live-captured data had been sitting there showing the
     right key all along -- this was findable without any new bytecode
@@ -95,7 +94,7 @@ class CleaningProfile:
 
 @dataclass(frozen=True)
 class HouseholdSettingOptions:
-    """NEW (session 48) -- REPLACES the previous "structure not
+    """REPLACES the previous "structure not
     investigated" placeholder. CONFIRMED via
     HouseholdSettingOptions$$serializer's <clinit>: household
     demographic info, presumably used for smart-home feature
@@ -130,7 +129,7 @@ class HouseholdSettingOptions:
 
 @dataclass(frozen=True)
 class HouseholdSetting:
-    """UPDATE (session 48): settingId/settingType confirmed via
+    """settingId/settingType confirmed via
     HouseholdSettingForUpdate$$serializer as settingId->type,
     options->options (this class's own field names were already
     correct). `options` itself is now the confirmed
@@ -159,7 +158,7 @@ class HouseholdSetting:
 
 @dataclass(frozen=True)
 class Routine:
-    """CORRECTED (session 49): confirmed directly via
+    """Confirmed directly via
     Routine$$serializer's <clinit> -- real keys are `commanddefs`
     (all lowercase, no separator at all -- neither camelCase nor
     snake_case, a genuinely unusual one), `last_run`, `name_loc_key`,
@@ -196,10 +195,10 @@ class Routine:
 
 @dataclass(frozen=True)
 class OperatingModeProfile:
-    """NEW (session 49). CONFIRMED via
+    """CONFIRMED via
     OperatingModeProfile$$serializer: params, profile_type.
 
-    CORRECTED (session 57, real live get_default_routines() response,
+    CORRECTED (real live get_default_routines() response,
     chairstacker): `params` is confirmed CommandParams-shaped (fields
     seen: twoPass, suctionLevel, swScrub, carpetBoost -- a subset,
     same as everywhere else CommandParams is used defensively via
@@ -209,7 +208,7 @@ class OperatingModeProfile:
     on some but not all real entries -- missing entirely from the
     prior version of this class.
 
-    INVESTIGATED (session 58): read the actual decompiled Kotlin
+    INVESTIGATED: read the actual decompiled Kotlin
     class (OperatingModeProfile.java) directly, not just its
     serializer -- it genuinely has ONLY params/profileType, no
     inheritance, no hidden composition, nothing a bytecode scan could
@@ -242,12 +241,12 @@ class OperatingModeProfile:
 
 @dataclass(frozen=True)
 class RegionDefaults:
-    """NEW (session 49). CONFIRMED via RegionDefaults$$serializer:
+    """CONFIRMED via RegionDefaults$$serializer:
     type, operating_mode, by_operating_mode (a dict, presumably keyed
     by operating mode name -> OperatingModeProfile, per the field name
     -- exact key format not independently confirmed).
 
-    CORRECTED (session 57, real live get_default_routines() response,
+    CORRECTED (real live get_default_routines() response,
     chairstacker): `operating_mode` is an int (e.g. 512), not a str as
     previously typed -- matches the same field's confirmed int type
     everywhere else in this codebase (e.g. RoomMetadataEntry
@@ -273,10 +272,10 @@ class RegionDefaults:
 
 @dataclass(frozen=True)
 class RoutineBuilderDefaults:
-    """NEW (session 49). CONFIRMED via
+    """CONFIRMED via
     RoutineBuilderDefaults$$serializer: regions.
 
-    CORRECTED (session 57, real live get_default_routines() response,
+    CORRECTED (real live get_default_routines() response,
     chairstacker): `regions` is a DICT keyed by region/room ID (e.g.
     "15", "100", "16"), NOT a list as previously guessed -- the same
     pattern as RoomMetadataEntry.operating_mode_defaults and several
@@ -302,7 +301,7 @@ class RoutineBuilderDefaults:
 
 @dataclass(frozen=True)
 class RoutinesDefaultsResponse:
-    """NEW (session 49) -- the confirmed TOP-LEVEL envelope for
+    """The confirmed TOP-LEVEL envelope for
     get_default_routines(), previously never modeled (only the
     per-item Routine shape was). CONFIRMED via
     RoutinesDefaultsResponse$$serializer: routines (list of Routine),
@@ -324,7 +323,7 @@ class RoutinesDefaultsResponse:
 
 
 def _parse_routines_list(raw: Any) -> list[Routine]:
-    """CORRECTED (session 56): a real live response
+    """A real live response
     (chairstacker, v0.1.10a0) crashed here with `AttributeError:
     'str' object has no attribute 'get'` -- the confirmed
     `$$serializer` bytecode says `routines` is a `List<Routine>`, but
@@ -354,7 +353,7 @@ def _parse_routines_list(raw: Any) -> list[Routine]:
 
 def parse_default_routines(data: dict[str, Any] | list[dict[str, Any]]) -> list[Routine]:
     """Converts the raw get_default_routines() response into a list of
-    typed Routine objects. CORRECTED (session 49): the envelope key is
+    typed Routine objects. The envelope key is
     now confirmed as "routines" (via RoutinesDefaultsResponse$$serializer)
     -- the previous "defaults" fallback guess is dropped, no longer
     needed. This convenience function only returns the routines list;
@@ -362,7 +361,7 @@ def parse_default_routines(data: dict[str, Any] | list[dict[str, Any]]) -> list[
     routine_builder_defaults (region-type-based default operating-mode
     settings, not previously modeled at all).
 
-    CORRECTED (session 56): now uses the same defensive
+    Now uses the same defensive
     _parse_routines_list() helper as RoutinesDefaultsResponse.from_json()
     -- see that helper's docstring for why (a real live crash, dict-vs-list
     ambiguity for the "routines" value)."""

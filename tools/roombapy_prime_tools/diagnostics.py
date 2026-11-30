@@ -1,6 +1,6 @@
 """Live validation of roombapy-prime against a real Prime/V4 account.
 
-NEW (July 11, eleventh session). By far the biggest, repeatedly-cited
+By far the biggest, repeatedly-cited
 weak point of the whole library is: nothing was ever tested against a
 real server. This script is the first concrete step to change that --
 it runs the public API against a real account and reports OK/FAILED/
@@ -38,7 +38,7 @@ ROOMBAPY_PRIME_USERNAME / ROOMBAPY_PRIME_PASSWORD / ROOMBAPY_PRIME_COUNTRY
 (useful for CI/repeated runs) -- but are never logged or included in
 the report.
 
-CHECKS COVERED (NEW, session 24 -- previously had gaps): besides
+CHECKS COVERED (NEW, -- previously had gaps): besides
 login/MQTT/the REST reads, now also `get_live_map_stream()` and a
 time-bounded (default 3s) `watch_state()` test -- both read-only,
 previously not covered by pure oversight. NOT covered, deliberately:
@@ -48,7 +48,7 @@ above) and poll_echo_value (triggers an audible signal on the real
 device -- too invasive for an automated script, even though it's
 technically reversible).
 
-DIAGNOSTIC DUMP (NEW, session 24): --dump-config PATH saves the
+DIAGNOSTIC DUMP (NEW): --dump-config PATH saves the
 ACTUAL raw responses from every read endpoint as JSON -- similar to a
 Home Assistant integration's "Download Diagnostics" feature. Unlike
 the normal report (which only shows pass/fail), this contains real
@@ -62,7 +62,7 @@ deliberately and individually, after reviewing it yourself. Map
 bundle contents are never written out (only the filenames within) --
 a floor plan is more personal than most other data captured here.
 
-FEEDBACK FOR THE MAINTAINERS (NEW, twelfth session):
+FEEDBACK FOR THE MAINTAINERS (NEW):
 At the end of every run -- in addition to the console output -- a
 pre-filled link to open a GitHub issue is printed (title + report as
 body, URL-encoded), as well as the same report as plain markdown for
@@ -95,7 +95,7 @@ import aiohttp
 from roombapy_prime.prime_factory import build_prime_robot
 
 #: Repo for the pre-filled "New issue" link (see module docstring).
-#: Updated (session 19) to the real GitHub repo.
+#: Updated to the real GitHub repo.
 ISSUE_TRACKER_REPO = "johnnyh1975/roombapy-prime"
 
 
@@ -177,7 +177,7 @@ class Report:
         return statuses.count("OK"), statuses.count("FAILED"), statuses.count("SKIPPED")
 
     def redact(self, *secrets: str) -> None:
-        """NEW (session 12). Replaces every literal occurrence of the
+        """Replaces every literal occurrence of the
         given strings (username, password) in EVERY error text with
         "[REDACTED]" -- defense in depth, before the report is shared.
         Should normally find nothing (credentials are never written
@@ -193,7 +193,7 @@ class Report:
                     result.detail = result.detail.replace(secret, "[REDACTED]")
 
     def print_final_summary(self) -> None:
-        """NEW (this session, prompted by real field friction): every
+        """Every
         script using this class already prints each result line the
         moment it's added (see add() above) -- but in a long run those
         lines end up scattered across the whole terminal output,
@@ -258,7 +258,7 @@ async def _try(report: Report, name: str, coro: Any, capture: dict[str, Any] | N
     RestError) -- a diagnostics script must never crash itself, no
     matter what the server returns.
 
-    capture (NEW, session 24): if provided, the raw, successful result
+    Capture (NEW): if provided, the raw, successful result
     is additionally stored under `name` -- for --dump-config (see
     main()). Kept separate from the report itself so the normal
     pass/fail report (which e.g. flows into the GitHub issue link)
@@ -280,12 +280,12 @@ def _skip(report: Report, name: str, reason: str) -> None:
 
 
 def _report_device_info(report: Report, state: Any) -> None:
-    """NEW (session 21), CORRECTED (sessions 25/27): the first live
+    """The first live
     response (chairstacker) showed the actual structure --
     payload["state"]["reported"] contains sku/svcEndpoints/soldAsSku,
     NOT at the top level as originally assumed.
 
-    IMPORTANT CORRECTION (session 27, detailed review): the complete
+    IMPORTANT CORRECTION (detailed review): the complete
     real response shows that "reported" contains NO firmware/
     softwareVer field AT ALL -- neither at the top level nor nested.
     Firmware info instead comes from get_serial_number_data() or from
@@ -364,7 +364,7 @@ def _report_robot_deployment(report: Report, prefix: str, robot_depl: Any) -> No
 
 
 def _report_topic_prefix_status(report: Report, robot: Any) -> None:
-    """NEW (session 41). A live test (chairstacker) first showed
+    """A live test (chairstacker) first showed
     irbt_topic_prefix coming back None -- the guessed discovery-response
     field names ("irbtTopicPrefix"/"iotTopicPrefix") don't match reality
     for this account. Rather than guess again without evidence (this
@@ -401,7 +401,7 @@ def _report_topic_prefix_status(report: Report, robot: Any) -> None:
 
 
 def _report_tier_inference(report: Report, settings_result: Any) -> None:
-    """NEW (session 21), WEAKENED (session 25) -- the same device BLID
+    """WEAKENED -- the same device BLID
     produced DIFFERENT results in two consecutive runs (once success,
     once timeout). That's not a stable tier signal -- either a race
     condition in this library or a genuine, changing device state
@@ -429,8 +429,7 @@ def _report_tier_inference(report: Report, settings_result: Any) -> None:
 async def _check_candidate_shadows(
     report: Report, robot: Any, raw_capture: dict[str, Any] | None
 ) -> None:
-    """NEW (this session, prompted by a person's own native-binary symbol
-    analysis, not this library's own investigation): the real app
+    """The real app
     subscribes to a wildcard covering every NAMED shadow. Five were
     found this way -- classic + "rw-settings" (already checked before
     this function is called), plus "rw-constatus"/"rw-schedule"/
@@ -494,7 +493,7 @@ async def run(
 
         _report_topic_prefix_status(report, robot)
         if raw_capture is not None:
-            # NEW (session 42): _report_topic_prefix_status() above only shows the
+            # _report_topic_prefix_status() above only shows the
             # deployment object's STRUCTURE (key names/types, via _shallow_summary()) --
             # deliberately conservative for the always-printed report. But confirming
             # the real irbt_topic_prefix field name needs an actual VALUE (something
@@ -570,7 +569,7 @@ async def run(
                     or first.get("id")
                     or first.get("map_id")
                 )
-                # NEW (session 33): "1" was a placeholder guess value
+                # "1" was a placeholder guess value
                 # for the map version -- real data (chairstacker) shows
                 # that the actual version ID is under "active_p2mapv_id"
                 # (e.g. "260518T135521.119", not a simple counter). This
@@ -609,7 +608,7 @@ async def run(
                     "no active_p2mapv_id found in get_active_map_versions()'s response",
                 )
             if isinstance(geojson_link, dict):
-                # CORRECTED (session 48): "map_url" is now confirmed via
+                # "map_url" is now confirmed via
                 # P2MapURL$$serializer -- tried first, falling back to the old
                 # any-http-looking-value heuristic in case a real response ever
                 # doesn't match (belt and suspenders, cheap to keep both).
@@ -626,18 +625,18 @@ async def run(
                             report.add(
                                 "Unpacking map bundle (parse_map_bundle)", "OK", f"{len(parsed)} files found"
                             )
-                            # NEW (session 24): deliberately capture ONLY
+                            # deliberately capture ONLY
                             # the filenames, never the map content itself
                             # -- a floor plan is considerably more
                             # personal than most other data captured here.
                             if raw_capture is not None:
                                 raw_capture["Map bundle (filenames only)"] = sorted(parsed.keys())
-                                # NEW (session 45): ALSO capture a type-only structure
+                                # ALSO capture a type-only structure
                                 # summary of every file via _shallow_summary() -- this is
                                 # safe (never reveals actual values, incl. geometry
                                 # coordinates, only field names/types/list lengths, same
                                 # privacy guarantee as everywhere else _shallow_summary()
-                                # is used in this file). UPDATE (session 47): the map-bundle
+                                # is used in this file). The map-bundle
                                 # read models this was written to help confirm (RoomInfo,
                                 # BorderInfo, etc.) have since been resolved via bytecode
                                 # (see models/map_bundle.py's RoomFeature and neighbors) -- this capture
@@ -735,7 +734,7 @@ async def _fetch_bundle(robot: Any, url: str) -> bytes:
 
 
 async def _try_watch_state_briefly(report: Report, robot: Any, timeout_seconds: float = 3.0) -> None:
-    """NEW (session 24) -- watch_state() was completely untested until
+    """watch_state() was completely untested until
     now, even though it's read-only (only reacts to shadow deltas,
     sends nothing). Runs the generator for at most `timeout_seconds` --
     getting NO delta is normal (the robot needs to actively change for
@@ -769,7 +768,7 @@ async def _try_silent(coro: Any) -> Any:
 
 
 def _shallow_summary(data: Any, _depth: int = 0) -> Any:
-    """NEW (session 21) -- summarizes an unknown response structure for
+    """Summarizes an unknown response structure for
     debug output: STRUCTURE (keys/types/length), NEVER actual values --
     so that even with unexpected shapes, no potentially sensitive
     content (addresses, names, IDs) ends up in a shared report, only
@@ -828,7 +827,7 @@ async def _round_trip_favorite_test(robot: Any, report: Report) -> None:
 
     created_id = None
     if isinstance(created, dict):
-        # CORRECTED (session 48): "favorite_id" is now confirmed via
+        # "favorite_id" is now confirmed via
         # FavoriteIdResponse$$serializer's <clinit> -- not just the first of
         # several guessed fallback candidates anymore, though the fallbacks are
         # kept for defensiveness against an unexpected real response shape.
@@ -869,7 +868,7 @@ _AWS_PRESIGNED_URL_SECRETS_RE = re.compile(
 
 
 def redact_aws_url_secrets(text: str) -> str:
-    """NEW (this session, prompted directly by a real leak): more than
+    """More than
     one tester has pasted raw terminal output containing full presigned
     S3 URLs (from live-map/file-transfer messages) with their
     X-Amz-Signature/X-Amz-Security-Token/X-Amz-Credential query
@@ -908,7 +907,7 @@ _SECRET_IN_TEXT = re.compile(
 
 
 def _redact_raw_capture(data: Any, secrets: list[str], _depth: int = 0) -> Any:
-    """NEW (session 24) -- redaction for --dump-config. Unlike
+    """Redaction for --dump-config. Unlike
     _shallow_summary() (structure only, never values -- for the report
     that automatically flows into the issue link), this function keeps
     actual values, because a dump file exists for exactly this
@@ -922,7 +921,7 @@ def _redact_raw_capture(data: Any, secrets: list[str], _depth: int = 0) -> Any:
        GPS coordinates, WiFi credentials) are masked entirely,
        regardless of content -- these fields aren't interesting for
        protocol reverse engineering, but they are for privacy.
-    3) NEW (this session): AWS presigned-URL secrets
+    3) AWS presigned-URL secrets
        (X-Amz-Signature/X-Amz-Security-Token/X-Amz-Credential) are
        stripped from any string value, wherever they appear -- see
        redact_aws_url_secrets()'s own docstring for why this was added.
@@ -945,7 +944,7 @@ def _redact_raw_capture(data: Any, secrets: list[str], _depth: int = 0) -> Any:
         "sessiontoken",
         "email",
         "username",
-        # NEW (session 54, security hardening pass): these credential
+        # these credential
         # field names exist elsewhere in this codebase
         # (ConnectionToken.iot_token/iot_signature,
         # RobotLoginEntry.user_cert/password, CloudCredentials
@@ -960,8 +959,7 @@ def _redact_raw_capture(data: Any, secrets: list[str], _depth: int = 0) -> Any:
         "iot_signature",
         "user_cert",
         "cognitoid",
-        # NEW (this session, prompted directly by a real field name
-        # found live): ro-configinfo's own "passwordHash" key would
+        # ro-configinfo's own "passwordHash" key would
         # NOT have matched the exact-match "password" entry above
         # ("passwordhash" != "password" after lowercasing) -- a real,
         # currently-existing gap found by verifying this function's
@@ -969,7 +967,7 @@ def _redact_raw_capture(data: Any, secrets: list[str], _depth: int = 0) -> Any:
         # hypothetical. Whether it's a hash rather than plaintext
         # doesn't make it safe to leave unredacted by default.
         "passwordhash",
-        # NEW (b8, after reviewing a real shared dump). @utkjmitch
+        # @utkjmitch
         # stripped five things by hand before sharing his: the password
         # hash, the BLID, the serial number, and the household and
         # cognito ids. Only two of those were automated -- so four out of

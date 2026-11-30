@@ -1,7 +1,6 @@
 """Map bundle read models -- what's actually IN a downloaded map bundle.
 
-Part of roombapy_prime.models (split into a package for navigability,
-session 55). See roombapy_prime/models/__init__.py for the full
+Part of roombapy_prime.models. See roombapy_prime/models/__init__.py for the full
 picture and docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md for the
 evidence trail behind any individual field.
 PARSER ROBUSTNESS. Every `from_json` here returns an empty instance
@@ -133,7 +132,7 @@ class HazardType(StrEnum):
 
 @dataclass(frozen=True)
 class RoomFeatureProperties:
-    """CONFIRMED (session 47) via RoomFeature$Properties$$serializer's
+    """CONFIRMED via RoomFeature$Properties$$serializer's
     <clinit>: adjacentRoomIDs, name, type, simplifiedGeometry.
 
     room_type deliberately left as a raw value (str | int | None), NOT
@@ -169,10 +168,10 @@ class RoomFeatureProperties:
     whose strings are confirmed, and nothing forces the other two
     spaces through it.
 
-    NEW FIELD, this session: visibility -- confirmed as a real key from
+    NEW FIELD: visibility -- confirmed as a real key from
     a live map bundle (chairstacker, structure-only inspection: field
     NAMES only, no values shared, see the person's own privacy
-    preference noted earlier this session). Not in the original
+    preference noted earlier). Not in the original
     <clinit> list above (that confirmation predates this capture) --
     genuinely new, not a correction. Left as a raw, unconfirmed value
     (Any | None), same conservative treatment as room_type: only the
@@ -202,7 +201,7 @@ class RoomFeatureProperties:
 
 @dataclass(frozen=True)
 class RoomFeature:
-    """REBUILT (session 47) -- REPLACES the previous flat `RoomInfo`.
+    """REPLACES the previous flat `RoomInfo`.
     CONFIRMED via RoomFeature$$serializer's <clinit>: this is a
     standard GeoJSON Feature ({type, id, geometry, properties}), not a
     flat object -- see this module section's header comment for the
@@ -228,7 +227,7 @@ class RoomFeature:
 
 @dataclass(frozen=True)
 class BorderFeature:
-    """REBUILT (session 47) -- REPLACES `BorderInfo`. CONFIRMED via
+    """REPLACES `BorderInfo`. CONFIRMED via
     BorderFeature$$serializer AND BorderFeature$Properties$$serializer
     (the latter has NO custom fields beyond the shared Feature
     envelope -- confirmed empty, not an oversight)."""
@@ -250,7 +249,7 @@ class BorderFeature:
 
 @dataclass(frozen=True)
 class TrajectoryFeatureProperties:
-    """CONFIRMED (session 47): index, operatingModes."""
+    """CONFIRMED: index, operatingModes."""
 
     index: int | None = None
     operating_modes: list[Any] = field(default_factory=list)
@@ -264,7 +263,7 @@ class TrajectoryFeatureProperties:
 
 @dataclass(frozen=True)
 class TrajectoryFeature:
-    """REBUILT (session 47) -- REPLACES `TrajectoryInfo`. CONFIRMED via
+    """REPLACES `TrajectoryInfo`. CONFIRMED via
     TrajectoryFeature$$serializer/TrajectoryFeature$Properties$$serializer."""
 
     feature_id: str
@@ -286,7 +285,7 @@ class TrajectoryFeature:
 
 @dataclass(frozen=True)
 class CoverageFeatureProperties:
-    """CONFIRMED (session 47): operatingModes."""
+    """CONFIRMED: operatingModes."""
 
     operating_modes: list[Any] = field(default_factory=list)
 
@@ -299,7 +298,7 @@ class CoverageFeatureProperties:
 
 @dataclass(frozen=True)
 class CoverageFeature:
-    """REBUILT (session 47) -- REPLACES `CoverageInfo`. CONFIRMED via
+    """REPLACES `CoverageInfo`. CONFIRMED via
     CoverageFeature$$serializer/CoverageFeature$Properties$$serializer."""
 
     feature_id: str
@@ -321,7 +320,7 @@ class CoverageFeature:
 
 @dataclass(frozen=True)
 class DockFeatureProperties:
-    """CONFIRMED (session 47): orientation."""
+    """CONFIRMED: orientation."""
 
     orientation: float | None = None
 
@@ -334,7 +333,7 @@ class DockFeatureProperties:
 
 @dataclass(frozen=True)
 class DockFeature:
-    """REBUILT (session 47) -- REPLACES `DockInfo`. CONFIRMED via
+    """REPLACES `DockInfo`. CONFIRMED via
     DockFeature$$serializer/DockFeature$Properties$$serializer --
     position as Point, not Polygon."""
 
@@ -357,7 +356,7 @@ class DockFeature:
 
 @dataclass(frozen=True)
 class HazardFeatureProperties:
-    """CONFIRMED (session 47): type (HazardType)."""
+    """CONFIRMED: type (HazardType)."""
 
     hazard_type: HazardType | str | None = None
 
@@ -370,7 +369,7 @@ class HazardFeatureProperties:
 
 @dataclass(frozen=True)
 class HazardFeature:
-    """REBUILT (session 47) -- REPLACES `HazardInfo`. CONFIRMED via
+    """REPLACES `HazardInfo`. CONFIRMED via
     HazardFeature$$serializer/HazardFeature$Properties$$serializer --
     position as Point."""
 
@@ -393,11 +392,9 @@ class HazardFeature:
 
 @dataclass(frozen=True)
 class FurnitureFeatureProperties:
-    """CONFIRMED (session 47): type, source, orientation, cleaningArea
-    -- these are the same two fields (orientation, cleaningArea) that
-    an earlier session had already correctly identified as belonging
-    to the read model rather than the edit command, now additionally
-    bytecode-confirmed at the exact wire-key level, plus two more
+    """CONFIRMED: type, source, orientation, cleaningArea
+    -- orientation and cleaningArea belong to the read model rather
+    than the edit command, bytecode-confirmed at the exact wire-key level, plus two more
     fields (type, source) not previously modeled at all."""
 
     furniture_type: FurnitureType | int | None = None
@@ -422,7 +419,7 @@ class FurnitureFeatureProperties:
 
 @dataclass(frozen=True)
 class FurnitureFeature:
-    """REBUILT (session 47) -- REPLACES `FurnitureInfoRead`. CONFIRMED
+    """REPLACES `FurnitureInfoRead`. CONFIRMED
     via FurnitureFeature$$serializer/FurnitureFeature$Properties$$serializer."""
 
     feature_id: str
@@ -444,7 +441,7 @@ class FurnitureFeature:
 
 @dataclass(frozen=True)
 class FloorPlanFeatureProperties:
-    """NEW (session 47) -- not previously modeled at all. CONFIRMED:
+    """Not previously modeled at all. CONFIRMED:
     type, roomId.
 
     `type` NOW HAS A VOCABULARY. `P2MapFloorPlanSegmentType` (app 3.0.0)
@@ -479,7 +476,7 @@ class FloorPlanFeatureProperties:
 
 @dataclass(frozen=True)
 class FloorPlanFeature:
-    """NEW (session 47) -- not previously modeled at all. CONFIRMED via
+    """Not previously modeled at all. CONFIRMED via
     FloorPlanFeature$$serializer/FloorPlanFeature$Properties$$serializer."""
 
     feature_id: str
@@ -610,7 +607,7 @@ def _policy_zone_geometry_from_geojson(data: dict[str, Any]) -> Polygon | LineSt
 
 
 class PolicyZoneCategory(StrEnum):
-    """NEW (this session): makes PolicyZoneFeature's already-CONFIRMED
+    """Makes PolicyZoneFeature's already-CONFIRMED
     categorization rule actually APPLICABLE, instead of leaving every
     consumer to re-derive it from prose.
 
@@ -682,7 +679,7 @@ class PolicyZoneFeature:
 
 @dataclass(frozen=True)
 class CleanZoneFeatureProperties:
-    """CONFIRMED (session 47): name (the one field that distinguishes
+    """CONFIRMED: name (the one field that distinguishes
     this from AdHocCleanZoneFeature, which has none).
 
     FIVE MORE FIELDS EXIST ON THE SDK'S OWN ZONE MODEL, and they are
@@ -730,7 +727,7 @@ class CleanZoneFeatureProperties:
 
 @dataclass(frozen=True)
 class CleanZoneFeature:
-    """REBUILT (session 47) -- REPLACES `CleanZoneInfoRead`. CONFIRMED
+    """REPLACES `CleanZoneInfoRead`. CONFIRMED
     via CleanZoneFeature$$serializer/CleanZoneFeature$Properties$$serializer."""
 
     feature_id: str
@@ -752,7 +749,7 @@ class CleanZoneFeature:
 
 @dataclass(frozen=True)
 class AdHocCleanZoneFeature:
-    """REBUILT (session 47) -- REPLACES `AdHocCleanZoneInfo`. CONFIRMED
+    """REPLACES `AdHocCleanZoneInfo`. CONFIRMED
     via AdHocCleanZoneFeature$$serializer -- Properties confirmed EMPTY
     (no custom fields beyond the shared Feature envelope), unlike
     CleanZoneFeature which has `name`."""
@@ -774,7 +771,7 @@ class AdHocCleanZoneFeature:
 
 @dataclass(frozen=True)
 class FloorTypeFeatureProperties:
-    """NEW (session 47) -- not previously modeled at all (this bundle
+    """Not previously modeled at all (this bundle
     content type is itself under an "experimental" package in the
     decompiled source, consistent with being a newer/less-stable
     feature). CONFIRMED: type.
@@ -809,7 +806,7 @@ class FloorTypeFeatureProperties:
 
 @dataclass(frozen=True)
 class FloorTypeFeature:
-    """NEW (session 47), EXPERIMENTAL per its own package name in the
+    """EXPERIMENTAL per its own package name in the
     decompiled source. CONFIRMED via
     experimental.FloorTypeFeature$$serializer/
     experimental.FloorTypeFeature$Properties$$serializer."""
@@ -833,12 +830,11 @@ class FloorTypeFeature:
 
 @dataclass(frozen=True)
 class ManifestFeature:
-    """NEW (session 47). CONFIRMED via Manifest$Feature$$serializer:
+    """CONFIRMED via Manifest$Feature$$serializer:
     type (the content-type discriminator, e.g. presumably "rooms"/
     "borders"/etc. -- exact strings not confirmed, no enum found),
     filepath (the ACTUAL FILENAME within the tar.gz bundle for this
-    content type -- this DEFINITIVELY resolves the "exact file naming"
-    question open since the fifth session), schemaVersion."""
+    content type), schemaVersion."""
 
     content_type: str | None = None
     filepath: str | None = None
@@ -857,7 +853,7 @@ class ManifestFeature:
 
 @dataclass(frozen=True)
 class BundleMetadataSource:
-    """NEW (session 47). CONFIRMED via
+    """CONFIRMED via
     Metadata$PICEASourceMetadata$$serializer: missionStartTime,
     mapUploadTime, type. "PICEA" is presumably an internal codename for
     the mapping/localization subsystem -- not otherwise investigated."""
@@ -879,18 +875,18 @@ class BundleMetadataSource:
 
 @dataclass(frozen=True)
 class BundleManifest:
-    """NEW (session 47) -- the bundle's own index/table-of-contents
+    """The bundle's own index/table-of-contents
     file. CONFIRMED via Manifest$$serializer: metadata, features (a
     list of ManifestFeature, each naming a content type's real
     filepath within the bundle -- see ManifestFeature's docstring),
     experimentalFeatures (same shape, for newer/less-stable content
     types like FloorTypeFeature).
 
-    CONFIRMED (session 57, real live bundle, chairstacker): this
+    CONFIRMED (real live bundle, chairstacker): this
     manifest file's OWN filename within the tar.gz is literally
     "manifest" -- previously unconfirmed, now settled.
 
-    CORRECTED (session 57): the same real bundle's manifest.json had
+    The same real bundle's manifest.json had
     `"metadata"` as a bare STRING value, not a nested object as this
     class previously assumed (`dict[str, Any]`) -- typed as `Any` now
     to honestly reflect that its actual shape isn't a dict. Likely a
@@ -918,7 +914,7 @@ KNOWN_BUNDLE_INFO_TYPES = frozenset({
     "coverage", "cleanZones", "hazard", "trajectories",
     "adHocCleanZones", "furniture", "policyZones",
 })
-"""CORRECTED (session 57): confirmed via a real live map bundle
+"""Confirmed via a real live map bundle
 (chairstacker, --dump-config) that the actual filename is "dockPose"
 (singular), not "dockPoses" as previously guessed -- this constant is
 purely a reference/documentation set (not used to gate any parsing
@@ -930,7 +926,7 @@ both already modeled separately (BundleManifest/BundleMetadataSource)
 and correctly not included here, since they aren't "content types" in
 the same sense as rooms/borders/etc.
 
-NEW (this session, a second real live bundle, chairstacker): "policyZones"
+"policyZones"
 confirmed as an actual content type present in a real bundle
 (policyZones.geojson) -- not previously in this set at all. This same
 capture's file listing was smaller than the session-57 one (5 files:
@@ -944,7 +940,7 @@ permanent-area/keep-out-zone concepts from the map-editing work
 confirmed."""
 
 
-# NOTE (this session, for future contributors -- documents the rest of the
+# NOTE (for future contributors -- documents the rest of the
 # live-map exchange found in the same capture as LiveMapUpdate above, not
 # modeled as dataclasses since none of it needs to be CONSTRUCTED by this
 # library -- we only ever observe it, never send it):
@@ -967,7 +963,7 @@ confirmed."""
 # precision, xferId only whole seconds). Not an opaque/random
 # correlation ID as the name might suggest.
 #
-# PRECISION CAVEAT (this session, jayjay13011, a third independent
+# PRECISION CAVEAT (jayjay13011, a third independent
 # capture): checked across 17 examples this time, not just a handful --
 # 16 matched exactly, but one (xferId=1784559187) was off by exactly
 # ONE second from its own p2mapv_id's timestamp component

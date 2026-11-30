@@ -2,7 +2,7 @@
 topic(s) during a real, actively-running mission.
 
 WHY THIS SCRIPT EXISTS: a live idle-vs-mid-mission diff of get_state()
-(chairstacker, this session) proved the classic shadow's reported state
+(chairstacker) proved the classic shadow's reported state
 is byte-identical whether the robot is idle or actively cleaning --
 between two point-in-time GET snapshots, specifically. CORRECTION
 (parallel reverse-engineering track): this was previously over-stated
@@ -142,7 +142,7 @@ async def _watch_one(
     Cancellation (the normal way this ends, via the duration timeout)
     is expected and swallowed here -- it's not a failure.
 
-    BUG FOUND AND FIXED (this session): previously printed the static
+    BUG FOUND AND previously printed the static
     watch `label` for every message, not response.topic (the actual
     concrete topic a message arrived on). For a specific-topic watch
     (mission/timeline/report, rejected/report) these are identical, so
@@ -155,9 +155,7 @@ async def _watch_one(
     identical bracketed label, with no way to tell them apart by topic
     after the fact. Now prints/stores response.topic instead.
 
-    ALSO NEW (this session, prompted by reviewing a real 81-message
-    wildcard capture by hand): a distinct-topic frequency summary is
-    now printed once the watch ends, for exactly the case that made the
+    A distinct-topic frequency summary is printed once the watch ends, for exactly the case that made the
     original bug hard to work around even after fixing it -- a
     wildcard capture with many messages is still tedious to scan by
     eye one at a time. This doesn't replace reading the individual
@@ -201,13 +199,12 @@ def _build_watch_specs(
     aiohttp session + PrimeFactory login mock), this way the watch-spec
     selection logic still does.
 
-    watch_shadow_delta is NEW (this session, parallel reverse-
-    engineering track) -- see its own --help text and watch_state()'s
+    watch_shadow_delta: see its own --help text and watch_state()'s
     docstring for the full reasoning: watch_state() has existed for a
     while but was never run live during an active mission (only a
     get_state() snapshot diff was ever tested).
 
-    watch_rrtp_candidate is NEW (this session): subscribes to one
+    watch_rrtp_candidate subscribes to one
     specific, decompilation-derived candidate topic for live position/
     pose data ("mission/rrtp/report/update") instead of relying solely
     on the broad --watch-wildcard. See this module's own docstring for
@@ -219,7 +216,7 @@ def _build_watch_specs(
     bare correlation ID at most, per the timeline pair's own confirmed
     behavior, not the actual position data being searched for).
 
-    REMOVED (this session, real field incident): a --watch-aws-tree
+    REMOVED (real field incident): a --watch-aws-tree
     flag briefly existed here, wildcard-subscribing to the entire
     "$aws/things/{blid}/#" namespace. A field tester (chairstacker)
     hit exactly the failure AWS's own documentation warns about:
@@ -245,7 +242,7 @@ def _build_watch_specs(
         (robot.watch_mission_timeline, "mission/timeline/report"),
     ]
     if watch_rejected:
-        # OFF BY DEFAULT (this session). rejected/report is EXPLORATORY,
+        # OFF BY DEFAULT. rejected/report is EXPLORATORY,
         # never confirmed live -- see watch_rejected_commands()'s own
         # docstring -- and this module's own header above warns that an
         # unconfirmed subscription causes immediate "Unspecified error"
@@ -377,7 +374,7 @@ async def run(
         await asyncio.sleep(duration)
 
         if start_mission:
-            # BUG FOUND (this session, real user friction -- chairstacker):
+            # BUG FOUND (real user friction -- chairstacker):
             # sending only "stop" left the robot stranded wherever it was
             # when the watch window ended -- "I had to physically push the
             # button on the device" to get it back to the dock. Fixed by
@@ -406,7 +403,7 @@ async def run(
                     f"{type(exc).__name__}: {exc} -- you may need to send the robot home manually",
                 )
 
-            # BUG FOUND (this session, while designing a way to actually
+            # BUG FOUND (while designing a way to actually
             # capture docking-related events): an earlier version of this
             # function cancelled the watch tasks BEFORE sending stop/dock --
             # meaning any events resulting from docking could never be
@@ -424,7 +421,7 @@ async def run(
         for t in tasks:
             if not t.done():
                 t.cancel()
-        # REAL BUG FOUND AND FIXED (this session): return_exceptions=True
+        # REAL BUG FOUND AND return_exceptions=True
         # was already here, but the return value was never inspected --
         # ANY exception in ANY watch task (a subscription rejected by
         # the broker, a dropped connection, anything) was captured and
@@ -445,7 +442,7 @@ async def run(
 
 
 def _add_topic_grouped_views(redacted: dict[str, Any]) -> None:
-    """NEW (this session): the terminal output already groups a watch's
+    """The terminal output already groups a watch's
     messages by distinct topic (see _watch_one()'s frequency summary)
     -- the saved --dump-config JSON didn't, staying a flat list even
     after the response.topic fix, an inconsistency found while

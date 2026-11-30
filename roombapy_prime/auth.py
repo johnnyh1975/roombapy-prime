@@ -64,7 +64,7 @@ _APP_ID = "roombapy-prime"
 #: None disables the limit. Every entry point takes `request_timeout`.
 DEFAULT_REQUEST_TIMEOUT: float = 30.0
 
-# NEW (this session, prompted by a real "onboarding is slow" field report):
+# 
 # the full login chain (discovery -> Gigya -> iRobot cloud login) is
 # genuinely sequential -- each step needs the previous one's output, so it
 # can't be parallelized. But the discovery step itself
@@ -137,7 +137,7 @@ class AuthError(CloudError):
     """Raised for any failure in the discovery/Gigya/login chain, with
     the offending stage's raw response attached where available.
 
-    Subclassed below (this session, ha_roomba_plus translation-key
+    Subclassed below (ha_roomba_plus translation-key
     prep) into more specific categories -- callers that only care
     about "something failed" can keep catching AuthError itself
     (every subclass IS-A AuthError), while callers that need to map
@@ -358,7 +358,7 @@ def _raise_clear_connection_error(exc: aiohttp.ClientConnectorError) -> NoReturn
     """Re-raise a connection failure (DNS, connection refused, network
     unreachable) as a clear AuthConnectionError.
 
-    NEW (this session). Unlike _raise_clear_ssl_error(), deliberately
+    Unlike _raise_clear_ssl_error(), deliberately
     does NOT claim confident fault attribution -- a ClientConnectorError
     genuinely could be either iRobot's servers being unreachable or the
     caller's own network/DNS being down, and there's no way to tell
@@ -374,7 +374,7 @@ def _raise_clear_connection_error(exc: aiohttp.ClientConnectorError) -> NoReturn
 def _raise_clear_timeout_error(exc: BaseException) -> NoReturn:
     """Re-raise a request timeout as a clear AuthTimeoutError.
 
-    NEW (this session). Accepts BaseException rather than a specific
+    Accepts BaseException rather than a specific
     timeout type since both aiohttp.ServerTimeoutError and plain
     asyncio.TimeoutError are plausible here depending on exactly where
     the timeout occurs -- the message is the same either way."""
@@ -407,7 +407,7 @@ class CloudCredentials:
     format convention for the same login response payload, carried
     over unchanged from the original code.
 
-    UPDATE (session 52): secret_key/session_token are now `repr=False`
+    secret_key/session_token are now `repr=False`
     -- a genuine, pre-existing gap found while adding a similarly
     credential-bearing new model (RobotLoginEntry). Without this, the
     default dataclass repr would print the full secret key/session
@@ -465,7 +465,7 @@ class ConnectionToken:
         two fields hasn't been verified — don't let a missing/differently
         -shaped field here be fatal for something otherwise usable.
 
-    UPDATE (session 52): iot_token/iot_signature are now `repr=False`
+    iot_token/iot_signature are now `repr=False`
     -- same fix, same reason as CloudCredentials' secret_key/
     session_token (see that class' docstring). These are genuine
     connection credentials and shouldn't appear in a default repr.
@@ -503,7 +503,7 @@ class ConnectionToken:
 
 @dataclass(frozen=True)
 class RobotCapabilities:
-    """NEW (session 52). CONFIRMED via
+    """CONFIRMED via
     Robot$Capabilities$$serializer's <clinit>: binFullDetect, addOnHw,
     oMode, pose, ota, multiPass. Nested inside RobotLoginEntry.cap."""
 
@@ -528,7 +528,7 @@ class RobotCapabilities:
 
 @dataclass(frozen=True)
 class RobotDigitalCapabilities:
-    """NEW (session 52). CONFIRMED via
+    """CONFIRMED via
     Robot$DigitalCapabilities$$serializer's <clinit>: smartClean.
     Nested inside RobotLoginEntry.digi_cap."""
 
@@ -585,7 +585,7 @@ class RobotDigitalCapabilities:
 
 # Which SKU prefixes identify a V4/Prime-generation robot.
 #
-# MOVED HERE FROM ha_roomba_plus (this session). This is protocol
+# MOVED HERE FROM ha_roomba_plus. This is protocol
 # knowledge, not integration knowledge -- the diagnostic tools need it
 # just as much, and two copies would drift. ha_roomba_plus imports it
 # from here now.
@@ -958,11 +958,9 @@ def sku_generation(sku: str | None) -> str:
 
 @dataclass(frozen=True)
 class RobotLoginEntry:
-    """NEW (session 52) -- REPLACES the previous completely-unmodeled
+    """REPLACES the previous completely-unmodeled
     `dict[str, Any]` shape of `LoginResult.robots`' per-BLID entries.
-    Found while doing a broader sweep of the `foundation/models`
-    package (a different one from `missioncommand`/`maps` covered by
-    prior sessions) -- CONFIRMED via `Robot$$serializer`'s `<clinit>`:
+    CONFIRMED via `Robot$$serializer`'s `<clinit>`:
     id, password, sku, softwareVer, name, cap (RobotCapabilities),
     digiCap (RobotDigitalCapabilities), svcDeplId, user_cert.
 
@@ -973,8 +971,7 @@ class RobotLoginEntry:
     SECURITY NOTE: `password`/`user_cert` are genuine credential
     material for this specific robot (distinct from the account-level
     CloudCredentials/ConnectionToken) -- both marked `repr=False`,
-    following the same fix applied to CloudCredentials/ConnectionToken
-    in this same session, for the same reason (a default dataclass
+    as CloudCredentials/ConnectionToken are, for the same reason (a default dataclass
     repr would otherwise print them in plain text on any accidental
     print()/log/traceback)."""
 
@@ -1049,7 +1046,7 @@ class LoginResult:
     # password into user logs exactly this way.
     raw: dict[str, Any] = field(repr=False)
     deployment: dict[str, Any] = field(default_factory=dict)
-    """NEW (session 41). The raw discovery-response deployment object
+    """The raw discovery-response deployment object
     (`disc["deployments"][disc["current_deployment"]]`) -- previously a
     local variable inside login(), discarded after use, meaning there was
     no way to inspect it even when irbt_topic_prefix/iot_topic_prefix
@@ -1060,14 +1057,14 @@ class LoginResult:
     irbt_topic_prefix: str | None = None
     iot_topic_prefix: str | None = None
     deployments: dict[str, Any] = field(default_factory=dict, repr=False)
-    """NEW (0.8.3). Every deployment the discovery response lists
+    """Every deployment the discovery response lists
     (`disc["deployments"]`), keyed by id (`v007`, `v011`, ...). Holds
     endpoints and topic prefixes, no account data. See
     irbt_topic_prefix_for()."""
     gigya: GigyaSession | None = field(default=None, repr=False)
     """NEW IN 1.0. The Gigya login behind this one; see GigyaSession."""
     conflicted_robots: tuple[str, ...] = ()
-    """NEW (0.7.1). Robot ids the login names as owned by ANOTHER
+    """Robot ids the login names as owned by ANOTHER
     account, from the response's `conflicted_robots`.
 
     WHERE IT COMES FROM. The Classic app 7.18.0 reads this field from
@@ -1084,7 +1081,7 @@ class LoginResult:
     report the COUNT, not the ids, wherever the output may be shared.
     Empty when the field is missing or not a list of strings."""
     conflicted_user_count: int | None = None
-    """NEW (0.7.1). How many other accounts claim robots of this one,
+    """How many other accounts claim robots of this one,
     from `conflicted_user_count` (the Classic app's
     `setNumberOfConflictingAccounts`). None when the field is missing
     or not a whole number."""
@@ -1092,7 +1089,7 @@ class LoginResult:
     def has_ownership_conflict(self) -> bool:
         """True when the login reports robots owned by another account:
         `conflicted_robots` names one, or `conflicted_user_count` is
-        above zero. NEW (0.7.1)."""
+        above zero."""
         return bool(self.conflicted_robots) or (self.conflicted_user_count or 0) > 0
 
     def primary_token(self) -> ConnectionToken:
@@ -1163,7 +1160,7 @@ class LoginResult:
     def primary_blid(self) -> str:
         """The BLID to use when the caller didn't name one.
 
-        RAISES on a multi-robot account (this session, real field
+        RAISES on a multi-robot account (real field
         report). This used to return next(iter(self.robots)) -- the
         first key of a dict, which is arbitrary. On an account with two
         robots it silently picked one and told nobody.
@@ -1257,7 +1254,7 @@ async def login(
     stage that takes longer than `request_timeout` seconds, are
     AuthError subclasses too (see _raise_transport_error()).
 
-    UPDATE (this session): the discovery step is now served from an
+    The discovery step is now served from an
     in-memory cache when a recent-enough one exists for this
     country_code -- see _get_discovery()'s own docstring for why this
     specific response (unlike credentials) is safe to cache at all.

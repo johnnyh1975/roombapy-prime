@@ -22,7 +22,7 @@ FLOW (deliberately conservative, not a full cleaning cycle):
   _capture_mid_mission_state()) -> STOP.
   Optional, asked individually: PAUSE/RESUME, DOCK.
 
-UPDATED (session 39): sends via send_simple_command() (the
+Sends via send_simple_command() (the
 "{irbt_topic_prefix}/things/{blid}/cmd" topic), not
 send_mission_command() (the shadow-update path this script itself was
 the first to confirm times out with zero response against a real
@@ -33,7 +33,7 @@ plain verb ("start"/"stop"/"pause"/"resume"/"dock") is sent instead of
 a full RoutineCommand.
 
 Before AND after every command sent, get_state() is additionally
-fetched and the raw reported state is displayed. NOTE (session 57):
+fetched and the raw reported state is displayed. NOTE:
 the "after" snapshot around Start is only ~3 seconds post-command --
 enough to prove the command was accepted, NOT enough to represent a
 genuinely active mission (both real accounts on record, chairstacker
@@ -78,11 +78,11 @@ async def _show_state(robot: Any, label: str) -> dict[str, Any] | None:
     state during an ACTIVE mission has never been captured before, so
     this is itself new information, regardless of the test result.
 
-    UPDATED (session 40): also attempts to parse RobotStatusV2 out of
+    Also attempts to parse RobotStatusV2 out of
     the reported dict (see models/robot_info.py's RobotStatusV2 section for the
     full evidence trail and the unresolved question of whether this
     structure actually lives here at all -- the one real capture
-    available before this session showed no matching fields). Reports
+    available before showed no matching fields). Reports
     a clear "not found" message rather than silently saying nothing,
     since a None result here is itself a meaningful data point (either
     for "wrong location" or "not present outside an active mission").
@@ -109,9 +109,8 @@ def _diff_reported_keys(
     """Prints which top-level `reported` keys are new/missing/changed
     between two _show_state() snapshots.
 
-    NEW (session 57, in response to the still-open RobotStatusV2
-    placement question -- see models/robot_info.py's RobotStatusV2 and the
-    fortieth/fifty-sixth gap-analysis addenda). Every real get_state()
+    For the still-open RobotStatusV2 placement question (see
+    RobotStatusV2 in roombapy_prime.models). Every real get_state()
     capture so far, including this script's own existing before/after
     around each command, was taken within ~3 seconds of sending Start --
     both real accounts (chairstacker, jadestar1864) show IDENTICAL
@@ -156,7 +155,7 @@ async def _capture_mid_mission_state(
     visibly cleaning -- not a fixed sleep -- then captures get_state()
     and diffs it against the pre-mission baseline.
 
-    NEW (session 57). Replaces the assumption that _run_command()'s
+    Replaces the assumption that _run_command()'s
     existing 3-second before/after window around "start" was enough to
     represent an active mission: it isn't, it only proves the command
     was accepted. This is deliberately interactive rather than a longer
@@ -195,7 +194,7 @@ async def _run_command(
     the real robot. Returns True if the user confirmed it worked as
     expected.
 
-    UPDATED (session 39): now uses send_simple_command() (the
+    Now uses send_simple_command() (the
     "{irbt_topic_prefix}/things/{blid}/cmd" path), not
     send_mission_command() (the shadow-update path this script itself
     was the first to confirm times out with zero response). See
@@ -244,7 +243,7 @@ async def run(username: str, password: str, country_code: str, blid: str) -> tup
         await robot.connect()
         report.add("MQTT connection", "OK")
 
-        # NEW (session 41): a live test (chairstacker) first showed send_simple_command()
+        # A live test (chairstacker) first showed send_simple_command()
         # failing outright because irbt_topic_prefix came back None -- report this clearly
         # UP FRONT, before wasting the user's time confirming commands that will just fail
         # with the same error every time.

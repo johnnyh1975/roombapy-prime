@@ -79,7 +79,7 @@ class PrimeRestClient(CloudRestClient):
     Classic robots are confirmed to answer."""
 
     async def get_map_metadata(self, p2map_id: str) -> P2MapData:
-        """GET /v1/p2maps/{p2mapId}. CORRECTED (session 51): response
+        """GET /v1/p2maps/{p2mapId}. Response
         shape is now confirmed via P2MapData$$serializer -- p2map_id,
         active_p2mapv_id, create_time, last_p2mapv_ts, state, visible,
         name, user_orientation_rad. Previously returned raw JSON
@@ -90,20 +90,20 @@ class PrimeRestClient(CloudRestClient):
         return P2MapData.from_json(data)
 
     async def get_active_map_versions(self, blid: str) -> list[dict[str, Any]]:
-        """GET /v1/p2maps?robotId={blid}&visible=true -- NEW (July 11),
+        """GET /v1/p2maps?robotId={blid}&visible=true --
         confirmed from P2MapAPIFetching$fetchActiveVersions$2 (this
         inner coroutine class decompiled cleanly, unlike the three
         fetchPersistentMap/fetchLatestPersistentMap/fetchMissionMap
         equivalents, see PRIME_APP_GAP_ANALYSIS point C2).
 
-        CORRECTED (session 25): the original assumption "at least
+        The original assumption "at least
         'mapId' and 'mapVersionId'" was WRONG -- a real live response
         (chairstacker) shows the actual fields: `p2map_id`,
         `entity_type`, `create_time`, `robot_id`, `sku`,
         `active_p2mapv_id` (that's the map version ID),
         `last_p2mapv_ts`, `state`, `visible`, `name`, `rooms_metadata`.
         Still passed through here as raw JSON -- for a typed result
-        use models/robot_info.py::parse_active_map_versions() (NEW, session 26,
+        use models/robot_info.py::parse_active_map_versions() (NEW,
         includes room metadata with reusable CommandParams presets per
         operating mode)."""
         url = f"{self._http_base_auth}/v1/p2maps"
@@ -224,8 +224,7 @@ class PrimeRestClient(CloudRestClient):
         return parse_map_version_region_ids(await self.get_map_version(map_id, map_version))
 
     async def get_map_geojson_link(self, map_id: str, map_version: str) -> dict[str, Any]:
-        """NEW (July 11, third session -- after renewed, targeted
-        searching). Finally resolves how fetchPersistentMap/
+        """Resolves how fetchPersistentMap/
         fetchLatestPersistentMap/fetchMissionMap get their tar.gz map
         bundle (see PRIME_APP_GAP_ANALYSIS point C2, previously marked
         as "not economically resolvable further" -- that was given up
@@ -285,7 +284,7 @@ class PrimeRestClient(CloudRestClient):
         return await self._request_object("GET", url, query=query)
 
     async def download_map_bundle(self, url: str | SignedUrl) -> bytes:
-        """NEW (July 11, fifth session). Downloads the raw tar.gz map
+        """Downloads the raw tar.gz map
         bundle from a PRESIGNED URL (see get_map_geojson_link()).
 
         DELIBERATELY WITHOUT SigV4 signing -- confirmed from P2MapAPI.
@@ -308,7 +307,7 @@ class PrimeRestClient(CloudRestClient):
     async def set_map_name(self, p2map_id: str, name: str) -> dict[str, Any]:
         """POST /v1/p2maps/{p2mapId}/settings, body {"name": ...}.
 
-        CORRECTED (session 51): confirmed directly via
+        Confirmed directly via
         EditMapSettingsRequest$Command$SetName$$serializer's
         <clinit> -- real field name is `name`, NOT `type` as
         previously implemented. This was a genuine bug: sending
@@ -331,7 +330,7 @@ class PrimeRestClient(CloudRestClient):
         return await self._post_settings(p2map_id, {"user_orientation_rad": clamped})
 
     async def delete_map(self, p2map_id: str) -> dict[str, Any]:
-        """NEW (July 11, third session) -- confirmed from
+        """Confirmed from
         DeleteMapRequest.java: despite the name, NOT an HTTP DELETE,
         but a "soft delete" via the same settings endpoint as
         set_map_name()/set_map_orientation():
@@ -339,7 +338,7 @@ class PrimeRestClient(CloudRestClient):
             POST /v1/p2maps/{p2mapId}/settings?trigger_fast_updates=true
             Body: {"visible": false}
 
-        Field name "visible" -- CONFIRMED (session 50, re-verification
+        Field name "visible" -- CONFIRMED (re-verification
         pass) directly via DeleteMapRequest$Body$$serializer's
         <clinit>: this is the class's only field, confirmed the same
         way as the rest of this project's `$$serializer` findings, not
@@ -355,15 +354,14 @@ class PrimeRestClient(CloudRestClient):
         self, p2map_id: str, command: MapEditCommandV1,
         response_type: str | None = "link",
     ) -> dict[str, Any]:
-        """POST /v1/p2maps/{p2mapId}/versions -- NEW (July 11, fourth
-        session), the ACTUALLY ACTIVE edit path (see models/map_editing.py's V1
+        """POST /v1/p2maps/{p2mapId}/versions -- the ACTUALLY ACTIVE edit path (see models/map_editing.py's V1
         section and PRIME_APP_GAP_ANALYSIS): every single edit
         operation in the app code calls requestEditV1(), never
         requestEditV2(). Replaces the previous default assumption
         (edit_map() = V2) -- the old path is now separately available
         under edit_map_v2(), with a warning that it's unused code.
 
-        CORRECTED (session 48): the request body envelope is now
+        The request body envelope is now
         confirmed via EditMapV1Request$Body$$serializer --
         {"edit_cmd": {...the command's own fields...}, "response_type":
         "..."}, not the previously-assumed flat structure. See
@@ -377,7 +375,7 @@ class PrimeRestClient(CloudRestClient):
 
         Response shape not modeled -- raw JSON.
 
-        RESPONSE_TYPE IS NOW A PARAMETER (this session), because it is
+        RESPONSE_TYPE IS NOW A PARAMETER, because it is
         the least-verified part of this request and a real edit keeps
         failing with HTTP 500.
 
@@ -420,7 +418,7 @@ class PrimeRestClient(CloudRestClient):
 
     # --- Favorites (FavoriteV1) -------------------------------------------
     #
-    # NEW (July 11, fourth session). Base URL and app_edition query param
+    # Base URL and app_edition query param
     # confirmed from FavoriteCommonRequest.java, see models/favorites.py's
     # favorites section for the full derivation including which
     # HTTP methods are confirmed vs. assumed.
@@ -534,12 +532,10 @@ class PrimeRestClient(CloudRestClient):
         return parsed
 
     async def create_favorite(self, favorite: FavoriteV1) -> dict[str, Any]:
-        """POST /v1/user/favorites?app_edition=1 -- CONFIRMED (eighth
-        session: CreateFavoriteRequest.<init> sets httpMethod = "POST"
+        """POST /v1/user/favorites?app_edition=1 -- CONFIRMED (CreateFavoriteRequest.<init> sets httpMethod = "POST"
         directly, androguard bytecode inspection -- previously only
         assumed, since jadx had silently skipped the lambda class for
-        this). Response is a FavoriteIdResponse -- CORRECTED (session
-        48): its one field's real key is confirmed via
+        this). Response is a FavoriteIdResponse -- its one field's real key is confirmed via
         FavoriteIdResponse$$serializer's <clinit> to be `favorite_id`,
         not a guessed/heuristically-detected key. Passed through here
         as raw JSON (not worth a dedicated dataclass for one field),
@@ -551,7 +547,7 @@ class PrimeRestClient(CloudRestClient):
 
     async def update_favorite(self, favorite_id: str, favorite: FavoriteV1) -> dict[str, Any]:
         """PUT /v1/user/favorites/{favoriteId}?app_edition=1 --
-        CONFIRMED (eighth session: UpdateFavoriteRequest.<init> sets
+        CONFIRMED (UpdateFavoriteRequest.<init> sets
         httpMethod = "PUT" directly -- previously only assumed)."""
         url = f"{self._http_base_auth}/v1/user/favorites/{_path_segment(favorite_id)}"
         return await self._request_object(
@@ -602,8 +598,8 @@ class PrimeRestClient(CloudRestClient):
         exclusive_start_timestamp: int | None = None,
         supported_done_codes: list[str] | None = None,
     ) -> Any:
-        """GET /v1/{blid}/missionhistory -- NEW (July 11, sixth
-        session). CONFIRMED from FetchMissionHistoryRequest.java
+        """GET /v1/{blid}/missionhistory --
+        CONFIRMED from FetchMissionHistoryRequest.java
         (httpMethod = "GET", urlString = "/v1/" + robotId +
         "/missionhistory"). Matches the endpoint of the same name in
         ha_roomba_plus' cloud_api.py for Classic devices -- Prime uses
@@ -614,7 +610,7 @@ class PrimeRestClient(CloudRestClient):
         filterType, exclusiveStartTimestamp, supportedDoneCodes (list
         joined with commas -- confirmed from
         ProvisioningErrorConstants.LAST_ERROR_INTERNAL_LINE_DELIMITER =
-        ","). Response shape NOW modeled (ninth session) --
+        ","). Response shape NOW modeled --
         models/mission_history.py::parse_mission_history() converts this method's
         result into a list of typed MissionHistoryEntry objects
         (analogous to parse_map_bundle() -- a separate, optional step
@@ -643,10 +639,10 @@ class PrimeRestClient(CloudRestClient):
         return await self._request("GET", url, query=query)
 
     async def get_schedules(self, household_id: str) -> SchedulesResponse:
-        """GET /v1/households/{householdId}/settings/schedule -- NEW
-        (July 11, sixth session). CONFIRMED from SchedulesCommonRequest/
+        """GET /v1/households/{householdId}/settings/schedule --
+        CONFIRMED from SchedulesCommonRequest/
         FetchSchedulesRequest (httpMethod = "GET", urlString without a
-        householdScheduleId suffix). CORRECTED (session 51): the
+        householdScheduleId suffix). The
         response shape (SchedulesResponse -> household_schedules ->
         SchedulesList) is now confirmed via SchedulesResponse$$serializer/
         SchedulesList$$serializer -- previously the class names had
@@ -702,7 +698,7 @@ class PrimeRestClient(CloudRestClient):
 
     async def create_schedules(self, household_id: str, schedules: list[ScheduleOptions]) -> dict[str, Any]:
         """POST /v1/households/{householdId}/settings/schedule --
-        CONFIRMED (eighth session: CreateSchedulesRequest.<init> sets
+        CONFIRMED (CreateSchedulesRequest.<init> sets
         httpMethod = "POST" directly, androguard bytecode inspection --
         previously only assumed). Field structure also confirmed, see
         models/schedules_dnd.py::ScheduleOptions.
@@ -773,18 +769,18 @@ class PrimeRestClient(CloudRestClient):
         self, household_id: str, household_schedule_id: str, schedules: list[HouseholdSchedule]
     ) -> dict[str, Any]:
         """PUT /v1/households/{householdId}/settings/schedule/{id} --
-        CONFIRMED (eighth session: UpdateSchedulesRequest.<init> sets
+        CONFIRMED (UpdateSchedulesRequest.<init> sets
         httpMethod = "PUT" directly -- previously only assumed). Field
         structure confirmed, see models/schedules_dnd.py::HouseholdSchedule."""
         url = f"{self._http_base_auth}/v1/households/{_path_segment(household_id)}/settings/schedule/{_path_segment(household_schedule_id)}"
         return await self._request_object("PUT", url, body={"schedules": [s.to_json() for s in schedules]})
 
     async def get_user_households(self) -> dict[str, Any]:
-        """GET /v1/user/households -- NEW (July 11, seventh session).
+        """GET /v1/user/households --
         HTTP method was pure REST convention (this endpoint isn't
         called anywhere by app version 2.2.4 -- the constant
         HOUSEHOLDS_TEMPLATE exists, but no request class uses it).
-        STILL LIVE CONFIRMED (session 28, chairstacker): works
+        STILL LIVE CONFIRMED (chairstacker): works
         flawlessly, returns a real, clearly structured response --
         "unused in the current app code" here actually just meant
         "this version doesn't need it", not "the server no longer
@@ -798,14 +794,14 @@ class PrimeRestClient(CloudRestClient):
         return await self._request_object("GET", url)
 
     async def get_dnd_settings(self, household_id: str) -> DNDStatusResponse:
-        """GET /v1/households/{householdId}/settings/dnd -- NEW (July
-        11, sixth session). CONFIRMED from DNDGetRequest (httpMethod
-        = "GET"). Response shape confirmed (ninth session) --
+        """GET /v1/households/{householdId}/settings/dnd --
+        CONFIRMED from DNDGetRequest (httpMethod
+        = "GET"). Response shape confirmed --
         models/schedules_dnd.py::DNDStatusResponse. IMPORTANT: see
         DNDStatusResponse's docstring for the distinction from the
         separate DNDSchedule class family.
 
-        CORRECTED (session 53): actually parsed into DNDStatusResponse
+        Actually parsed into DNDStatusResponse
         now -- same architectural gap as get_robot_parts()/
         get_serial_number_data(), see get_robot_parts()'s docstring."""
         url = f"{self._http_base_auth}/v1/households/{_path_segment(household_id)}/settings/dnd"
@@ -895,10 +891,10 @@ class PrimeRestClient(CloudRestClient):
         return await self._request_object("PUT", url, body=settings)
 
     async def get_cleaning_profiles(self, asset_id: str, p2map_id: str | None = None) -> dict[str, Any]:
-        """GET /v1/profiles -- NEW (July 11, sixth session). CONFIRMED
+        """GET /v1/profiles -- CONFIRMED
         from CleaningProfileRequest (httpMethod = "GET").
 
-        CORRECTED (session 38): the previous query parameter names
+        The previous query parameter names
         ("asset_id"/"p2map_id") were wrong and are the confirmed cause
         of a live HTTP 400 (chairstacker). Read directly from
         CleaningProfileRequest.getQueryParams()'s decompiled Kotlin
@@ -918,11 +914,11 @@ class PrimeRestClient(CloudRestClient):
             just to be permissive.
 
         NOT yet live-verified with this corrected query shape -- the
-        previous snake_case attempt (session 33) was itself an
+        previous snake_case attempt was itself an
         unconfirmed guess that turned out wrong; this one is a direct
         bytecode read, a much stronger basis, but still unconfirmed
         against a real server until re-tested. Response shape modeled
-        (ninth session) -- models/robot_info.py::CleaningProfile.from_json() per
+        -- models/robot_info.py::CleaningProfile.from_json() per
         entry."""
         url = f"{self._http_base_auth}/v1/profiles"
         query = {"robotId": asset_id}
@@ -934,13 +930,13 @@ class PrimeRestClient(CloudRestClient):
         return await self._request_object("GET", url, query=query)
 
     async def get_default_routines(self, p2map_id: str) -> RoutinesDefaultsResponse:
-        """GET /v1/p2maps/{p2mapId}/routines/defaults -- NEW (July 11,
-        sixth session). Automatically generated cleaning suggestions
+        """GET /v1/p2maps/{p2mapId}/routines/defaults --
+        Automatically generated cleaning suggestions
         per map (e.g. "whole home", "kitchen only"). Response shape
-        confirmed (forty-ninth session) --
+        confirmed --
         models/robot_info.py::RoutinesDefaultsResponse.
 
-        CORRECTED (session 53): actually parsed into
+        Actually parsed into
         RoutinesDefaultsResponse now (which also captures
         routine_builder_defaults, previously not exposed here at all)
         -- same architectural gap as get_robot_parts() and others, see
@@ -1104,11 +1100,11 @@ class PrimeRestClient(CloudRestClient):
         return await self._request_object("POST", url, body=body)
 
     async def get_serial_number_data(self, blid: str) -> RobotSerialInfo:
-        """GET /v1/robots?robot_id={blid} -- NEW (session 15). CONFIRMED
+        """GET /v1/robots?robot_id={blid} -- CONFIRMED
         from the same configuration file (commandId "GetSerialNumberData",
         httpMethod=GET, urlPath="/v1/robots?robot_id=%s").
 
-        Response shape confirmed (session 26, real live response
+        Response shape confirmed (real live response
         from chairstacker): RobotID, SerialNumber, built_as_sku,
         family_variant, is_raas, is_refurbished, is_smartcare,
         min_utc_reg_date, name (user-assigned robot name, e.g.
@@ -1116,7 +1112,7 @@ class PrimeRestClient(CloudRestClient):
         "Roomba Combo" -- confirms a vacuum+mop combo device),
         serial_history.
 
-        CORRECTED (session 53): actually parsed into RobotSerialInfo
+        Actually parsed into RobotSerialInfo
         now -- same architectural gap as get_robot_parts(), see that
         method's docstring."""
         url = f"{self._http_base_auth}/v1/robots"
@@ -1124,7 +1120,7 @@ class PrimeRestClient(CloudRestClient):
         return RobotSerialInfo.from_json(data)
 
     async def poll_echo_value(self, blid: str) -> dict[str, Any]:
-        """POST /v1/robots/{blid}/echo -- NEW (session 16). CONFIRMED
+        """POST /v1/robots/{blid}/echo -- CONFIRMED
         from base_roomba_config.json (commandId "PollEchoValueCommand,Set",
         httpMethod=POST, urlPath="/v1/robots/%s/echo"). Matches the
         "echo" feature ("find my robot" -- audible chime/announcement)
@@ -1142,7 +1138,7 @@ class PrimeRestClient(CloudRestClient):
         region_id: str | None = None,
         zone_id: str | None = None,
     ) -> dict[str, Any]:
-        """POST /v1/time-estimates -- NEW (session 16). CONFIRMED from
+        """POST /v1/time-estimates -- CONFIRMED from
         base_roomba_config.json (commandId "GetTimeEstimates",
         httpMethod=POST despite "read": true -- presumably POST because
         the request needs a body to know WHICH mission/rooms to
@@ -1331,7 +1327,7 @@ RESPONSE WIRE KEYS CONFIRMED (APK, 2 August 2026) -- as
         synchronous: bool | None = None,
         send_wipe: bool | None = None,
     ) -> dict[str, Any]:
-        """POST /v1/{blid}/reset -- NEW (session 16). CONFIRMED from
+        """POST /v1/{blid}/reset -- CONFIRMED from
         base_roomba_config.json (commandId "ResetRobotCommand",
         httpMethod=POST, networkList contains both awsApiGateway and
         lss -- so it exists for both Classic AND Prime). WARNING:
@@ -1391,15 +1387,15 @@ RESPONSE WIRE KEYS CONFIRMED (APK, 2 August 2026) -- as
         a filter. Same content; the per-robot path just saves the
         filtering.
 
-        Originally: NEW (session 16). CONFIRMED
+        Originally: CONFIRMED
         from base_roomba_config.json (commandId "GetNotifications",
         urlPath="/v1/robots/%s/timeline?event_type=HKC&
         details_type_filter=all&app_version=%s&limit=50"). "HKC" as an
         event_type value not resolved (abbreviation unknown) -- carried
         over 1:1 from the configuration file, not guessed.
 
-        KNOWN BUG, LIKELY CAUSE NOW IDENTIFIED (session 36): live against a
-        real account (chairstacker, session 25), this call failed with
+        KNOWN BUG, LIKELY CAUSE NOW IDENTIFIED: live against a
+        real account (chairstacker), this call failed with
         HTTP 400 using the previous placeholder value ("1.0") -- a value
         with zero evidentiary basis, never anything but a guess. The
         analyzed APK's own `com.irobot.home.BuildConfig.VERSION_NAME`
@@ -1434,7 +1430,7 @@ RESPONSE WIRE KEYS CONFIRMED (APK, 2 August 2026) -- as
         (.get() everywhere) -- never seen a real server response to
         know which fields are truly always present.
 
-        NEW (this session, parallel native-analysis track): Favorite's
+        Favorite's
         own Kotlin/Java field is typed List<String>, not a list of
         already-structured objects -- meaning each entry may arrive as
         a JSON-ENCODED STRING (a serialized RoutineCommand) rather than

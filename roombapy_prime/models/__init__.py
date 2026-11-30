@@ -1,5 +1,5 @@
 """State/command payload types for roombapy-prime -- split into a
-package (session 55) for navigability, after the single-file version
+package for navigability, after the single-file version
 grew to 4213 lines / 154 classes across many sessions.
 
 This re-exports everything from every submodule, so existing code
