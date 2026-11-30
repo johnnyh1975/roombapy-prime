@@ -8,6 +8,11 @@ This file only tracks what changed from a user's point of view.
 
 ## [Unreleased]
 
+## [1.0.0b4] - 2026-11-30
+
+A login from a country iRobot does not serve. No API changes.
+Summary for upgraders: `release-notes/v1.0.0b4.md`.
+
 ### Fixed
 
 - **A country without login settings uses those of the US** (field
