@@ -547,8 +547,10 @@ full comparison (including a size/structure breakdown of both libraries).
 ## Documentation
 
 **Start here:** [`docs/API_REFERENCE.md`](docs/API_REFERENCE.md) (every
-method and model) and [`CHANGELOG.md`](CHANGELOG.md) (what's changed,
-release by release).
+method and model by feature area, with confidence markers),
+[`docs/reference/api.md`](docs/reference/api.md) (the public API with
+every signature, generated from the code) and
+[`CHANGELOG.md`](CHANGELOG.md) (what's changed, release by release).
 
 Everything else — the session-by-session reverse-engineering trail
 (`docs/internal/`) and a handful of superseded early drafts

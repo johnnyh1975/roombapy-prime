@@ -224,9 +224,11 @@ class PrimeRestClient(CloudRestClient):
         return parse_map_version_region_ids(await self.get_map_version(map_id, map_version))
 
     async def get_map_geojson_link(self, map_id: str, map_version: str) -> dict[str, Any]:
-        """Resolves how fetchPersistentMap/
-        fetchLatestPersistentMap/fetchMissionMap get their tar.gz map
-        bundle (see PRIME_APP_GAP_ANALYSIS point C2, previously marked
+        """The presigned download link of a map version's tar.gz bundle,
+        as the server sent it; `get_map_link()` returns it parsed.
+
+        This is how fetchPersistentMap/fetchLatestPersistentMap/
+        fetchMissionMap get their tar.gz map bundle (see PRIME_APP_GAP_ANALYSIS point C2, previously marked
         as "not economically resolvable further" -- that was given up
         too early, a broader source-code search for "/versions/" found
         P2MapGeoJSONRequest.java directly):

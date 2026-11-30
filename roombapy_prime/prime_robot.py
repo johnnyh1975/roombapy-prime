@@ -811,7 +811,11 @@ class PrimeRobot:
         return await self._mqtt.update_shadow({"echo": value}, "rw-constatus", timeout)
 
     async def send_simple_command(self, command: str, initiator: str = "localApp") -> bool:
-        """A CORRECT COMMAND CAN STILL DO NOTHING, and nothing on the
+        """Publishes a simple mission command (`start`, `stop`, `pause`,
+        `resume`, `dock`, `find`) on the robot's command topic; True when
+        the broker acknowledged it.
+
+        A CORRECT COMMAND CAN STILL DO NOTHING, and nothing on the
         wire says so.
 
         @utkjmitch's Y351020 ignored `start`, `stop`, `dock` and `find`
@@ -857,7 +861,10 @@ class PrimeRobot:
         return await self._mqtt.publish_cmd(self._irbt_topic_prefix, command, initiator)
 
     async def send_routine_command_via_cmd_topic(self, command: RoutineCommand) -> bool:
-        """FOR REGIONS. A whole-house clean is `send_simple_command("start")`.
+        """Publishes a routine command (rooms, zones) on the robot's
+        command topic; True when the broker acknowledged it.
+
+        FOR REGIONS. A whole-house clean is `send_simple_command("start")`.
 
         `clean_all=True` does nothing here, confirmed on hardware
         (@Echovictor37, both with `regions` omitted and with an empty
@@ -2017,7 +2024,10 @@ class PrimeRobot:
         #: mid-mission, which is worse.
         keep_alive_interval: float = 10.0,
     ) -> AsyncIterator[PositionUpdateMessage | MapUpdateMessage]:
-        """CONFIRMED LIVE (jayjay13011, roombapy-prime
+        """Yields the robot's live position and map updates while it
+        cleans, until the caller stops iterating.
+
+        CONFIRMED LIVE (jayjay13011, roombapy-prime
         v0.1.11a6): both PositionUpdateMessage and MapUpdateMessage
         deliveries via this exact method were verified against a real
         capture with topic tracking -- previously this whole method had

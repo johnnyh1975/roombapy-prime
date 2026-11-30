@@ -1,5 +1,9 @@
 # API Reference
 
+Every public name and signature, generated from the code and checked by
+a test, is in [`reference/api.md`](reference/api.md). This page is the
+guide to it: what each area does, with examples and confidence markers.
+
 This is a navigational reference, not a replacement for the source —
 every method and model has a more detailed docstring in the code
 itself, including the exact evidence behind each field (Kotlin source

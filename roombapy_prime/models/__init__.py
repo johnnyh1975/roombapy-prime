@@ -38,3 +38,35 @@ from .time_estimates import (  # noqa: E402
     TimeEstimate as TimeEstimate,
     TimeEstimates as TimeEstimates,
 )
+from . import (  # noqa: E402
+    enums_common as _enums_common,
+    favorites as _favorites,
+    geometry as _geometry,
+    links as _links,
+    livemap as _livemap,
+    map_bundle as _map_bundle,
+    map_editing as _map_editing,
+    mission_control as _mission_control,
+    mission_history as _mission_history,
+    obstacle_review as _obstacle_review,
+    robot_info as _robot_info,
+    schedules_dnd as _schedules_dnd,
+    time_estimates as _time_estimates,
+)
+
+# The public models: every submodule's own `__all__`, in import order.
+# `robot_info` stands for the nine modules it was split into.
+__all__: list[str] = []
+__all__ += _geometry.__all__
+__all__ += _links.__all__
+__all__ += _enums_common.__all__
+__all__ += _livemap.__all__
+__all__ += _map_bundle.__all__
+__all__ += _map_editing.__all__
+__all__ += _mission_control.__all__
+__all__ += _favorites.__all__
+__all__ += _schedules_dnd.__all__
+__all__ += _obstacle_review.__all__
+__all__ += _mission_history.__all__
+__all__ += _robot_info.__all__
+__all__ += _time_estimates.__all__

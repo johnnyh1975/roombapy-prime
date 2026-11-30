@@ -958,8 +958,8 @@ def sku_generation(sku: str | None) -> str:
 
 @dataclass(frozen=True)
 class RobotLoginEntry:
-    """REPLACES the previous completely-unmodeled
-    `dict[str, Any]` shape of `LoginResult.robots`' per-BLID entries.
+    """One robot of `LoginResult.robots`, keyed there by BLID.
+
     CONFIRMED via `Robot$$serializer`'s `<clinit>`:
     id, password, sku, softwareVer, name, cap (RobotCapabilities),
     digiCap (RobotDigitalCapabilities), svcDeplId, user_cert.

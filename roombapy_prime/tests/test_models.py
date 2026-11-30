@@ -7554,3 +7554,25 @@ def test_robot_info_still_holds_every_name_after_the_split() -> None:
         assert getattr(robot_info, name) is getattr(models, name), name
         assert len(homes.get(name, [])) == 1, (name, homes.get(name))
     assert set(homes) == set(robot_info.__all__)
+
+
+def test_models_all_is_every_submodules_all_and_each_name_resolves():
+    """`roombapy_prime.models.__all__` is the public model surface the
+    package docstring names; without it a star import or a strict type
+    checker saw 300 names, the submodules among them."""
+    import importlib
+
+    import roombapy_prime.models as models
+
+    expected: list[str] = []
+    for part in (
+        "geometry", "links", "enums_common", "livemap", "map_bundle",
+        "map_editing", "mission_control", "favorites", "schedules_dnd",
+        "obstacle_review", "mission_history", "robot_info", "time_estimates",
+    ):
+        expected += importlib.import_module(f"roombapy_prime.models.{part}").__all__
+    assert models.__all__ == expected
+    assert len(set(models.__all__)) == len(models.__all__)
+    for name in models.__all__:
+        assert getattr(models, name) is not None, name
+    assert "robot_info" not in models.__all__
