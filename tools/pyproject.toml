@@ -1,6 +1,6 @@
 [project]
 name = "roombapy-prime-tools"
-version = "1.0.0b4"
+version = "1.0.0b5"
 description = "Diagnostic and field-test tooling for roombapy-prime (moves real robots -- read the safety notes)"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -23,7 +23,7 @@ dependencies = [
     # the git pointer that was right while this lived only on GitHub
     # made the package unpublishable.
     # [images]: the obstacle photo tool needs cryptography.
-    "roombapy-prime[images]==1.0.0b4",
+    "roombapy-prime[images]==1.0.0b5",
 ]
 
 [project.optional-dependencies]

@@ -8,6 +8,31 @@ This file only tracks what changed from a user's point of view.
 
 ## [Unreleased]
 
+## [1.0.0b5] - 2026-11-30
+
+The obstacle-photo tools after the first field capture. No API changes.
+Summary for upgraders: `release-notes/v1.0.0b5.md`.
+
+### Fixed
+
+- **`roombapy-prime-capture-obstacle-review`: an `imagesurl` 404 is not
+  "no images".** The app reads a 404 as "no images" for `metadata`
+  only. A j9+ answered `metadata` with an image and `imagesurl` with 404
+  for an app id without a key (jamd-pt, 30 Nov 2026); the tool had
+  labelled both 404s the same. It now calls the second "no image bundle
+  for this app id". `get_mission_images_url()` no longer claims the
+  bundle can be fetched without a registration.
+- **`roombapy-prime-obstacle-images register` says why the robot
+  refused.** A Classic robot takes one local client, which Home
+  Assistant holds; the message says to disable the robot's entry and
+  close the iRobot app for a minute.
+
+### Tests
+
+- The review model reads the field answer's shape: `mission` and
+  `telemetry` files, the region as text, one key holder, status
+  `ready_for_review`.
+
 ## [1.0.0b4] - 2026-11-30
 
 A login from a country iRobot does not serve. No API changes.
