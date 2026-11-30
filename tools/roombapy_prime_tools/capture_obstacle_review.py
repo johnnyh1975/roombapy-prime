@@ -247,6 +247,16 @@ def recent_missions(history: Any, recent: int = RECENT) -> list[dict[str, Any]]:
     return rows[:recent]
 
 
+#: What a 404 means, per endpoint. The app reads it as "no images" for
+#: `metadata` only. `imagesurl` answered 404 for an app id without a key
+#: while `metadata` listed an image (jamd-pt, j9+, 30 Nov 2026), so there
+#: it says nothing about images.
+_MEANING_OF_404 = {
+    "metadata": "no images (the app's reading of a 404)",
+    "imagesurl": "no image bundle for this app id; not a sign of no images",
+}
+
+
 async def _ask(
     client: Any, label: str, url: str, association_id: str, mission_number: int,
 ) -> tuple[dict[str, Any], Any]:
@@ -260,7 +270,7 @@ async def _ask(
     except RestHTTPError as exc:
         entry["status"] = exc.status
         if exc.status == 404:
-            entry["meaning"] = "no images (the app's reading of a 404)"
+            entry["meaning"] = _MEANING_OF_404.get(label, "not found")
         else:
             entry["error"] = exc.reason.value if exc.reason else None
             entry["message"] = error_message(exc.raw_response)

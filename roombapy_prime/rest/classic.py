@@ -225,8 +225,9 @@ class ClassicRestClient(CloudRestClient):
         GET /v1/robots/{blid}/imageupload/imagesurl with the metadata
         query; the app reads `images_url` from the answer. The bundle is
         encrypted for each registered app installation
-        (obstacle_images.py) -- without such a registration it can be
-        downloaded but not read."""
+        (obstacle_images.py). None does not mean the mission has no
+        images: for an app id without a key this answered 404 while
+        `get_mission_image_review()` listed one (j9+, 30 Nov 2026)."""
         url = (
             f"{self._http_base_auth}/v1/robots/{_path_segment(blid)}"
             "/imageupload/imagesurl"

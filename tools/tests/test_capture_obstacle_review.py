@@ -191,7 +191,18 @@ def test_a_refusal_is_asked_again_with_an_app_id_never_used() -> None:
     ]
     assert [r["status"] for r in results] == [400, 400, 404]
     assert results[0]["message"] == "message: Bad request for robot <id>"
-    assert results[2]["meaning"].startswith("no images")
+    # imagesurl: a 404 there is no reading of "no images" (jamd-pt's j9+
+    # answered it for an app id without a key, metadata listing an image).
+    assert results[2]["meaning"].startswith("no image bundle for this app id")
+
+
+def test_only_a_metadata_404_reads_as_no_images() -> None:
+    results = asyncio.run(tool.probe(_Client({}), BLID, 42, APP_ID))
+
+    assert [(r["endpoint"], r["meaning"]) for r in results] == [
+        ("metadata", "no images (the app's reading of a 404)"),
+        ("imagesurl", "no image bundle for this app id; not a sign of no images"),
+    ]
 
 
 def test_capture_prints_no_blid_no_url_and_asks_about_the_newest() -> None:

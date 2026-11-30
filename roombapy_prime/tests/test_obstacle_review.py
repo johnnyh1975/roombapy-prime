@@ -101,6 +101,41 @@ def test_a_review_reads_images_and_key_holders() -> None:
     assert not review.holds_key("roombapy-prime")
 
 
+def test_a_field_answer_reads_the_same() -> None:
+    """A j9+ answered with two file types the app's sample lacks
+    (`mission`, `telemetry`) and the region as text (jamd-pt, 30 Nov 2026;
+    placeholders only)."""
+    field_answer = {
+        "approval_status": "unapproved",
+        "creation_time": 1_000_000,
+        "manifest": {
+            "error": "SUCCESS",
+            "schema_version": 1,
+            "files": [
+                {"name": "edek_list", "type": "edek_list"},
+                {"name": "kek", "type": "edek_list_kek",
+                 "edek_list_kek": {"association_id": "ANDROID-OTHER-PHONE"}},
+                {"name": "img", "type": "image", "image": {
+                    "class_label": "shoes", "confidence": 0.838, "event_type": "ODOA_KOZ",
+                    "region_id": "12", "taxonomy_name": "irobot_objects_odoa_v3"}},
+                {"name": "ml", "type": "ml_bundle", "ml_bundle": {"bundle_id": "b"}},
+                {"name": "mission", "type": "mission"},
+                {"name": "telemetry", "type": "telemetry"},
+            ],
+        },
+    }
+
+    review = MissionImageReview.from_json(field_answer, 685)
+
+    assert review.file_types == {
+        "edek_list": 1, "edek_list_kek": 1, "image": 1,
+        "ml_bundle": 1, "mission": 1, "telemetry": 1,
+    }
+    assert review.images[0].region_id == "12"
+    assert len(review.key_holders) == 1 and not review.holds_key("roombapy-prime")
+    assert review.status(_NOW) is ReviewStatus.READY_FOR_REVIEW
+
+
 def test_repr_carries_no_ids_positions_or_phones() -> None:
     text = repr(MissionImageReview.from_json(REVIEW, 685))
     for private in ("ANDROID-", "img-0", "ev-0", "PMAP", "1.25", "1000000000000"):
