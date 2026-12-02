@@ -8,6 +8,35 @@ This file only tracks what changed from a user's point of view.
 
 ## [Unreleased]
 
+## [1.0.0rc1] - 2026-12-02
+
+The release candidate: what 1.0.0 will be, unless the field finds
+something. Summary for upgraders: `release-notes/v1.0.0rc1.md`.
+
+### Changed
+
+- **`GigyaSession` is no longer exported from the package root.** It
+  exists for the obstacle-image registration, which is outside the
+  stable API until it has run against a robot; exported, it would have
+  been frozen by 1.0. Import it from `roombapy_prime.auth`.
+  `LoginResult.gigya` stays, outside the stable API in the same way.
+
+### Fixed
+
+- **`roombapy-prime-name-clean-zone` reads the zones.** It never got
+  past reading them: it called a bundle parser `PrimeRobot` has never
+  had, passed the link's whole answer as the URL, and read an attribute
+  off a dict of files. Each failed safe, so it refused to send. It now
+  reads the bundle's `cleanZones` layer; a map without one has no clean
+  zones, and anything unclear still sends nothing.
+- **`roombapy-prime-name-clean-zone` takes no `--password`.** Like every
+  other tool it reads `ROOMBAPY_PRIME_PASSWORD` or prompts, so the
+  password stays out of the shell history and of pasted output.
+
+### Docs
+
+- The changelog before 1.0 moved to `docs/archive/CHANGELOG-0.x.md`.
+
 ## [1.0.0b5] - 2026-11-30
 
 The obstacle-photo tools after the first field capture. No API changes.

@@ -69,7 +69,7 @@ from .rest import (
     count_associated_robots,
 )
 
-__version__ = "1.0.0b5"
+__version__ = "1.0.0rc1"
 
 __all__ = [
     "sku_generation",

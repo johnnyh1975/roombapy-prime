@@ -91,6 +91,11 @@ def pep440_alpha_to_readme_style(version: str) -> str:
     match = re.match(r"^(\d+\.\d+\.\d+)b\d+$", version)
     if match:
         return f"v{match.group(1)}-beta"
+    # A RELEASE CANDIDATE. Added for 1.0.0rc1, as deliberately as the
+    # plain release below: `-rc` means "this is what X.Y.Z will be".
+    match = re.match(r"^(\d+\.\d+\.\d+)rc\d+$", version)
+    if match:
+        return f"v{match.group(1)}-rc"
     # A PLAIN RELEASE. Added for 0.3.0, the first stable version of this
     # library -- the docstring above asks for each scheme change to be a
     # deliberate confirmation rather than a widened regex, so: a badge
