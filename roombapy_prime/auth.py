@@ -1006,6 +1006,10 @@ class RobotLoginEntry:
 class GigyaSession:
     """The Gigya login the iRobot login was made with. NEW IN 1.0.
 
+    NOT PART OF THE STABLE API. It exists for the obstacle-image
+    registration (obstacle_images), which has not run against a robot
+    yet, and changes with it: import it from `roombapy_prime.auth`.
+
     The Classic app sends this tuple again, as `gigya` {uid, signature,
     timestamp, dataCenter}, when it registers an app key for the
     obstacle images (obstacle_images.py). `data_center` is the
@@ -1062,7 +1066,9 @@ class LoginResult:
     endpoints and topic prefixes, no account data. See
     irbt_topic_prefix_for()."""
     gigya: GigyaSession | None = field(default=None, repr=False)
-    """NEW IN 1.0. The Gigya login behind this one; see GigyaSession."""
+    """NEW IN 1.0. The Gigya login behind this one; see GigyaSession.
+    Outside the stable API like GigyaSession: it may change with the
+    obstacle-image registration."""
     conflicted_robots: tuple[str, ...] = ()
     """Robot ids the login names as owned by ANOTHER
     account, from the response's `conflicted_robots`.

@@ -29,7 +29,6 @@ docstring and the README; the guide with examples is
 | `CloudRestClient` | class | The signed REST surface of iRobot's cloud, shared by both robot generations -- the base of PrimeRestClient and ClassicRestClient. |
 | `ConnectionToken` | dataclass | One entry from the login response's connection_tokens list — everything needed to open an AWS IoT Custom Authorizer connection. |
 | `count_associated_robots` | function | How many robots an answer of get_associated_robots_raw() lists, or None when its shape does not say. |
-| `GigyaSession` | dataclass | The Gigya login the iRobot login was made with. |
 | `id_problem` | function | None if `value` is a valid ID, else a short reason. |
 | `InvalidArgumentError` | exception | A call's argument cannot be sent (1.0). |
 | `is_classic_sku` | function | True for Classic-generation SKUs, from SkuUtils.java's table. |
