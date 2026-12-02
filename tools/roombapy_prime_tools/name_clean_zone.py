@@ -79,7 +79,10 @@ import argparse
 import asyncio
 import json
 import sys
+from types import SimpleNamespace
 from typing import Any
+
+from roombapy_prime_tools._cli import add_account_arguments
 
 
 def _fmt_zone(zone: Any) -> str:
@@ -92,10 +95,11 @@ async def _run(args: argparse.Namespace) -> int:
     import aiohttp
 
     from roombapy_prime import CloudAccount
-    from roombapy_prime_tools._cli import with_rest
+    from roombapy_prime_tools._cli import resolve_credentials, with_rest
 
+    username, password = resolve_credentials(args)
     async with aiohttp.ClientSession() as session, await CloudAccount.login(
-        session, args.username, args.password, args.country_code
+        session, username, password, args.country_code
     ) as account:
         robot = with_rest(await account.prime_robot(args.blid))
         return await _rename(args, robot)
@@ -200,20 +204,59 @@ async def _active_map_version(robot: Any, p2map_id: str) -> str | None:
 async def _read_zones(
     robot: Any, p2map_id: str, map_version: str | None
 ) -> list[Any] | None:
-    """The current clean zones, from the map bundle."""
+    """The current clean zones, from the bundle's `cleanZones` layer.
+
+    THIS NEVER RAN before 1.0: it called `robot.parse_map_bundle`, which
+    PrimeRobot has never had, passed the link's whole answer where the
+    download wants its URL, and read a `clean_zones` attribute off what
+    is a dict of files. Each failed safe -- the tool refused to send --
+    so nobody was harmed, and nobody could rename a zone either.
+
+    A bundle without a `cleanZones` file is a map without clean zones
+    (keep-out zones are `policyZones`), so that is an empty list, not a
+    failed read.
+    """
+    from roombapy_prime.models.map_bundle import (  # noqa: PLC0415
+        CleanZoneFeature,
+        parse_map_bundle,
+    )
+
     if not map_version:
         print("Map bundle read failed: no active version for this map.")
         return None
     try:
         link = await robot.get_map_geojson_link(p2map_id, map_version)
-        blob = await robot.download_map_bundle(link)
-        bundle = robot.parse_map_bundle(blob)
+        url = next(
+            (v for v in link.values() if isinstance(v, str) and v.startswith("http")),
+            None,
+        ) if isinstance(link, dict) else link
+        if not url:
+            print("Map bundle read failed: no download URL in the answer.")
+            return None
+        bundle = parse_map_bundle(await robot.download_map_bundle(url))
     except Exception as exc:  # noqa: BLE001
-        print(f"Map bundle read failed: {exc}")
+        print(f"Map bundle read failed: {type(exc).__name__}: {exc}")
         return None
 
-    zones = getattr(bundle, "clean_zones", None)
-    return list(zones) if zones is not None else None
+    layer = bundle.get("cleanZones")
+    if layer is None:
+        return []
+    features = layer.get("features") if isinstance(layer, dict) else None
+    if not isinstance(features, list):
+        print("Map bundle read failed: the cleanZones layer has no feature list.")
+        return None
+    zones = []
+    for raw in features:
+        feature = CleanZoneFeature.from_json(raw)
+        if not feature.feature_id:
+            print("Map bundle read failed: a clean zone without an id.")
+            return None
+        zones.append(SimpleNamespace(
+            zone_id=feature.feature_id,
+            name=feature.properties.name,
+            geometry=feature.geometry,
+        ))
+    return zones
 
 
 async def _send_rename(
@@ -244,10 +287,10 @@ def main() -> None:
             "the module docstring."
         )
     )
-    parser.add_argument("--username", required=True)
-    parser.add_argument("--password", required=True)
-    parser.add_argument("--blid", required=True)
-    parser.add_argument("--country-code", default="US")
+    # The password is never an argument: it would land in the shell
+    # history and in any pasted output. ROOMBAPY_PRIME_PASSWORD or a
+    # prompt, as in every other tool.
+    add_account_arguments(parser)
     parser.add_argument("--map-id", default=None)
     parser.add_argument("--zone-id", default=None)
     parser.add_argument("--name", default=None)
@@ -261,6 +304,8 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    if not args.blid:
+        parser.error("--blid (or ROOMBAPY_PRIME_BLID) is required")
     if args.zone_id and not args.name:
         parser.error("--zone-id needs --name")
 

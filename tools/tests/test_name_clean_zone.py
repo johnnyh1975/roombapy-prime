@@ -845,3 +845,77 @@ class TestTheToolsReadmeMatchesTheTools:
         """It reads `pip install roombapy-prime-tools` now. A git URL
         here would name a version, and a named version goes stale."""
         assert "git+https" not in self._readme()
+
+
+class TestTheZonesAreReadFromARealBundle:
+    """Before 1.0 `_read_zones` called `robot.parse_map_bundle`, which
+    PrimeRobot has never had, so every run stopped before sending. Real
+    bytes, read by the real parser."""
+
+    _ZONE = {
+        "type": "Feature", "id": "100",
+        "geometry": {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]]]},
+        "properties": {"name": "Sofa"},
+    }
+
+    def _robot(self, files, link=None):
+        return SimpleNamespace(
+            get_map_geojson_link=AsyncMock(return_value=link or {"url": "https://example.com/b"}),
+            download_map_bundle=AsyncMock(return_value=_make_bundle(files)),
+        )
+
+    @pytest.mark.asyncio
+    async def test_clean_zones_come_back_with_id_name_and_geometry(self):
+        from roombapy_prime_tools.name_clean_zone import _read_zones
+
+        robot = self._robot({"cleanZones.json": {"type": "FeatureCollection", "features": [self._ZONE]}})
+
+        zones = await _read_zones(robot, "MAP-1", "VER-1")
+
+        assert [(z.zone_id, z.name) for z in zones] == [("100", "Sofa")]
+        assert zones[0].geometry is not None
+        robot.download_map_bundle.assert_awaited_once_with("https://example.com/b")
+
+    @pytest.mark.asyncio
+    async def test_a_map_without_clean_zones_has_none(self):
+        from roombapy_prime_tools.name_clean_zone import _read_zones
+
+        robot = self._robot({"policyZones.json": {"type": "FeatureCollection", "features": []}})
+
+        assert await _read_zones(robot, "MAP-1", "VER-1") == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("files, link", [
+        ({"cleanZones.json": {"type": "FeatureCollection"}}, None),
+        ({"cleanZones.json": {"type": "FeatureCollection", "features": [{"type": "Feature"}]}}, None),
+        ({"cleanZones.json": {"type": "FeatureCollection", "features": []}}, {"expires": 1}),
+    ])
+    async def test_anything_unclear_is_no_answer(self, files, link):
+        """None stops the rename: a partial list deletes what it lacks."""
+        from roombapy_prime_tools.name_clean_zone import _read_zones
+
+        assert await _read_zones(self._robot(files, link), "MAP-1", "VER-1") is None
+
+    @pytest.mark.asyncio
+    async def test_no_version_is_no_answer(self):
+        from roombapy_prime_tools.name_clean_zone import _read_zones
+
+        assert await _read_zones(self._robot({}), "MAP-1", None) is None
+
+
+def test_the_password_is_not_an_argument(monkeypatch):
+    """It would land in the shell history and in pasted output."""
+    import sys as _sys
+
+    from roombapy_prime_tools import name_clean_zone
+
+    async def _no_run(_args):
+        return 0
+
+    monkeypatch.setattr(name_clean_zone, "_run", _no_run)
+    monkeypatch.setattr(_sys, "argv", [
+        "prog", "--username", "user@example.com", "--blid", "0123456789ABCDEF", "--password", "x",
+    ])
+    with pytest.raises(SystemExit) as exc:
+        name_clean_zone.main()
+    assert exc.value.code == 2
