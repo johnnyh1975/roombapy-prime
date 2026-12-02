@@ -36,7 +36,10 @@ inside the package. Import from the top level or from
 `roombapy_prime.models` where you can.
 
 `roombapy_prime.obstacle_images` (1.0.0b2) is outside this API until it
-has run against a robot.
+has run against a robot. So is `GigyaSession`, which exists for it:
+1.0.0b2 to 1.0.0b5 exported it from the package root, 1.0.0rc1 no
+longer does. Import it from `roombapy_prime.auth`; `LoginResult.gigya`
+stays, outside the stable API in the same way.
 
 [`reference/api.md`](reference/api.md) lists all of it with every
 signature, generated from the code.
