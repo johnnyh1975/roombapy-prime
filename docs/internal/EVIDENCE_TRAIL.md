@@ -258,6 +258,13 @@ NEW CANDIDATES (this session, a separate native-analysis track):
 
 `roombapy_prime/models/livemap.py`
 
+SEEN WITHOUT `livemap_url` (2026-12-03, ha_roomba_plus #280, @LasseBSJ,
+Prime robot, roombapy-prime 0.9.5): about every ten seconds a q0
+message of about 1.7 KB on the livemap topic carried `map_update` but
+no `livemap_url`, and `from_json` raised KeyError on each. Which keys
+it carries is not known yet; since 1.0.0rc2 the field is optional and
+the keys (never the values) are logged at debug level.
+
 CONFIRMED LIVE (this session, jayjay13011, roombapy-prime v0.1.11a6):
     real messages also carry an outer "timestamp" and a sibling
     "livemap_url_raw" alongside "livemap_url" -- both added here, not

@@ -8,11 +8,14 @@ from __future__ import annotations
 import zlib
 
 import json
+import logging
 from dataclasses import dataclass
 from datetime import datetime, UTC
 from typing import Any
 
 from .geometry import Position
+
+_LOGGER = logging.getLogger(__name__)
 
 __all__ = [
     "LiveMapStreamInit",
@@ -142,7 +145,11 @@ class MapUpdateMessage:
     docs/internal/EVIDENCE_TRAIL.md#livemapmapupdatemessage
     """
 
-    livemap_url: str
+    #: None when the update carries no bundle url. @LasseBSJ's Prime
+    #: robot (ha_roomba_plus #280) sends map updates of about 1.7 KB
+    #: without it; requiring it raised KeyError on every one, logged
+    #: as an error, and dropped the message with its other url.
+    livemap_url: str | None = None
     livemap_url_raw: str | None = None
     timestamp: int | None = None
 
@@ -150,11 +157,22 @@ class MapUpdateMessage:
     def from_json(cls, data: dict[str, Any]) -> MapUpdateMessage:
         if not isinstance(data, dict):
             return cls()
-        update = data["map_update"]
+        update = data.get("map_update")
+        if not isinstance(update, dict):
+            update = {}
+        url = update.get("livemap_url")
+        raw = update.get("livemap_url_raw")
+        if not isinstance(url, str) or not url:
+            # Keys only: the values are presigned urls.
+            _LOGGER.debug(
+                "livemap: map update without livemap_url, keys %s",
+                sorted(str(k) for k in update),
+            )
+        stamp = data.get("timestamp")
         return cls(
-            livemap_url=update["livemap_url"],
-            livemap_url_raw=update.get("livemap_url_raw"),
-            timestamp=data.get("timestamp"),
+            livemap_url=url if isinstance(url, str) and url else None,
+            livemap_url_raw=raw if isinstance(raw, str) and raw else None,
+            timestamp=stamp if isinstance(stamp, int) and not isinstance(stamp, bool) else None,
         )
 
 

@@ -52,3 +52,55 @@ class TestLiveMapIsZlibCompressed:
 
         with pytest.raises(ValueError, match="789c"):
             _maybe_decompress(b"\x78\x9c" + b"not actually deflate data")
+
+
+class TestAMapUpdateWithoutTheBundleUrl:
+    """ha_roomba_plus #280 (@LasseBSJ): a Prime robot sends map updates
+    without `livemap_url`. Requiring it raised KeyError on every one,
+    the watcher logged it as an error, and the message was lost with
+    the url it did carry."""
+
+    def test_it_parses_with_the_url_it_carries(self):
+        from roombapy_prime.models.livemap import MapUpdateMessage, parse_livemap_message_data
+
+        msg = parse_livemap_message_data({
+            "map_update": {"livemap_url_raw": "https://example.invalid/rawmap"},
+            "timestamp": 1764771836,
+        })
+
+        assert isinstance(msg, MapUpdateMessage)
+        assert msg.livemap_url is None
+        assert msg.livemap_url_raw == "https://example.invalid/rawmap"
+        assert msg.timestamp == 1764771836
+
+    def test_the_keys_are_logged_not_the_urls(self, caplog):
+        import logging
+
+        from roombapy_prime.models.livemap import parse_livemap_message_data
+
+        with caplog.at_level(logging.DEBUG, logger="roombapy_prime.models.livemap"):
+            parse_livemap_message_data(
+                {"map_update": {"livemap_url_raw": "https://example.invalid/secret"}}
+            )
+
+        assert "keys ['livemap_url_raw']" in caplog.text
+        assert "example.invalid" not in caplog.text
+
+    def test_both_urls_as_before(self):
+        from roombapy_prime.models.livemap import parse_livemap_message_data
+
+        msg = parse_livemap_message_data({"map_update": {
+            "livemap_url": "https://example.invalid/a.tgz",
+            "livemap_url_raw": "https://example.invalid/a.raw",
+        }})
+
+        assert (msg.livemap_url, msg.livemap_url_raw) == (
+            "https://example.invalid/a.tgz", "https://example.invalid/a.raw",
+        )
+
+    def test_a_map_update_that_is_not_an_object_is_empty(self):
+        from roombapy_prime.models.livemap import parse_livemap_message_data
+
+        msg = parse_livemap_message_data({"map_update": None})
+
+        assert (msg.livemap_url, msg.livemap_url_raw, msg.timestamp) == (None, None, None)
