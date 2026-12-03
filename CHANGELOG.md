@@ -8,6 +8,19 @@ This file only tracks what changed from a user's point of view.
 
 ## [Unreleased]
 
+## [1.0.0rc2] - 2026-12-03
+
+Second release candidate. Summary: `release-notes/v1.0.0rc2.md`.
+
+### Fixed
+
+- **A live map update without `livemap_url` is read.** A Prime robot
+  sends map updates without it, about every ten seconds; each raised
+  `KeyError`, was logged as an error by the watcher and was lost.
+  `MapUpdateMessage.livemap_url` is now `None` when the update has no
+  such url, and the update's keys (not its urls) are logged at debug
+  level.
+
 ## [1.0.0rc1] - 2026-12-02
 
 The release candidate: what 1.0.0 will be, unless the field finds
