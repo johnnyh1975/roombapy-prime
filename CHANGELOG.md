@@ -8,6 +8,19 @@ This file only tracks what changed from a user's point of view.
 
 ## [Unreleased]
 
+## [1.0.0rc3] - 2026-12-04
+
+Third release candidate. Summary: `release-notes/v1.0.0rc3.md`.
+
+### Fixed
+
+- **A write's answer arrives once.** With a persistent subscription on
+  `…/shadow/name/+/update/accepted`, a write also subscribed the
+  concrete `…/update/accepted` of its shadow and kept it, and AWS IoT
+  delivered every later report on that shadow once per matching
+  subscription. A request no longer subscribes a topic a persistent
+  subscription already matches.
+
 ## [1.0.0rc2] - 2026-12-03
 
 Second release candidate. Summary: `release-notes/v1.0.0rc2.md`.
