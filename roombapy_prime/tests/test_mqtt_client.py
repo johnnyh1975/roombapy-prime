@@ -2225,3 +2225,50 @@ class TestNoRobotIdInTheDebugLines:
 
         assert "unsubscribe from $aws/things/…CDEF/" in caplog.text
         assert self._BLID not in caplog.text
+
+
+class TestAnAnswerAWatcherReceivesIsNotSubscribedAgain:
+    """Roomba+ #279 (@rafgirao): with a watcher on
+    `…/shadow/name/+/update/accepted`, every write also subscribed
+    `…/name/rw-settings/update/accepted`, and AWS IoT delivers a message
+    once per matching subscription: each report arrived twice."""
+
+    WATCH = "$aws/things/A/shadow/name/+/update/accepted"
+    ANSWER = "$aws/things/A/shadow/name/rw-settings/update/accepted"
+
+    @pytest.mark.asyncio
+    async def test_the_write_does_not_subscribe_what_the_watch_covers(self) -> None:
+        client, fake = _connected_client(blid="A")
+        fake.on_publish_react = _react_with(client, "update", "accepted", {})
+        seen: list[ShadowResponse] = []
+        await client.subscribe(self.WATCH, seen.append)
+
+        response = await client.update_shadow({"suctionLevel": 2}, named="rw-settings", timeout=1.0)
+
+        assert response.topic == self.ANSWER
+        assert self.ANSWER not in fake.subscribed
+        assert self.ANSWER not in client._subscribed_topics
+        # The other answers are not covered and are subscribed as before.
+        assert "$aws/things/A/shadow/name/rw-settings/update/rejected" in fake.subscribed
+        assert [r.topic for r in seen] == [self.ANSWER]
+
+    @pytest.mark.asyncio
+    async def test_without_a_watch_the_answer_is_subscribed_as_before(self) -> None:
+        client, fake = _connected_client(blid="A")
+        fake.on_publish_react = _react_with(client, "update", "accepted", {})
+
+        await client.update_shadow({"suctionLevel": 2}, named="rw-settings", timeout=1.0)
+
+        assert self.ANSWER in fake.subscribed
+
+    @pytest.mark.asyncio
+    async def test_a_stopped_watch_covers_nothing(self) -> None:
+        client, fake = _connected_client(blid="A")
+        fake.on_publish_react = _react_with(client, "update", "accepted", {})
+        callback = lambda _r: None  # noqa: E731
+        await client.subscribe(self.WATCH, callback)
+        await client.unsubscribe(self.WATCH, callback)
+
+        await client.update_shadow({"suctionLevel": 2}, named="rw-settings", timeout=1.0)
+
+        assert self.ANSWER in fake.subscribed

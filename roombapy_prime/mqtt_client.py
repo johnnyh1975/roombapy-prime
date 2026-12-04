@@ -1767,6 +1767,13 @@ class PrimeMqttClient:
                 "roombapy-prime: unsubscribe from %s not confirmed -- %s", redact_topic(topic), exc,
             )
 
+    def _covered_by_watcher(self, topic: str) -> bool:
+        """Whether a persistent subscription already receives `topic`."""
+        return any(
+            callbacks and mqtt.topic_matches_sub(pattern, topic)
+            for pattern, callbacks in self._persistent.items()
+        )
+
     async def _request(
         self,
         base: str,
@@ -1797,7 +1804,21 @@ class PrimeMqttClient:
             # one session re-subscribed to topics the broker had already
             # granted, got no SUBACK, and then no answer -- while the first
             # read had worked. Deleting the redundant step, not retrying it.
-            fresh = [t for t in topics if t not in self._subscribed_topics]
+            #
+            # NOR WHAT A PERSISTENT SUBSCRIPTION ALREADY COVERS. A watcher
+            # on `…/shadow/name/+/update/accepted` (Roomba+'s status
+            # watch) receives every write's answer on its concrete topic,
+            # and `_dispatch` hands that to this request's waiter by the
+            # same topic. Subscribing the concrete topic as well made AWS
+            # IoT deliver each answer once per matching subscription:
+            # @rafgirao's every `rw-settings` report arrived twice, 15 to
+            # 120 ms apart (Roomba+ #279), and a late copy of an older
+            # report could land after a newer one. It also took a place
+            # in the bounded cache for nothing.
+            fresh = [
+                t for t in topics
+                if t not in self._subscribed_topics and not self._covered_by_watcher(t)
+            ]
             for topic in topics:
                 # Most recently used last: released last.
                 if topic in self._subscribed_topics:

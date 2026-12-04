@@ -254,6 +254,18 @@ NEW CANDIDATES (this session, a separate native-analysis track):
     of its own, this way the new behavior still does.
 
 
+## mqtt_client._request: answers a watcher already receives
+
+AWS IoT DELIVERS A MESSAGE ONCE PER MATCHING SUBSCRIPTION (2026-12-04,
+Roomba+ #279, @rafgirao, Prime Max 600 on 1.0.0rc2): with Roomba+'s
+status watch on `$aws/things/{blid}/shadow/name/+/update/accepted` and
+the concrete `…/name/rw-settings/update/accepted` kept subscribed after
+the first write (the bounded cache, 0.9.6), every `rw-settings` report
+reached the watcher twice, 15 to 120 ms apart, with the same shadow
+version. Since 1.0.0rc3 a request does not subscribe a topic a
+persistent subscription already matches; `_dispatch` hands the answer to
+the waiting request by its concrete topic either way.
+
 ## livemap.MapUpdateMessage
 
 `roombapy_prime/models/livemap.py`
