@@ -8,6 +8,41 @@ This file only tracks what changed from a user's point of view.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-05
+
+Against iRobot app 3.4.1. Summary: `release-notes/v1.0.1.md`.
+
+### Added
+
+- **`Initiator.MATTER`**: app 3.4.1 names a start over the robot's Matter
+  link (Apple Home, Google Home, Home Assistant's Matter integration)
+  `matter`.
+
+### Fixed
+
+- **The live map answers again right after a reconnect.** The robot stops
+  publishing when the connection drops; `watch_live_map()` resumed the
+  subscription but asked for the stream only at its next keep-alive, up
+  to a whole interval later. It now asks at once, as the app does since
+  3.4.1. A keep-alive that is backing off after failures or a rate limit
+  still waits.
+
+### Changed
+
+- **`vendor_reference.json` carries the app 3.4.1 changes** in the Kotlin
+  code: `matter`, the reset body without `robot_password`, the routine
+  fields `id_multipolys` and `type`, and the mission feedback. It is not
+  a new full extract; `_note_3_4_1` says what was brought forward.
+- **`reset_robot()`'s docstring**: app 3.4.1 no longer sends
+  `robot_password`. The parameter stays and is sent only when given.
+
+### Security
+
+- Releases publish to PyPI from the `pypi` environment through trusted
+  publishing, with build provenance for the GitHub release assets
+  (`gh attestation verify`). Vulnerabilities are reported privately
+  (`SECURITY.md`).
+
 ## [1.0.0] - 2026-12-05
 
 The first stable release, together with ha_roomba_plus 4.7.0. It is
