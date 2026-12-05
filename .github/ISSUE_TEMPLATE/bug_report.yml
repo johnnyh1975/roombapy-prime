@@ -1,0 +1,46 @@
+name: Bug report
+description: The library does something wrong or fails against a robot.
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before you paste output, **remove passwords, tokens, certificates,
+        account names and robot ids**. `python -m roombapy_prime.diagnostics`
+        leaves them out of its report; other output may carry them.
+  - type: input
+    id: version
+    attributes:
+      label: roombapy-prime version
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      placeholder: "3.13"
+  - type: input
+    id: robot
+    attributes:
+      label: Robot model
+      placeholder: "Roomba Combo 10 Max"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: Code or command that shows it
+      render: python
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output or traceback
+      description: Remove passwords, tokens and ids first.
+      render: text

@@ -2,9 +2,23 @@
 
 ## Reporting a vulnerability
 
-If you find a security issue in this library itself (not in iRobot's
-service), please open a GitHub issue. There's no dedicated security
-contact yet — this is a small, single-maintainer draft project.
+Please report a security issue in this library **privately**, not in a
+public issue:
+[Report a vulnerability](https://github.com/johnnyh1975/roombapy-prime/security/advisories/new)
+on the repository's *Security* tab. A flaw in iRobot's service or app is
+iRobot's.
+
+You get an answer within 7 days. The fix is prepared in the advisory's
+private fork, released to PyPI, and the advisory is published after the
+release, with credit to you unless you prefer otherwise.
+
+Only the **latest release** gets security fixes, the latest pre-release
+as well while one is current.
+
+Releases are published from GitHub Actions through PyPI's trusted
+publishing, with no token stored anywhere; PyPI shows the attestation of
+each file, and the GitHub release assets can be checked with
+`gh attestation verify <file> -R johnnyh1975/roombapy-prime`.
 
 ## Credential handling — what this library does and doesn't do
 

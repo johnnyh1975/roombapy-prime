@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security issue privately
+    url: https://github.com/johnnyh1975/roombapy-prime/security/advisories/new
+    about: A password, token or certificate in a log, or anything else that should not be public. Please not as an issue.
+  - name: Using a Prime robot in Home Assistant
+    url: https://github.com/johnnyh1975/ha_roomba_plus/issues
+    about: Questions and problems with the Home Assistant integration belong to Roomba+.
