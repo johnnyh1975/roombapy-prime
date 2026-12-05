@@ -37,7 +37,8 @@ each file, and the GitHub release assets can be checked with
   correctly for its local-network use case but not appropriate for a
   connection that goes over the internet. See
   [`docs/internal/ROOMBAPY_COMPARISON.md`](docs/internal/ROOMBAPY_COMPARISON.md).
-- **`roombapy_prime.diagnostics`** (the live validation script) never
+- **`roombapy-prime-validate`** (the live validation script, in
+  roombapy-prime-tools) never
   writes credentials to its report, and redacts any literal occurrence
   of the username/password from error text as a defense-in-depth
   measure before building the shareable GitHub issue link. Prefer the

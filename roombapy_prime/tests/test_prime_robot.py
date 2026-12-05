@@ -829,6 +829,52 @@ async def test_watch_live_map_sends_periodic_keep_alive() -> None:
 
 
 @pytest.mark.asyncio
+async def test_watch_live_map_pings_again_right_after_a_reconnect() -> None:
+    """1.0.1, app 3.4.1 (`withKeepAliveOnReconnect`): the robot stops
+    publishing when the connection drops. Resuming the subscription is
+    not enough; the keep-alive is asked at once, not a whole interval
+    later."""
+    robot, mqtt, rest = _robot_with_mocks()
+    captured: dict = {}
+    mqtt.subscribe.side_effect = lambda topic, cb: captured.update(topic=topic, callback=cb)
+    mqtt.livemap_topic.return_value = "irbt-fake-prefix/BLID123/livemap/update"
+    pings = []
+
+    async def fake_get_live_map_stream(blid: str):
+        pings.append(blid)
+        from roombapy_prime.models import LiveMapStreamInit
+        return LiveMapStreamInit(mqtt_topic="ignored")
+
+    rest.get_live_map_stream = fake_get_live_map_stream
+    drop = asyncio.Event()
+    calls = 0
+
+    async def fake_wait_for_disconnect(*_args):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            await drop.wait()
+            return "connection lost"
+        await asyncio.Event().wait()
+
+    mqtt.wait_for_disconnect = AsyncMock(side_effect=fake_wait_for_disconnect)
+    mqtt.reconnect = AsyncMock()
+
+    agen = robot.watch_live_map(keep_alive_interval=999.0)
+    next_task = asyncio.ensure_future(agen.__anext__())
+    await _wait_until(lambda: len(pings) == 1)
+
+    drop.set()
+    await _wait_until(lambda: mqtt.reconnect.called)
+    await _wait_until(lambda: len(pings) == 2)
+
+    next_task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await next_task
+    await agen.aclose()
+
+
+@pytest.mark.asyncio
 async def test_watch_live_map_yields_map_update_message() -> None:
     robot, mqtt, rest = _robot_with_mocks()
     captured: dict = {}

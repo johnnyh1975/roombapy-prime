@@ -2076,6 +2076,20 @@ class PrimeRobot:
             loop.call_soon_threadsafe(_put_with_backpressure, queue, parsed, topic)
 
         expiry = _StreamExpiry()
+        #: Set after a reconnect: ping now rather than at the next turn
+        #: of the loop (1.0.1). The app does the same
+        #: (`withKeepAliveOnReconnect`, app 3.4.1): the robot stops
+        #: publishing when the connection drops, and the resumed
+        #: subscription stays empty until somebody asks again -- up to a
+        #: whole keep-alive interval later.
+        reconnected = asyncio.Event()
+
+        async def _wait_for_next_ping(delay: float) -> None:
+            try:
+                await asyncio.wait_for(reconnected.wait(), timeout=delay)
+            except TimeoutError:
+                pass
+            reconnected.clear()
 
         async def _keep_alive_loop() -> None:
             # THE FIRST PING COMES BEFORE THE FIRST SLEEP, and that is a
@@ -2166,10 +2180,15 @@ class PrimeRobot:
                 # never send the field. Pacing on a guessed expiry would
                 # risk the stream lapsing mid-mission, and this project
                 # has just spent a week on one silent stream.
-                await asyncio.sleep(
-                    backoff if backoff is not None
-                    else expiry.next_delay(keep_alive_interval)
-                )
+                #
+                # A RECONNECT CUTS THE WAIT SHORT, but not a backoff: a
+                # failing or rate-limited ping is not asked again sooner
+                # because the connection came back.
+                if backoff is not None:
+                    await asyncio.sleep(backoff)
+                    reconnected.clear()
+                else:
+                    await _wait_for_next_ping(expiry.next_delay(keep_alive_interval))
 
         await self._mqtt.subscribe(topic, _on_livemap_message)
         generation = self._mqtt.generation
@@ -2201,6 +2220,7 @@ class PrimeRobot:
                     generation = await self._resume_after_end(
                         generation, topic, max_reconnect_backoff=60.0
                     )
+                    reconnected.set()
                     continue
 
                 item = get_task.result()

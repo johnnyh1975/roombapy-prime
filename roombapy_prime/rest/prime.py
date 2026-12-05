@@ -1339,11 +1339,15 @@ RESPONSE WIRE KEYS CONFIRMED (APK, 2 August 2026) -- as
         live-tested. Don't call this lightly.
 
         THE BODY IS DECLARED AND THIS SENT NONE. `ResetRequest$Body`
-        (app 3.0.0) carries three fields:
+        carries two fields since app 3.4.1:
 
-            robot_password   the robot's own password
             synchronous      wait for completion, or fire and forget
             send_wipe        WHETHER TO WIPE
+
+        Apps 3.0.0 and 3.2.0 also sent `robot_password`, the robot's
+        own password; 3.4.1 no longer does. The parameter stays for
+        callers that pass it, and is sent only when given -- leave it
+        out (1.0.1).
 
         `send_wipe` is the field that decides how consequential this
         is, and until now it was neither sent nor known to exist. A

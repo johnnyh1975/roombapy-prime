@@ -381,7 +381,7 @@
  "_note_regeneration": "Regenerated on app 3.2.0 for 0.6.0, over the same scope as the 3.0.0 extract: the Dart enums the 3.0.0 extract carried, minus 34 that 3.2.0 no longer has (IrobotRegionType among them; the region kinds now live in MissionRegionType with their wire values), plus the 57 enums new in 3.2.0; the 26 Kotlin @SerialName enums; the 223 serialisers minus four that 3.2.0 dropped (DiscoveryResponse and two nested classes, FetchedUrlHolder) plus FabricDto and PushyDto. Value sets that differed from the 3.0.0 file only because that file was wrong are now right: Initiator.Google is 'google' and PerimeterState.ERROR is 'error' rather than the constant names the decompiler left. capability_gates keeps the 3.0.0 table and adds the four capabilities the Dart side gained (sealForce, waterSpray, dryDebrisMode, sanitize), each with its Kotlin shadow field. cap.defCaps and digiCap.sanitizeTabs exist only as Kotlin shadow fields in 3.2.0 and are not in this table. writable_settings adds sprayMode, dryDMode and sanitizationMode. sdk_models applies 3.2.0's field changes to the 3.0.0 lists and adds three new model files.",
  "_note_serializers": "223 Kotlin @Serializable classes with their wire keys, and 89 SDK model field lists. Added after a coverage measurement showed 62% and 60% respectively -- numbers nobody had, because the gap report only ever looked at enums. Most of the remainder is message centre, surveys and entitlements, which are app account features rather than robot protocol; the point of carrying the data is that the distinction is now made in writing instead of assumed.",
  "_purpose": "Machine-checkable vendor reference. Value sets, gates and wire values are asserted against this, not recalled.",
- "_source": "iRobot app 3.2.0 (versionCode 3020012), decoded Dart snapshot (blutter) plus Kotlin @SerialName extraction",
+ "_source": "iRobot app 3.2.0 (versionCode 3020012), decoded Dart snapshot (blutter) plus Kotlin @SerialName extraction; brought forward to iRobot app 3.4.1 (versionCode 3040105) for the Kotlin changes in _note_3_4_1",
  "capability_gates": {
   "appType": {
    "keyPath": "digiCap.appVer",
@@ -2062,6 +2062,7 @@
    "LocalApp": "localApp",
    "LoclAuto": "loclAuto",
    "Manual": "manual",
+   "Matter": "matter",
    "OpenHAB": "openHAB",
    "RmtApp": "rmtApp",
    "RmtAuto": "rmtAuto",
@@ -7376,6 +7377,31 @@
    "padDry",
    "cmd"
   ],
+  "MissionFeedbackDTO": [
+   "rating",
+   "unexpected_behavior",
+   "floor_dirty",
+   "needed_help",
+   "excessive_bumping",
+   "cleaning_incomplete"
+  ],
+  "MissionFeedbackRequestDto": [
+   "rating",
+   "unexpected_behavior",
+   "floor_dirty",
+   "needed_help",
+   "excessive_bumping",
+   "cleaning_incomplete"
+  ],
+  "MissionFeedbackResponseDto": [
+   "rating",
+   "unexpected_behavior",
+   "floor_dirty",
+   "needed_help",
+   "excessive_bumping",
+   "cleaning_incomplete",
+   "support_enabled"
+  ],
   "MissionHistoryItemResponse": [
    "missionId",
    "p2maps",
@@ -7409,7 +7435,8 @@
    "startEndWlBars",
    "pmaps",
    "pmaps_robot",
-   "timeline"
+   "timeline",
+   "feedback"
   ],
   "MissionTimelineDto": [
    "ver",
@@ -7595,7 +7622,6 @@
    "favoriteId"
   ],
   "ResetRequest$Body": [
-   "robot_password",
    "synchronous",
    "send_wipe"
   ],
@@ -7685,11 +7711,13 @@
    "command",
    "params",
    "p2map_id",
-   "regions"
+   "regions",
+   "id_multipolys"
   ],
   "RoutineRegionDTO": [
    "region_id",
-   "params"
+   "params",
+   "type"
   ],
   "SSIDInfo": [
    "ssidName",
@@ -7929,5 +7957,6 @@
   "swScrub": "Scrub",
   "timezone": "Timezone",
   "twoPass": "TwoPass"
- }
+ },
+ "_note_3_4_1": "Brought forward to app 3.4.1 (versionCode 3040105) for 1.0.1 from a comparison of the two apps, not by a new full extract: only what that comparison found in the Kotlin code is changed. Initiator gains matter (InitiatorDTO, 26 values). ResetRequest$Body loses robot_password. RoutineCommandDefDTO gains id_multipolys, RoutineRegionDTO gains type (rid, zid, tid), MissionHistoryItemResponse gains feedback, and the three mission feedback DTOs are new. Shadow fields, capabilities, commands, command parameters and the 20 command types are unchanged in 3.4.1. The Dart enums are those of 3.2.0: the 3.4.1 Dart snapshot was compared by package paths, not decoded."
 }

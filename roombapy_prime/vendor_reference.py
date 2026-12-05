@@ -39,6 +39,11 @@ scope, and the regeneration was the check doing its job: it found a
 fourth dock wash level, a value 3 in MapVerifyResult that 3.0.0 skipped,
 Initiator's Google member resolved, and IrobotRegionType gone. What
 changed and why is in the file's own `_note_regeneration`.
+
+APP 3.4.1 SINCE 1.0.1, for what changed in the Kotlin code: Initiator's
+`matter`, the reset body without `robot_password`, two routine fields
+and the mission feedback. Not a new full extract; `_note_3_4_1` says
+what was brought forward and what stays 3.2.0.
 """
 
 from __future__ import annotations
@@ -85,7 +90,7 @@ def enum_values(name: str) -> dict[str, Any]:
     enums = _data()["enums"]
     if name not in enums:
         raise VendorReferenceError(
-            f"{name!r} is not in the app 3.2.0 extract. Check the spelling "
+            f"{name!r} is not in the vendor extract (app 3.2.0, 3.4.1 changes). Check the spelling "
             f"against vendor_reference.json before assuming the enum is absent -- "
             f"'not found where I looked' has been wrong here before."
         )

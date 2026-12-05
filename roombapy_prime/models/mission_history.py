@@ -328,7 +328,7 @@ class FaultScene(IntEnum):
 
 
 class Initiator(StrEnum):
-    """Who started a mission (app 3.0.0, `Initiator`, 25 values).
+    """Who started a mission (`Initiator`, 26 values since app 3.4.1).
 
     THIS PROJECT KNEW TWO OF THEM. `initiator` has been read as a bare
     string with a docstring recording the two values real captures
@@ -361,7 +361,11 @@ class Initiator(StrEnum):
     GOOGLE SINCE 0.6.0. The 3.0.0 extract carried the member's value as
     an unresolved constant reference, so it was left out rather than
     shipped as a placeholder. The 3.2.0 regeneration resolves the
-    constant: `google`."""
+    constant: `google`.
+
+    MATTER SINCE 1.0.1. App 3.4.1 adds `matter` to `InitiatorDTO`: a
+    start from Apple Home, Google Home or Home Assistant's Matter
+    integration over the robot's Matter link."""
 
     ALEXA = "alexa"
     ALISMART = "alismart"
@@ -376,6 +380,7 @@ class Initiator(StrEnum):
     LOCAL_APP = "localApp"
     LOCAL_AUTO = "loclAuto"
     MANUAL = "manual"
+    MATTER = "matter"
     OPENHAB = "openHAB"
     REMOTE_APP = "rmtApp"
     REMOTE_AUTO = "rmtAuto"

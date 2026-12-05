@@ -7509,6 +7509,12 @@ class TestApp320Fields:
 
         assert Initiator("google") is Initiator.GOOGLE
 
+    def test_matter_starts_missions(self):
+        """App 3.4.1 (1.0.1): a start over the robot's Matter link."""
+        from roombapy_prime.models import Initiator
+
+        assert Initiator("matter") is Initiator.MATTER
+
 
 class TestThePartsCatalogueModel:
     def test_a_non_object_is_empty(self):

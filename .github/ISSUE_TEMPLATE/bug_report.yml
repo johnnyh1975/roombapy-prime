@@ -6,8 +6,9 @@ body:
     attributes:
       value: |
         Before you paste output, **remove passwords, tokens, certificates,
-        account names and robot ids**. `python -m roombapy_prime.diagnostics`
-        leaves them out of its report; other output may carry them.
+        account names and robot ids**. `roombapy-prime-validate` (from
+        roombapy-prime-tools) leaves them out of its report; other output may
+        carry them.
   - type: input
     id: version
     attributes:

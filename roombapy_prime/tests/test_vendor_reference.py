@@ -18,7 +18,7 @@ def test_an_enum_maps_member_names_to_wire_values() -> None:
 
 
 def test_an_unknown_enum_is_an_error_not_an_empty_answer() -> None:
-    with pytest.raises(vr.VendorReferenceError, match="not in the app 3.2.0 extract"):
+    with pytest.raises(vr.VendorReferenceError, match="not in the vendor extract"):
         vr.enum_values("DryDurTyp")
     assert issubclass(vr.VendorReferenceError, LookupError)
 
@@ -90,3 +90,12 @@ class TestTheExtractIsReadAtImport:
             module.enum_values("DryDurType")
         monkeypatch.undo()
         importlib.reload(vr)
+
+
+def test_the_reference_carries_the_app_341_changes():
+    """1.0.1: what app 3.4.1 changed in the Kotlin code."""
+    data = vr._data()
+    assert vr.enum_values("Initiator")["Matter"] == "matter"
+    assert data["serializers"]["ResetRequest$Body"] == ["synchronous", "send_wipe"]
+    assert "id_multipolys" in data["serializers"]["RoutineCommandDefDTO"]
+    assert "type" in data["serializers"]["RoutineRegionDTO"]
