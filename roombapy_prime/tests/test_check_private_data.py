@@ -34,6 +34,7 @@ def _guard():
     "host = " + "192.168" + ".1.50",
     "key=" + "ASIA" + "U3IU" + "YSB7" + "OJ4J" + "SPFJ",
     '"password": ":1:' + "1712" + "345678" + ':' + "AbCdEfGhIjKlMnOp" + '"',
+    '"robot_id": "' + "4C1D2E3F" + "4A5B6C7D" + "8E9F0A1B" + "2C3D4E5F" + '"',
 ])
 def test_a_real_looking_value_is_caught(line: str) -> None:
     assert _guard().categories(line)
@@ -46,6 +47,9 @@ def test_a_real_looking_value_is_caught(line: str) -> None:
     "key=ASIAEXAMPLEKEY000000",
     '"password": ":1:0000000000:FAKEPASSWORDPLACEHOLDER"',
     'robot_id = "FEDCBA9876543210FEDCBA9876543210"',
+    'robot_id = "0123456789ABCDEF0123456789ABCDEF"',
+    'blid = "0123456789ABCDEF0123456789ABCDE2"',
+    'digest = "0123456789abcdef0123456789abcdef"',
 ])
 def test_a_placeholder_passes(line: str) -> None:
     assert _guard().categories(line) == []

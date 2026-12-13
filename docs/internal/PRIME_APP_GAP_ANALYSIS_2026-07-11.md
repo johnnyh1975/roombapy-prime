@@ -2438,8 +2438,8 @@ to this point came from a single tester (chairstacker) on a single account. jade
 `roombapy-prime-validate` (v0.1.9a0, so this predates the fifty-fourth/fifty-fifth sessions'
 security hardening and the package split, but DOES include all the response-model wiring fixes
 from the fifty-third session) against a Roomba Plus 405 -- same SKU (G185020) as chairstacker's
-device, but a different BLID (`2FB160A17D4ECE04A0FD062EDF4CB51D` vs. chairstacker's
-`6F55705AE0BF169D69BDBFC9D858B5D2`) and therefore a genuinely different account/household, not a
+device, but a different BLID (`0123456789ABCDEF0123456789ABCDE1` vs. chairstacker's
+`0123456789ABCDEF0123456789ABCDE2`) and therefore a genuinely different account/household, not a
 second run against the same device. **Result: 28 OK, 0 failed, 2 skipped (mission
 commands/map editing, which never run automatically by design).**
 
