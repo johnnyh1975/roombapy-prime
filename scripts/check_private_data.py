@@ -75,6 +75,16 @@ _PLACEHOLDER_BLIDS = frozenset({
 })
 #: Numbered placeholders for tests with several robots.
 _PLACEHOLDER_BLID_PREFIX = "0123456789ABCDE"
+#: The cloud's robot id (`robot_id` in the map list, the parts and the
+#: mission history; a Prime robot's BLID): 32 upper-case hex digits,
+#: which the BLID pattern does not match. Found in three captures, a
+#: test and an internal document in December 2026.
+_CLOUD_ROBOT_ID = re.compile(
+    r"(?<![0-9A-Za-z])(?=[0-9A-F]*[A-F])(?=[0-9A-F]*[0-9])[0-9A-F]{32}(?![0-9A-Za-z])"
+)
+_PLACEHOLDER_CLOUD_ROBOT_IDS = frozenset({"FEDCBA9876543210FEDCBA9876543210"})
+#: Numbered placeholders for tests with several robots.
+_PLACEHOLDER_CLOUD_ROBOT_ID_STEM = "0123456789ABCDEF0123456789ABCDE"
 _ROBOT_PASSWORD = re.compile(r":1:(\d{10}):[A-Za-z0-9]{16}")
 _PLACEHOLDER_PASSWORD_TIMES = frozenset({"1234567890", "0000000000"})
 _EMAIL = re.compile(
@@ -123,6 +133,11 @@ def categories(text: str) -> list[str]:
         for b in _BLID.findall(text)
     ):
         found.append("robot id (BLID)")
+    if any(
+        r not in _PLACEHOLDER_CLOUD_ROBOT_IDS and not r.startswith(_PLACEHOLDER_CLOUD_ROBOT_ID_STEM)
+        for r in _CLOUD_ROBOT_ID.findall(text)
+    ):
+        found.append("robot id (cloud)")
     if any(t not in _PLACEHOLDER_PASSWORD_TIMES for t in _ROBOT_PASSWORD.findall(text)):
         found.append("robot password")
     if any(
