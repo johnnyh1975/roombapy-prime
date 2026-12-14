@@ -24,6 +24,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import aiomqtt
 from aiomqtt import MqttCodeError, MqttError
 from aiomqtt.exceptions import MqttConnectError
 
@@ -1563,6 +1564,20 @@ class TestTheConnectionIsBuiltAsBefore:
     def test_the_apps_in_flight_window(self) -> None:
         assert self._kwargs()["max_inflight_messages"] == 1000
 
+    def test_mqtt_3_1_1_with_the_header_values_and_certifis_bundle(self) -> None:
+        """AWS IoT speaks MQTT 3.1.1 on this endpoint; the protocol and
+        the header values were unpinned (mutmut)."""
+        import certifi
+
+        kwargs = self._kwargs()
+        assert kwargs["protocol"] is aiomqtt.ProtocolVersion.V311
+        assert kwargs["tls_params"].ca_certs == certifi.where()
+        assert kwargs["websocket_headers"] == {
+            "x-amz-customauthorizer-name": "a",
+            "x-amz-customauthorizer-signature": "s",
+            "x-irobot-auth": "t",
+        }
+
 
 # --- review findings on the aiomqtt port (0.5.0b1) ------------------------
 
@@ -2272,3 +2287,82 @@ class TestAnAnswerAWatcherReceivesIsNotSubscribedAgain:
         await client.update_shadow({"suctionLevel": 2}, named="rw-settings", timeout=1.0)
 
         assert self.ANSWER in fake.subscribed
+
+
+# --- A second robot on a shared connection -----------------------------------
+#
+# Every topic a channel builds and every message it publishes carries its
+# own robot's id, not the connection's. mutmut found the id and the prefix
+# unpinned through the channel: a command meant for one robot of a
+# household could have gone to the other.
+
+_FIRST, _SECOND = "AAAA000000000000", "BBBB000000000000"
+
+
+@pytest.mark.parametrize(("name", "args", "kwargs", "topic"), [
+    ("livemap_topic", ("p",), {}, f"p/things/{_SECOND}/livemap/update"),
+    ("cmd_topic", ("p",), {}, f"p/things/{_SECOND}/cmd"),
+    ("mission_timeline_topic", ("p",), {}, f"p/things/{_SECOND}/mission/timeline/report"),
+    ("mission_timeline_topic", ("p",), {"report": False}, f"p/things/{_SECOND}/mission/timeline/request"),
+    ("dock_report_topic", ("p",), {}, f"p/things/{_SECOND}/dock/+/report"),
+    ("dock_report_topic", ("p", "paddry"), {}, f"p/things/{_SECOND}/dock/paddry/report"),
+    ("rejected_report_topic", ("p",), {}, f"p/things/{_SECOND}/rejected/report"),
+])
+def test_a_channel_builds_its_robots_topics(name, args, kwargs, topic) -> None:
+    client, _fake = _connected_client(blid=_FIRST)
+    assert getattr(client.channel(_SECOND), name)(*args, **kwargs) == topic
+
+
+@pytest.mark.asyncio
+async def test_a_channel_publishes_its_robots_commands() -> None:
+    client, fake = _connected_client(blid=_FIRST)
+    channel = client.channel(_SECOND)
+
+    assert await channel.publish_cmd("p", "start", initiator="localApp") is True
+    assert await channel.publish_cmd_payload("p", {"command": "dock"}) is True
+    assert await channel.request_mission_timeline("p", 7) is True
+
+    assert [topic for topic, _payload in fake.published] == [
+        f"p/things/{_SECOND}/cmd", f"p/things/{_SECOND}/cmd",
+        f"p/things/{_SECOND}/mission/timeline/request",
+    ]
+    assert json.loads(fake.published[0][1])["command"] == "start"
+    assert json.loads(fake.published[2][1]) == {"timelineRequestId": 7}
+
+
+@pytest.mark.asyncio
+async def test_a_connection_publishes_for_the_robot_it_is_told() -> None:
+    client, fake = _connected_client(blid=_FIRST)
+
+    await client.publish_cmd("p", "start", blid=_SECOND)
+    await client.publish_cmd_payload("p", {"command": "dock"}, blid=_SECOND)
+    await client.request_mission_timeline("p", 3, blid=_SECOND)
+
+    assert [topic for topic, _payload in fake.published] == [
+        f"p/things/{_SECOND}/cmd", f"p/things/{_SECOND}/cmd",
+        f"p/things/{_SECOND}/mission/timeline/request",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_channel_updates_its_robots_named_shadow() -> None:
+    client, fake = _connected_client(blid=_FIRST)
+    fake.on_publish_react = _react_with(client, "update", "accepted", {"version": 1})
+
+    await client.channel(_SECOND).update_shadow({"binPause": False}, "rw-settings", 1.0)
+
+    assert fake.published[0][0] == f"$aws/things/{_SECOND}/shadow/name/rw-settings/update"
+
+
+@pytest.mark.asyncio
+async def test_a_command_publish_waits_the_given_time_for_its_acknowledgement() -> None:
+    client, _fake = _connected_client()
+    seen: list[float | None] = []
+
+    async def publish(topic, payload, timeout=5.0):
+        seen.append(timeout)
+
+    client._publish = publish  # type: ignore[method-assign]
+    await client.publish_cmd_payload("p", {"command": "start"}, confirm_timeout=2.5)
+    await client.publish_cmd_payload("p", {"command": "start"})
+    assert seen == [2.5, 5.0]
