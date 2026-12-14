@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -1950,3 +1951,200 @@ async def test_the_country_is_asked_as_the_discovery_reads_it(written) -> None:
     await login(session, "user@example.com", "hunter2", written)
 
     assert _discovery_countries(session) == ["AU"]
+
+
+# --- The certificate diagnosis itself ----------------------------------------
+#
+# Every surface (login, REST, MQTT) tells its user what this returns;
+# mutmut found the branches and the reason extraction unpinned.
+
+@pytest.mark.parametrize(("openssl_says", "reason", "phrase"), [
+    ("unable to get local issuer certificate", "SSL_LOCAL_TRUST_STORE", "waiting will not fix it"),
+    ("self signed certificate in certificate chain", "SSL_LOCAL_TRUST_STORE", "LOCAL setup problem"),
+    ("unable to get issuer certificate", "SSL_LOCAL_TRUST_STORE", "Install\\ Certificates.command"),
+    ("certificate has expired", "SSL_CERTIFICATE_EXPIRED", "This is on their end"),
+    ("hostname mismatch", "SSL_UNVERIFIED", "cause 1 is far likelier"),
+])
+def test_ssl_diagnosis_tells_the_three_causes_apart(openssl_says, reason, phrase) -> None:
+    import ssl
+
+    from roombapy_prime.auth import _ssl_diagnosis
+
+    error = ssl.SSLCertVerificationError(1, "verify failed")
+    error.verify_message = openssl_says
+    got, message = _ssl_diagnosis(error)
+    assert got is getattr(CloudErrorReason, reason)
+    assert phrase in message
+    assert message.endswith(f"\n\nOpenSSL reported: {openssl_says}")
+
+
+def test_ssl_diagnosis_without_a_reason_says_nothing_of_openssl() -> None:
+    from roombapy_prime.auth import _ssl_diagnosis
+
+    got, message = _ssl_diagnosis(RuntimeError())
+    assert got is CloudErrorReason.SSL_UNVERIFIED
+    assert "OpenSSL reported" not in message
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    assert f"/Applications/Python {version}/Install Certificates.command" in message
+    assert 'export SSL_CERT_FILE="$(python -m certifi)"' in message
+
+
+def test_ssl_diagnosis_for_a_local_store_gives_both_fixes() -> None:
+    from roombapy_prime.auth import _ssl_diagnosis
+
+    _reason, message = _ssl_diagnosis(OSError("unable to get local issuer certificate"))
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    assert f"/Applications/Python\\ {version}/Install\\ Certificates.command" in message
+    assert "pip install --upgrade certifi\n" in message
+    assert 'export SSL_CERT_FILE="$(python -m certifi)"' in message
+
+
+def test_ssl_verify_reason_prefers_openssls_own_message() -> None:
+    import ssl
+
+    from roombapy_prime.auth import _ssl_verify_reason
+
+    inner = ssl.SSLCertVerificationError(1, "x")
+    inner.verify_message = "certificate has expired"
+    outer = RuntimeError("wrapper text")
+    outer.__cause__ = inner
+    assert _ssl_verify_reason(outer) == "certificate has expired"
+
+    hidden = RuntimeError("wrapper")
+    hidden.__context__ = inner
+    assert _ssl_verify_reason(hidden) == "certificate has expired"
+
+    in_args = RuntimeError("wrapper", inner)
+    assert _ssl_verify_reason(in_args) == "certificate has expired"
+
+
+def test_ssl_verify_reason_falls_back_to_the_texts_and_survives_a_cycle() -> None:
+    import ssl
+
+    from roombapy_prime.auth import _ssl_verify_reason
+
+    a = RuntimeError("first")
+    b = OSError("second")
+    a.__cause__ = b
+    b.__context__ = a  # a cycle
+    assert _ssl_verify_reason(a) == "first; second"
+
+    silent = ssl.SSLCertVerificationError(1, "x")
+    silent.verify_message = ""
+    assert _ssl_verify_reason(silent) == "x"  # an empty verify_message is no message
+    assert _ssl_verify_reason(RuntimeError()) is None
+
+
+# --- LoginResult and the ownership helpers, built through the constructor ----
+
+def _login_result(robots=None, tokens=(), conflicted=(), users=None):
+    from roombapy_prime.auth import CloudCredentials, LoginResult, RobotLoginEntry
+
+    return LoginResult(
+        mqtt_endpoint="mqtt.example.invalid", http_base="https://h.example.invalid",
+        http_base_auth="https://a.example.invalid",
+        credentials=CloudCredentials(access_key_id="a", secret_key="s", session_token="t",
+                                     cognito_id="c"),
+        robots={blid: RobotLoginEntry.from_json(entry) for blid, entry in (robots or {}).items()},
+        connection_tokens=list(tokens), raw={"answer": 1}, deployment={}, deployments={},
+        conflicted_robots=tuple(conflicted), conflicted_user_count=users,
+    )
+
+
+def test_primary_token_without_tokens_says_so_and_keeps_the_answer() -> None:
+    with pytest.raises(AuthError, match="^Login succeeded but no connection_tokens were returned$") as caught:
+        _login_result().primary_token()
+    assert caught.value.raw_response == {"answer": 1}
+
+
+def test_primary_token_is_the_first() -> None:
+    from roombapy_prime.auth import ConnectionToken
+
+    first = ConnectionToken.from_json({"client_id": "1", "iot_token": "t", "iot_signature": "s",
+                                       "iot_authorizer_name": "a"})
+    second = ConnectionToken.from_json({"client_id": "2", "iot_token": "t", "iot_signature": "s",
+                                        "iot_authorizer_name": "a"})
+    assert _login_result(tokens=[first, second]).primary_token() is first
+
+
+def test_primary_blid_lists_every_robot_with_name_and_sku() -> None:
+    result = _login_result({"0123456789ABCDEF": {"name": "Kitchen", "sku": "V185"},
+                            "FEDCBA9876543210": {}})
+    with pytest.raises(AuthError) as caught:
+        result.primary_blid()
+    assert str(caught.value) == (
+        "This account has 2 robots, so there is no single obvious target -- please name one "
+        "explicitly:\n"
+        "  --blid 0123456789ABCDEF   Kitchen  (sku V185)\n"
+        "  --blid FEDCBA9876543210   (unnamed)  (sku ?)\n"
+        "Set --blid, or the ROOMBAPY_PRIME_BLID environment variable."
+    )
+    assert caught.value.raw_response == {"answer": 1}
+
+
+def test_primary_blid_without_robots_names_an_ownership_conflict() -> None:
+    with pytest.raises(AuthError) as caught:
+        _login_result(conflicted=("0123456789ABCDEF",), users=2).primary_blid()
+    assert caught.value.reason is CloudErrorReason.NO_ROBOTS
+    assert caught.value.raw_response == {"answer": 1}
+    assert str(caught.value) == (
+        "Login succeeded but no robots were returned -- the login reports an ownership "
+        "conflict: 1 robot(s) listed as owned by another account, 2 other account(s) involved. "
+        "Remove the robot from the other account in the iRobot app, then add it to this one."
+    )
+
+
+def test_primary_blid_of_one_robot() -> None:
+    assert _login_result({"0123456789ABCDEF": {}}).primary_blid() == "0123456789ABCDEF"
+
+
+@pytest.mark.parametrize(("conflicted", "users", "expected"), [
+    ((), None, False), ((), 0, False), ((), 1, True), (("0123456789ABCDEF",), None, True),
+])
+def test_has_ownership_conflict(conflicted, users, expected) -> None:
+    assert _login_result(conflicted=conflicted, users=users).has_ownership_conflict() is expected
+
+
+@pytest.mark.parametrize(("conflicted", "users", "hint"), [
+    ((), None, ""), ((), 0, ""),
+    ((), 3, " -- the login reports an ownership conflict: 3 other account(s) involved. "
+            "Remove the robot from the other account in the iRobot app, then add it to this one."),
+    (("a", "b"), None, " -- the login reports an ownership conflict: 2 robot(s) listed as owned by "
+                       "another account. Remove the robot from the other account in the iRobot "
+                       "app, then add it to this one."),
+])
+def test_ownership_hint(conflicted, users, hint) -> None:
+    from roombapy_prime.auth import _ownership_hint
+
+    assert _ownership_hint(conflicted, users) == hint
+
+
+@pytest.mark.parametrize(("value", "count"), [
+    (True, None), (False, None), (-1, None), ("3", None), (2.0, None), (0, 0), (5, 5),
+])
+def test_conflicted_user_count(value, count) -> None:
+    from roombapy_prime.auth import _parse_conflicted_user_count
+
+    assert _parse_conflicted_user_count(value) == count
+
+
+@pytest.mark.parametrize(("sku", "mode", "prefix", "product"), [
+    ("V1650020", "robot_615_combo", "V1", "Roomba® 615"),
+    ("v1840020", "robot_615_combo", "V1", "Roomba® 615"),
+    ("V1060020", "robot_615_combo", "V1", "Roomba® 675"),
+    ("V1870020", "robot_615_combo", "V1", "Roomba® 675"),
+    ("V1990020", "robot_615_combo", "V1", None),
+    ("Q3000020", "robot_105_vac", "Q3", "Roomba® 105"),
+])
+def test_prime_product_mode(sku, mode, prefix, product) -> None:
+    from roombapy_prime.auth import prime_product_mode
+
+    entry = prime_product_mode(sku)
+    assert (entry.mode, entry.sku_prefix, entry.product_name) == (mode, prefix, product)
+
+
+@pytest.mark.parametrize("sku", [None, "", "R980020", "ZZ"])
+def test_no_prime_product_mode(sku) -> None:
+    from roombapy_prime.auth import prime_product_mode
+
+    assert prime_product_mode(sku) is None
