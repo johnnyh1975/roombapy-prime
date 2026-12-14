@@ -8502,3 +8502,261 @@ def test_an_automation_reads_its_keys() -> None:
         days=[1, 2], time_window={"start": 1}, service_details={"x": 1}, favorite_id="f",
         robot_commands=[{"command": "start"}])
     assert Automation.from_json({"days": "mon", "robot_commands": 3}) == Automation()
+
+
+# --- Every map feature: geometry, properties, id and type --------------------
+#
+# mutmut found these unpinned for most feature classes: a feature whose
+# geometry or properties were read from nothing, or whose id and type
+# defaults changed, passed.
+
+_RING = [[0.0, 0.0], [2.0, 0.0], [2.0, 1.0], [0.0, 0.0]]
+_GEOMETRIES = {
+    "point": ({"type": "Point", "coordinates": [1.5, 2.5]}, (1.5, 2.5)),
+    "polygon": ({"type": "Polygon", "coordinates": [_RING]}, [[tuple(p) for p in _RING]]),
+    "multipolygon": ({"type": "MultiPolygon", "coordinates": [[_RING]]}, "multi"),
+    "linestring": ({"type": "LineString", "coordinates": _RING}, [tuple(p) for p in _RING]),
+}
+_FEATURES = [
+    ("AdHocCleanZoneFeature", "polygon", None, {}),
+    ("BorderFeature", "multipolygon", None, {}),
+    ("CleanZoneFeature", "polygon", "CleanZoneFeatureProperties", {"name": "Zone"}),
+    ("CoverageFeature", "multipolygon", "CoverageFeatureProperties", {"operatingModes": [1]}),
+    ("DockFeature", "point", "DockFeatureProperties", {"orientation": 1.25}),
+    ("FloorPlanFeature", "polygon", "FloorPlanFeatureProperties", {"type": "hard"}),
+    ("FloorTypeFeature", "polygon", "FloorTypeFeatureProperties", {"type": "carpet"}),
+    ("FurnitureFeature", "polygon", "FurnitureFeatureProperties", {"orientation": 0.5}),
+    ("HazardFeature", "point", "HazardFeatureProperties", {"type": "cord"}),
+    ("PolicyZoneFeature", "polygon", "PolicyZoneFeatureProperties", {"type": "keepout"}),
+    ("RoomFeature", "polygon", "RoomFeatureProperties", {"name": "Kitchen"}),
+    ("TrajectoryFeature", "linestring", "TrajectoryFeatureProperties", {"index": 3}),
+]
+
+
+def _coordinates(geometry):
+    coords = geometry.coordinates
+    if coords and isinstance(coords[0], object) and hasattr(coords[0], "coordinates"):
+        return "multi"
+    return coords
+
+
+@pytest.mark.parametrize(("name", "kind", "props", "properties"), _FEATURES,
+                         ids=[f[0] for f in _FEATURES])
+def test_a_map_feature_reads_its_parts(name, kind, props, properties) -> None:
+    from roombapy_prime.models import map_bundle as mb
+
+    cls = getattr(mb, name)
+    geojson, expected = _GEOMETRIES[kind]
+    feature = cls.from_json({"id": "f1", "type": "Feature", "geometry": geojson, "properties": properties})
+    assert feature.feature_id == "f1"
+    assert _coordinates(feature.geometry) == expected
+    if props:
+        assert feature.properties == getattr(mb, props).from_json(properties)
+        assert feature.properties != getattr(mb, props)()
+    bare = cls.from_json({})
+    assert (bare.feature_id, bare.feature_type) == ("", "Feature")
+    assert cls.from_json({"type": "Other"}).feature_type == "Other"
+
+
+def test_a_policy_zone_wall_is_a_line() -> None:
+    from roombapy_prime.models.geometry import LineString
+    from roombapy_prime.models.map_bundle import PolicyZoneFeature
+
+    feature = PolicyZoneFeature.from_json({"geometry": {"type": "LineString", "coordinates": _RING}})
+    assert isinstance(feature.geometry, LineString)
+
+
+def test_a_room_reads_its_simplified_outline() -> None:
+    from roombapy_prime.models.map_bundle import RoomFeatureProperties
+
+    props = RoomFeatureProperties.from_json({"simplifiedGeometry": {"coordinates": [_RING]}})
+    assert props.simplified_geometry.coordinates == [[tuple(p) for p in _RING]]
+    assert RoomFeatureProperties.from_json({}).simplified_geometry is None
+
+
+def test_furniture_reads_its_cleaning_area() -> None:
+    from roombapy_prime.models.map_bundle import FurnitureFeatureProperties
+
+    props = FurnitureFeatureProperties.from_json({"cleaningArea": {"coordinates": [_RING]}})
+    assert props.cleaning_area.coordinates == [[tuple(p) for p in _RING]]
+    assert FurnitureFeatureProperties.from_json({}).cleaning_area is None
+    assert FurnitureFeatureProperties.from_json({"type": "sofa"}).furniture_type == "sofa"
+
+
+def test_map_bundle_names_keep_inner_dots_and_drop_folders() -> None:
+    import io
+    import tarfile
+
+    from roombapy_prime.models.map_bundle import parse_map_bundle
+
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+        folder = tarfile.TarInfo("a/b")
+        folder.type = tarfile.DIRTYPE
+        tar.addfile(folder)
+        for name, body in (("a/b/rooms.v2.json", b"[1]"), ("a/b/c/noext", b"text"), ("flat.json", b"{}")):
+            info = tarfile.TarInfo(name)
+            info.size = len(body)
+            tar.addfile(info, io.BytesIO(body))
+    assert parse_map_bundle(buffer.getvalue()) == {"rooms.v2": [1], "noext": "text", "flat": {}}
+
+
+# --- The rawmap layout errors and the header's first values ------------------
+
+def _pb_varint(n: int) -> bytes:
+    out = bytearray()
+    while True:
+        b = n & 0x7F
+        n >>= 7
+        out.append(b | (0x80 if n else 0))
+        if not n:
+            return bytes(out)
+
+
+def _pb(num: int, wire_type: int, payload: bytes) -> bytes:
+    tag = _pb_varint((num << 3) | wire_type)
+    return tag + (_pb_varint(len(payload)) + payload if wire_type == 2 else payload)
+
+
+def _rawmap(header: bytes | None, wrapper: bytes | None) -> bytes:
+    return (_pb(3, 2, header) if header is not None else b"") + (
+        _pb(4, 2, wrapper) if wrapper is not None else b"")
+
+
+_HEADER = _pb(2, 0, _pb_varint(2)) + _pb(3, 0, _pb_varint(1))
+
+
+def test_a_rawmap_header_takes_the_first_width_and_height() -> None:
+    pytest.importorskip("PIL")
+    from io import BytesIO
+
+    from PIL import Image
+
+    from roombapy_prime.models.livemap import decode_rawmap_to_png
+
+    header = _HEADER + _pb(2, 0, _pb_varint(9)) + _pb(3, 0, _pb_varint(9))
+    png = decode_rawmap_to_png(_rawmap(header, _pb(1, 2, b"\x00\xff")))
+    assert Image.open(BytesIO(png)).size == (2, 1)
+
+
+@pytest.mark.parametrize(("rawmap", "message"), [
+    (_rawmap(_pb(2, 0, _pb_varint(2)), _pb(1, 2, b"\x00\x00")),
+     "rawmap header (field 3) didn't contain the expected width/height -- unrecognized layout"),
+    (_rawmap(_pb(3, 0, _pb_varint(1)), _pb(1, 2, b"\x00\x00")),
+     "rawmap header (field 3) didn't contain the expected width/height -- unrecognized layout"),
+    (_rawmap(_HEADER, None), "rawmap has no field 4 (grid wrapper) -- unrecognized layout"),
+    (_rawmap(_HEADER, _pb(2, 2, b"\x00\x00")),
+     "rawmap's field 4 has no field 1 (grid bytes) inside it -- unrecognized layout"),
+    (_rawmap(_HEADER, _pb(1, 0, _pb_varint(5))),
+     "rawmap grid bytes (field 4.1): expected length-delimited bytes, got int"),
+    (_pb(3, 0, _pb_varint(5)), "rawmap header (field 3): expected length-delimited bytes, got int"),
+    (_rawmap(_HEADER, None)[:0] + _pb(3, 2, _HEADER) + _pb(4, 0, _pb_varint(1)),
+     "rawmap grid wrapper (field 4): expected length-delimited bytes, got int"),
+    (_rawmap(_HEADER, _pb(1, 2, b"\x00")),
+     "rawmap grid byte count (1) doesn't match width*height (2*1=2) -- unrecognized layout"),
+])
+def test_a_rawmap_layout_error_says_which_part(rawmap, message) -> None:
+    pytest.importorskip("PIL")
+    from roombapy_prime.models.livemap import decode_rawmap_to_png
+
+    with pytest.raises(ValueError) as caught:
+        decode_rawmap_to_png(rawmap)
+    assert str(caught.value) == message
+
+
+def test_a_rawmap_header_width_that_is_no_varint_is_no_width() -> None:
+    pytest.importorskip("PIL")
+    from roombapy_prime.models.livemap import decode_rawmap_to_png
+
+    header = _pb(2, 2, b"ab") + _pb(3, 0, _pb_varint(1))
+    with pytest.raises(ValueError, match="didn't contain the expected width/height"):
+        decode_rawmap_to_png(_rawmap(header, _pb(1, 2, b"\x00")))
+
+
+# --- The protobuf reader, positions with several points, map updates ---------
+
+def test_the_protobuf_reader_reads_long_varints_and_fixed_fields() -> None:
+    from roombapy_prime.models.livemap import _parse_top_level
+
+    buf = (
+        _pb(1, 0, _pb_varint(300))                    # two-byte varint
+        + _pb(2, 0, _pb_varint(2**35 + 7))            # five-byte varint
+        + _pb(3, 1, b"12345678")                      # fixed64
+        + _pb(4, 5, b"abcd")                          # fixed32
+        + _pb(5, 2, b"tail")
+    )
+    assert _parse_top_level(buf) == {
+        1: [(0, 300)], 2: [(0, 2**35 + 7)], 3: [(1, b"12345678")], 4: [(5, b"abcd")],
+        5: [(2, b"tail")],
+    }
+
+
+def test_the_protobuf_reader_refuses_an_unknown_wire_type() -> None:
+    from roombapy_prime.models.livemap import _parse_top_level
+
+    with pytest.raises(ValueError, match=r"^Unsupported protobuf wire type 3 at offset 1$"):
+        _parse_top_level(_pb_varint((1 << 3) | 3))
+
+
+def test_a_position_with_several_points_and_one_without_any() -> None:
+    message = parse_livemap_message_data({"pos_update": {
+        "cur_path": [5, 1.0, 2.0, 0.25, 1, 3.0, 4.0, 0.75, 2, 1700000000]}})
+    assert [(u.point, u.orientation, u.operating_modes) for u in message.updates] == [
+        ((1.0, 2.0), 0.25, 1), ((3.0, 4.0), 0.75, 2)]
+    empty = parse_livemap_message_data({"pos_update": {"cur_path": [6, 1700000000]}})
+    assert (empty.sequence_number, empty.updates) == (6, [])
+
+
+@pytest.mark.parametrize(("path", "message"), [
+    ([1], "cur_path unexpected size: 1"),
+    ([1, 2, 3], "cur_path unexpected size: 3"),
+    ([1, 1.0, 2.0, 0.5, 0, 1700000000, 9], "cur_path unexpected size: 7"),
+])
+def test_a_position_of_the_wrong_size_says_its_size(path, message) -> None:
+    with pytest.raises(ValueError, match=f"^{message}$"):
+        parse_livemap_message_data({"pos_update": {"cur_path": path}})
+
+
+@pytest.mark.parametrize(("update", "url", "raw"), [
+    ({"livemap_url": "https://m.example.invalid/a", "livemap_url_raw": "https://m.example.invalid/r"},
+     "https://m.example.invalid/a", "https://m.example.invalid/r"),
+    ({"livemap_url": "", "livemap_url_raw": ""}, None, None),
+    ({"livemap_url": 5, "livemap_url_raw": ["x"]}, None, None),
+])
+def test_a_map_update_keeps_only_urls_that_are_text(update, url, raw) -> None:
+    from roombapy_prime.models.livemap import MapUpdateMessage
+
+    message = MapUpdateMessage.from_json({"map_update": update, "timestamp": 12})
+    assert (message.livemap_url, message.livemap_url_raw, message.timestamp) == (url, raw, 12)
+
+
+def test_a_map_update_without_a_url_logs_its_keys_not_its_values(caplog) -> None:
+    import logging
+
+    from roombapy_prime.models.livemap import MapUpdateMessage
+
+    with caplog.at_level(logging.DEBUG, logger="roombapy_prime"):
+        MapUpdateMessage.from_json({"map_update": {"livemap_url_raw": "https://secret.example.invalid"}})
+        MapUpdateMessage.from_json({"map_update": {"livemap_url": "https://m.example.invalid/a"}})
+    assert caplog.text.count("map update without livemap_url") == 1
+    assert "keys ['livemap_url_raw']" in caplog.text
+    assert "secret" not in caplog.text
+
+
+@pytest.mark.parametrize(("value", "iso"), [
+    (1, "1970-01-01T00:00:01+00:00"),
+    (1_700_000_000, "2023-11-14T22:13:20+00:00"),
+    (1_700_000_000_000, "2023-11-14T22:13:20+00:00"),
+    (7_258_118_400, "2200-01-01T00:00:00+00:00"),
+])
+def test_an_expiry_in_seconds_or_milliseconds(value, iso) -> None:
+    from roombapy_prime.models.livemap import _as_datetime
+
+    assert _as_datetime(value).isoformat() == iso
+
+
+@pytest.mark.parametrize("value", [0, -5, True, "1700000000", None, 1e300])
+def test_an_expiry_that_is_unusable_is_none(value) -> None:
+    from roombapy_prime.models.livemap import _as_datetime
+
+    assert _as_datetime(value) is None
