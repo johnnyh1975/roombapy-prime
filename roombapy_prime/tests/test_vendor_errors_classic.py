@@ -298,3 +298,47 @@ def test_prime_help_id_at_every_boundary(code, key) -> None:
 def test_a_regional_language_finds_its_language(language) -> None:
     assert vendor_error(1, language) == vendor_error(1, "de")
     assert vendor_error(1, language) != vendor_error(1, "en")
+
+
+# --- Classic: help ids at every boundary, languages, SKU variants ------------
+
+@pytest.mark.parametrize(("code", "key"), [
+    (1, "Error 1"), (100, "Error 100"), (101, "Charging Error 1"), (121, "Charging Error 21"),
+    (122, "Error 122"), (199, "Error 199"), (200, "Start-Refuse 0"), (299, "Start-Refuse 99"),
+    (300, "Error 300"), (0, None), (None, None),
+])
+def test_classic_help_id_at_every_boundary(code, key) -> None:
+    assert classic_help_id(code) == key
+
+
+@pytest.mark.parametrize(("not_ready", "key"), [(1, "Start-Refuse 1"), (15, "Start-Refuse 15"), (0, None)])
+def test_classic_help_id_of_a_not_ready_number(not_ready, key) -> None:
+    assert classic_help_id(not_ready=not_ready) == key
+
+
+@pytest.mark.parametrize("language", ["de-DE", "DE", "de"])
+def test_classic_texts_find_a_regional_language(language) -> None:
+    assert classic_dock_text(301, language) == classic_dock_text(301, "de") != classic_dock_text(301, "en")
+    assert classic_not_ready_text(15, language) == classic_not_ready_text(15, "de")
+    assert classic_not_ready_text(15, "de") != classic_not_ready_text(15, "en")
+
+
+@pytest.mark.parametrize(("code", "variant"), [(2, "Q0"), (85, "T72"), (206, "R69")])
+def test_a_sku_variant_is_found_in_any_letter_case(code, variant) -> None:
+    upper = classic_vendor_error(code, "en", sku=f"{variant}94020")
+    assert upper != classic_vendor_error(code, "en")
+    assert classic_vendor_error(code, "en", sku=f"{variant}94020".lower()) == upper
+
+
+def test_unlinked_content_is_the_content_and_shipped_as_it_came() -> None:
+    shipped = classic_vendor_error(54, "en", as_shipped=True)
+    shown = classic_vendor_error(54, "en")
+    assert shipped["content_unlinked"].startswith("%s's blades are stuck")
+    assert "content" not in shipped
+    assert shown["content"] == "@val's blades are stuck. Check for obstructions or grass build-up."
+
+
+def test_imperial_history_and_shipped_feet() -> None:
+    assert classic_vendor_error(74, "en", imperial=True)["history"] != classic_vendor_error(74, "en")["history"]
+    assert "history_feet" in classic_vendor_error(74, "en", as_shipped=True)
+    assert "history_feet" not in classic_vendor_error(74, "en")

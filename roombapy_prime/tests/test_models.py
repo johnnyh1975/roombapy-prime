@@ -8981,3 +8981,90 @@ def test_a_region_reads_its_id_from_either_key(data, region_id) -> None:
     region = Region.from_json({"region_id": "7", "params": {"twoPass": True}})
     assert region.params == CommandParams.from_json({"twoPass": True})
     assert Region.from_json({"region_id": "7", "params": {}}).params is None
+
+
+# --- The schedule body and its parsing, time estimates, map links ------------
+
+def test_a_schedule_body_with_every_part() -> None:
+    from roombapy_prime.models.mission_control import MissionCommandType, RoutineCommand
+    from roombapy_prime.models.schedules_dnd import (
+        ScheduleDateEntry,
+        ScheduleFrequency,
+        ScheduleOptions,
+        ScheduleTime,
+    )
+
+    command = RoutineCommand(command_type=MissionCommandType.START, asset_id="B")
+    options = ScheduleOptions(
+        asset_id="B", name="N", frequency=next(iter(ScheduleFrequency)),
+        start=ScheduleTime(day=[1], hour=8, min=0), end=ScheduleTime(day=[1], hour=9),
+        after=ScheduleDateEntry(day_of_month=1, month=1, year=2027),
+        until=ScheduleDateEntry(day_of_month=31, month=12, year=2027),
+        commands=[command, {"raw": 1}], end_commands=[command, {"raw": 2}],
+        append=[{"a": 1}], exclude=[{"e": 1}], created_time="t", deleted=False, enabled=True,
+        force_cloud=False, reminder=5, unknown_fields={"future": 1},
+    )
+    assert options.to_json() == {
+        "future": 1, "robot_id": "B", "name": "N", "frequency": next(iter(ScheduleFrequency)).value,
+        "start": {"day": [1], "hour": 8, "min": 0}, "end": {"day": [1], "hour": 9},
+        "after": {"dayOfMonth": 1, "month": 1, "year": 2027},
+        "until": {"dayOfMonth": 31, "month": 12, "year": 2027},
+        "commands": [{"command": command.to_json()}, {"command": {"raw": 1}}],
+        "end_commands": [{"command": command.to_json()}, {"command": {"raw": 2}}],
+        "append": [{"a": 1}], "exclude": [{"e": 1}], "created_time": "t", "deleted": False,
+        "enabled": True, "force_cloud": False, "reminder": 5,
+    }
+    assert ScheduleOptions().to_json() == {}
+
+
+def test_a_schedule_reads_its_end_and_dates() -> None:
+    from roombapy_prime.models.schedules_dnd import ScheduleDateEntry, ScheduleOptions, ScheduleTime
+
+    options = ScheduleOptions.from_json({
+        "end": {"day": [2], "hour": 10}, "after": {"dayOfMonth": 1, "month": 2},
+        "until": {"dayOfMonth": 3, "month": 4},
+    })
+    assert options.end == ScheduleTime(day=[2], hour=10)
+    assert options.after == ScheduleDateEntry(day_of_month=1, month=2)
+    assert options.until == ScheduleDateEntry(day_of_month=3, month=4)
+    empty = ScheduleOptions.from_json({})
+    assert (empty.end, empty.after, empty.until) == (None, None, None)
+
+
+def test_time_estimates_skip_what_is_no_object_and_tell_rooms_from_zones() -> None:
+    from roombapy_prime.models.time_estimates import TimeEstimate, TimeEstimates
+
+    est = [{"estimate": 5, "unit": "minutes"}]
+    estimates = TimeEstimates.from_json({
+        "smart_maps": [3, {"smart_map_id": "M", "areas": [
+            "x", {"area_id": ""}, {"area_id": "r1", "estimates": est},
+            {"area_id": "z1", "area_type": "zone", "estimates": est},
+            {"area_id": "r2", "area_type": None, "estimates": est}]}],
+        "pmaps": [None, {"pmap_id": "P", "regions": [1, {"region_id": ""}, {"region_id": "r3", "time_estimates": est}],
+                         "zones": ["z", {"zone_id": ""}, {"zone_id": "z2", "time_estimates": est}]}],
+    })
+    one = [TimeEstimate.from_json(est[0])]
+    assert estimates.by_region == {"r1": one, "r2": one, "r3": one}
+    assert estimates.by_zone == {"z1": one, "z2": one}
+    assert estimates.by_map_region == {("M", "r1"): one, ("M", "r2"): one, ("P", "r3"): one}
+
+
+def test_the_best_estimate_prefers_a_confident_one_then_the_first() -> None:
+    from roombapy_prime.models.time_estimates import TimeEstimate, TimeEstimates
+
+    poor = TimeEstimate(estimate=1.0, confidence="poor")
+    good = TimeEstimate(estimate=2.0, confidence="good")
+    other = TimeEstimate(estimate=3.0, confidence="good")
+    assert TimeEstimates.best([poor, good, other]) is good
+    assert TimeEstimates.best([poor, TimeEstimate(estimate=4.0, confidence="poor")]) is poor
+    assert TimeEstimates.best([]) is None
+
+
+def test_a_map_link_reads_its_url_and_keeps_a_redacted_answer() -> None:
+    from roombapy_prime.models.links import MapLink
+
+    url = "https://m.example.invalid/b.tar.gz?X-Amz-Signature=secret"
+    link = MapLink.from_json({"map_url": url, "p2mapv_id": "v"})
+    assert link.url.reveal() == url
+    assert link.raw["p2mapv_id"] == "v"
+    assert "secret" not in str(link.raw)
