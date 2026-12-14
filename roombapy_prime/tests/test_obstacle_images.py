@@ -258,6 +258,14 @@ class TestRegisterDevice:
         assert session.posts[1][1]["certification"]["certificate"] == "APP-CERT"
         assert registration.app_certificate == "APP-CERT"
         assert registration.registration_certificate == "REG-CERT"
+        # What reaches the service and the registration (mutmut): the
+        # environment in both bodies, the app id in the first, the robot
+        # in the second, and the registration's own ids.
+        assert [p[1]["cloudEnv"] for p in session.posts] == ["prod", "prod"]
+        first = {p["token"]: p["value"] for p in session.posts[0][1]["certification"]["parameters"]}
+        second = {p["token"]: p["value"] for p in session.posts[1][1]["certification"]["parameters"]}
+        assert first["appId"] == APP_ID and second["robotId"] == BLID
+        assert (registration.app_id, registration.blid) == (APP_ID, BLID)
         assert registration.key().public_key_base64() == key.public_key_base64()
         assert "CERT" not in repr(registration) and BLID not in repr(registration)
 
@@ -518,3 +526,170 @@ class TestDecryptMissionImages:
         assert [i.image.class_label for i in _decrypt(files, key)] == ["shoes"]
         files, rows = _bundle(key, entries=[])
         assert _decrypt(files, key) == []
+
+
+# --- The bundle's limits, at their boundaries --------------------------------
+#
+# A downloaded bundle is unpacked in memory: the limits are what stops a
+# compression bomb. mutmut found the sum over members and both
+# boundaries unpinned; the limit is lowered here so a test need not
+# allocate 64 MiB.
+
+def _members_tar(*members: tuple[str, bytes], directory: str | None = None) -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        if directory:
+            info = tarfile.TarInfo(directory)
+            info.type = tarfile.DIRTYPE
+            archive.addfile(info)
+        for name, body in members:
+            info = tarfile.TarInfo(name)
+            info.size = len(body)
+            archive.addfile(info, io.BytesIO(body))
+    return buffer.getvalue()
+
+
+class TestTheBundleLimits:
+    def test_the_members_count_together(self, monkeypatch) -> None:
+        monkeypatch.setattr(oi, "MAX_BUNDLE_BYTES", 1000)
+        assert len(oi._read_tar(_members_tar(("a", b"x" * 500), ("b", b"y" * 500)))) == 2
+        with pytest.raises(oi.ImageBundleError, match="more than 64 MiB"):
+            oi._read_tar(_members_tar(("a", b"x" * 600), ("b", b"y" * 401)))
+
+    def test_a_directory_is_skipped_and_the_rest_read(self) -> None:
+        files = oi._read_tar(_members_tar(("d/a.jpg", b"1"), ("d/b.jpg", b"2"), directory="d"))
+        assert files == {"a.jpg": b"1", "b.jpg": b"2"}
+
+    def test_bytes_that_are_no_tar_say_how_many(self) -> None:
+        with pytest.raises(oi.ImageBundleError, match=r"^The bundle is not a tar archive \(5 bytes\)$"):
+            oi._read_tar(b"hello")
+
+    def test_gunzip_up_to_the_limit_and_not_one_byte_more(self, monkeypatch) -> None:
+        monkeypatch.setattr(oi, "MAX_BUNDLE_BYTES", 1000)
+        assert oi._gunzip(gzip.compress(b"z" * 1000)) == b"z" * 1000
+        with pytest.raises(oi.ImageBundleError, match="more than 64 MiB"):
+            oi._gunzip(gzip.compress(b"z" * 1001))
+
+    def test_gunzip_reads_gzip_only(self) -> None:
+        import zlib
+
+        with pytest.raises(oi.ImageBundleError, match="not valid gzip"):
+            oi._gunzip(zlib.compress(b"raw zlib, no gzip header"))
+
+
+@pytest.mark.parametrize(("data", "media"), [
+    (b"\xff\xd8\xff\xe0rest", "image/jpeg"),
+    (b"\x89PNG\r\n\x1a\nrest", "image/png"),
+    (b"RIFF\x00\x00\x00\x00WEBPVP8 ", "image/webp"),
+    (b"RIFF\x00\x00\x00\x00WAVEfmt ", None),
+    (b"RIFX\x00\x00\x00\x00WEBPVP8 ", None),
+    (b"RIFF\x00\x00\x00\x00XWEBP", None),
+    (b"\x00\x00\x00\x00", None),
+])
+def test_an_images_type_by_its_first_bytes(data, media) -> None:
+    assert oi._media_type(data) == media
+
+
+@pytest.mark.parametrize(("text", "decoded"), [("QUJD", b"ABC"), ("QU\nJD ", b"ABC"), (b"QUJD", b"ABC")])
+def test_base64_with_whitespace(text, decoded) -> None:
+    assert oi._b64decode(text) == decoded
+
+
+@pytest.mark.parametrize("text", ["QUJD!", "Q-JD", "QUJ"])
+def test_base64_that_is_not_strictly_base64_raises(text) -> None:
+    with pytest.raises(ValueError):
+        oi._b64decode(text)
+
+
+@pytest.mark.parametrize(("answer", "keys"), [
+    ({"other": 1, "certification": {}}, "['certification', 'other']"),
+    ({"certification": {"certificate": ""}}, "['certification']"),
+    ({"certification": {"certificate": 5}}, "['certification']"),
+    (["x"], "list"),
+])
+def test_a_certificate_answer_without_one_names_what_came(answer, keys) -> None:
+    from roombapy_prime.errors import CloudErrorReason
+
+    with pytest.raises(CloudError) as caught:
+        oi.certificate_from_reply(answer)
+    assert str(caught.value) == f"The certificate answer has no certification.certificate (keys: {keys})"
+    assert caught.value.reason is CloudErrorReason.RESPONSE_MALFORMED
+
+
+# --- How the edek_list and the manifest are found ----------------------------
+
+def _b64(n: int) -> str:
+    return base64.b64encode(bytes(range(n))).decode()
+
+
+class TestTheEdekListLayouts:
+    def test_the_manifest_names_the_file(self) -> None:
+        files = {"custom.json": json.dumps({"encrypted_data": _b64(48), "hash": "h", "iv": _b64(16)}).encode()}
+        data, iv, digest = oi._edek_list(files, [{"type": "edek_list", "name": "custom.json"}])
+        assert (data, iv, digest) == (bytes(range(48)), bytes(range(16)), "h")
+
+    def test_the_manifest_entry_adds_what_the_file_lacks(self) -> None:
+        files = {"edek_list": json.dumps({"encrypted_data": _b64(48), "hash": "h"}).encode()}
+        entry = {"type": "edek_list", "edek_list": {"iv": _b64(16)}}
+        assert oi._edek_list(files, [entry])[1] == bytes(range(16))
+
+    def test_unknown_names_are_told_apart_by_size(self) -> None:
+        fields = {"odd": "not base64!", "x": _b64(48), "y": _b64(16), "z": _b64(32), "n": 5}
+        files = {"edek_list.json": json.dumps(fields).encode()}
+        data, iv, digest = oi._edek_list(files, [])
+        assert (data, iv, digest) == (bytes(range(48)), bytes(range(16)), _b64(32))
+
+    @pytest.mark.parametrize("fields", [
+        {"x": _b64(32), "y": _b64(16), "z": _b64(32)},      # two of hash size, no list
+        {"x": _b64(48), "y": _b64(16)},                       # no hash
+        {"encrypted_data": _b64(48), "iv": _b64(16)},         # named, but no hash
+        {"x": _b64(48), "w": _b64(64), "y": _b64(16), "z": _b64(32)},  # two lists
+    ])
+    def test_an_ambiguous_layout_is_an_error(self, fields) -> None:
+        files = {"edek_list": json.dumps(fields).encode()}
+        with pytest.raises(oi.ImageBundleError, match="^Unknown edek_list layout"):
+            oi._edek_list(files, [])
+
+    def test_a_named_part_that_is_no_text_is_not_taken(self) -> None:
+        fields = {"encrypted_data": 5, "data": _b64(48), "hash": "h", "iv": _b64(16)}
+        files = {"edek_list": json.dumps(fields).encode()}
+        assert oi._edek_list(files, [])[0] == bytes(range(48))
+
+
+class TestTheManifest:
+    def _review(self, raw: dict) -> MissionImageReview:
+        return MissionImageReview.from_json(raw, 1)
+
+    def test_a_nested_manifest_in_the_bundle(self) -> None:
+        files = {"manifest.json": json.dumps({"manifest": {"files": [{"name": "a"}, 3]}}).encode()}
+        assert oi._manifest_files(files, self._review({})) == [{"name": "a"}]
+
+    @pytest.mark.parametrize("content", [b"\xff\xfe not utf-8", b"not json", b'{"files": 3}'])
+    def test_an_unreadable_bundle_manifest_falls_back_to_the_review(self, content) -> None:
+        review = self._review({"manifest": {"files": [{"name": "from review"}]}})
+        assert oi._manifest_files({"manifest.json": content}, review) == [{"name": "from review"}]
+
+    def test_no_manifest_anywhere_is_no_files(self) -> None:
+        assert oi._manifest_files({}, self._review({})) == []
+
+
+def test_a_kek_entry_whose_details_are_no_object_goes_by_its_name() -> None:
+    files = {"APP": b"kek-by-name", "other": b"x"}
+    manifest = [{"type": "edek_list_kek", "edek_list_kek": "not an object", "name": "APP"}]
+    assert oi._kek_file(files, manifest, "APP") == b"kek-by-name"
+
+
+def test_a_generated_device_key_is_rsa_2048(key: oi.DeviceKey) -> None:
+    from cryptography.hazmat.primitives.serialization import load_pem_private_key
+
+    assert load_pem_private_key(key.to_pem(), password=None).key_size == 2048
+
+
+def test_a_registration_opens_a_key_saved_with_a_password(key: oi.DeviceKey) -> None:
+    registration = oi.DeviceRegistration(
+        app_id=APP_ID, blid=BLID, private_key_pem=key.to_pem(b"pw"),
+        app_certificate="A", registration_certificate="R",
+    )
+    assert registration.key(b"pw").public_key_base64() == key.public_key_base64()
+    with pytest.raises((TypeError, ValueError)):
+        registration.key()
