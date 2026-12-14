@@ -98,6 +98,26 @@ This file only tracks what changed from a user's point of view.
   tell an empty account from an unreadable answer. Mutation testing of
   `rest/prime.py`: 69 % caught before, 95 % after; the rest are
   equivalent.
+- **Mutation testing of the whole library** (`docs/MUTATION_TESTING.md`),
+  and tests for what it found unpinned:
+  - a table of every wire key and the field it fills, for every parser
+    (`test_wire_keys.py`);
+  - every write body sent exactly: commands, schedules, favourites, map
+    edits and their zones, the obstacle image registration, the two
+    login requests;
+  - the MQTT client on a shared connection (each robot's topics and
+    commands), QoS 1, the subscription trimming at its limit, the
+    connection settings;
+  - boundaries: token freshness, a failed login reused for 30 s, the
+    discovery cached for an hour, the live map keep-alive backoff, the
+    image bundle size limits, help ids, five minutes of drops;
+  - the certificate diagnosis, the login's error messages and the
+    answer they keep;
+  - code no test ran: the old map edit commands, `parse_automations`,
+    `watch_dock_reports`.
+- **The models outside the mission history against the app's
+  serializers**, each field reading a declared name or listed with its
+  evidence.
 
 ## [1.0.1] - 2026-12-05
 

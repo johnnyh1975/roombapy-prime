@@ -3331,3 +3331,15 @@ def test_a_response_error_from_aiohttp_is_ours(status, kind) -> None:
     assert caught.value.status == status
     if kind is RestRateLimitedError:
         assert caught.value.retry_after == 4.0
+
+
+@pytest.mark.asyncio
+async def test_a_non_json_answer_keeps_its_status_and_body() -> None:
+    session = _FakeSession()
+    session.queue_response(status=200, raw_body="<html>gateway</html>")
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+    with pytest.raises(RestError) as caught:
+        await client.get_map_metadata("map123")
+    assert str(caught.value).startswith("Non-JSON response from ")
+    assert caught.value.status == 200
+    assert caught.value.raw_response == "<html>gateway</html>"
