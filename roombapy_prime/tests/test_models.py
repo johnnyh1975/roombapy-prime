@@ -8300,3 +8300,94 @@ def test_geometry_coordinates_that_are_no_positions_are_skipped(coordinates) -> 
     assert all(isinstance(p, tuple) and len(p) == 2 for p in line.coordinates)
     assert _polygon_from_geojson({"coordinates": [coordinates]}).coordinates in ([], [line.coordinates])
     assert _linestring_from_geojson(None).coordinates == []
+
+
+@pytest.mark.parametrize("data", [30.0, "x", {"a": 1}, True, None])
+def test_households_answer_that_is_no_list_has_none(data) -> None:
+    from roombapy_prime.models.households import parse_user_households
+
+    assert parse_user_households(data) == []
+
+
+@pytest.mark.parametrize("data", [True, 3, "x", [1]])
+def test_robot_status_from_what_is_no_object_is_none(data) -> None:
+    from roombapy_prime.models.robot_status import parse_robot_status_v2
+
+    assert parse_robot_status_v2(data) is None
+
+
+@pytest.mark.parametrize("data", [[None], [1, 2], "x", 5])
+def test_map_version_regions_from_what_is_no_object_are_none(data) -> None:
+    from roombapy_prime.models.p2map_info import (
+        parse_map_version_region_ids,
+        parse_map_version_regions,
+    )
+
+    assert parse_map_version_regions(data) == {}
+    assert parse_map_version_region_ids(data) == []
+
+
+@pytest.mark.parametrize("data", [[], [1], "x", 3, None])
+def test_a_livemap_message_that_is_no_object_is_a_value_error(data) -> None:
+    with pytest.raises(ValueError, match="livemap message is no object"):
+        parse_livemap_message_data(data)
+
+
+# --- Bytes that are no rawmap or bundle -------------------------------------
+
+@given(st.binary(max_size=200))
+def test_a_rawmap_that_cannot_be_read_is_a_value_error(payload) -> None:
+    # A truncated varint raised IndexError, and a field running past the
+    # end was read short as if whole.
+    pytest.importorskip("PIL")
+    from roombapy_prime.models.livemap import decode_rawmap_to_png
+
+    try:
+        decode_rawmap_to_png(payload)
+    except ValueError:
+        pass
+
+
+@pytest.mark.parametrize("payload", [b"\x08", b"\x1a\x05ab", b"\x0d\x01\x02"])
+def test_a_truncated_rawmap_says_where(payload) -> None:
+    pytest.importorskip("PIL")
+    from roombapy_prime.models.livemap import decode_rawmap_to_png
+
+    with pytest.raises(ValueError, match="runs past the end"):
+        decode_rawmap_to_png(payload)
+
+
+def _bundle() -> bytes:
+    import io
+    import tarfile
+
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+        for name, body in (("b/rooms.json", b'{"a": [1, 2, 3]}'), ("b/x.bin", bytes(range(256)))):
+            info = tarfile.TarInfo(name)
+            info.size = len(body)
+            tar.addfile(info, io.BytesIO(body))
+    return buffer.getvalue()
+
+
+def test_a_map_bundle_cut_short_is_a_value_error_or_whole() -> None:
+    from roombapy_prime.models.map_bundle import parse_map_bundle
+
+    data = _bundle()
+    whole = parse_map_bundle(data)
+    assert whole == {"rooms": {"a": [1, 2, 3]}, "x": bytes(range(256))}
+    for end in range(len(data)):
+        try:
+            assert parse_map_bundle(data[:end]) == whole
+        except ValueError as err:
+            assert str(err).startswith("map bundle is no readable tar archive")
+
+
+@given(st.binary(max_size=200))
+def test_bytes_that_are_no_map_bundle_are_a_value_error(payload) -> None:
+    from roombapy_prime.models.map_bundle import parse_map_bundle
+
+    try:
+        parse_map_bundle(payload)
+    except ValueError:
+        pass

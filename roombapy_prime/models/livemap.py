@@ -225,6 +225,9 @@ def parse_livemap_message_data(data: dict[str, Any]) -> PositionUpdateMessage | 
     watch_live_map() (already gets the payload as a dict from
     mqtt_client.py's ShadowResponse -- re-serializing would be
     unnecessary)."""
+    if not isinstance(data, dict):
+        msg = f"livemap message is no object: {type(data).__name__}"
+        raise ValueError(msg)
     if "pos_update" in data:
         # The expiry rides on the OUTER envelope, beside `pos_update`,
         # and used to be discarded here -- the inner object was parsed
@@ -248,6 +251,11 @@ def _read_varint(buf: bytes, pos: int) -> tuple[int, int]:
     result = 0
     shift = 0
     while True:
+        if pos >= len(buf):
+            # A truncated payload: buf[pos] raised IndexError, which is
+            # not the ValueError decode_rawmap_to_png() documents.
+            msg = f"rawmap: varint runs past the end at offset {pos}"
+            raise ValueError(msg)
         b = buf[pos]
         pos += 1
         result |= (b & 0x7F) << shift
@@ -255,6 +263,15 @@ def _read_varint(buf: bytes, pos: int) -> tuple[int, int]:
             break
         shift += 7
     return result, pos
+
+
+def _take(buf: bytes, pos: int, length: int) -> bytes:
+    """`length` bytes from `pos`, or ValueError if the payload ends first:
+    a slice past the end came back short and was read as a whole field."""
+    if pos + length > len(buf):
+        msg = f"rawmap: field of {length} bytes at offset {pos} runs past the end ({len(buf)})"
+        raise ValueError(msg)
+    return buf[pos : pos + length]
 
 
 def _read_field(buf: bytes, pos: int) -> tuple[int, int, object, int]:
@@ -271,13 +288,13 @@ def _read_field(buf: bytes, pos: int) -> tuple[int, int, object, int]:
         value, pos = _read_varint(buf, pos)
     elif wire_type == 2:
         length, pos = _read_varint(buf, pos)
-        value = buf[pos : pos + length]
+        value = _take(buf, pos, length)
         pos += length
     elif wire_type == 5:
-        value = buf[pos : pos + 4]
+        value = _take(buf, pos, 4)
         pos += 4
     elif wire_type == 1:
-        value = buf[pos : pos + 8]
+        value = _take(buf, pos, 8)
         pos += 8
     else:
         msg = f"Unsupported protobuf wire type {wire_type} at offset {pos}"

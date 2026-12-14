@@ -64,6 +64,17 @@ This file only tracks what changed from a user's point of view.
   that is no object already was. GeoJSON coordinates skip what is no
   list of numbers, and a furniture type this library does not know
   stays a number instead of raising `ValueError`.
+- **Errors of the documented kind.** `decode_rawmap_to_png` raised
+  `IndexError` for a truncated payload and read a field running past the
+  end as whole; both are `ValueError` now, as documented.
+  `parse_map_bundle` raises `ValueError` for bytes that are no readable
+  tar archive instead of `tarfile.ReadError` or gzip's `EOFError`. A
+  connection token without one of its keys fails the login with
+  `AuthError` instead of `KeyError`, and credentials whose `Expiration`
+  is no text have none instead of failing the login. `parse_user_households`,
+  `parse_robot_status_v2`, the map version region helpers and
+  `parse_livemap_message_data` take an answer that is no object or list
+  as nothing (or, for the live map, as a `ValueError`).
 
 ### Added
 

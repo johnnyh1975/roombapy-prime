@@ -429,7 +429,9 @@ class CloudCredentials:
         if expiration_raw:
             try:
                 expiration = datetime.fromisoformat(expiration_raw)
-            except ValueError:
+            except (TypeError, ValueError):
+                # TypeError: an expiry that is no text; it was not caught
+                # and failed the login it only annotates.
                 expiration = None
         return cls(
             access_key_id=data["AccessKeyId"],
@@ -1337,6 +1339,11 @@ async def login(
     tokens_raw = login_result.get("connection_tokens") or []
     if not isinstance(tokens_raw, list) or not all(isinstance(t, dict) for t in tokens_raw):
         raise AuthError("connection_tokens in iRobot login response is not a list of objects", login_result)
+    for token in tokens_raw:
+        for key in ("client_id", "iot_token", "iot_signature", "iot_authorizer_name"):
+            if key not in token:
+                # A bare KeyError here passed every `except AuthError`.
+                raise AuthError(f"Missing '{key}' in an iRobot connection token", login_result)
     connection_tokens = [ConnectionToken.from_json(t) for t in tokens_raw]
 
     # Validate-at-the-gate (lesson from ha_roomba_plus's cloud_api.py):

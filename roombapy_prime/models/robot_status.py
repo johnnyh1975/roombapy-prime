@@ -211,7 +211,7 @@ class RobotStatusV2:
             "p2mapId", "p2mapvId", "dock_controls", "errors",
             "conditional_errors", "buttons", "localization_args",
         )
-        return any(k in data for k in keys)
+        return isinstance(data, dict) and any(k in data for k in keys)
 
 
 def parse_robot_status_v2(data: dict[str, Any] | None) -> RobotStatusV2 | None:

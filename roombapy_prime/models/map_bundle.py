@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import tarfile
+import zlib
 from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
 from io import BytesIO
@@ -1011,6 +1012,8 @@ def parse_map_bundle(data: bytes) -> dict[str, Any]:
     neither text nor JSON -- e.g. an image or binary format inside the
     archive that wasn't further investigated).
 
+    Raises ValueError for bytes that are no readable tar archive.
+
     Deliberately NO automatic conversion into the RoomInfo/BorderInfo/
     etc. dataclasses above -- the exact JSON field format within each
     file isn't confirmed (only the Kotlin class fields are), an
@@ -1018,6 +1021,17 @@ def parse_map_bundle(data: bytes) -> dict[str, Any]:
     who want access to the typed models need to convert the raw dicts
     here into RoomInfo(**...) or similar themselves, keeping their own
     uncertainty in mind."""
+    try:
+        return _read_bundle(data)
+    except (tarfile.TarError, EOFError, OSError, zlib.error) as exc:
+        # A download that is no archive, or one cut short: tarfile's own
+        # errors (and gzip's EOFError/OSError) are nothing a caller
+        # expects from a parser; ValueError is what the others raise.
+        msg = f"map bundle is no readable tar archive: {exc}"
+        raise ValueError(msg) from exc
+
+
+def _read_bundle(data: bytes) -> dict[str, Any]:
     result: dict[str, Any] = {}
     with tarfile.open(fileobj=BytesIO(data), mode="r:*") as tar:
         for member in tar.getmembers():

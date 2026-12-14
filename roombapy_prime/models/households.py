@@ -96,6 +96,4 @@ class Household:
 def parse_user_households(data: list[dict[str, Any]] | None) -> list[Household]:
     """Converts the raw get_user_households() response into a list of
     typed Household objects."""
-    if not data:
-        return []
-    return [Household.from_json(entry) for entry in data]
+    return [Household.from_json(entry) for entry in _as_list(data)]

@@ -333,7 +333,7 @@ def parse_map_version_regions(data: dict[str, Any] | None) -> dict[str, str]:
     without a stored name has none, and inventing one would send
     somebody looking for a rename that cannot help.
     """
-    details = (data or {}).get("geojson_details")
+    details = _as_dict(data).get("geojson_details")
     if not isinstance(details, dict):
         return {}
 
@@ -363,7 +363,7 @@ def parse_map_version_region_ids(data: dict[str, Any] | None) -> list[str]:
     An id with no name is exactly the case this exists for, so nothing
     is filtered on name here.
     """
-    details = (data or {}).get("geojson_details")
+    details = _as_dict(data).get("geojson_details")
     if not isinstance(details, dict):
         return []
     ids: list[str] = []

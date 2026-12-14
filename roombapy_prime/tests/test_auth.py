@@ -608,6 +608,40 @@ async def test_login_irobot_missing_single_credential_key_raises() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("missing", ["client_id", "iot_token", "iot_signature", "iot_authorizer_name"])
+async def test_login_irobot_connection_token_without_a_key_raises_auth_error(missing) -> None:
+    # A bare KeyError passed every `except AuthError` before.
+    token = {"client_id": "c", "iot_token": "t", "iot_signature": "s", "iot_authorizer_name": "a"}
+    del token[missing]
+    answer = {
+        "credentials": {"CognitoId": "x", "AccessKeyId": "y", "SecretKey": "z", "SessionToken": "w"},
+        "connection_tokens": [token],
+        "robots": {},
+    }
+    session = _FakeSequentialSession(
+        [
+            _FakeResp(200, json_body=_DISCOVERY_RESPONSE),
+            _FakeResp(200, text_body=json.dumps(_GIGYA_RESPONSE)),
+            _FakeResp(200, text_body=json.dumps(answer)),
+        ]
+    )
+
+    with pytest.raises(AuthError, match=f"Missing '{missing}' in an iRobot connection token"):
+        await login(session, "user@example.com", "hunter2", "US")
+
+
+@pytest.mark.parametrize("expiration", [[1], 5, {"a": 1}, True])
+def test_cloud_credentials_expiration_that_is_no_text_is_none(expiration) -> None:
+    from roombapy_prime.auth import CloudCredentials
+
+    credentials = CloudCredentials.from_json({
+        "CognitoId": "x", "AccessKeyId": "y", "SecretKey": "z", "SessionToken": "w",
+        "Expiration": expiration,
+    })
+    assert credentials.expiration is None
+
+
+@pytest.mark.asyncio
 async def test_login_irobot_mqtt_slot_rate_limit_gets_friendlier_message() -> None:
     """Confirmed, real failure mode from cloud_api.py -- the message
     is reworded, not just passed through."""
