@@ -295,6 +295,44 @@ async def test_get_favorites_non_list_response_is_empty() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("wrapped", [3, "fav1", {"favorite_id": "fav1"}, True])
+async def test_get_favorites_wrapped_value_that_is_not_a_list_is_empty(wrapped) -> None:
+    # Found by feeding every client method odd answers: an object whose
+    # `favorites` is not a list raised TypeError past `except RestError`.
+    session = _FakeSession()
+    session.queue_response(payload={"favorites": wrapped})
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+
+    assert await client.get_favorites() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", [[["a", 1]], [1, 2], 3, "text", True])
+@pytest.mark.parametrize("method", ["get_map_version", "get_map_region_names",
+                                    "get_map_region_ids"])
+async def test_a_map_version_that_is_not_an_object_is_a_rest_error(method, payload) -> None:
+    # dict() made a document of a list of pairs and raised TypeError or
+    # ValueError for anything else -- neither a RestError.
+    session = _FakeSession()
+    session.queue_response(payload=payload)
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+
+    with pytest.raises(RestError, match="map version v1 of map m1 is not an object"):
+        await getattr(client, method)("m1", "v1")
+
+
+@pytest.mark.asyncio
+async def test_a_map_version_object_is_returned_as_sent() -> None:
+    session = _FakeSession()
+    document = {"geojson_details": {"regions": []}, "p2map_id": "m1"}
+    session.queue_response(payload=document)
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+
+    assert await client.get_map_version("m1", "v1") == document
+    assert session.calls[0].url == f"{HTTP_BASE_AUTH}/v1/p2maps/m1/versions/v1"
+
+
+@pytest.mark.asyncio
 async def test_get_favorites_handles_json_encoded_commanddefs_strings() -> None:
     """NEW (this session, parallel native-analysis track): Favorite's
     own Kotlin/Java field is typed List<String>, not a list of
@@ -2764,3 +2802,384 @@ async def test_get_firmware_unwraps_the_envelope_and_an_empty_one_is_no_items() 
     items = await client.get_firmware("W155040")
     assert [(type(i), i.version, i.fused) for i in items] == [(FirmwareItem, "8.6.2", 3)]
     assert await client.get_firmware() == []
+
+
+# --- What each favourite key fills ------------------------------------------
+#
+# Written out, as for the shadow and the mission history: mutmut on
+# rest/prime.py found that no test pinned most of these. The names are
+# the app's serializer names (FavoriteDTO, RoutineCommandDefDTO in
+# vendor_reference.json) and the older spellings the parser also reads.
+
+_FAVORITE_KEYS = [
+    ("favoriteid", "favorite_id"),
+    ("favorite_id", "favorite_id"),
+    ("id", "favorite_id"),
+    ("name", "name"),
+    ("color", "color"),
+    ("icon", "icon"),
+    ("order", "order"),
+    ("display_order", "display_order"),
+    ("displayorder", "display_order"),
+    ("modification_secs", "modification_secs"),
+    ("modificationsecs", "modification_secs"),
+    ("version", "version"),
+    ("creation_timestamp", "creation_timestamp"),
+    ("last_user_modified", "last_user_modified"),
+    ("last_modified", "last_modified"),
+]
+
+_COMMAND_KEYS = [
+    ("robot_id", "asset_id"),
+    ("p2map_id", "map_id"),
+    ("ordered", "ordered"),
+    ("id_multipolys", "id_multipolys"),
+    ("params", "params"),
+    ("regions", "regions"),
+    ("user_p2mapv_id", "pmap_version_id"),
+    ("geom", "spot_geometry"),
+    ("favorite_id", "favorite_id"),
+    ("initiator", "initiator"),
+    ("id", "command_id"),
+]
+
+
+def _favorite(data):
+    return PrimeRestClient._favorite_from_json(data)
+
+
+@pytest.mark.parametrize(("key", "field"), _FAVORITE_KEYS,
+                         ids=[f"{f}<-{k}" for k, f in _FAVORITE_KEYS])
+def test_a_favorite_key_fills_its_field(key, field) -> None:
+    assert getattr(_favorite({key: f"from {key}"}), field) == f"from {key}"
+
+
+@pytest.mark.parametrize(("key", "field"), _COMMAND_KEYS,
+                         ids=[f"{f}<-{k}" for k, f in _COMMAND_KEYS])
+@pytest.mark.parametrize("list_key", ["commanddefs", "command_defs"])
+def test_a_command_key_fills_its_field(list_key, key, field) -> None:
+    (command,) = _favorite({list_key: [{key: f"from {key}"}]}).command_defs
+    assert getattr(command, field) == f"from {key}"
+
+
+def test_the_favorite_id_spellings_in_order() -> None:
+    assert _favorite({"id": "c", "favorite_id": "b", "favoriteid": "a"}).favorite_id == "a"
+    assert _favorite({"id": "c", "favorite_id": "b"}).favorite_id == "b"
+    assert _favorite({"displayorder": 2, "display_order": 1}).display_order == 1
+    assert _favorite({"modificationsecs": 2, "modification_secs": 1}).modification_secs == 1
+    assert _favorite({"command_defs": [{"id": "x"}],
+                      "commanddefs": [{"id": "y"}]}).command_defs[0].command_id == "y"
+
+
+def test_a_favorite_with_nothing_in_it() -> None:
+    favorite = _favorite({})
+    assert favorite.favorite_id is None
+    assert favorite.command_defs == []
+    assert (favorite.is_default, favorite.is_deleted, favorite.is_hidden) == (False, False, False)
+    assert favorite.time_estimates is None
+
+
+@pytest.mark.parametrize(("key", "field"), [("default", "is_default"),
+                                            ("deleted", "is_deleted"),
+                                            ("hidden", "is_hidden")])
+def test_the_favorite_flags(key, field) -> None:
+    assert getattr(_favorite({key: True}), field) is True
+    assert getattr(_favorite({key: 1}), field) is True
+    assert getattr(_favorite({key: 0}), field) is False
+
+
+def test_a_command_with_nothing_in_it() -> None:
+    from roombapy_prime.models import MissionCommandType
+
+    (command,) = _favorite({"commanddefs": [{}]}).command_defs
+    assert command.command_type is None
+    assert command.asset_id == ""
+    assert command.ordered == 0
+    assert command.clean_all is False
+    assert command.initiator == "localApp"
+    assert (command.map_id, command.params, command.regions, command.command_id) == (
+        None, None, None, None)
+
+    (command,) = _favorite({"commanddefs": [
+        {"command": "clean", "select_all": 1, "initiator": ""}]}).command_defs
+    assert command.command_type == MissionCommandType.CLEAN
+    assert command.clean_all is True
+    assert command.initiator == "localApp"
+    # A command this library does not know yet stays as sent.
+    (command,) = _favorite({"commanddefs": [{"command": "no-such-command"}]}).command_defs
+    assert command.command_type == "no-such-command"
+
+
+def test_command_defs_as_json_text_and_as_objects(caplog) -> None:
+    favorite = _favorite({
+        "favorite_id": "fav1",
+        "commanddefs": ['{"id": "a"}', {"id": "b"}, "not json", 3, '"text"', "[1]"],
+    })
+    assert [c.command_id for c in favorite.command_defs] == ["a", "b"]
+    assert "not valid JSON on favourite fav1" in caplog.text
+    assert caplog.text.count("not valid JSON") == 1
+
+
+# --- What get_favorites says when it finds none -----------------------------
+#
+# These lines are how a user's log tells "no favourites" from "the
+# server sent something we could not read" (@chairstacker's missing
+# buttons); each is pinned here.
+
+async def _favorites_from(payload, caplog, level="WARNING", raw_body=None):
+    import logging
+
+    session = _FakeSession()
+    session.queue_response(payload=payload, raw_body=raw_body)
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+    with caplog.at_level(getattr(logging, level), logger="roombapy_prime"):
+        result = await client.get_favorites()
+    return result, session
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("body", "kind"), [("3", "int"), ('"x"', "str"), ("true", "bool")])
+async def test_favorites_neither_list_nor_object_is_logged(caplog, body, kind) -> None:
+    result, _session = await _favorites_from(None, caplog, raw_body=body)
+    assert result == []
+    assert (f"/v1/user/favorites returned {kind} -- neither a list nor an object, "
+            "treating as no favourites") in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_favorites_object_without_the_list_names_its_keys(caplog) -> None:
+    result, _session = await _favorites_from({"items": [], "count": 0}, caplog, level="DEBUG")
+    assert result == []
+    assert ("favourites response was an object with no 'favorites' key -- "
+            "keys were ['count', 'items']") in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_favorites_all_unreadable_is_logged_with_the_count(caplog) -> None:
+    result, _session = await _favorites_from(
+        [{"favorite_id": "f1", "commanddefs": 3}, {"favorite_id": "f2", "commanddefs": 4}],
+        caplog)
+    assert result == []
+    assert "skipping a favourite that failed to parse (id=f1)" in caplog.text
+    assert "skipping a favourite that failed to parse (id=f2)" in caplog.text
+    assert ("the server returned 2 favourite(s) and none could be parsed -- "
+            "this looks like an empty account and is not") in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_favorites_one_unreadable_costs_only_that_one(caplog) -> None:
+    result, _session = await _favorites_from(
+        [{"favorite_id": "f1", "commanddefs": 3}, {"favorite_id": "f2"}, "junk"], caplog)
+    assert [f.favorite_id for f in result] == ["f2"]
+    assert "(id=f1)" in caplog.text
+    assert "(id=None)" in caplog.text
+    assert "none could be parsed" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_favorites_empty_account_logs_nothing(caplog) -> None:
+    result, _session = await _favorites_from([], caplog, level="DEBUG")
+    assert result == []
+    assert "roombapy-prime" not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("edition", [None, ""])
+async def test_favorites_without_an_edition_send_no_query(caplog, edition) -> None:
+    session = _FakeSession()
+    session.queue_response(payload=[])
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+    await client.get_favorites(app_edition=edition)
+    assert not session.calls[0].params
+
+
+def test_a_command_def_that_is_not_json_names_its_favorite(caplog) -> None:
+    for key in ("favoriteid", "favorite_id", "id"):
+        caplog.clear()
+        _favorite({key: f"via {key}", "commanddefs": ["{"]})
+        assert f"not valid JSON on favourite via {key}" in caplog.text
+
+
+# --- What each call sends ----------------------------------------------------
+#
+# Method, address, query and body of the calls mutmut on rest/prime.py
+# found unpinned. The method is compared in capitals: signing upper-cases
+# it, so the spelling in the code is not what is checked here.
+
+_FW = "https://content-prod.iot.irobotapi.com/v2/firmware"
+
+
+def _merge_rooms():
+    from roombapy_prime.models import MergeRoomsV1
+
+    return MergeRoomsV1(ids=["a", "b"])
+
+
+def _favorite_body():
+    from roombapy_prime.models import FavoriteV1
+
+    return FavoriteV1(favorite_id="F1", name="Kitchen")
+
+
+_SENT = [
+    ("get_map_raw_link", ("M1", "V1"), {},
+     "GET", "/v1/p2maps/M1/versions/V1/raw", {"response_type": "link"}, None),
+    ("get_map_raw_link", ("M1", "V1"), {"response_type": None},
+     "GET", "/v1/p2maps/M1/versions/V1/raw", {}, None),
+    ("get_map_raw_link", ("M1", "V1"), {"response_type": "full"},
+     "GET", "/v1/p2maps/M1/versions/V1/raw", {"response_type": "full"}, None),
+    ("get_map_link", ("M1", "V1"), {},
+     "GET", "/v1/p2maps/M1/versions/V1/geojson", {"response_type": "link"}, None),
+    ("list_maps", ("B1",), {},
+     "GET", "/v1/p2maps", {"robotId": "B1", "visible": "true"}, None),
+    ("set_map_orientation", ("M1", 0.5), {},
+     "POST", "/v1/p2maps/M1/settings", {"trigger_fast_updates": "true"},
+     {"user_orientation_rad": 0.5}),
+    ("update_favorite", ("F1", "favorite"), {},
+     "PUT", "/v1/user/favorites/F1", {"app_edition": "1"}, "favorite"),
+    ("order_favorite", ("F1",), {"insert_at": 2},
+     "PUT", "/v1/user/favorites/F1/order", {"app_edition": "1", "insert_at": "2"}, None),
+    ("order_favorite", ("F1",), {"insert_at": 0},
+     "PUT", "/v1/user/favorites/F1/order", {"app_edition": "1", "insert_at": "0"}, None),
+    ("reset_robot", ("B1",), {},
+     "POST", "/v1/B1/reset", None, None),
+    ("reset_robot", ("B1",), {"robot_password": "pw", "synchronous": False,
+                              "send_wipe": True},
+     "POST", "/v1/B1/reset", None,
+     {"robot_password": "pw", "synchronous": False, "send_wipe": True}),
+    ("reset_robot", ("B1",), {"synchronous": True},
+     "POST", "/v1/B1/reset", None, {"synchronous": True}),
+    ("get_notifications", ("B1",), {},
+     "GET", "/v1/robots/B1/timeline",
+     {"event_type": "HKC", "details_type_filter": "all", "app_version": "2.2.4",
+      "limit": "50"}, None),
+    ("get_firmware", ("sku1",), {},
+     "GET", _FW + "?sku=sku1", None, None),
+    ("get_firmware_raw", ("sku1", "1.2+3", "prod", "d1", "d2", "r1"), {},
+     "GET", _FW + "?sku=sku1&softwareVer=1.2%2B3&track=prod&dockFwVer=d1"
+     "&dockFwVerSec=d2&dockHwRev=r1", None, None),
+    ("get_firmware_raw", (), {"track": ""},
+     "GET", _FW + "?track=", None, None),
+    ("get_firmware_raw", ("", ""), {},
+     "GET", _FW + "?", None, None),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("name", "args", "kwargs", "method", "path", "query", "body"), _SENT,
+                         ids=[f"{row[0]}-{i}" for i, row in enumerate(_SENT)])
+async def test_what_a_call_sends(name, args, kwargs, method, path, query, body) -> None:
+    session = _FakeSession()
+    session.queue_response(payload={"ok": True})
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+    favorite = _favorite_body()
+    args = tuple(favorite if a == "favorite" else a for a in args)
+
+    await getattr(client, name)(*args, **kwargs)
+
+    (call,) = session.calls
+    assert call.method == method
+    assert call.url == (path if path.startswith("https://") else f"{HTTP_BASE_AUTH}{path}")
+    assert (call.params or {}) == (query or {})
+    if body is None:
+        assert call.data in (None, b"")
+    else:
+        assert call.body_json == (favorite.to_json() if body == "favorite" else body)
+
+
+@pytest.mark.parametrize(("given", "sent"), [
+    (0.5, 0.5), (-0.5, -0.5), (4.0, 4.0 - 2 * 3.141592653589793),
+    (-4.0, -4.0 + 2 * 3.141592653589793), (7.0, 7.0 - 2 * 3.141592653589793),
+    (13.0, 13.0 - 4 * 3.141592653589793),
+])
+@pytest.mark.asyncio
+async def test_the_map_orientation_is_sent_within_one_turn(given, sent) -> None:
+    session = _FakeSession()
+    session.queue_response(payload={})
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+    await client.set_map_orientation("M1", given)
+    assert session.calls[0].body_json["user_orientation_rad"] == pytest.approx(sent)
+
+
+@pytest.mark.asyncio
+async def test_a_checked_map_edit_asks_for_a_link_unless_told_otherwise() -> None:
+    session = _FakeSession()
+    session.queue_response(payload={})
+    session.queue_response(payload={})
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+    await client.edit_map_checked("M1", _merge_rooms())
+    await client.edit_map_checked("M1", _merge_rooms(), response_type=None)
+    assert session.calls[0].body_json["response_type"] == "link"
+    assert "response_type" not in session.calls[1].body_json
+
+
+@pytest.mark.asyncio
+async def test_firmware_lists_only_objects() -> None:
+    session = _FakeSession()
+    session.queue_response(payload={"firmware": [{"version": "1"}, 3, "x"]})
+    session.queue_response(payload={"firmware": "nope"})
+    session.queue_response(raw_body="[1]")
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+    assert len(await client.get_firmware("s")) == 1
+    assert await client.get_firmware("s") == []
+    assert await client.get_firmware("s") == []
+
+
+@pytest.mark.asyncio
+async def test_a_map_bundle_download_error_says_what_failed() -> None:
+    session = _FakeSession()
+    session.queue_response(status=403, raw_body="denied")
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+    with pytest.raises(RestError, match="HTTP 403 downloading map bundle from"):
+        await client.download_map_bundle("https://bundle.example.invalid/m.zip?X-Amz-Signature=s")
+
+
+@pytest.mark.asyncio
+async def test_a_map_version_error_names_what_came_and_keeps_it() -> None:
+    session = _FakeSession()
+    session.queue_response(payload=[["a", 1]])
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+    with pytest.raises(RestError, match=r"is not an object \(list\)") as caught:
+        await client.get_map_version("m1", "v1")
+    assert caught.value.raw_response == "[['a', 1]]"
+
+
+@pytest.mark.parametrize(("count", "warned"), [(0, False), (1, False), (2, True), (3, True)])
+@pytest.mark.asyncio
+async def test_several_schedules_in_one_call_are_warned_about(caplog, count, warned) -> None:
+    import logging
+
+    session = _FakeSession()
+    session.queue_response(payload={})
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+    options = ScheduleOptions(asset_id="asset1", name="Evening")
+    with caplog.at_level(logging.WARNING, logger="roombapy_prime"):
+        await client.create_schedules("H1", [options] * count)
+    expected = (f"create_schedules(): {count} schedules in one call. The server returns 200 "
+                "and keeps only the last -- send one per call, or the earlier ones are lost "
+                "without an error")
+    assert (expected in caplog.text) is warned
+
+
+@pytest.mark.asyncio
+async def test_a_map_version_error_keeps_at_most_300_characters() -> None:
+    session = _FakeSession()
+    session.queue_response(raw_body=json.dumps(list(range(400))))
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+    with pytest.raises(RestError) as caught:
+        await client.get_map_version("m1", "v1")
+    assert caught.value.raw_response == str(list(range(400)))[:300]
+
+
+@pytest.mark.asyncio
+async def test_a_skipped_favorite_says_why(caplog) -> None:
+    _result, _session = await _favorites_from([{"favorite_id": "f1", "commanddefs": 3}], caplog)
+    assert "(id=f1): 'int' object is not iterable" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_resetting_no_parts_says_so() -> None:
+    client = PrimeRestClient(_FakeSession(), HTTP_BASE_AUTH, _dummy_credentials())
+    with pytest.raises(InvalidArgumentError,
+                       match=r"^reset_robot_parts\(\) needs at least one part id$"):
+        await client.reset_robot_parts("B1", [])

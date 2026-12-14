@@ -41,3 +41,8 @@ Rounds so far:
 - `models/shadow_state.py`: 723 mutants, 75 % killed, then all of them.
   The survivors were keys no test pinned to their field; a written-out
   table of every key and the field it fills now does.
+- `rest/prime.py`: 933 mutants, 69 % killed, then 95 %. The 50 left
+  are equivalent: the request method's letter case (signing upper-cases
+  it), key spellings `_either()` matches without regard to case,
+  `bool(get(key, None))` for `bool(get(key, False))`, and a default
+  passed as itself.

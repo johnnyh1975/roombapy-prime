@@ -65,6 +65,7 @@ from ..models import (
 )
 from ..models.enums_common import _enum_or_none
 from ._transport import _LOGGER, _path_segment
+from .errors import RestError
 from .cloud import CloudRestClient, _either
 
 
@@ -210,7 +211,18 @@ class PrimeRestClient(CloudRestClient):
             f"{self._http_base_auth}/v1/p2maps/{_path_segment(map_id)}"
             f"/versions/{_path_segment(map_version)}"
         )
-        return dict(await self._request("GET", url))
+        data = await self._request("GET", url)
+        # AN ANSWER THAT IS NOT AN OBJECT RAISES RestError, as
+        # get_pmap_umf() does: dict() turned a list of pairs into a
+        # document and anything else into a TypeError, which passed every
+        # `except RestError` of a caller.
+        if not isinstance(data, dict):
+            raise RestError(
+                f"map version {map_version} of map {map_id} is not an object "
+                f"({type(data).__name__})",
+                raw_response=str(data)[:300],
+            )
+        return data
 
     async def get_map_region_names(self, map_id: str, map_version: str) -> dict[str, str]:
         """Region id -> name for rooms and zones of one map version, read
@@ -483,6 +495,8 @@ class PrimeRestClient(CloudRestClient):
         # simply never handled it.
         if isinstance(data, dict):
             raw_list = data.get("favorites") or []
+            if not isinstance(raw_list, list):
+                raw_list = []
             if not raw_list:
                 _LOGGER.debug(
                     "roombapy-prime: favourites response was an object with "

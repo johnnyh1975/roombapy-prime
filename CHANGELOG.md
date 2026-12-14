@@ -36,6 +36,14 @@ This file only tracks what changed from a user's point of view.
   an empty part for a number or text and None for an empty object; the
   other parts already gave None for what is no object and parsed an
   empty one. All of them do that now.
+- **`get_map_version` raised `TypeError` or `ValueError`** for an answer
+  that is not an object, past every `except RestError`, and turned a
+  list of pairs into a document. It raises `RestError` now, as
+  `get_pmap_umf` does; `get_map_region_names` and `get_map_region_ids`
+  follow.
+- **`get_favorites` raised `TypeError`** when the wrapping object's
+  `favorites` was not a list. That is no favourites now, as for any
+  other answer it cannot read.
 
 ### Added
 
@@ -51,6 +59,11 @@ This file only tracks what changed from a user's point of view.
 - **The shadow parsers**: a table of every key they read and the field
   it fills, properties that give each key any value, and mutation
   testing of `shadow_state.py`: 75 % caught before, all after.
+- **The Prime REST client**: what each call sends (method, address,
+  query, body), every favourite key and its field, and the log lines that
+  tell an empty account from an unreadable answer. Mutation testing of
+  `rest/prime.py`: 69 % caught before, 95 % after; the rest are
+  equivalent.
 
 ## [1.0.1] - 2026-12-05
 
