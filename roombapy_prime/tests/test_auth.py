@@ -2148,3 +2148,225 @@ def test_no_prime_product_mode(sku) -> None:
     from roombapy_prime.auth import prime_product_mode
 
     assert prime_product_mode(sku) is None
+
+
+# --- The discovery: each shape it refuses, its fallbacks, its cache ----------
+#
+# mutmut found the messages and the answer attached to them unpinned, and
+# the endpoint fallbacks, the country fallback and the cache boundary.
+
+def _discovery(**changes):
+    disc = json.loads(json.dumps(_DISCOVERY_RESPONSE))
+    for path, value in changes.items():
+        target = disc
+        *parents, last = path.split("__")
+        for parent in parents:
+            target = target[parent]
+        if value is _DELETE:
+            del target[last]
+        else:
+            target[last] = value
+    return disc
+
+
+_DELETE = object()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("changes", "message"), [
+    ({"current_deployment": _DELETE}, "Unexpected discovery response shape, missing 'current_deployment'"),
+    ({"current_deployment": "other"}, "Unexpected discovery response shape, missing 'other'"),
+    ({"deployments__prod": "text"}, "Unexpected discovery response shape: deployment or gigya is not an object"),
+    ({"gigya": ["x"]}, "Unexpected discovery response shape: deployment or gigya is not an object"),
+    ({"gigya__api_key": ""}, "No gigya api_key found in discovery response"),
+    ({"gigya__datacenter_domain": _DELETE}, "No gigya datacenter_domain found in discovery response"),
+    ({"deployments__prod__httpBase": _DELETE}, "No httpBase field found in discovery response"),
+    ({"deployments__prod__mqtt": _DELETE}, "No mqtt endpoint field found in discovery response"),
+    ({"deployments__prod__httpBaseAuth": ""}, "No httpBaseAuth field found in discovery response"),
+    ({"gigya": _DELETE}, "iRobot's endpoint discovery has no login settings for country 'US'"),
+])
+async def test_a_discovery_it_cannot_use_says_why_and_keeps_it(changes, message) -> None:
+    disc = _discovery(**changes)
+    session = _FakeSequentialSession([_FakeResp(200, json_body=disc)])
+    with pytest.raises(AuthError) as caught:
+        await login(session, "user@example.com", "hunter2", "US")
+    assert str(caught.value) == message
+    assert caught.value.raw_response == disc
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["mqttApp", "mqttAts"])
+async def test_the_mqtt_endpoint_falls_back_to_the_app_and_ats_names(key) -> None:
+    disc = _discovery(deployments__prod__mqtt=_DELETE, **{f"deployments__prod__{key}": f"{key}.example.invalid"})
+    session = _FakeSequentialSession([
+        _FakeResp(200, json_body=disc),
+        _FakeResp(200, text_body=json.dumps(_GIGYA_RESPONSE)),
+        _FakeResp(200, text_body=json.dumps(_IROBOT_LOGIN_RESPONSE)),
+    ])
+    result = await login(session, "user@example.com", "hunter2", "US")
+    assert result.mqtt_endpoint == f"{key}.example.invalid"
+
+
+@pytest.mark.asyncio
+async def test_a_country_without_login_settings_uses_the_us_ones() -> None:
+    from roombapy_prime.auth import _discovery_url
+
+    session = _FakeSequentialSession([
+        _FakeResp(200, json_body=_discovery(gigya=_DELETE)),
+        _FakeResp(200, json_body=_DISCOVERY_RESPONSE),
+        _FakeResp(200, text_body=json.dumps(_GIGYA_RESPONSE)),
+        _FakeResp(200, text_body=json.dumps(_IROBOT_LOGIN_RESPONSE)),
+    ])
+    await login(session, "user@example.com", "hunter2", "DE")
+    assert [c for c in session.calls if c.startswith("GET")] == [
+        f"GET {_discovery_url('DE')}", f"GET {_discovery_url('US')}"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("elapsed", "fetches"), [(3599.0, 1), (3600.0, 2)])
+async def test_the_discovery_is_cached_for_exactly_an_hour(monkeypatch, elapsed, fetches) -> None:
+    from roombapy_prime import auth
+
+    session = _FakeSequentialSession([
+        _FakeResp(200, json_body=_DISCOVERY_RESPONSE),
+        _FakeResp(200, text_body=json.dumps(_GIGYA_RESPONSE)),
+        _FakeResp(200, text_body=json.dumps(_IROBOT_LOGIN_RESPONSE)),
+        _FakeResp(200, json_body=_DISCOVERY_RESPONSE),
+        _FakeResp(200, text_body=json.dumps(_GIGYA_RESPONSE)),
+        _FakeResp(200, text_body=json.dumps(_IROBOT_LOGIN_RESPONSE)),
+    ] if fetches == 2 else [
+        _FakeResp(200, json_body=_DISCOVERY_RESPONSE),
+        _FakeResp(200, text_body=json.dumps(_GIGYA_RESPONSE)),
+        _FakeResp(200, text_body=json.dumps(_IROBOT_LOGIN_RESPONSE)),
+        _FakeResp(200, text_body=json.dumps(_GIGYA_RESPONSE)),
+        _FakeResp(200, text_body=json.dumps(_IROBOT_LOGIN_RESPONSE)),
+    ])
+    now = [1000.0]
+    monkeypatch.setattr(auth.time, "monotonic", lambda: now[0])
+    await login(session, "user@example.com", "hunter2", "US")
+    now[0] += elapsed
+    await login(session, "user@example.com", "hunter2", "US")
+    assert len([c for c in session.calls if c.startswith("GET")]) == fetches
+
+
+def test_a_robot_on_its_own_deployment_is_logged_by_its_last_four(caplog) -> None:
+    result = _prefix_result("v011", deployments={"v011": {"irbtTopics": "v011-irbthbu"}})
+    with caplog.at_level("INFO"):
+        result.irbt_topic_prefix_for("0123456789ABCDEF")
+    assert ("robot …CDEF is on deployment v011; topic prefix v011-irbthbu instead of the "
+            "account's v007-irbthbu") in caplog.text
+
+
+def test_a_robot_whose_deployment_has_the_accounts_prefix_logs_nothing(caplog) -> None:
+    result = _prefix_result("v007", deployments={"v007": {"irbtTopics": "v007-irbthbu"}})
+    with caplog.at_level("INFO"):
+        assert result.irbt_topic_prefix_for("0123456789ABCDEF") == "v007-irbthbu"
+    assert caplog.text == ""
+
+
+def test_an_unlisted_deployment_warning_names_the_robots_last_four(caplog) -> None:
+    result = _prefix_result("v011")
+    with caplog.at_level("WARNING"):
+        result.irbt_topic_prefix_for("0123456789ABCDEF")
+    assert ("robot …CDEF is on deployment v011, which the discovery response does not list; "
+            "using the account's topic prefix v007-irbthbu") in caplog.text
+
+
+def test_an_entry_whose_prefix_is_empty_is_not_taken() -> None:
+    result = _prefix_result("v011", deployments={"v011": {"irbtTopics": ""}})
+    assert result.irbt_topic_prefix_for("0123456789ABCDEF") == "v007-irbthbu"
+
+
+# --- What the two login requests send, exactly, and their refusals ----------
+#
+# The login depends on every field; mutmut found the addresses, headers
+# and several payload values unpinned.
+
+@pytest.mark.asyncio
+async def test_the_gigya_and_irobot_requests_exactly() -> None:
+    import urllib.parse
+
+    from roombapy_prime.auth import _USER_AGENT_APP
+
+    session = _RecordingSession([
+        _FakeResp(200, json_body=_DISCOVERY_RESPONSE),
+        _FakeResp(200, text_body=json.dumps(_GIGYA_RESPONSE)),
+        _FakeResp(200, text_body=json.dumps(_IROBOT_LOGIN_RESPONSE)),
+    ])
+    await login(session, "user@example.com", "hunter2", "US", "APP-ID")
+
+    assert session.calls[1:] == [
+        "POST https://accounts.eu1.gigya.com/accounts.login",
+        "POST https://api.example.invalid/v2/login",
+    ]
+    gigya, irobot = session.posted
+    assert gigya["headers"] == {
+        "Content-Type": "application/x-www-form-urlencoded", "User-Agent": _USER_AGENT_APP}
+    assert dict(urllib.parse.parse_qsl(gigya["data"])) == {
+        "loginMode": "standard", "loginID": "user@example.com", "password": "hunter2",
+        "include": "profile,data,emails,subscriptions,preferences,", "includeUserInfo": "true",
+        "targetEnv": "mobile", "source": "showScreenSet", "sdk": "ios_swift_1.3.0",
+        "sessionExpiration": "-2", "apikey": "fake-api-key",
+    }
+    assert irobot["headers"] == {"Content-Type": "application/json"}
+    assert irobot["json"] == {
+        "app_id": "APP-ID",
+        "app_info": {"device_id": "APP-ID", "device_name": "python", "language": "en_US",
+                     "version": "7.16.2"},
+        "assume_robot_ownership": "0",
+        "authorizer_params": {"devices_per_token": 5},
+        "gigya": {"signature": "fake-signature", "timestamp": "1234567890", "uid": "fake-uid"},
+        "multiple_authorizer_token_support": True,
+        "push_info": {"platform": "APNS", "push_token": "0" * 64,
+                      "supported_push_types": ["cr", "cse", "bf", "ae", "pm", "te", "dt"]},
+        "skip_ownership_check": "0",
+    }
+
+
+def _gigya_answer(body: str) -> _FakeSequentialSession:
+    return _FakeSequentialSession([
+        _FakeResp(200, json_body=_DISCOVERY_RESPONSE), _FakeResp(200, text_body=body)])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("body", "kind", "message", "keeps"), [
+    ("<html>", AuthError, "Invalid Gigya response (not JSON): <html>", False),
+    ("[1]", AuthError, "Invalid Gigya response (not an object): [1]", False),
+    (json.dumps({"errorCode": 403042, "errorMessage": "Invalid LoginID"}),
+     AuthCredentialsError, "Gigya login failed: Invalid LoginID", True),
+    (json.dumps({"errorCode": 1}), AuthCredentialsError, "Gigya login failed: {'errorCode': 1}", True),
+    (json.dumps({"UID": "u", "UIDSignature": "s"}), AuthError,
+     "Gigya login response is missing 'signatureTimestamp'", True),
+])
+async def test_a_gigya_answer_it_cannot_use(body, kind, message, keeps) -> None:
+    with pytest.raises(kind) as caught:
+        await login(_gigya_answer(body), "user@example.com", "hunter2", "US")
+    assert str(caught.value) == message
+    # The answer is kept with its secrets redacted, so by its keys.
+    raw = caught.value.raw_response
+    assert (sorted(raw) if raw is not None else None) == (sorted(json.loads(body)) if keeps else None)
+
+
+@pytest.mark.asyncio
+async def test_a_gigya_answer_without_an_error_code_is_a_success() -> None:
+    answer = {k: v for k, v in _GIGYA_RESPONSE.items() if k != "errorCode"}
+    session = _FakeSequentialSession([
+        _FakeResp(200, json_body=_DISCOVERY_RESPONSE), _FakeResp(200, text_body=json.dumps(answer)),
+        _FakeResp(200, text_body=json.dumps(_IROBOT_LOGIN_RESPONSE)),
+    ])
+    assert (await login(session, "user@example.com", "hunter2", "US")).robots
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("body", "message"), [
+    ("<html>", "Invalid iRobot login response (not JSON): <html>"),
+    ("[1]", "Invalid iRobot login response (not an object): [1]"),
+])
+async def test_an_irobot_answer_that_is_no_object(body, message) -> None:
+    session = _FakeSequentialSession([
+        _FakeResp(200, json_body=_DISCOVERY_RESPONSE),
+        _FakeResp(200, text_body=json.dumps(_GIGYA_RESPONSE)), _FakeResp(200, text_body=body),
+    ])
+    with pytest.raises(AuthError) as caught:
+        await login(session, "user@example.com", "hunter2", "US")
+    assert str(caught.value) == message
