@@ -258,3 +258,25 @@ async def test_the_old_entry_point_warns_and_still_works(monkeypatch: pytest.Mon
             session=object(), username="user@example.invalid", password="hunter2", country_code="DE",
         )
     assert robot.blid == "BLID123"
+
+
+@pytest.mark.asyncio
+async def test_the_deprecated_factory_passes_everything_on_and_says_what_instead(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # mutmut: the positional arguments and the warning's subject were
+    # unpinned.
+    seen = []
+
+    async def build(*args, **kwargs):
+        seen.append((args, kwargs))
+        return "robot"
+
+    monkeypatch.setattr(prime_factory, "build_prime_robot", build)
+    with pytest.warns(DeprecationWarning, match=(
+        r"^PrimeFactory\.create_prime_robot\(\) is deprecated since roombapy-prime 1\.0; "
+        r"use CloudAccount\.login\(\) and account\.prime_robot\(\)"
+    )):
+        got = await prime_factory.PrimeFactory.create_prime_robot("s", "u", blid="B")
+    assert got == "robot"
+    assert seen == [(("s", "u"), {"blid": "B"})]

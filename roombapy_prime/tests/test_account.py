@@ -622,3 +622,164 @@ class TestEnsureMqttToken:
                 with pytest.raises(AuthCredentialsError):
                     await account.ensure_mqtt_token(_PRIME_BLID)
         failing.assert_awaited_once()
+
+
+# --- Boundaries and pass-throughs mutmut found unpinned ----------------------
+
+_NOW = 1_800_000_000
+
+
+def _tokens(expiries: dict[str, float | None]) -> LoginResult:
+    """A login whose MQTT tokens, one per robot, expire at the given
+    seconds after _NOW."""
+    base = _login_result()
+    return LoginResult(
+        mqtt_endpoint=base.mqtt_endpoint, http_base=base.http_base,
+        http_base_auth=base.http_base_auth, credentials=base.credentials,
+        robots={blid: RobotLoginEntry(sku="W155020") for blid in expiries},
+        connection_tokens=[
+            ConnectionToken(client_id=f"cid-{blid}", iot_token="t", iot_signature="s",
+                            iot_authorizer_name="a",
+                            expires=None if left is None else int(_NOW + left), devices=[blid])
+            for blid, left in expiries.items()
+        ],
+        raw={},
+    )
+
+
+class _Clock:
+    def __init__(self, monotonic: float = 1000.0) -> None:
+        self.monotonic_now = monotonic
+
+    def time(self) -> float:
+        return float(_NOW)
+
+    def monotonic(self) -> float:
+        return self.monotonic_now
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    from roombapy_prime import auth as auth_module
+
+    c = _Clock()
+    monkeypatch.setattr(auth_module.time, "time", c.time)
+    monkeypatch.setattr(account_module.time, "monotonic", c.monotonic)
+    return c
+
+
+class TestTokenFreshnessBoundaries:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("left", "logs_in"), [(600, False), (599, True)])
+    async def test_ensure_mqtt_token_at_its_minimum(self, clock, left, logs_in) -> None:
+        account = _account(_tokens({"P1": left, "P2": 0}))
+        fresh = _tokens({"P1": 3600, "P2": 3600})
+        with patch.object(account_module, "login", AsyncMock(return_value=fresh)) as fake:
+            got = await account.ensure_mqtt_token("P1", min_remaining=600)
+        assert fake.await_count == (1 if logs_in else 0)
+        assert got is (fresh if logs_in else account.login_result)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("since_login", "logs_in"), [(599.0, False), (600.0, True)])
+    async def test_ensure_mqtt_token_without_expiry_goes_by_the_login_time(
+        self, clock, since_login, logs_in
+    ) -> None:
+        account = _account(_tokens({"P1": None}))
+        clock.monotonic_now += since_login
+        with patch.object(account_module, "login", AsyncMock(return_value=_tokens({"P1": 3600}))) as fake:
+            await account.ensure_mqtt_token("P1", min_remaining=600)
+        assert fake.await_count == (1 if logs_in else 0)
+
+    @pytest.mark.asyncio
+    async def test_a_login_resets_the_login_time(self, clock) -> None:
+        account = _account(_tokens({"P1": None}))
+        clock.monotonic_now += 5000
+        with patch.object(account_module, "login", AsyncMock(return_value=_tokens({"P1": None}))) as fake:
+            await account.ensure_mqtt_token("P1", min_remaining=600)  # logs in, at 6000
+            await account.ensure_mqtt_token("P1", min_remaining=600)  # fresh now
+        assert fake.await_count == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("extra", "logs_in"), [(0, True), (1, False)])
+    async def test_a_robots_relogin_needs_more_than_the_fresh_margin(self, clock, extra, logs_in) -> None:
+        margin = CloudAccount.PRIME_TOKEN_FRESH_SECONDS
+        account = _account(_tokens({"P1": margin + extra, "P2": 0}))
+        with patch.object(account_module, "login", AsyncMock(return_value=_tokens({"P1": 3600}))) as fake:
+            await account._prime_relogin("P1")
+        assert fake.await_count == (1 if logs_in else 0)
+
+
+class TestAFailedLoginIsReused:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("later", "tries_again"), [(29.0, False), (30.0, True)])
+    async def test_for_thirty_seconds(self, clock, later, tries_again) -> None:
+        account = _account(_tokens({"P1": None}))
+        failure, second = RuntimeError("refused"), RuntimeError("refused again")
+        with patch.object(account_module, "login", AsyncMock(side_effect=[failure, second])) as fake:
+            with pytest.raises(RuntimeError):
+                await account._login()
+            clock.monotonic_now += later
+            with pytest.raises(RuntimeError) as again:
+                await account._login()
+        assert fake.await_count == (2 if tries_again else 1)
+        assert (again.value is failure) is not tries_again
+
+
+@pytest.mark.asyncio
+async def test_a_login_asks_with_the_accounts_own_details() -> None:
+    account = CloudAccount(object(), "user@example.com", "pw", "DE", _login_result(),
+                           app_id="IOS-APP", request_timeout=7.0)
+    with patch.object(account_module, "login", AsyncMock(return_value=_login_result())) as fake:
+        await account._login()
+    fake.assert_awaited_once_with(account._session, "user@example.com", "pw", "DE",
+                                  app_id="IOS-APP", request_timeout=7.0)
+
+
+@pytest.mark.asyncio
+async def test_the_account_login_keeps_what_it_logged_in_with() -> None:
+    session = object()
+    result = _login_result()
+    with patch.object(account_module, "login", AsyncMock(return_value=result)) as fake:
+        account = await CloudAccount.login(session, "user@example.com", "pw", "DE",
+                                           app_id="APP", request_timeout=9.0)
+    fake.assert_awaited_once_with(session, "user@example.com", "pw", "DE",
+                                  app_id="APP", request_timeout=9.0)
+    assert (account._session, account._username, account._password, account._country_code) == (
+        session, "user@example.com", "pw", "DE")
+    assert account.login_result is result
+    assert (account.app_id, account.request_timeout) == ("APP", 9.0)
+
+
+@pytest.mark.asyncio
+async def test_close_disconnects_only_what_is_still_open() -> None:
+    account = _account()
+
+    class _Connection:
+        def __init__(self, closed: bool) -> None:
+            self.closed = closed
+            self.disconnects = 0
+
+        async def disconnect(self) -> None:
+            self.disconnects += 1
+
+    open_one, closed_one = _Connection(False), _Connection(True)
+    account._connections.extend([open_one, closed_one])
+    await account.close()
+    assert (open_one.disconnects, closed_one.disconnects) == (1, 0)
+    assert account._connections == []
+
+
+@pytest.mark.asyncio
+async def test_associated_robots_are_asked_with_the_accounts_timeout(monkeypatch) -> None:
+    from roombapy_prime.rest import cloud
+
+    seen = []
+
+    async def raw(self):
+        seen.append(self._request_timeout)
+        return []
+
+    monkeypatch.setattr(cloud.CloudRestClient, "get_associated_robots_raw", raw)
+    account = CloudAccount(object(), "u", "p", "DE", _login_result(), request_timeout=6.5)
+    await account.get_associated_robots_raw()
+    assert seen == [6.5]

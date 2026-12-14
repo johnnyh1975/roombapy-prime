@@ -282,3 +282,19 @@ class TestTheTableIsReadAtImport:
             module.classic_vendor_error(2)  # the lookup raises, as in 0.8.0
         monkeypatch.undo()
         self._reimport()
+
+
+@pytest.mark.parametrize(("code", "key"), [
+    (1, "Error 1"), (100, "Error 100"), (101, "Charging Error 101"), (121, "Charging Error 121"),
+    (122, "Error 122"), (199, "Error 199"), (200, "Start-Refuse 0"), (201, "Start-Refuse 1"),
+    (299, "Start-Refuse 99"), (300, "Error 300"), (0, None), (-5, None),
+])
+def test_prime_help_id_at_every_boundary(code, key) -> None:
+    # mutmut moved each boundary by one and no test noticed.
+    assert prime_help_id(code) == key
+
+
+@pytest.mark.parametrize("language", ["de-DE", "DE", "de-at", "de"])
+def test_a_regional_language_finds_its_language(language) -> None:
+    assert vendor_error(1, language) == vendor_error(1, "de")
+    assert vendor_error(1, language) != vendor_error(1, "en")

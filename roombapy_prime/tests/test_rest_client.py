@@ -3183,3 +3183,99 @@ async def test_resetting_no_parts_says_so() -> None:
     with pytest.raises(InvalidArgumentError,
                        match=r"^reset_robot_parts\(\) needs at least one part id$"):
         await client.reset_robot_parts("B1", [])
+
+
+# --- Classic: relogin, image review parameters, part counters ---------------
+#
+# mutmut found these passed through without a test: the Classic client
+# never sent its relogin to the base class's 403 retry as far as any test
+# knew, and the review's association id and mission number reach the
+# query and the empty answer only through the code.
+
+@pytest.mark.asyncio
+async def test_a_classic_client_relogs_in_after_a_403() -> None:
+    session = _FakeSession()
+    session.queue_response(status=403, raw_body="forbidden")
+    session.queue_response(payload={"ok": True})
+    calls = []
+
+    async def relogin():
+        calls.append(1)
+        return type("Login", (), {"credentials": CloudCredentials(
+            access_key_id="NEW_KEY", secret_key="s", session_token="t", cognito_id="c")})()
+
+    client = ClassicRestClient(session, HTTP_BASE_AUTH, _dummy_credentials(), relogin)
+    await client.set_robot_part_counter("BLID1", "p1", 10)
+    assert calls == [1]
+    assert session.calls[1].headers["Authorization"].startswith("AWS4-HMAC-SHA256 Credential=NEW_KEY/")
+
+
+@pytest.mark.asyncio
+async def test_the_review_asks_with_the_given_app_id_over_the_clients() -> None:
+    session = _FakeSession()
+    session.queue_response(payload={})
+    client = ClassicRestClient(session, HTTP_BASE_AUTH, _dummy_credentials(), app_id="APP-1")
+    await client.get_mission_image_review("BLID1", 685, association_id="OTHER")
+    assert session.calls[0].params == {"association_id": "OTHER", "mission_num": "685"}
+
+
+@pytest.mark.asyncio
+async def test_a_review_404_is_no_images_for_that_mission() -> None:
+    session = _FakeSession()
+    session.queue_response(status=404, raw_body="none")
+    client = ClassicRestClient(session, HTTP_BASE_AUTH, _dummy_credentials(), app_id="APP-1")
+    review = await client.get_mission_image_review("BLID1", 685)
+    assert review.mission_number == 685
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", [["x"], {"images_url": ""}, {"images_url": 5}, {}])
+async def test_an_images_url_answer_without_one_is_none(answer) -> None:
+    session = _FakeSession()
+    session.queue_response(raw_body=json.dumps(answer))
+    client = ClassicRestClient(session, HTTP_BASE_AUTH, _dummy_credentials(), app_id="APP-1")
+    assert await client.get_mission_images_url("BLID1", 685) is None
+
+
+@pytest.mark.asyncio
+async def test_an_image_bundle_download_error_names_it() -> None:
+    session = _FakeSession()
+    session.queue_response(status=403, raw_body="denied")
+    client = ClassicRestClient(session, HTTP_BASE_AUTH, _dummy_credentials(), app_id="APP-1")
+    with pytest.raises(RestError, match="HTTP 403 downloading image bundle from"):
+        await client.download_mission_images("https://b.example.invalid/i.zip?X-Amz-Signature=s")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", ["[1]", '"ok"', "3"])
+async def test_a_part_counter_answer_that_is_no_object_is_empty(answer) -> None:
+    session = _FakeSession()
+    session.queue_response(raw_body=answer)
+    client = ClassicRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+    assert await client.set_robot_part_counter("BLID1", "p1", 10) == {}
+
+
+def test_a_retry_after_date_without_a_zone_is_read_as_utc() -> None:
+    # parsedate_to_datetime() gives a naive datetime for "-0000"; it must
+    # not be compared with an aware one (TypeError).
+    import datetime
+    import email.utils
+
+    from roombapy_prime.rest_client import _retry_after_seconds
+
+    soon = datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=120)
+    header = email.utils.format_datetime(soon.replace(tzinfo=None))  # ends in -0000
+    assert header.endswith("-0000")
+    seconds = _retry_after_seconds(header)
+    assert seconds is not None and 110 <= seconds <= 120
+
+
+def test_the_http_errors_keep_their_message() -> None:
+    from roombapy_prime.rest.errors import _http_error
+
+    for status, kind in ((429, RestRateLimitedError), (404, RestClientError), (503, RestServerError)):
+        error = _http_error(status, f"status {status}", "body")
+        assert type(error) is kind
+        assert str(error).startswith(f"status {status}")
+        assert (error.status, error.raw_response) == (status, "body")
+    assert RestRateLimitedError("slow").status == 429
