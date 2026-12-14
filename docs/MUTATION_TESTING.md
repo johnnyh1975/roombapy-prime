@@ -33,6 +33,11 @@ Two things to know:
   instrumentation takes many times as long.
 - Parametrize with a list, not a generator: mutmut collects the tests
   twice in one process and finds a generator empty the second time.
+- Tests that read the library's source -- the generated reference, the
+  check that every raise names its reason, the passthrough list -- see
+  mutmut's renamed functions and fail without a mutant. `pyproject.toml`
+  deselects them for a mutation run; they check the code's shape, not
+  its behaviour.
 
 Rounds so far:
 

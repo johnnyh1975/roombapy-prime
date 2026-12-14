@@ -105,7 +105,15 @@ select = ["F", "B", "C4", "UP"]
 # never mutated.
 source_paths = ["roombapy_prime/"]
 do_not_mutate = ["roombapy_prime/tests/*"]
-pytest_add_cli_args = ["-p", "no:cacheprovider", "-x", "-q"]
+# Tests that read the library's source (its AST or its text) see
+# mutmut's renamed trampolines instead and fail without any mutant: they
+# check the code's shape, not its behaviour, so a mutation run skips them.
+pytest_add_cli_args = [
+    "-p", "no:cacheprovider", "-x", "-q",
+    "--deselect", "roombapy_prime/tests/test_build_reference.py",
+    "--deselect", "roombapy_prime/tests/test_errors.py::test_every_raise_in_the_library_names_its_reason",
+    "--deselect", "roombapy_prime/tests/test_prime_robot.py::test_prime_robot_keeps_exactly_the_rest_passthroughs_ha_roomba_plus_uses",
+]
 pytest_add_cli_args_test_selection = ["roombapy_prime/tests/"]
 # The repository checks among the tests read these; mutmut copies only
 # the code and the tests by itself.
