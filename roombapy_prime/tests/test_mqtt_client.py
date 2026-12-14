@@ -2456,3 +2456,77 @@ async def test_a_new_token_forces_a_reconnect() -> None:
     await client.replace_token(_dummy_token("newer"))
     assert calls == [{"timeout": 4.0, "force": True}, {"timeout": 10.0, "force": True}]
     assert client._token.client_id == "newer"
+
+
+# --- Before a publish: connected or not, and what an unconfirmed one says ----
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("call", "message"), [
+    (lambda c: c.publish_cmd_payload("p", {"command": "start"}),
+     "Not connected. connect() must have been called before publishing a command -- commands go "
+     "over MQTT. If you are running a diagnostic script, this is a bug in the script rather than "
+     "anything you did."),
+    (lambda c: c.request_mission_timeline("p", 1),
+     "Not connected. connect() must have been called before requesting a mission timeline -- the "
+     "request goes over MQTT."),
+])
+async def test_a_publish_before_connect_says_so(call, message) -> None:
+    client = PrimeMqttClient(token=_dummy_token(), endpoint="e", blid="B")
+    with pytest.raises(ShadowError) as caught:
+        await call(client)
+    assert str(caught.value).startswith(message)
+    assert caught.value.reason is CloudErrorReason.NOT_CONNECTED
+
+
+@pytest.mark.asyncio
+async def test_a_dropped_connection_is_reopened_before_a_command_with_its_wait(caplog) -> None:
+    import logging
+
+    client, _fake = _connected_client()
+    client._connected = False
+    seen: list[float | None] = []
+
+    async def reconnect(timeout=None, **_kw):
+        seen.append(timeout)
+        client._connected = True
+
+    client.reconnect = reconnect  # type: ignore[method-assign]
+    with caplog.at_level(logging.INFO, logger="roombapy_prime"):
+        assert await client.publish_cmd_payload("p", {"command": "start"}, confirm_timeout=2.0) is True
+    assert seen == [2.0]
+    assert "connection was not alive before publish -- reconnecting" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_an_unconfirmed_command_is_false_and_logged(caplog) -> None:
+    import logging
+
+    client, fake = _connected_client()
+    fake.publish_confirmed = False
+    with caplog.at_level(logging.DEBUG, logger="roombapy_prime"):
+        assert await client.publish_cmd_payload("p", {"command": "start"}) is False
+    assert "command publish not confirmed -- " in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_shadow_read_publishes_an_empty_body() -> None:
+    client, fake = _connected_client(blid="A")
+    fake.on_publish_react = _react_with(client, "get", "accepted", {})
+    await client.get_shadow(timeout=1.0)
+    assert fake.published[0] == ("$aws/things/A/shadow/get", b"")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("connected", "closed"), [(True, False), (False, True)])
+async def test_waiting_for_a_change_returns_at_once_when_settled(connected, closed) -> None:
+    client, _fake = _connected_client()
+    client._connected, client._closed = connected, closed
+    await asyncio.wait_for(client.wait_for_state_change(30.0), 1.0)
+
+
+@pytest.mark.asyncio
+async def test_waiting_for_a_change_waits_while_neither() -> None:
+    client, _fake = _connected_client()
+    client._connected, client._closed = False, False
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(client.wait_for_state_change(30.0), 0.05)
