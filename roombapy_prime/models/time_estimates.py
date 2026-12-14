@@ -75,9 +75,9 @@ _UNIT_SECONDS: dict[str, float] = {
 class TimeEstimate:
     """One estimate, for one set of cleaning parameters."""
 
-    estimate: float
-    unit: str
-    confidence: str
+    estimate: float = 0.0
+    unit: str = ""
+    confidence: str = ""
     #: What this estimate assumes -- `twoPass`, `noKOZ` and so on. The
     #: discriminator between several estimates for one room, kept raw
     #: because the full set of keys is not enumerated anywhere.
@@ -135,12 +135,24 @@ class TimeEstimate:
         if raw is None:
             raw = data.get("estimate")
         return cls(
-            estimate=float(raw or 0.0),
+            estimate=_estimate(raw),
             unit=str(data.get("unit") or ""),
             confidence=str(data.get("confidence") or ""),
             params=data.get("params") or {},
             deviation=data.get("deviation"),
         )
+
+
+def _estimate(raw: Any) -> float:
+    """The estimate as a number, 0.0 for one that is none: float() of a
+    list, an object or text that is no number raised, and took every
+    other estimate of the answer with it."""
+    if raw is None:
+        return 0.0
+    try:
+        return float(raw)
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
 
 
 def _estimates(data: Any) -> list[TimeEstimate]:

@@ -42,7 +42,7 @@ class RoomMetadataEntry:
     capture the ORIGINAL value before changing it, the same
     capture-then-revert safety pattern already used for room renaming."""
 
-    room_id: str
+    room_id: str = ""
     last_operating_mode: int | None = None
     operating_mode_defaults: dict[str, CommandParams] = field(default_factory=dict)
     region_type: RegionType | str | None = None
@@ -53,8 +53,10 @@ class RoomMetadataEntry:
     def from_json(cls, data: dict[str, Any]) -> RoomMetadataEntry:
         if not isinstance(data, dict):
             return cls()
-        meta = data.get("room_metadata") or {}
-        defaults_raw = meta.get("operating_mode_defaults") or {}
+        meta = data.get("room_metadata")
+        meta = meta if isinstance(meta, dict) else {}
+        defaults_raw = meta.get("operating_mode_defaults")
+        defaults_raw = defaults_raw if isinstance(defaults_raw, dict) else {}
         return cls(
             room_id=data.get("room_id", ""),
             last_operating_mode=meta.get("last_operating_mode"),
@@ -63,6 +65,14 @@ class RoomMetadataEntry:
             name=meta.get("name"),
             category=_enum_or_none(RoomCategory, meta.get("type")),
         )
+
+
+def _rooms(value: Any) -> list[RoomMetadataEntry]:
+    """The rooms of a map answer: only the entries that are objects, and
+    none for a value that is no list."""
+    if not isinstance(value, list):
+        return []
+    return [RoomMetadataEntry.from_json(r) for r in value if isinstance(r, dict)]
 
 
 @dataclass(frozen=True)
@@ -152,7 +162,7 @@ class P2MapData:
             visible=data.get("visible"),
             name=data.get("name"),
             user_orientation_rad=data.get("user_orientation_rad"),
-            rooms_metadata=[RoomMetadataEntry.from_json(r) for r in (data.get("rooms_metadata") or [])],
+            rooms_metadata=_rooms(data.get("rooms_metadata")),
         )
 
 
@@ -271,7 +281,7 @@ class P2MapVersion:
     entries (in the observed case two: "Whole House" and
     "Master_Bathroom")."""
 
-    p2map_id: str
+    p2map_id: str = ""
     entity_type: str | None = None
     create_time: int | None = None
     robot_id: str | None = None
@@ -303,7 +313,7 @@ class P2MapVersion:
             state=data.get("state"),
             visible=data.get("visible"),
             name=data.get("name"),
-            rooms_metadata=[RoomMetadataEntry.from_json(r) for r in (data.get("rooms_metadata") or [])],
+            rooms_metadata=_rooms(data.get("rooms_metadata")),
         )
 
 
@@ -375,7 +385,9 @@ def parse_active_map_versions(data: list[dict[str, Any]] | None) -> list[P2MapVe
     of typed P2MapVersion objects."""
     if not data:
         return []
-    return [P2MapVersion.from_json(entry) for entry in data]
+    if not isinstance(data, list):
+        return []
+    return [P2MapVersion.from_json(entry) for entry in data if isinstance(entry, dict)]
 
 
 def build_room_name_map(map_versions: list[P2MapVersion], blid: str | None = None) -> dict[str, str]:

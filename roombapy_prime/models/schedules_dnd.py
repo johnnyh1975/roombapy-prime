@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
+from typing import Any, overload
 
 from .enums_common import _enum_or_none
 from .mission_control import RoutineCommand
@@ -375,13 +375,25 @@ class HouseholdSchedule:
     def to_json(self) -> dict[str, Any]:
         return {"schedule_id": self.schedule_id, "options": self.options.to_json()}
 
+    @overload
     @classmethod
-    def from_json(cls, data: dict[str, Any]) -> HouseholdSchedule:
+    def from_json(cls, data: dict[str, Any]) -> HouseholdSchedule: ...
+
+    @overload
+    @classmethod
+    def from_json(cls, data: object) -> HouseholdSchedule | None: ...
+
+    @classmethod
+    def from_json(cls, data: object) -> HouseholdSchedule | None:
         """NEW -- see ScheduleOptions.from_json()'s own entry in docs/internal/EVIDENCE_TRAIL.md for
         why commands/end_commands round-trip as raw dicts rather than
         parsed RoutineCommand objects."""
+        # NONE FOR WHAT IS NO OBJECT, not an empty instance: this is
+        # also a request object, and its id and options have no default, so a HouseholdSchedule()
+        # cannot exist -- the guard raised TypeError. The overloads keep
+        # a caller that passes an object typed as before.
         if not isinstance(data, dict):
-            return cls()
+            return None
         return cls(
             # 3.0.0 MOVED THE ID INSIDE THE OPTIONS.
             #

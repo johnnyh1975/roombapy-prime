@@ -158,7 +158,7 @@ class CatalogPart:
     `clean_interval` and `replace_interval` arrived empty in every
     answer."""
 
-    part_id: str
+    part_id: str = ""
     part_name: str | None = None
     part_name_id: str | None = None
     sku: str | None = None
@@ -178,7 +178,7 @@ class CatalogPart:
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> CatalogPart:
         if not isinstance(data, dict):
-            return cls(part_id="")
+            return cls()
         return cls(
             # A null id is no id, not the string "None".
             part_id="" if data.get("part_id") is None else str(data["part_id"]),

@@ -44,6 +44,17 @@ This file only tracks what changed from a user's point of view.
 - **`get_favorites` raised `TypeError`** when the wrapping object's
   `favorites` was not a list. That is no favourites now, as for any
   other answer it cannot read.
+- **Twelve models raised `TypeError` or `KeyError`** for an answer of the
+  wrong shape, `get_live_map_stream` and `list_maps` among their callers.
+  `LiveMapStreamInit`, `P2MapVersion`, `RoomMetadataEntry`, `CatalogPart`
+  and `TimeEstimate` have defaults now and parse to an empty instance;
+  `Region` and `HouseholdSchedule` return None for what is no object (as
+  `SignedUrl`, `CommandPolygonMetadata`, `BoundingBox` and `ObstaclePose`
+  already did), and lists of them skip such entries. A live map position
+  that cannot be read raises `ValueError`, the error `watch_live_map()`
+  passes on -- before, a `pos_update` of the wrong shape raised in the
+  MQTT callback. An estimate that is no number is 0.0 instead of
+  raising.
 
 ### Added
 

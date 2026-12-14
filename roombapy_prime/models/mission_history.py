@@ -395,6 +395,14 @@ class Initiator(StrEnum):
     YONOMI = "yonomi"
 
 
+
+def _regions(value: Any) -> list[Region]:
+    """The regions of a command: only the entries that are objects, and
+    none for a value that is no list."""
+    if not isinstance(value, list):
+        return []
+    return [Region.from_json(r) for r in value if isinstance(r, dict)]
+
 @dataclass(frozen=True)
 class MissionCommandRecord:
     """mapId/mapVersionId had been wrongly
@@ -445,7 +453,7 @@ class MissionCommandRecord:
             map_version_id=data.get("user_p2mapv_id") or data.get("mapVersionId"),
             ordered=data.get("ordered"),
             params=CommandParams.from_json(params_data) if params_data else None,
-            regions=[Region.from_json(r) for r in (data.get("regions") or [])],
+            regions=_regions(data.get("regions")),
             robot_id=data.get("robot_id") or data.get("robotId"),
             time=data.get("time"),
         )

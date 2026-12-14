@@ -239,3 +239,14 @@ class TestMalformedResponses:
         parsed = self._parse({"pmaps": [{"pmap_id": "M1"}]})
 
         assert parsed.by_map["M1"] == []
+
+
+@pytest.mark.parametrize(("raw", "estimate"), [
+    (12, 12.0), ("12.5", 12.5), ("soon", 0.0), ([1], 0.0), ({"v": 1}, 0.0), (None, 0.0),
+])
+def test_an_estimate_that_is_no_number_is_zero(raw, estimate) -> None:
+    # float() raised for text or a list, and took every other estimate of
+    # the answer with it.
+    from roombapy_prime.models.time_estimates import TimeEstimate
+
+    assert TimeEstimate.from_json({"estimate": raw}).estimate == estimate

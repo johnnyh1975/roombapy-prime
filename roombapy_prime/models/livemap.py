@@ -35,14 +35,18 @@ class LiveMapStreamInit:
     mqtt_topic/livemap_url -- exactly matching the field names already
     used here."""
 
-    mqtt_topic: str
+    mqtt_topic: str = ""
     initial_map_url: str | None = None
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> LiveMapStreamInit:
         if not isinstance(data, dict):
             return cls()
-        return cls(mqtt_topic=data["mqtt_topic"], initial_map_url=data.get("livemap_url"))
+        topic = data.get("mqtt_topic")
+        return cls(
+            mqtt_topic=topic if isinstance(topic, str) else "",
+            initial_map_url=data.get("livemap_url"),
+        )
 
 
 @dataclass(frozen=True)
@@ -90,44 +94,57 @@ class PositionUpdateMessage:
     Full evidence trail, correction history and open questions:
     docs/internal/EVIDENCE_TRAIL.md#livemapfrom_json
     """
-        cur_path = data["cur_path"]
-        if (len(cur_path) - 2) % 4 != 0:
+        # EVERY SHAPE IT CANNOT READ IS A ValueError, the one error
+        # watch_live_map() catches and hands on. A `pos_update` that is
+        # no object, or a `cur_path` that is no list or holds no numbers,
+        # raised KeyError or TypeError instead, in the MQTT client's
+        # callback, where nothing caught it.
+        cur_path = data.get("cur_path") if isinstance(data, dict) else None
+        if not isinstance(cur_path, list):
+            msg = f"pos_update without a cur_path list: {data!r}"[:300]
+            raise ValueError(msg)
+        if len(cur_path) < 2 or (len(cur_path) - 2) % 4 != 0:
             msg = f"cur_path unexpected size: {len(cur_path)}"
             raise ValueError(msg)
 
-        sequence_number = int(cur_path[0])
-        epoch_ts = cur_path[-1]
-        point_values = cur_path[1:-1]
+        try:
+            sequence_number = int(cur_path[0])
+            epoch_ts = cur_path[-1]
+            point_values = cur_path[1:-1]
 
-        updates = [
-            PositionSample(
-                point=(point_values[i], point_values[i + 1]),
-                # THE WIRE ANGLE, UNMODIFIED. This added 3.1415927 --
-                # half a turn -- with no comment, no entry in the
-                # evidence trail, and a test that asserted only
-                # `0.0 + 3.1415927`, which restates the code rather than
-                # checking it against anything.
-                #
-                # The first observation anyone has ever made of the
-                # heading says it was wrong: with the marker finally
-                # drawn (a24), the line points out of the BACK of the
-                # robot (@DaRealGuGu, 505). Half a turn is exactly that.
-                #
-                # Removed rather than compensated for downstream,
-                # because a consumer drawing an arrow should get the
-                # angle the robot reported. If this turns out to be
-                # wrong, the line points backwards -- which is where it
-                # already was, so the change cannot cost anything.
-                orientation=point_values[i + 2],
-                operating_modes=int(point_values[i + 3]),
-            )
-            for i in range(0, len(point_values), 4)
-        ]
+            updates = [
+                PositionSample(
+                    point=(point_values[i], point_values[i + 1]),
+                    # THE WIRE ANGLE, UNMODIFIED. This added 3.1415927 --
+                    # half a turn -- with no comment, no entry in the
+                    # evidence trail, and a test that asserted only
+                    # `0.0 + 3.1415927`, which restates the code rather than
+                    # checking it against anything.
+                    #
+                    # The first observation anyone has ever made of the
+                    # heading says it was wrong: with the marker finally
+                    # drawn (a24), the line points out of the BACK of the
+                    # robot (@DaRealGuGu, 505). Half a turn is exactly that.
+                    #
+                    # Removed rather than compensated for downstream,
+                    # because a consumer drawing an arrow should get the
+                    # angle the robot reported. If this turns out to be
+                    # wrong, the line points backwards -- which is where it
+                    # already was, so the change cannot cost anything.
+                    orientation=point_values[i + 2],
+                    operating_modes=int(point_values[i + 3]),
+                )
+                for i in range(0, len(point_values), 4)
+            ]
+            timestamp = datetime.fromtimestamp(epoch_ts, tz=UTC)
+        except (TypeError, ValueError, OverflowError, OSError) as exc:
+            msg = f"cur_path holds what is not a number: {exc}"
+            raise ValueError(msg) from exc
 
         return cls(
             sequence_number=sequence_number,
             updates=updates,
-            last_update_timestamp=datetime.fromtimestamp(epoch_ts, tz=UTC),
+            last_update_timestamp=timestamp,
             expires_at=_as_datetime(expire_ts),
         )
 

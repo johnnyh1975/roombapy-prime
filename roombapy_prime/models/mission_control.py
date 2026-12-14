@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import IntEnum, IntFlag, StrEnum
-from typing import Any
+from typing import Any, overload
 
 from .enums_common import _enum_or_none
 from .geometry import Position
@@ -1506,10 +1506,22 @@ class Region:
             body["params"] = self.params.to_json()
         return body
 
+    @overload
     @classmethod
-    def from_json(cls, data: dict[str, Any]) -> Region:
+    def from_json(cls, data: dict[str, Any]) -> Region: ...
+
+    @overload
+    @classmethod
+    def from_json(cls, data: object) -> Region | None: ...
+
+    @classmethod
+    def from_json(cls, data: object) -> Region | None:
+        # NONE FOR WHAT IS NO OBJECT, not an empty instance: this is
+        # also a request object, and its id has no default, so a Region()
+        # cannot exist -- the guard raised TypeError. The overloads keep
+        # a caller that passes an object typed as before.
         if not isinstance(data, dict):
-            return cls()
+            return None
         params_data = data.get("params")
         return cls(
             region_id=data.get("region_id") or data.get("id", ""),

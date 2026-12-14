@@ -348,9 +348,16 @@ The exception is the GeoJSON map features, which have required fields and cannot
 instance. Those raise, which is the honest answer: a feature with no id and no geometry is not an
 empty feature.
 
-Twelve other models with required fields do not follow the rule yet and raise `TypeError` as well,
-among them `TimeEstimate`, `HouseholdSchedule`, `Region`, `P2MapVersion` and `RoomMetadataEntry`.
-`roombapy_prime/tests/test_parser_contract.py` checks every model and lists these twelve.
+Two more kinds differ, each for a reason:
+
+- **None instead of an empty instance** for objects that also go into requests and have an id
+  without a default — `Region`, `HouseholdSchedule`, `CommandPolygonMetadata`, `SignedUrl` — and
+  for `BoundingBox`, `ObstaclePose` and `OdoaFeatures`, where None means "there is none". Handed
+  a mapping, `Region.from_json` and `HouseholdSchedule.from_json` are typed to return the model.
+- **`ValueError`** from `PositionUpdateMessage.from_json` for a live map position it cannot read:
+  the error `watch_live_map()` catches and passes on as a message.
+
+`roombapy_prime/tests/test_parser_contract.py` checks every model and lists these exceptions.
 
 **A command refuses to travel under-addressed.** `Region.to_json()` raises when the region id is
 empty — which happens when the server sends `null` and a `.get(key, "")` default fills in a blank.

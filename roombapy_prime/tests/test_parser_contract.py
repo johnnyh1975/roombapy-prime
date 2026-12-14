@@ -29,21 +29,19 @@ FEATURES = {
     )
 }
 
-#: Documented in the model itself: None for "the mission carries none".
-RETURNS_NONE = {"obstacle_review.OdoaFeatures"}
-
-#: Models with required fields that are no map feature. Most guard with
-#: `return cls()`, which then raises TypeError for the missing fields:
-#: the rule was meant and does not hold. Whether they get defaults or
-#: join the documented exception is open; each is a strict xfail, so a
-#: change either way shows here.
-REQUIRED_FIELDS_OPEN = {
-    "links.SignedUrl", "livemap.LiveMapStreamInit", "livemap.PositionUpdateMessage",
-    "mission_control.CommandPolygonMetadata", "mission_control.Region",
+#: None for what is no object, documented in each model. The request
+#: objects among them (SignedUrl, Region, CommandPolygonMetadata,
+#: HouseholdSchedule) have an id without a default, so there is no empty
+#: one to return; the others say "there is none" with None.
+RETURNS_NONE = {
+    "links.SignedUrl", "mission_control.CommandPolygonMetadata", "mission_control.Region",
     "obstacle_review.BoundingBox", "obstacle_review.ObstaclePose",
-    "p2map_info.P2MapVersion", "p2map_info.RoomMetadataEntry", "parts.CatalogPart",
-    "schedules_dnd.HouseholdSchedule", "time_estimates.TimeEstimate",
+    "obstacle_review.OdoaFeatures", "schedules_dnd.HouseholdSchedule",
 }
+
+#: A live map message that cannot be read raises ValueError, the one
+#: error watch_live_map() catches and hands on as a message.
+RAISES_VALUE_ERROR = {"livemap.PositionUpdateMessage"}
 
 
 def _parsers() -> list[tuple[str, type]]:
@@ -64,11 +62,7 @@ def _cases() -> list:
     for name, cls in _parsers():
         if name in FEATURES:
             continue
-        marks = ()
-        if name in REQUIRED_FIELDS_OPEN:
-            marks = pytest.mark.xfail(strict=True, raises=TypeError,
-                                      reason="required fields, no empty instance (open)")
-        cases.append(pytest.param(cls, id=name, marks=marks))
+        cases.append(pytest.param(cls, id=name))
     return cases
 
 
@@ -76,6 +70,10 @@ def _cases() -> list:
 def test_what_is_no_mapping_parses_to_an_empty_instance(cls) -> None:
     name = f"{cls.__module__.rsplit('.', 1)[-1]}.{cls.__name__}"
     for value in NOT_A_MAPPING:
+        if name in RAISES_VALUE_ERROR:
+            with pytest.raises(ValueError):
+                cls.from_json(value)
+            continue
         parsed = cls.from_json(value)
         if name in RETURNS_NONE:
             assert parsed is None
@@ -95,4 +93,4 @@ def test_every_exception_still_exists() -> None:
     """A name in one of the sets above that no longer names a model is a
     stale exception."""
     names = {name for name, _cls in _parsers()}
-    assert (FEATURES | RETURNS_NONE | REQUIRED_FIELDS_OPEN) - names == set()
+    assert (FEATURES | RETURNS_NONE | RAISES_VALUE_ERROR) - names == set()

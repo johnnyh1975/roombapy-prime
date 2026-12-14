@@ -8201,3 +8201,84 @@ def test_a_dock_without_a_capabilities_object_has_none(cap) -> None:
 def test_a_dock_reads_its_capabilities() -> None:
     cap = DockStatus.from_json({"cap": {}}).cap
     assert cap == DockCapabilities()
+
+
+# --- The twelve models that had no empty instance ---------------------------
+#
+# Each raised TypeError or KeyError on an answer of the wrong shape
+# (feeding every REST call odd answers found get_live_map_stream and
+# list_maps among them). Now the answers get defaults, the request
+# objects None, and a live map position a ValueError.
+
+from roombapy_prime.models.livemap import (  # noqa: E402
+    LiveMapStreamInit,
+    PositionUpdateMessage,
+    parse_livemap_message_data,
+)
+from roombapy_prime.models.p2map_info import (  # noqa: E402
+    P2MapVersion,
+    RoomMetadataEntry,
+    parse_active_map_versions,
+)
+
+
+@pytest.mark.parametrize("pos_update", [
+    3, None, [1], {}, {"cur_path": 5}, {"cur_path": "1,2"}, {"cur_path": [1]},
+    {"cur_path": ["x", 1, 2, 0.5, 0, 1700000000]},
+    {"cur_path": [1, 1, 2, 0.5, "mode", 1700000000]},
+    {"cur_path": [1, 1, 2, 0.5, 0, "later"]},
+    {"cur_path": [1, 1, 2, 0.5, 0, 1e30]},
+])
+def test_a_position_that_cannot_be_read_is_a_value_error(pos_update) -> None:
+    with pytest.raises(ValueError):
+        parse_livemap_message_data({"pos_update": pos_update})
+
+
+def test_a_position_that_can_be_read() -> None:
+    message = parse_livemap_message_data(
+        {"pos_update": {"cur_path": [7, 1.5, 2.5, 0.5, 3, 1700000000]},
+         "update_expire_ts": 1700000060})
+    assert isinstance(message, PositionUpdateMessage)
+    assert message.sequence_number == 7
+    assert [(u.point, u.orientation, u.operating_modes) for u in message.updates] == [
+        ((1.5, 2.5), 0.5, 3)]
+    assert message.last_update_timestamp.timestamp() == 1700000000
+    assert message.expires_at is not None
+
+
+@pytest.mark.parametrize(("data", "topic"), [
+    ({"mqtt_topic": "t/1", "livemap_url": "https://x.example.invalid"}, "t/1"),
+    ({"mqtt_topic": 5}, ""), ({}, ""), (None, ""),
+])
+def test_a_live_map_stream_topic(data, topic) -> None:
+    assert LiveMapStreamInit.from_json(data).mqtt_topic == topic
+
+
+@pytest.mark.parametrize("rooms", [3, "x", [3, "r", None]])
+def test_rooms_that_are_no_objects_are_skipped(rooms) -> None:
+    assert P2MapVersion.from_json({"p2map_id": "m", "rooms_metadata": rooms}).rooms_metadata == []
+
+
+def test_rooms_beside_ones_that_are_no_objects_are_kept() -> None:
+    version = P2MapVersion.from_json({"rooms_metadata": [3, {"room_id": "11"}]})
+    assert [r.room_id for r in version.rooms_metadata] == ["11"]
+
+
+@pytest.mark.parametrize("meta", [3, "x", [1], {"operating_mode_defaults": 4}])
+def test_room_metadata_of_the_wrong_shape_is_empty(meta) -> None:
+    entry = RoomMetadataEntry.from_json({"room_id": "11", "room_metadata": meta})
+    assert entry.room_id == "11"
+    assert entry.operating_mode_defaults == {}
+
+
+@pytest.mark.parametrize(("data", "ids"), [
+    ([1, 2], []), ([{"p2map_id": "a"}, 3], ["a"]), ({"p2map_id": "a"}, []), (None, []),
+])
+def test_active_map_versions_of_the_wrong_shape(data, ids) -> None:
+    assert [v.p2map_id for v in parse_active_map_versions(data)] == ids
+
+
+def test_a_command_keeps_only_regions_that_are_objects() -> None:
+    record = MissionCommandRecord.from_json({"regions": [{"region_id": "3"}, 4, "x"]})
+    assert [r.region_id for r in record.regions] == ["3"]
+    assert MissionCommandRecord.from_json({"regions": 7}).regions == []
