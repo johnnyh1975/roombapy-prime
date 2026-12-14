@@ -1457,6 +1457,38 @@ async def test_watch_rejected_commands_without_irbt_prefix_raises() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("report_type", [None, "paddry"])
+async def test_watch_dock_reports_subscribes_to_its_topic(report_type) -> None:
+    # No test ran this method before (mutmut: every change survived).
+    robot, mqtt, _rest = _robot_with_mocks()
+    robot._irbt_topic_prefix = "irbt-prefix"
+    _never_disconnects(mqtt)
+    captured: dict = {}
+    mqtt.subscribe.side_effect = lambda topic, cb: captured.update(topic=topic, callback=cb)
+
+    agen = robot.watch_dock_reports(report_type)
+    next_task = asyncio.ensure_future(agen.__anext__())
+    await _wait_until(lambda: "callback" in captured)
+
+    mqtt.dock_report_topic.assert_called_once_with("irbt-prefix", report_type)
+    assert captured["topic"] is mqtt.dock_report_topic.return_value
+
+    captured["callback"](ShadowResponse(topic="t", payload={"reportType": "paddry"}))
+    assert (await next_task).payload == {"reportType": "paddry"}
+
+    await agen.aclose()
+
+
+@pytest.mark.asyncio
+async def test_watch_dock_reports_without_irbt_prefix_raises() -> None:
+    robot, _mqtt, _rest = _robot_with_mocks()
+    robot._irbt_topic_prefix = None
+
+    with pytest.raises(ValueError, match="^watch_dock_reports\\(\\) needs irbt_topic_prefix"):
+        await robot.watch_dock_reports().__anext__()
+
+
+@pytest.mark.asyncio
 async def test_watch_raw_topic_subscribes_to_exact_given_topic() -> None:
     """NEW (this session) -- unlike watch_state()/watch_mission_timeline(),
     this method builds no topic itself -- confirms it subscribes to

@@ -8391,3 +8391,114 @@ def test_bytes_that_are_no_map_bundle_are_a_value_error(payload) -> None:
         parse_map_bundle(payload)
     except ValueError:
         pass
+
+
+# --- Write bodies no test sent before ----------------------------------------
+#
+# mutmut found these with no test at all: what the library would put on
+# the wire for each. The shapes are the ones the classes' docstrings
+# derive from the app's sources.
+
+def _square():
+    from roombapy_prime.models.geometry import Polygon
+
+    return Polygon(coordinates=[[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]])
+
+
+_SQUARE = {"type": "Polygon", "coordinates": [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]]}
+
+
+def _bodies():
+    from roombapy_prime.models import favorites as fav
+    from roombapy_prime.models import map_editing as edit
+    from roombapy_prime.models import mission_control as mc
+    from roombapy_prime.models import schedules_dnd as sched
+    from roombapy_prime.models.geometry import Point
+
+    return [
+        (edit.SetRoomType(room_id="7", room_type=edit.RoomType.BEDROOM).to_command_body(),
+         {"command": "set_room_type", "params": {"room_id": "7", "type_id": 2101}}),
+        (edit.SetThresholds(thresholds=[
+            edit.ThresholdEntry(threshold_id="t1", status="active", geometry=_square())]).to_command_body(),
+         {"command": "set_thresholds",
+          "params": {"thresholds": [{"id": "t1", "status": "active", "geometry": _SQUARE}]}}),
+        (edit.SetFloorTypes(floor_types=[
+            edit.FloorTypeEntry(floor_type_id="f1", type_name="carpet", name="Rug", enabled=True,
+                                geometry=_square()),
+            edit.FloorTypeEntry(floor_type_id="f2", type_name="hard", name="Hall", enabled=False,
+                                user_modified=False, room_id="9"),
+         ]).to_command_body(),
+         {"command": "set_floor_types", "params": {"floor_types": [
+             {"id": "f1", "type": "carpet", "user_modified": True, "name": "Rug", "enabled": True,
+              "geometry": _SQUARE},
+             {"id": "f2", "type": "hard", "user_modified": False, "name": "Hall", "enabled": False,
+              "room_id": "9"},
+         ]}}),
+        (sched.ScheduleDateEntry(day_of_month=3, hour=7, min=30, month=12, year=2026).to_json(),
+         {"dayOfMonth": 3, "hour": 7, "min": 30, "month": 12, "year": 2026}),
+        (sched.ScheduleDateEntry(hour=0, min=0).to_json(), {"hour": 0, "min": 0}),
+        (sched.ScheduleDateEntry().to_json(), {}),
+        (sched.HouseholdScheduleUpdate(
+            schedule_id="s1", options=sched.ScheduleOptions(name="Morning")).to_json(),
+         {"schedule_id": "s1", "options": sched.ScheduleOptions(name="Morning").to_json()}),
+        (mc.MissionPreferenceSwitcher(
+            preference_type=mc.MissionPreferenceSwitcherType.EDGE_CLEAN, is_on=False).to_json(),
+         {"type": "EdgeClean", "isOn": False}),
+        (mc.MissionPreferenceSelector(preference_type="Passes", possible_values=[1, 2],
+                                      selected=1).to_json(),
+         {"type": "Passes", "possibleValues": [1, 2], "selected": 1}),
+        (fav.FavoriteTimeEstimate(estimate=12.5, unit=fav.TimeEstimateTimeUnit.MINUTE,
+                                  confidence=fav.TimeEstimateConfidence.GOOD).to_json(),
+         {"estimate": 12.5, "unit": "minute", "confidence": "good"}),
+        (Point(coordinates=(1.5, 2.0)).to_geojson(), {"type": "Point", "coordinates": [1.5, 2.0]}),
+    ]
+
+
+@pytest.mark.parametrize("index", range(11))
+def test_a_write_body(index) -> None:
+    sent, expected = _bodies()[index]
+    assert sent == expected
+
+
+@pytest.mark.parametrize(("geometry", "room_id"), [(None, None), ("square", "9")])
+def test_a_floor_type_needs_exactly_one_of_geometry_and_room(geometry, room_id) -> None:
+    from roombapy_prime.models.map_editing import FloorTypeEntry
+
+    entry = FloorTypeEntry(floor_type_id="f", type_name="t", name="n", enabled=True,
+                           geometry=_square() if geometry else None, room_id=room_id)
+    with pytest.raises(ValueError, match="^FloorTypeEntry needs exactly one of geometry or room_id$"):
+        entry.to_geojson()
+
+
+@pytest.mark.parametrize(("value", "name"), [(None, "None"), (9, "MISCONFIGURED"), (12345, "UNKNOWN_12345")])
+def test_a_readiness_state_name(value, name) -> None:
+    from roombapy_prime.models.mission_control import RobotReadinessState
+
+    assert RobotReadinessState.name_for(value) == name
+
+
+@pytest.mark.parametrize(("data", "ids"), [
+    ([{"automation_id": "a1"}, 3, {"automation_id": "a2"}], ["a1", "a2"]),
+    ({"count": 2, "items": [{"automation_id": "a1"}], "more": [{"automation_id": "x"}]}, ["a1"]),
+    ({"count": 2}, []),
+    ("text", []), (None, []), (7, []),
+])
+def test_automations_from_either_container(data, ids) -> None:
+    from roombapy_prime.models.schedules_dnd import parse_automations
+
+    assert [a.automation_id for a in parse_automations(data)] == ids
+
+
+def test_an_automation_reads_its_keys() -> None:
+    from roombapy_prime.models.schedules_dnd import Automation
+
+    automation = Automation.from_json({
+        "automation_id": "a", "automation_type": "t", "automation_source": "s", "enabled": True,
+        "one_time": False, "days": [1, 2], "time_window": {"start": 1}, "service_details": {"x": 1},
+        "favorite_id": "f", "robot_commands": [{"command": "start"}],
+    })
+    assert automation == Automation(
+        automation_id="a", automation_type="t", automation_source="s", enabled=True, one_time=False,
+        days=[1, 2], time_window={"start": 1}, service_details={"x": 1}, favorite_id="f",
+        robot_commands=[{"command": "start"}])
+    assert Automation.from_json({"days": "mon", "robot_commands": 3}) == Automation()
