@@ -271,6 +271,13 @@ class SubModuleSwVersions:
         )
 
 
+def _list(value: Any) -> list[Any]:
+    """A list the shadow should carry, or none: a robot sending
+    something else for it leaves the list empty instead of the parse
+    failing."""
+    return value if isinstance(value, list) else []
+
+
 def _ml(value: Any) -> Any:
     """Both parcel-deployment objects wrap their content in a single
     `ml` key (`model/software/parcel_deployment_id` and `…_state`).
@@ -563,7 +570,7 @@ class CleanMissionStatus:
             # lie about the type. A non-int entry is dropped and the
             # rest survives.
             cond_not_ready=[
-                v for v in (data.get("condNotReady") or [])
+                v for v in _list(data.get("condNotReady"))
                 if isinstance(v, int) and not isinstance(v, bool)
             ],
             cycle=data.get("cycle"),
@@ -1031,7 +1038,7 @@ class DockStatus:
             return cls()
         cap_data = data.get("cap")
         return cls(
-            cap=DockCapabilities.from_json(cap_data) if cap_data else None,
+            cap=DockCapabilities.from_json(cap_data) if isinstance(cap_data, dict) else None,
             error=data.get("error"),
             fw_version=data.get("fwVer"),
             detergent=data.get("detergent"),
@@ -1343,19 +1350,19 @@ class CurrentStateShadow:
         runtime_data = data.get("runtimeStats")
         return cls(
             bat_pct=data.get("batPct"),
-            bin=BinStatus.from_json(bin_data) if bin_data else None,
-            clean_mission_status=CleanMissionStatus.from_json(mission_data) if mission_data else None,
+            bin=BinStatus.from_json(bin_data) if isinstance(bin_data, dict) else None,
+            clean_mission_status=CleanMissionStatus.from_json(mission_data) if isinstance(mission_data, dict) else None,
             detected_pad=data.get("detectedPad"),
             raas=RaasStatus.from_json(data["raas"]) if isinstance(data.get("raas"), dict) else None,
             odoa_lite=(
                 OdoaLiteStatus.from_json(data["odoaLite"])
                 if isinstance(data.get("odoaLite"), dict) else None
             ),
-            dock=DockStatus.from_json(dock_data) if dock_data else None,
+            dock=DockStatus.from_json(dock_data) if isinstance(dock_data, dict) else None,
             last_disconnect=data.get("lastDisconnect"),
-            p2maps=[P2MapRef.from_json(m) for m in (data.get("p2maps") or [])],
+            p2maps=[P2MapRef.from_json(m) for m in _list(data.get("p2maps"))],
             reg_date=data.get("regDate"),
-            runtime_stats=RuntimeStatsSummary.from_json(runtime_data) if runtime_data else None,
+            runtime_stats=RuntimeStatsSummary.from_json(runtime_data) if isinstance(runtime_data, dict) else None,
             tank_present=data.get("tankPresent"),
             google_control=data.get("googleControl"),
             tz=data.get("tz"),

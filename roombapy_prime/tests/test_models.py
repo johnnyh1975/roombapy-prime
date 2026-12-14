@@ -7958,3 +7958,246 @@ def test_the_missions_command_is_read_under_either_name(key) -> None:
 @pytest.mark.parametrize("key", ["events", "timeline"])
 def test_a_timeline_envelope_is_read_under_either_name(key) -> None:
     assert len(parse_mission_timeline({key: [{"type": "room"}]})) == 1
+
+
+# Every key a shadow parser reads, with the field it fills. Written out
+# rather than derived from the parser, so a renamed key or a field filled
+# from the wrong key fails here (mutmut on shadow_state.py found 100-odd
+# such mappings no test pinned). The keys are the ones the parsers read
+# today; where they come from is in each class's docstring and
+# docs/internal/EVIDENCE_TRAIL.md.
+from roombapy_prime.models.shadow_state import (  # noqa: E402
+    BinStatus,
+    ClassicShadowState,
+    CleanMissionStatus,
+    ConnectionStatusShadow,
+    CurrentStateShadow,
+    DockCapabilities,
+    DockStatus,
+    HwDebugStatus,
+    OdoaLiteStatus,
+    P2MapRef,
+    PmapShareStatus,
+    RaasStatus,
+    RuntimeStatsSummary,
+    ScheduleShadow,
+    SoftwareStatusShadow,
+    StreamingVideoStatus,
+    SubModuleSwVersions,
+    TeamingStatus,
+)
+
+_SHADOW_KEYS = [
+    (ClassicShadowState, 'nsmip', 'nsmip'),
+    (ClassicShadowState, 'cleanSchedule2', 'clean_schedule2_raw'),
+    (ClassicShadowState, 'schedHold', 'sched_hold'),
+    (ClassicShadowState, 'sku', 'sku'),
+    (ClassicShadowState, 'soldAsSku', 'sold_as_sku'),
+    (ClassicShadowState, 'svcEndpoints', 'svc_endpoints'),
+    (ScheduleShadow, 'cleanSchedule2', 'clean_schedule2_raw'),
+    (ScheduleShadow, 'nsmip', 'nsmip'),
+    (ScheduleShadow, 'cleanSchedule', 'clean_schedule_raw'),
+    (ConnectionStatusShadow, 'connected', 'connected'),
+    (ConnectionStatusShadow, 'connectedv2', 'connected_v2'),
+    (ConnectionStatusShadow, 'echo', 'echo'),
+    (ConnectionStatusShadow, 'svcEndpoints', 'svc_endpoints', {'a': 1}),
+    (SubModuleSwVersions, 'aoa', 'aoa'),
+    (SubModuleSwVersions, 'cam', 'cam'),
+    (SubModuleSwVersions, 'con', 'con'),
+    (SubModuleSwVersions, 'eco', 'eco'),
+    (SubModuleSwVersions, 'linux', 'linux'),
+    (SubModuleSwVersions, 'mcu', 'mcu'),
+    (SubModuleSwVersions, 'mob', 'mob'),
+    (SubModuleSwVersions, 'mobBtl', 'mob_btl'),
+    (SubModuleSwVersions, 'nav', 'nav'),
+    (SubModuleSwVersions, 'parcels', 'parcels'),
+    (SubModuleSwVersions, 'pwr', 'pwr'),
+    (SubModuleSwVersions, 'sft', 'sft'),
+    (SoftwareStatusShadow, 'deploymentId', 'deployment_id'),
+    (SoftwareStatusShadow, 'deploymentMpkg', 'deployment_mpkg'),
+    (SoftwareStatusShadow, 'deploymentState', 'deployment_state'),
+    (SoftwareStatusShadow, 'imuRecal', 'imu_recal'),
+    (SoftwareStatusShadow, 'lastCommand', 'last_command'),
+    (SoftwareStatusShadow, 'lastSwUpdate', 'last_sw_update'),
+    (SoftwareStatusShadow, 'softwareVer', 'software_version'),
+    (SoftwareStatusShadow, 'subModSwVer', 'submodule_sw_version'),
+    (SoftwareStatusShadow, 'parcelDeploymentId', 'parcel_deployment_id'),
+    (SoftwareStatusShadow, 'parcelDeploymentState', 'parcel_deployment_state'),
+    (BinStatus, 'present', 'present'),
+    (CleanMissionStatus, 'condNotReady', 'cond_not_ready', [7]),
+    (CleanMissionStatus, 'cycle', 'cycle'),
+    (CleanMissionStatus, 'error', 'error'),
+    (CleanMissionStatus, 'initiator', 'initiator'),
+    (CleanMissionStatus, 'missionId', 'mission_id'),
+    (CleanMissionStatus, 'mssnStrtTm', 'mission_start_time'),
+    (CleanMissionStatus, 'expireTm', 'expire_time'),
+    (CleanMissionStatus, 'rechrgTm', 'recharge_time'),
+    (CleanMissionStatus, 'mssnM', 'mission_minutes'),
+    (CleanMissionStatus, 'expireM', 'expire_minutes'),
+    (CleanMissionStatus, 'rechrgM', 'recharge_minutes'),
+    (CleanMissionStatus, 'nMssn', 'n_missions'),
+    (CleanMissionStatus, 'notReady', 'not_ready'),
+    (CleanMissionStatus, 'operatingMode', 'operating_mode'),
+    (CleanMissionStatus, 'phase', 'phase'),
+    (CleanMissionStatus, 'sqft', 'sqft'),
+    (DockCapabilities, 'evac', 'evac'),
+    (DockCapabilities, 'pd', 'pad_dry'),
+    (DockCapabilities, 'pw', 'pad_wash'),
+    (DockCapabilities, 'pwo', 'pad_wash_or'),
+    (DockCapabilities, 'fr', 'fluid_refill'),
+    (DockStatus, 'error', 'error'),
+    (DockStatus, 'fwVer', 'fw_version'),
+    (DockStatus, 'detergent', 'detergent'),
+    (DockStatus, 'frState', 'fr_state'),
+    (DockStatus, 'fwVerSec', 'fw_version_secondary'),
+    (DockStatus, 'hwRev', 'hardware_revision'),
+    (DockStatus, 'varId', 'variant_id'),
+    (DockStatus, 'pn', 'part_number'),
+    (DockStatus, 'id', 'dock_id'),
+    (DockStatus, 'tankLvl', 'tank_lvl'),
+    (DockStatus, 'known', 'known'),
+    (DockStatus, 'pdState', 'pd_state'),
+    (DockStatus, 'pwState', 'pw_state'),
+    (DockStatus, 'state', 'state'),
+    (RuntimeStatsSummary, 'hr', 'hours'),
+    (RuntimeStatsSummary, 'min', 'minutes'),
+    (RuntimeStatsSummary, 'sqft', 'sqft'),
+    (P2MapRef, 'p2map_id', 'p2map_id'),
+    (P2MapRef, 'p2mapv_id', 'p2mapv_id'),
+    (RaasStatus, 'enabled', 'enabled'),
+    (RaasStatus, 'exp', 'exp'),
+    (OdoaLiteStatus, 'enabled', 'enabled'),
+    (TeamingStatus, 'nMssn', 'n_missions'),
+    (TeamingStatus, 'state', 'state'),
+    (TeamingStatus, 'teamId', 'team_id'),
+    (TeamingStatus, 'teamingType', 'teaming_type'),
+    (TeamingStatus, 'ts', 'ts'),
+    (PmapShareStatus, 'copy', 'copy'),
+    (PmapShareStatus, 'native', 'native'),
+    (PmapShareStatus, 'share', 'share'),
+    (HwDebugStatus, 'hw', 'hw'),
+    (HwDebugStatus, 'id', 'id'),
+    (HwDebugStatus, 'status', 'status'),
+    (HwDebugStatus, 'swVer', 'sw_version'),
+    (StreamingVideoStatus, 'channel', 'channel'),
+    (StreamingVideoStatus, 'code', 'code'),
+    (CurrentStateShadow, 'batPct', 'bat_pct'),
+    (CurrentStateShadow, 'detectedPad', 'detected_pad'),
+    (CurrentStateShadow, 'lastDisconnect', 'last_disconnect'),
+    (CurrentStateShadow, 'regDate', 'reg_date'),
+    (CurrentStateShadow, 'tankPresent', 'tank_present'),
+    (CurrentStateShadow, 'googleControl', 'google_control'),
+    (CurrentStateShadow, 'tz', 'tz'),
+    (CurrentStateShadow, 'svcEndpoints', 'svc_endpoints'),
+    (CurrentStateShadow, 'detergent', 'detergent'),
+]
+
+
+@pytest.mark.parametrize("row", _SHADOW_KEYS,
+                         ids=[f"{r[0].__name__}.{r[2]}<-{r[1]}" for r in _SHADOW_KEYS])
+def test_a_shadow_key_fills_its_field(row) -> None:
+    cls, key, field = row[:3]
+    value = row[3] if len(row) > 3 else f"from {key}"
+    assert getattr(cls.from_json({key: value}), field) == value
+
+
+
+# The parts of the shadow that are objects of their own, with a key each
+# nested class reads. A part sent as something other than an object is
+# left out rather than parsed: None, or no maps for "p2maps".
+_SHADOW_PARTS = [
+    (SoftwareStatusShadow, "subModSwVer", "sub_module_versions", SubModuleSwVersions, "aoa"),
+    (CurrentStateShadow, "bin", "bin", BinStatus, "present"),
+    (CurrentStateShadow, "cleanMissionStatus", "clean_mission_status",
+     CleanMissionStatus, "phase"),
+    (CurrentStateShadow, "dock", "dock", DockStatus, "error"),
+    (CurrentStateShadow, "runtimeStats", "runtime_stats", RuntimeStatsSummary, "hr"),
+    (CurrentStateShadow, "raas", "raas", RaasStatus, "enabled"),
+    (CurrentStateShadow, "odoaLite", "odoa_lite", OdoaLiteStatus, "enabled"),
+    (CurrentStateShadow, "teaming", "teaming", TeamingStatus, "nMssn"),
+    (CurrentStateShadow, "pmapShare", "pmap_share", PmapShareStatus, "copy"),
+    (CurrentStateShadow, "hwdbgr", "hw_debugger", HwDebugStatus, "hw"),
+    (CurrentStateShadow, "streamingVideoStatus", "streaming_video",
+     StreamingVideoStatus, "channel"),
+]
+
+
+@pytest.mark.parametrize(("cls", "key", "field", "part", "inner"), _SHADOW_PARTS,
+                         ids=[f"{c.__name__}.{f}" for c, _k, f, _p, _i in _SHADOW_PARTS])
+def test_a_shadow_part_is_parsed_by_its_class(cls, key, field, part, inner) -> None:
+    payload = {inner: f"from {inner}"}
+    got = getattr(cls.from_json({key: payload}), field)
+    assert isinstance(got, part)
+    assert got == part.from_json(payload)
+    assert got != part()
+
+
+@pytest.mark.parametrize("value", [0, 7, "text", [1, 2]])
+def test_a_shadow_part_that_is_not_an_object_is_left_out(value) -> None:
+    state = CurrentStateShadow.from_json(
+        {key: value for _c, key, _f, _p, _i in _SHADOW_PARTS if _c is CurrentStateShadow}
+        | {"p2maps": value if not isinstance(value, list) else 5},
+    )
+    for _c, _k, field, _p, _i in _SHADOW_PARTS:
+        if _c is CurrentStateShadow:
+            assert getattr(state, field) is None, field
+    assert state.p2maps == []
+    assert SoftwareStatusShadow.from_json({"subModSwVer": value}).sub_module_versions is None
+
+
+def test_the_shadow_lists_its_maps() -> None:
+    state = CurrentStateShadow.from_json(
+        {"p2maps": [{"p2map_id": "m1"}, {"p2map_id": "m2"}]})
+    assert [m.p2map_id for m in state.p2maps] == ["m1", "m2"]
+    assert CurrentStateShadow.from_json({}).p2maps == []
+
+
+@pytest.mark.parametrize("value", [3, "1,2", {"a": 1}, True])
+def test_cond_not_ready_that_is_not_a_list_is_empty(value) -> None:
+    # Found by the parser exploration: an int here raised TypeError.
+    assert CleanMissionStatus.from_json({"condNotReady": value}).cond_not_ready == []
+
+
+def test_a_p2maps_value_that_is_not_a_list_gives_no_maps() -> None:
+    # Found by the parser exploration: an int here raised TypeError.
+    assert CurrentStateShadow.from_json({"p2maps": 4}).p2maps == []
+
+
+# Every key any shadow parser reads, each with any JSON value. The shadow
+# is the robot's own report and the one payload every poll parses, so a
+# value of an unexpected type must not take the whole parse down.
+_SHADOW_ANY_KEYS = sorted(
+    {row[1] for row in _SHADOW_KEYS} | {key for _c, key, _f, _p, _i in _SHADOW_PARTS}
+    | {"p2maps"})
+_SHADOW_CLASSES = sorted({row[0] for row in _SHADOW_KEYS}, key=lambda c: c.__name__)
+
+
+@given(st.sampled_from(_SHADOW_CLASSES),
+       st.dictionaries(st.sampled_from(_SHADOW_ANY_KEYS), _JSON,
+                       max_size=len(_SHADOW_ANY_KEYS)))
+def test_a_shadow_parser_takes_any_value(cls, data) -> None:
+    assert isinstance(cls.from_json(data), cls)
+
+
+@given(st.dictionaries(st.sampled_from(_SHADOW_ANY_KEYS), _JSON,
+                       max_size=len(_SHADOW_ANY_KEYS)))
+def test_a_current_state_takes_any_value_in_any_part(data) -> None:
+    nested = {key: data for _c, key, _f, _p, _i in _SHADOW_PARTS}
+    assert isinstance(CurrentStateShadow.from_json(data | nested), CurrentStateShadow)
+    assert isinstance(SoftwareStatusShadow.from_json(nested), SoftwareStatusShadow)
+
+
+def test_cond_not_ready_keeps_only_whole_numbers() -> None:
+    status = CleanMissionStatus.from_json({"condNotReady": [1, "x", True, 2.5, 2, None]})
+    assert status.cond_not_ready == [1, 2]
+
+
+@pytest.mark.parametrize("cap", [None, 0, 3, "dock", [1]])
+def test_a_dock_without_a_capabilities_object_has_none(cap) -> None:
+    payload = {} if cap is None else {"cap": cap}
+    assert DockStatus.from_json(payload).cap is None
+
+
+def test_a_dock_reads_its_capabilities() -> None:
+    cap = DockStatus.from_json({"cap": {}}).cap
+    assert cap == DockCapabilities()

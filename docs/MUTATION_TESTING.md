@@ -34,5 +34,10 @@ Two things to know:
 - Parametrize with a list, not a generator: mutmut collects the tests
   twice in one process and finds a generator empty the second time.
 
-Rounds so far: `models/mission_history.py`, 1 363 mutants, 72 % killed,
-then 98 % after the tests above; the rest are equivalent.
+Rounds so far:
+
+- `models/mission_history.py`: 1 363 mutants, 72 % killed, then 98 %;
+  the rest are equivalent.
+- `models/shadow_state.py`: 723 mutants, 75 % killed, then all of them.
+  The survivors were keys no test pinned to their field; a written-out
+  table of every key and the field it fills now does.

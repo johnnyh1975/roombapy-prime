@@ -28,6 +28,14 @@ This file only tracks what changed from a user's point of view.
   `pdState`; `flAmt`, `frState`), the old ones as a fallback -- the
   correction `PadWashEvent` and `RoomEvent` had already had from real
   data.
+- **A shadow value of the wrong type** raised `TypeError` and failed the
+  whole state: `p2maps` or `cleanMissionStatus.condNotReady` that is not
+  a list. Both are empty now.
+- **The parts of the current state follow one rule.** `bin`,
+  `cleanMissionStatus`, `dock`, `runtimeStats` and the dock's `cap` gave
+  an empty part for a number or text and None for an empty object; the
+  other parts already gave None for what is no object and parsed an
+  empty one. All of them do that now.
 
 ### Added
 
@@ -40,6 +48,9 @@ This file only tracks what changed from a user's point of view.
   with what the parser's notes say of it. And a table of which wire key
   fills which field. Mutation testing (`docs/MUTATION_TESTING.md`) of
   `mission_history.py`: 72 % of the changes caught before, 98 % after.
+- **The shadow parsers**: a table of every key they read and the field
+  it fills, properties that give each key any value, and mutation
+  testing of `shadow_state.py`: 75 % caught before, all after.
 
 ## [1.0.1] - 2026-12-05
 
