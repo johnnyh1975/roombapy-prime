@@ -8911,3 +8911,73 @@ def test_robot_status_reads_both_error_lists() -> None:
     assert status.errors == [RobotStatusError.from_json({"error_id": "e1"})]
     assert status.conditional_errors == [RobotStatusError.from_json({"error_id": "c1"})]
     assert status.errors[0] != RobotStatusError()
+
+
+# --- The command body, every optional part -----------------------------------
+#
+# What goes to the robot. mutmut found the polygons, the map version under
+# both names, the spot geometry and the pad wetness's reusable value
+# unpinned.
+
+def test_a_command_body_with_every_optional_part() -> None:
+    from roombapy_prime.models.mission_control import (
+        CommandParams,
+        CommandPolygon,
+        CommandPolygonMetadata,
+        MissionCommandType,
+        PadWetnessParam,
+        Region,
+        RegionType,
+        RoutineCommand,
+    )
+
+    command = RoutineCommand(
+        command_type=MissionCommandType.START, asset_id="0123456789ABCDEF", map_id="M1",
+        pmap_version_id="V1", spot_geometry={"type": "Point"},
+        id_multipolys=[CommandPolygon(polygon_id="p1", poly=[(1.0, 2.0)],
+                                      metadata=CommandPolygonMetadata(furniture_id=4)),
+                       {"id": "raw"}],
+        params=CommandParams(pad_wetness=PadWetnessParam(disposable=1, pad_plate=2, reusable=3)),
+        regions=[Region(region_id="7", region_type=RegionType.RID)],
+    )
+    body = command.to_json(legacy_map_keys=True)
+    assert body["command"] == MissionCommandType.START.value
+    assert body["id_multipolys"] == [
+        CommandPolygon(polygon_id="p1", poly=[(1.0, 2.0)],
+                       metadata=CommandPolygonMetadata(furniture_id=4)).to_json(),
+        {"id": "raw"},
+    ]
+    assert body["id_multipolys"][0]["id"] == "p1"
+    assert (body["user_p2mapv_id"], body["user_pmapv_id"]) == ("V1", "V1")
+    assert body["geom"] == {"type": "Point"}
+    assert body["params"]["padWetness"] == {"disposable": 1, "padPlate": 2, "reusable": 3}
+    assert body["select_all"] is False
+    assert "user_pmapv_id" not in command.to_json()
+
+
+def test_a_command_of_a_type_this_library_does_not_know_is_sent_as_given() -> None:
+    from roombapy_prime.models.mission_control import RoutineCommand
+
+    body = RoutineCommand(command_type="futureCommand", asset_id="B").to_json()
+    assert body["command"] == "futureCommand"
+
+
+def test_pad_wetness_reads_reusable_and_ignores_what_is_no_object() -> None:
+    from roombapy_prime.models.mission_control import CommandParams, PadWetnessParam
+
+    params = CommandParams.from_json({"padWetness": {"disposable": 1, "padPlate": 2, "reusable": 3}})
+    assert params.pad_wetness == PadWetnessParam(disposable=1, pad_plate=2, reusable=3)
+    assert CommandParams.from_json({"padWetness": {}}).pad_wetness is None
+    assert CommandParams.from_json({"padWetness": [1]}).pad_wetness is None
+
+
+@pytest.mark.parametrize(("data", "region_id"), [
+    ({"region_id": "7", "id": "8"}, "7"), ({"id": "8"}, "8"), ({}, ""),
+])
+def test_a_region_reads_its_id_from_either_key(data, region_id) -> None:
+    from roombapy_prime.models.mission_control import CommandParams, Region
+
+    assert Region.from_json(data).region_id == region_id
+    region = Region.from_json({"region_id": "7", "params": {"twoPass": True}})
+    assert region.params == CommandParams.from_json({"twoPass": True})
+    assert Region.from_json({"region_id": "7", "params": {}}).params is None

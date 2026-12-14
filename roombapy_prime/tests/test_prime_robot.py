@@ -16,6 +16,8 @@ import asyncio
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, create_autospec, patch
 
+from roombapy_prime._redact import mask_id
+
 import pytest
 
 from roombapy_prime.models import MapUpdateMessage, PositionUpdateMessage
@@ -2702,3 +2704,151 @@ def test_prime_robot_keeps_exactly_the_rest_passthroughs_ha_roomba_plus_uses() -
         and not f.name.startswith("_") and "self._rest." in ast.unparse(f)
     }
     assert calling_rest - {"get_household_id", "watch_live_map"} == set(_KEPT_WITH_WARNING)
+
+
+# --- The refresh loop's boundaries and messages, and what the watchers pass --
+#
+# mutmut found these unpinned: the one-second boundary under the lock,
+# the robot whose token is taken, the timeout-or-not split of a failure,
+# the retry wait, and the arguments several wrappers pass on.
+
+def _fresh_login(token="new-token"):
+    login_result = MagicMock()
+    login_result.token_for_blid.return_value = token
+    return login_result
+
+
+_real_sleep = asyncio.sleep
+
+
+async def _no_wait(_seconds=0):
+    await _real_sleep(0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("under_lock", "relogs"), [(1.0, True), (0.5, True), (1.5, False)])
+async def test_refresh_loop_refreshes_only_within_a_second_of_due(under_lock, relogs) -> None:
+    robot, mqtt, _rest = _robot_with_mocks()
+    mqtt.seconds_until_token_refresh_due.side_effect = (
+        [0.0, under_lock, 3000.0, None] if relogs else [0.0, under_lock, None])
+    calls = []
+
+    async def relogin():
+        calls.append(1)
+        return _fresh_login()
+
+    robot._relogin = relogin
+    with patch("roombapy_prime.prime_robot.asyncio.sleep", _no_wait):
+        await robot._refresh_loop()
+    assert len(calls) == (1 if relogs else 0)
+
+
+@pytest.mark.asyncio
+async def test_refresh_loop_takes_the_token_of_its_own_robot() -> None:
+    robot, mqtt, _rest = _robot_with_mocks()
+    mqtt.seconds_until_token_refresh_due.side_effect = [0.0, 0.0, 3000.0, None]
+    login = _fresh_login()
+
+    async def relogin():
+        return login
+
+    robot._relogin = relogin
+    await robot._refresh_loop()
+    login.token_for_blid.assert_called_once_with(robot.blid)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("error", "timed_out"), [
+    (TimeoutError(), True), (RuntimeError("Request Timed Out"), True),
+    (RuntimeError("refused"), False),
+])
+async def test_refresh_loop_tells_a_timeout_from_a_failure(caplog, error, timed_out) -> None:
+    import logging
+
+    robot, mqtt, _rest = _robot_with_mocks()
+    mqtt.seconds_until_token_refresh_due.side_effect = [0.0, 0.0, None]
+
+    async def relogin():
+        raise error
+
+    robot._relogin = relogin
+    robot._REFRESH_RETRY_SECONDS = 7.0
+    waits: list[float] = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    with caplog.at_level(logging.WARNING), patch("roombapy_prime.prime_robot.asyncio.sleep", sleep):
+        await robot._refresh_loop()
+    masked = mask_id(robot.blid)
+    if timed_out:
+        assert f"token refresh for {masked} timed out -- retrying in 7s" in caplog.text
+        assert not any(r.exc_info for r in caplog.records)
+    else:
+        assert f"proactive token refresh failed for {masked} -- will retry in 7s" in caplog.text
+        assert any(r.exc_info for r in caplog.records)
+    assert waits == [0.0, 7.0]
+
+
+@pytest.mark.asyncio
+async def test_refresh_loop_warns_of_a_token_due_at_once(caplog) -> None:
+    import logging
+
+    robot, mqtt, _rest = _robot_with_mocks()
+    mqtt.seconds_until_token_refresh_due.side_effect = [0.0, 0.0, 0.0, None]
+
+    async def relogin():
+        return _fresh_login()
+
+    robot._relogin = relogin
+    robot._REFRESH_RETRY_SECONDS = 9.0
+    waits: list[float] = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    with caplog.at_level(logging.WARNING), patch("roombapy_prime.prime_robot.asyncio.sleep", sleep):
+        await robot._refresh_loop()
+    assert (f"the new token for {mask_id(robot.blid)} is due for refresh at once -- is the "
+            "system clock right? Next attempt in 9s") in caplog.text
+    assert waits == [0.0, 9.0]
+
+
+@pytest.mark.asyncio
+async def test_request_mission_timeline_asks_with_the_robots_prefix() -> None:
+    robot, mqtt, _rest = _robot_with_mocks()
+    robot._irbt_topic_prefix = "irbt-prefix"
+    mqtt.request_mission_timeline = AsyncMock(return_value=True)
+    first = await robot.request_mission_timeline()
+    second = await robot.request_mission_timeline()
+    assert second == first + 1
+    assert mqtt.request_mission_timeline.await_args_list[-1].args == ("irbt-prefix", second)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("method", "args"), [
+    ("watch_mission_timeline", ()), ("watch_dock_reports", ()),
+    ("watch_rejected_commands", ()), ("watch_raw_topic", ("some/topic",)),
+])
+async def test_a_watcher_passes_its_queue_and_backoff_on(method, args) -> None:
+    robot, mqtt, _rest = _robot_with_mocks()
+    robot._irbt_topic_prefix = "irbt-prefix"
+    seen = []
+
+    async def watch(topic, *, queue_maxsize, max_reconnect_backoff):
+        seen.append((topic, queue_maxsize, max_reconnect_backoff))
+        yield "message"
+
+    robot._watch_topic = watch
+    agen = getattr(robot, method)(*args, queue_maxsize=3, max_reconnect_backoff=11.0)
+    assert await agen.__anext__() == "message"
+    await agen.aclose()
+    assert seen[0][1:] == (3, 11.0)
+    assert seen[0][0] is not None
+
+
+def test_token_seconds_remaining_asks_at_the_given_time() -> None:
+    robot, mqtt, _rest = _robot_with_mocks()
+    mqtt._token.seconds_until_expiry.return_value = 42.0
+    assert robot.token_seconds_remaining(123.0) == 42.0
+    mqtt._token.seconds_until_expiry.assert_called_once_with(123.0)
