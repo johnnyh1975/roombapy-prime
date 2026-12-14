@@ -2366,3 +2366,93 @@ async def test_a_command_publish_waits_the_given_time_for_its_acknowledgement() 
     await client.publish_cmd_payload("p", {"command": "start"}, confirm_timeout=2.5)
     await client.publish_cmd_payload("p", {"command": "start"})
     assert seen == [2.5, 5.0]
+
+
+class TestTheOldestAnswersAreReleasedExactly:
+    """The trimming itself, at its limit (mutmut: the boundary, the
+    topics it must keep, a refused release and the timeout were
+    unpinned)."""
+
+    @staticmethod
+    def _with(n: int) -> tuple[PrimeMqttClient, _FakeAioClient, list[str]]:
+        client, fake = _connected_client()
+        topics = [f"t/{i}/get/accepted" for i in range(n)]
+        client._subscribed_topics.update(dict.fromkeys(topics))
+        return client, fake, topics
+
+    @pytest.mark.asyncio
+    async def test_nothing_is_released_at_the_limit(self) -> None:
+        client, fake, _topics = self._with(PrimeMqttClient.GET_SUBSCRIPTION_CACHE)
+        await client._release_oldest_answers()
+        assert fake.unsubscribed == []
+
+    @pytest.mark.asyncio
+    async def test_the_oldest_beyond_the_limit_are_released(self) -> None:
+        client, fake, topics = self._with(PrimeMqttClient.GET_SUBSCRIPTION_CACHE + 2)
+        await client._release_oldest_answers()
+        assert fake.unsubscribed == topics[:2]
+        assert list(client._subscribed_topics) == topics[2:]
+
+    @pytest.mark.asyncio
+    async def test_a_topic_with_a_waiter_a_watcher_or_a_subscribe_in_flight_is_kept(self) -> None:
+        client, fake, topics = self._with(PrimeMqttClient.GET_SUBSCRIPTION_CACHE + 1)
+        client._pending[topics[0]] = [lambda _r: None]
+        client._persistent[topics[1]] = [lambda _r: None]
+        never = asyncio.get_running_loop().create_future()
+        client._subscribe_tasks[topics[2]] = never  # type: ignore[assignment]
+        await client._release_oldest_answers()
+        assert fake.unsubscribed == [topics[3]]
+        never.cancel()
+
+    @pytest.mark.asyncio
+    async def test_a_refused_release_is_not_counted(self) -> None:
+        client, fake, topics = self._with(PrimeMqttClient.GET_SUBSCRIPTION_CACHE + 1)
+        tried: list[tuple[str, float | None]] = []
+
+        async def unsubscribe(topic: str, timeout: float | None = None) -> None:
+            tried.append((topic, timeout))
+            if topic == topics[0]:
+                raise MqttError("Operation timed out")
+
+        fake.unsubscribe = unsubscribe  # type: ignore[method-assign]
+        await client._release_oldest_answers()
+        assert tried == [(topics[0], 3.0), (topics[1], 3.0)]
+        assert topics[0] in client._subscribed_topics and topics[1] not in client._subscribed_topics
+
+    @pytest.mark.asyncio
+    async def test_nothing_is_released_without_a_connection(self) -> None:
+        client, fake, _topics = self._with(PrimeMqttClient.GET_SUBSCRIPTION_CACHE + 3)
+        client._connected = False
+        await client._release_oldest_answers()
+        assert fake.unsubscribed == []
+
+
+@pytest.mark.asyncio
+async def test_a_publish_is_qos_1_with_the_given_timeout() -> None:
+    client, fake = _connected_client()
+    seen: list[dict[str, Any]] = []
+    original = fake.publish
+
+    async def publish(topic, payload=None, qos=0, timeout=None):
+        seen.append({"qos": qos, "timeout": timeout})
+        await original(topic, payload=payload, qos=qos, timeout=timeout)
+
+    fake.publish = publish  # type: ignore[method-assign]
+    await client._publish("t", "x", timeout=2.5)
+    await client._publish("t", "x")
+    assert seen == [{"qos": 1, "timeout": 2.5}, {"qos": 1, "timeout": 5.0}]
+
+
+@pytest.mark.asyncio
+async def test_a_new_token_forces_a_reconnect() -> None:
+    client, _fake = _connected_client()
+    calls: list[dict[str, Any]] = []
+
+    async def reconnect(**kwargs):
+        calls.append(kwargs)
+
+    client.reconnect = reconnect  # type: ignore[method-assign]
+    await client.replace_token(_dummy_token("new"), timeout=4.0)
+    await client.replace_token(_dummy_token("newer"))
+    assert calls == [{"timeout": 4.0, "force": True}, {"timeout": 10.0, "force": True}]
+    assert client._token.client_id == "newer"
