@@ -141,12 +141,12 @@ class TestEveryHistoryParserReadsTheWireName:
     }
 
     @staticmethod
-    def _keys_by_field() -> dict[tuple[str, str], set[str]]:
+    def _keys_by_field(module_name: str = "mission_history") -> dict[tuple[str, str], set[str]]:
         import ast
+        import importlib
 
-        import roombapy_prime.models.mission_history as history
-
-        tree = ast.parse(Path(history.__file__).read_text(encoding="utf-8"))
+        module = importlib.import_module(f"roombapy_prime.models.{module_name}")
+        tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
         found: dict[tuple[str, str], set[str]] = {}
         for node in tree.body:
             if not isinstance(node, ast.ClassDef):
@@ -182,6 +182,73 @@ class TestEveryHistoryParserReadsTheWireName:
 
     def test_every_unverified_field_still_reads_the_wire(self) -> None:
         assert self.UNVERIFIED <= set(self._keys_by_field())
+
+
+class TestEveryOtherParserReadsAWireName:
+    """The same check for the models outside the mission history whose
+    serializer the extract holds. Where a field reads a name the extract
+    does not declare, the evidence is listed: the extract is the 3.x DTO
+    set, and some confirmed names are older or live-only."""
+
+    DTO = {
+        "households": {"Household": "HouseholdDto", "HouseholdRobot": "HouseholdRobotDto"},
+        "mission_control": {"CommandParams": "CommandParamsDTO"},
+        "p2map_info": {"P2MapData": "P2MapData", "P2MapVersion": "P2MapData"},
+        "schedules_dnd": {"ScheduleOptions": "ScheduleOptionsDto"},
+    }
+
+    #: (model, field) -> where the name it reads is confirmed.
+    EVIDENCE = {
+        # Live get_user_households() answer (Household docstring).
+        ("Household", "owner_cognito_id"): "live", ("Household", "has_precise_location"): "live",
+        ("Household", "household_users"): "live",
+        # CommandParams$$serializer of app 2.2.4, all 43 keys
+        # (EVIDENCE_TRAIL, mission_control.CommandParams); the 3.x DTO
+        # carries 17 of them. Several are in Classic shadow recordings too.
+        **{("CommandParams", f): "2.2.4 serializer" for f in (
+            "adaptive_cleaning", "bin_pause", "capture_mode", "eco_charge", "execute_in_place",
+            "gentle_mode", "manual_update", "monitor_mode", "no_koz", "no_auto_passes",
+            "no_persistent_pass", "odoa_mode", "open_only", "pad_wash_after", "pad_wash_area",
+            "rank_overlap", "room_confine", "rotate", "schedule_hold", "speed", "stream_on_route",
+            "timebox_minutes", "translate", "vac_high", "velocity_left", "velocity_right",
+        )},
+        # Recorded answers of /v1/p2maps (map list and metadata).
+        **{("P2MapData", f): "recorded" for f in ("p2mapv_id", "user_p2mapv_id", "robot_id", "sku")},
+        ("P2MapVersion", "robot_id"): "recorded", ("P2MapVersion", "sku"): "recorded",
+        # Not confirmed by anything: read as None until one shows.
+        ("P2MapData", "entity_type"): "none", ("P2MapData", "rooms_metadata"): "none",
+        ("P2MapVersion", "entity_type"): "none", ("P2MapVersion", "rooms_metadata"): "none",
+        # ScheduleOptions$$serializer of app 2.2.4 (class docstring); the
+        # 3.0 ScheduleOptionsDto no longer declares them.
+        **{("ScheduleOptions", f): "2.2.4 serializer"
+           for f in ("after", "until", "append", "exclude", "reminder")},
+    }
+
+    def _fields(self) -> dict[tuple[str, str], tuple[str, set[str]]]:
+        found = {}
+        for module, dtos in self.DTO.items():
+            for (model, field), keys in TestEveryHistoryParserReadsTheWireName._keys_by_field(module).items():
+                if model in dtos:
+                    found[(model, field)] = (dtos[model], keys)
+        return found
+
+    def test_each_field_reads_a_wire_name_or_names_its_evidence(self) -> None:
+        serializers = json.loads(_REFERENCE.read_text(encoding="utf-8"))["serializers"]
+        wrong = [
+            f"{model}.{field} reads {sorted(keys)}; {dto} has none"
+            for (model, field), (dto, keys) in self._fields().items()
+            if not keys & set(serializers[dto]) and (model, field) not in self.EVIDENCE
+        ]
+        assert wrong == []
+
+    def test_every_listed_field_still_reads_outside_its_serializer(self) -> None:
+        serializers = json.loads(_REFERENCE.read_text(encoding="utf-8"))["serializers"]
+        fields = self._fields()
+        stale = [
+            key for key in self.EVIDENCE
+            if key not in fields or fields[key][1] & set(serializers[fields[key][0]])
+        ]
+        assert stale == []
 
 
 def _gets(node) -> list[str]:
