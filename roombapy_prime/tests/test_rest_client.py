@@ -3279,3 +3279,55 @@ def test_the_http_errors_keep_their_message() -> None:
         assert str(error).startswith(f"status {status}")
         assert (error.status, error.raw_response) == (status, "body")
     assert RestRateLimitedError("slow").status == 429
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("client_cls", "compact"), [(PrimeRestClient, False), (ClassicRestClient, True)])
+async def test_the_retry_after_a_403_sends_the_same_request(client_cls, compact) -> None:
+    # mutmut: only the retry's new signature was checked, not that the
+    # address, query, body and its spacing stay the same.
+    session = _FakeSession()
+    session.queue_response(status=403, raw_body="forbidden")
+    session.queue_response(payload={"ok": True})
+
+    async def relogin():
+        return type("Login", (), {"credentials": CloudCredentials(
+            access_key_id="NEW", secret_key="s", session_token="t", cognito_id="c")})()
+
+    client = client_cls(session, HTTP_BASE_AUTH + "/", _dummy_credentials(), relogin)
+    await client._request("POST", f"{HTTP_BASE_AUTH}/v1/x", query={"q": "1"}, body={"a": 1, "b": [2]},
+                          compact_body=compact)
+    first, second = session.calls
+    assert (second.method, second.url, second.params, second.data) == (
+        first.method, first.url, first.params, first.data)
+    assert second.data == (b'{"a":1,"b":[2]}' if compact else b'{"a": 1, "b": [2]}')
+    assert client._http_base_auth == HTTP_BASE_AUTH
+
+
+@pytest.mark.asyncio
+async def test_a_download_refused_for_its_rate_says_when_to_retry() -> None:
+    session = _FakeSession()
+    session.queue_response(status=429, raw_body="slow", headers={"Retry-After": "12"})
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+    with pytest.raises(RestRateLimitedError) as caught:
+        await client.download_map_bundle("https://b.example.invalid/m.tar.gz?X-Amz-Signature=s")
+    assert caught.value.retry_after == 12.0
+
+
+@pytest.mark.parametrize(("status", "kind"), [
+    (400, RestClientError), (429, RestRateLimitedError), (500, RestServerError), (399, RestError),
+])
+def test_a_response_error_from_aiohttp_is_ours(status, kind) -> None:
+    from multidict import CIMultiDict
+
+    from roombapy_prime.rest._transport import _raise_transport_error
+
+    exc = aiohttp.ClientResponseError(None, (), status=status, message="Nope",  # type: ignore[arg-type]
+                                      headers=CIMultiDict({"Retry-After": "4"}))
+    with pytest.raises(RestError) as caught:
+        _raise_transport_error(exc)
+    assert type(caught.value) is kind
+    assert str(caught.value).startswith(f"iRobot's cloud answered unexpectedly: {status} Nope")
+    assert caught.value.status == status
+    if kind is RestRateLimitedError:
+        assert caught.value.retry_after == 4.0

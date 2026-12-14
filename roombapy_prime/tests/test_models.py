@@ -9068,3 +9068,64 @@ def test_a_map_link_reads_its_url_and_keeps_a_redacted_answer() -> None:
     assert link.url.reveal() == url
     assert link.raw["p2mapv_id"] == "v"
     assert "secret" not in str(link.raw)
+
+
+# --- Maps, routines, cut height: the rest mutmut found -----------------------
+
+def test_map_answers_read_their_rooms_and_default_ids() -> None:
+    from roombapy_prime.models.p2map_info import P2MapData, P2MapVersion, RoomMetadataEntry
+
+    rooms = [{"room_id": "11", "room_metadata": {"name": "Kitchen"}}]
+    assert [r.room_id for r in P2MapData.from_json({"rooms_metadata": rooms}).rooms_metadata] == ["11"]
+    assert [r.room_id for r in P2MapVersion.from_json({"rooms_metadata": rooms}).rooms_metadata] == ["11"]
+    assert P2MapVersion.from_json({}).p2map_id == ""
+    assert RoomMetadataEntry.from_json({}).room_id == ""
+
+
+def test_region_helpers_skip_what_is_no_object_and_read_on() -> None:
+    from roombapy_prime.models.p2map_info import parse_map_version_region_ids, parse_map_version_regions
+
+    doc = {"geojson_details": {"regions": [3, {"id": "1"}, {"id": None}, {"id": "2", "name": "Hall"},
+                                           {"id": "2", "name": "Hall again"}]}}
+    assert parse_map_version_regions(doc) == {"2": "Hall again"}
+    assert parse_map_version_region_ids(doc) == ["1", "2"]
+
+
+def test_room_names_follow_the_map_versions_in_time_order() -> None:
+    from roombapy_prime.models.p2map_info import P2MapVersion, build_room_name_map
+
+    def version(ts, name):
+        return P2MapVersion.from_json({"last_p2mapv_ts": ts, "rooms_metadata": [
+            {"room_id": "1", "room_metadata": {"name": name}}]})
+
+    assert build_room_name_map([version(None, "old"), version(0.5, "new")]) == {"1": "new"}
+    assert build_room_name_map([version(0.5, "new"), version(None, "old")]) == {"1": "new"}
+
+
+def test_routine_profiles_read_their_params() -> None:
+    from roombapy_prime.models.mission_control import CommandParams
+    from roombapy_prime.models.routines import CleaningProfile, OperatingModeProfile
+
+    params = {"twoPass": True}
+    assert CleaningProfile.from_json({"params": params}).command_params == CommandParams.from_json(params)
+    assert CleaningProfile.from_json({"params": {}}).command_params is None
+    assert OperatingModeProfile.from_json({"params": params}).params == CommandParams.from_json(params)
+    assert OperatingModeProfile.from_json({"params": "x"}).params is None
+
+
+@pytest.mark.parametrize("data", [
+    [{"name": "A"}], {"routines": [{"name": "A"}]}, {"routines": {"r1": {"name": "A"}}},
+])
+def test_default_routines_from_either_container(data) -> None:
+    from roombapy_prime.models.routines import parse_default_routines
+
+    assert [r.name for r in parse_default_routines(data)] == ["A"]
+
+
+def test_robot_settings_read_the_cut_height() -> None:
+    from roombapy_prime.models.robot_settings import CutHeightStatus, RobotSettings
+
+    settings = RobotSettings.from_json({"cutHeight": {"currentMM": 45}})
+    assert settings.cut_height == CutHeightStatus.from_json({"currentMM": 45})
+    assert settings.cut_height.current_mm == 45
+    assert RobotSettings.from_json({"cutHeight": 45}).cut_height is None

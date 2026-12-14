@@ -2,6 +2,10 @@
 may show (0.9.6)."""
 from __future__ import annotations
 
+from typing import Any
+
+import pytest
+
 from roombapy_prime._redact import (
     REDACTED,
     mask_id,
@@ -91,3 +95,49 @@ def test_mask_id_and_topic_are_the_ones_mqtt_client_exports() -> None:
     assert mqtt_client.mask_id is mask_id
     assert mqtt_client.redact_topic is redact_topic
     assert redact_topic("$aws/things/0123456789ABCDEF/shadow") == "$aws/things/…CDEF/shadow"
+
+
+# --- The edges mutmut found unpinned -----------------------------------------
+
+def test_a_password_with_an_at_sign_leaves_no_trace_in_the_host() -> None:
+    from roombapy_prime._redact import redact_url
+
+    url = "https://user:p@ss@host.example.invalid/x?token=1"
+    redacted = redact_url(url)
+    assert redacted.startswith("https://host.example.invalid/x?")
+    assert "ss@" not in redacted and "user" not in redacted
+
+
+@pytest.mark.parametrize("url", ["https:///x?q=1", "//host.example.invalid/x?q=1", "not a url"])
+def test_a_url_without_scheme_or_host_is_redacted_whole(url) -> None:
+    from roombapy_prime._redact import REDACTED, redact_url
+
+    assert redact_url(url) == REDACTED
+
+
+def _nested(levels: int, leaf: Any) -> Any:
+    for n in range(levels):
+        leaf = [leaf] if n % 2 else {"k": leaf}
+    return leaf
+
+
+def _leaf(value: Any) -> Any:
+    while isinstance(value, (list, dict)):
+        value = value[0] if isinstance(value, list) else value["k"]
+    return value
+
+
+@pytest.mark.parametrize(("levels", "kept"), [(32, True), (33, False)])
+def test_secrets_are_redacted_to_a_depth_of_32(levels, kept) -> None:
+    from roombapy_prime._redact import REDACTED, redact_secrets
+
+    leaf = _leaf(redact_secrets(_nested(levels, "plain")))
+    assert leaf == ("plain" if kept else REDACTED)
+
+
+def test_a_signed_url_deep_in_a_list_is_redacted() -> None:
+    from roombapy_prime._redact import redact_secrets
+
+    out = redact_secrets({"a": [{"b": ["https://h.example.invalid/f?X-Amz-Signature=s"]}]})
+    assert "X-Amz-Signature" not in str(out)
+    assert out["a"][0]["b"][0].startswith("https://h.example.invalid/f?")
