@@ -2852,3 +2852,149 @@ def test_token_seconds_remaining_asks_at_the_given_time() -> None:
     mqtt._token.seconds_until_expiry.return_value = 42.0
     assert robot.token_seconds_remaining(123.0) == 42.0
     mqtt._token.seconds_until_expiry.assert_called_once_with(123.0)
+
+
+# --- The live map's keep-alive: the backoff, exactly -------------------------
+
+async def _keep_alive_delays(robot, rest, pings, count, interval=1.0):
+    """Run watch_live_map until `count` backoff waits have happened and
+    return them. `pings` is a list of outcomes: an exception to raise or
+    None for a successful ping, consumed in order."""
+    outcomes = list(pings)
+    asked: list[str] = []
+    delays: list[float] = []
+    real_sleep = asyncio.sleep
+
+    async def ping(blid: str):
+        asked.append(blid)
+        outcome = outcomes.pop(0) if outcomes else RuntimeError("again")
+        if outcome is not None:
+            raise outcome
+
+    async def sleep(seconds: float) -> None:
+        if seconds >= 2.0:
+            delays.append(seconds)
+        await real_sleep(0)
+
+    rest.get_live_map_stream = ping
+    with patch("roombapy_prime.prime_robot.asyncio.sleep", sleep):
+        agen = robot.watch_live_map(keep_alive_interval=interval)
+        task = asyncio.ensure_future(agen.__anext__())
+        # Polled with the real sleep: _wait_until's would be the patched
+        # one, and a successful ping waits its interval for real.
+        for _ in range(1000):
+            if len(delays) >= count:
+                break
+            await real_sleep(0.01)
+        assert len(delays) >= count, delays
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await agen.aclose()
+    return delays[:count], asked
+
+
+class _Refused(Exception):
+    def __init__(self, status):
+        super().__init__(f"HTTP {status}")
+        self.status = status
+
+
+@pytest.mark.asyncio
+async def test_the_keep_alive_doubles_to_64_times_its_interval() -> None:
+    robot, mqtt, rest = _robot_with_mocks()
+    mqtt.livemap_topic.return_value = "t"
+    delays, asked = await _keep_alive_delays(robot, rest, [], 8)
+    assert delays == [2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 64.0, 64.0]
+    assert set(asked) == {robot.blid}
+
+
+@pytest.mark.asyncio
+async def test_the_keep_alive_is_capped_at_five_minutes() -> None:
+    robot, mqtt, rest = _robot_with_mocks()
+    mqtt.livemap_topic.return_value = "t"
+    delays, _asked = await _keep_alive_delays(robot, rest, [], 6, interval=10.0)
+    assert delays == [20.0, 40.0, 80.0, 160.0, 300.0, 300.0]
+
+
+@pytest.mark.asyncio
+async def test_a_rate_limited_keep_alive_waits_at_least_a_minute() -> None:
+    robot, mqtt, rest = _robot_with_mocks()
+    mqtt.livemap_topic.return_value = "t"
+    delays, _asked = await _keep_alive_delays(robot, rest, [_Refused(429)] * 7, 7)
+    assert delays == [60.0, 60.0, 60.0, 60.0, 60.0, 64.0, 64.0]
+
+
+@pytest.mark.asyncio
+async def test_a_successful_ping_starts_the_backoff_over(caplog) -> None:
+    import logging
+
+    robot, mqtt, rest = _robot_with_mocks()
+    mqtt.livemap_topic.return_value = "t"
+    with caplog.at_level(logging.WARNING):
+        delays, _asked = await _keep_alive_delays(
+            robot, rest, [_Refused(503), _Refused(503), None, RuntimeError("x")], 3)
+    assert delays == [2.0, 4.0, 2.0]
+    assert ("keep-alive ping failed (2 in a row, HTTP 503), retrying in 4s") in caplog.text
+    assert "keep-alive ping failed (1 in a row, HTTP ?), retrying in 2s" in caplog.text
+    assert all(r.exc_info for r in caplog.records if "keep-alive ping failed" in r.getMessage())
+
+
+@pytest.mark.asyncio
+async def test_a_live_map_message_that_is_no_object_reaches_the_caller_as_an_error() -> None:
+    robot, mqtt, _rest = _robot_with_mocks()
+    captured: dict = {}
+    mqtt.subscribe.side_effect = lambda topic, cb: captured.update(topic=topic, callback=cb)
+    mqtt.livemap_topic.return_value = "t"
+
+    agen = robot.watch_live_map(keep_alive_interval=999.0)
+    task = asyncio.ensure_future(agen.__anext__())
+    await _wait_until(lambda: "topic" in captured)
+    captured["callback"](ShadowResponse(topic="t", payload="not an object"))
+    with pytest.raises(ValueError, match="^Expected JSON object on livemap topic, got: 'not an object'$"):
+        await task
+    await agen.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_live_map_position_hands_its_expiry_to_the_pacing(monkeypatch) -> None:
+    import roombapy_prime.prime_robot as prime_robot_module
+
+    seen: list = []
+
+    class _Recording(prime_robot_module._StreamExpiry):
+        def set_result_if_pending(self, value):
+            seen.append(value)
+            super().set_result_if_pending(value)
+
+    monkeypatch.setattr(prime_robot_module, "_StreamExpiry", _Recording)
+    robot, mqtt, _rest = _robot_with_mocks()
+    captured: dict = {}
+    mqtt.subscribe.side_effect = lambda topic, cb: captured.update(topic=topic, callback=cb)
+    mqtt.livemap_topic.return_value = "t"
+    agen = robot.watch_live_map(keep_alive_interval=999.0)
+    task = asyncio.ensure_future(agen.__anext__())
+    await _wait_until(lambda: "topic" in captured)
+    captured["callback"](ShadowResponse(topic="t", payload={
+        "pos_update": {"cur_path": [1, 0.0, 0.0, 0.0, 0, 1783704212]}, "update_expire_ts": 1900000000}))
+    message = await task
+    captured["callback"](ShadowResponse(topic="t", payload={
+        "pos_update": {"cur_path": [2, 0.0, 0.0, 0.0, 0, 1783704212]}}))
+    await agen.__anext__()
+    await agen.aclose()
+    assert seen == [message.expires_at]
+
+
+def test_the_pacing_falls_back_and_stays_between_a_second_and_an_hour() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from roombapy_prime.prime_robot import _LIVEMAP_REFRESH_WINDOW_S, _StreamExpiry
+
+    expiry = _StreamExpiry()
+    assert expiry.next_delay(7.0) == 7.0
+    now = datetime.now(tz=UTC)
+    for ahead, low, high in ((40.0, 29.0, 30.0), (5.0, 1.0, 1.0), (99999.0, 3600.0, 3600.0)):
+        expiry = _StreamExpiry()
+        expiry.set_result_if_pending(now + timedelta(seconds=ahead))
+        delay = expiry.next_delay(7.0)
+        assert low <= delay <= high, (ahead, delay, _LIVEMAP_REFRESH_WINDOW_S)
