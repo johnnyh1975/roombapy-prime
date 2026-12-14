@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    # Every night the property tests search a hundred times as far as on
+    # a push (HYPOTHESIS_PROFILE=nightly, roombapy_prime/tests/conftest.py).
+    - cron: "41 2 * * *"
 
 permissions:
   contents: read
@@ -57,6 +61,8 @@ jobs:
         run: python scripts/check_vendor_value_sets.py
 
       - name: Run test suite with coverage
+        env:
+          HYPOTHESIS_PROFILE: ${{ github.event_name == 'schedule' && 'nightly' || 'ci' }}
         run: |
           pytest roombapy_prime/tests/ -v --cov=roombapy_prime --cov-report=term-missing --cov-report=html --cov-report=xml
           pytest tools/tests/ -v

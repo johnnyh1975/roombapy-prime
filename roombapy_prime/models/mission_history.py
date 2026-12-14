@@ -559,9 +559,14 @@ class MissionHistoryEntry:
         # `coverageStrategy` was the readable guess, and like `dirt` and
         # `map_id` before it, no robot has ever sent that spelling --
         # this has read None on every mission.
+        # A TIMELINE THAT IS A LIST (handled just below, as the events
+        # themselves) has no strategy: read from a mapping only. This read
+        # came after the list case and raised AttributeError on it, which
+        # failed the whole history.
+        timeline_fields = timeline_data if isinstance(timeline_data, dict) else {}
         coverage_strategy = (
-            (timeline_data or {}).get("covStrat")
-            or (timeline_data or {}).get("coverageStrategy")
+            timeline_fields.get("covStrat")
+            or timeline_fields.get("coverageStrategy")
         )
         timeline_events = (
             timeline_data.get("finEvents") if isinstance(timeline_data, dict) else timeline_data
@@ -1465,6 +1470,10 @@ def parse_mission_timeline(data: dict[str, Any] | list[dict[str, Any]] | None) -
         entries = data.get("events") or data.get("timeline") or []
     else:
         entries = data
+    # Events that are no list are no events: a number raised TypeError
+    # here, and a string read as one empty event per character.
+    if not isinstance(entries, list):
+        return []
     return [MissionTimelineEvent.from_json(e) for e in entries]
 
 
@@ -1493,13 +1502,23 @@ class MissionTimelineReport:
     def from_json(cls, data: dict[str, Any]) -> MissionTimelineReport:
         if not isinstance(data, dict):
             return cls()
-        cmd = data.get("cmd") or {}
+        # A field of the wrong shape reads as absent, as everywhere else in
+        # the mission history: a `cmd` that is no mapping raised
+        # AttributeError, an event list that is no list TypeError.
+        cmd = data.get("cmd")
+        if not isinstance(cmd, dict):
+            cmd = {}
+
+        def _events(key: str) -> list[MissionTimelineEvent]:
+            raw = data.get(key)
+            return [MissionTimelineEvent.from_json(e) for e in raw] if isinstance(raw, list) else []
+
         return cls(
             command=cmd.get("command"),
             initiator=cmd.get("initiator"),
             command_time=cmd.get("time"),
-            event=[MissionTimelineEvent.from_json(e) for e in data.get("event") or []],
-            fin_events=[MissionTimelineEvent.from_json(e) for e in data.get("finEvents") or []],
+            event=_events("event"),
+            fin_events=_events("finEvents"),
             # `futureEvents` -- WHAT THE ROBOT STILL INTENDS TO DO.
             #
             # `MissionTimelineDto` declares it beside `finEvents` and
@@ -1507,10 +1526,7 @@ class MissionTimelineReport:
             # been; these say where it is going, which is the half a
             # progress display actually needs and the half this library
             # was throwing away.
-            future_events=[
-                MissionTimelineEvent.from_json(e)
-                for e in data.get("futureEvents") or []
-            ],
+            future_events=_events("futureEvents"),
             mission_id=data.get("mission_id"),
             n_missions=data.get("nMssn"),
             version=data.get("ver"),

@@ -8,6 +8,26 @@ This file only tracks what changed from a user's point of view.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A mission history entry whose `timeline` is a list** raised
+  `AttributeError` (reading the coverage strategy), failing the whole
+  history. A list timeline was already read as the events; it now has no
+  strategy instead.
+- **A timeline whose events are not a list** (`finEvents: 3`) raised
+  `TypeError` in `parse_mission_timeline`; a string was read as one empty
+  event per character. Both are no events now.
+- **`MissionTimelineReport.from_json`** raised on a `cmd` that is not a
+  mapping and on event lists that are not lists; they read as absent, as
+  everywhere else in the mission history.
+
+### Added
+
+- **Property tests** (Hypothesis): the mission history parsers read any
+  shape a field can take, and every model is checked against the first
+  parser rule of `docs/API_REFERENCE.md` (an empty instance for what is no
+  mapping). Pushes run 200 examples, a nightly CI run 20 000.
+
 ## [1.0.1] - 2026-12-05
 
 Against iRobot app 3.4.1. Summary: `release-notes/v1.0.1.md`.

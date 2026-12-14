@@ -348,6 +348,10 @@ The exception is the GeoJSON map features, which have required fields and cannot
 instance. Those raise, which is the honest answer: a feature with no id and no geometry is not an
 empty feature.
 
+Twelve other models with required fields do not follow the rule yet and raise `TypeError` as well,
+among them `TimeEstimate`, `HouseholdSchedule`, `Region`, `P2MapVersion` and `RoomMetadataEntry`.
+`roombapy_prime/tests/test_parser_contract.py` checks every model and lists these twelve.
+
 **A command refuses to travel under-addressed.** `Region.to_json()` raises when the region id is
 empty — which happens when the server sends `null` and a `.get(key, "")` default fills in a blank.
 The result would be a command that names a room and does not, and a robot given a command it cannot

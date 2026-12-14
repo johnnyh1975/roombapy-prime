@@ -7582,3 +7582,74 @@ def test_models_all_is_every_submodules_all_and_each_name_resolves():
     for name in models.__all__:
         assert getattr(models, name) is not None, name
     assert "robot_info" not in models.__all__
+
+
+# ── The mission history reads any shape a field can take ─────────────
+#
+# Beyond the documented rule (an empty instance for what is no mapping),
+# the mission history parsers read a field of the wrong shape as absent.
+# A history is a list of missions: one that raised failed all of them.
+# The three examples are what Hypothesis found; the property keeps the
+# rest of the family to it.
+
+from hypothesis import given  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
+from roombapy_prime.models.mission_history import (  # noqa: E402
+    MissionHistoryEntry,
+    MissionTimelineEvent,
+    MissionTimelineReport,
+    parse_mission_timeline,
+)
+
+_JSON = st.recursive(
+    st.none() | st.booleans() | st.integers() | st.floats(allow_nan=False) | st.text(max_size=8),
+    lambda inner: st.lists(inner, max_size=3) | st.dictionaries(st.text(max_size=6), inner, max_size=3),
+    max_leaves=10,
+)
+_ENTRY_KEYS = ("missionId", "nMssn", "timestamp", "startTime", "done", "runM", "durationM",
+               "sqft", "cmd", "command", "evacs", "timeline", "chrgM", "pauseM", "doneM",
+               "errorCode", "robot_id")
+_REPORT_KEYS = ("cmd", "event", "finEvents", "futureEvents", "mission_id", "nMssn", "ver",
+                "timelineRequestId")
+_EVENT_KEYS = ("type", "ts", "room", "zone", "travel", "evac", "error", "plan", "command",
+               "padWash", "wetOut", "polygon")
+
+
+def test_a_timeline_that_is_a_list_has_no_strategy() -> None:
+    """The list case was handled for the events, and the strategy read
+    before it raised AttributeError on it."""
+    entry = MissionHistoryEntry.from_json({"missionId": "M1", "timeline": [{"type": "room"}]})
+    assert entry.mission_id == "M1"
+    assert entry.coverage_strategy is None
+
+
+def test_events_that_are_no_list_are_none() -> None:
+    entry = MissionHistoryEntry.from_json({"missionId": "M1", "timeline": {"finEvents": 3}})
+    assert entry.timeline == []
+    assert parse_mission_timeline({"events": "room"}) == []
+
+
+def test_a_report_of_the_wrong_shape_reads_as_absent() -> None:
+    report = MissionTimelineReport.from_json({"cmd": ["start"], "finEvents": 3, "nMssn": 7})
+    assert (report.command, report.fin_events, report.n_missions) == (None, [], 7)
+
+
+@given(st.dictionaries(st.sampled_from(_ENTRY_KEYS), _JSON, max_size=len(_ENTRY_KEYS)))
+def test_a_history_entry_of_any_shape_parses(data) -> None:
+    assert isinstance(MissionHistoryEntry.from_json(data), MissionHistoryEntry)
+
+
+@given(st.dictionaries(st.sampled_from(_REPORT_KEYS), _JSON, max_size=len(_REPORT_KEYS)))
+def test_a_timeline_report_of_any_shape_parses(data) -> None:
+    assert isinstance(MissionTimelineReport.from_json(data), MissionTimelineReport)
+
+
+@given(st.dictionaries(st.sampled_from(_EVENT_KEYS), _JSON, max_size=len(_EVENT_KEYS)))
+def test_a_timeline_event_of_any_shape_parses(data) -> None:
+    assert isinstance(MissionTimelineEvent.from_json(data), MissionTimelineEvent)
+
+
+@given(_JSON)
+def test_a_timeline_of_any_shape_parses(data) -> None:
+    assert isinstance(parse_mission_timeline(data), list)

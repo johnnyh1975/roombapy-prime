@@ -1,6 +1,23 @@
+import os
 from pathlib import Path
 
 import pytest
+from hypothesis import HealthCheck, settings
+
+# PROPERTY TESTS RUN SMALL ON EVERY PUSH AND LARGE EVERY NIGHT. "ci"
+# keeps a push fast; the scheduled run (HYPOTHESIS_PROFILE=nightly in
+# ci.yml) searches a hundred times as far. A failure prints the example
+# and the blob to reproduce it; the example then becomes an example test
+# before the fix.
+settings.register_profile("ci", max_examples=200, print_blob=True)
+settings.register_profile(
+    "nightly",
+    max_examples=20_000,
+    deadline=None,
+    print_blob=True,
+    suppress_health_check=[HealthCheck.too_slow],
+)
+settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "ci"))
 
 
 @pytest.fixture
