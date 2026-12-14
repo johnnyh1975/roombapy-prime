@@ -1,0 +1,38 @@
+# Mutation testing
+
+[mutmut](https://mutmut.readthedocs.io/) changes the library one small
+step at a time (a key, an operator, a constant) and runs the tests that
+reach the changed function. A change no test notices is a gap: the code
+could be wrong there and the suite would pass.
+
+It is not part of CI. Run it before a release on the modules that
+changed, one module at a time:
+
+```bash
+pip install -e ".[test,map,images]" "mutmut==3.10.*"
+mutmut run --max-children 2
+mutmut results          # what survived
+mutmut show <name>      # the change itself
+```
+
+The configuration is `[tool.mutmut]` in `pyproject.toml`. To run a single
+module, add the others to `do_not_mutate` for the run; the tests live
+inside the package and are never mutated.
+
+What a survivor means in a parser: most are a JSON key that no test
+reads. A parser that reads a field from a misspelt key passes every test
+that does not assert that field. `test_models.py` writes the key of each
+mission-history field out (`_WIRE_KEYS`), and
+`test_vendor_reference.py` checks that each key is one the app's
+serializer declares.
+
+Two things to know:
+
+- Hypothesis properties run under mutmut with the `ci` profile (no
+  deadline, no "too slow" check), as generating examples under its
+  instrumentation takes many times as long.
+- Parametrize with a list, not a generator: mutmut collects the tests
+  twice in one process and finds a generator empty the second time.
+
+Rounds so far: `models/mission_history.py`, 1 363 mutants, 72 % killed,
+then 98 % after the tests above; the rest are equivalent.

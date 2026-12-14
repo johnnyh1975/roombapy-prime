@@ -9,7 +9,16 @@ from hypothesis import HealthCheck, settings
 # ci.yml) searches a hundred times as far. A failure prints the example
 # and the blob to reproduce it; the example then becomes an example test
 # before the fix.
-settings.register_profile("ci", max_examples=200, print_blob=True)
+# No deadline and no "too slow" check on either: under coverage (CI) and
+# under mutmut generating an example takes many times as long, and a test
+# that fails for the machine's speed says nothing about the parser.
+settings.register_profile(
+    "ci",
+    max_examples=200,
+    deadline=None,
+    print_blob=True,
+    suppress_health_check=[HealthCheck.too_slow],
+)
 settings.register_profile(
     "nightly",
     max_examples=20_000,

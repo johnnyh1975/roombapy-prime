@@ -99,3 +99,17 @@ roombapy_prime = ["py.typed", "vendor_reference.json", "vendor_errors_classic.js
 #      relied on str()/f-string formatting of these enums, and
 #      json.dumps() output is identical either way.
 select = ["F", "B", "C4", "UP"]
+
+[tool.mutmut]
+# docs/MUTATION_TESTING.md. The tests live inside the package; they are
+# never mutated.
+source_paths = ["roombapy_prime/"]
+do_not_mutate = ["roombapy_prime/tests/*"]
+pytest_add_cli_args = ["-p", "no:cacheprovider", "-x", "-q"]
+pytest_add_cli_args_test_selection = ["roombapy_prime/tests/"]
+# The repository checks among the tests read these; mutmut copies only
+# the code and the tests by itself.
+also_copy = [
+    ".github", "CHANGELOG.md", "LICENSE", "README.md", "SECURITY.md",
+    "docs", "examples", "release-notes", "scripts", "tools",
+]

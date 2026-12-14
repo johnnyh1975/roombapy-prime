@@ -6931,7 +6931,16 @@ class TestFaultSceneIsDerivedNotReceived:
         assert FaultScene.scene_for(phase="padWash") is FaultScene.WASH_TASK
         assert FaultScene.scene_for(command="washpad") is FaultScene.WASH_TASK
         assert FaultScene.scene_for(phase="padDry") is FaultScene.DRY_TASK
+        assert FaultScene.scene_for(command="drypad") is FaultScene.DRY_TASK
         assert FaultScene.scene_for(command="flrefill") is FaultScene.FLUID_REFILL_TASK
+        assert FaultScene.scene_for(phase="refill") is FaultScene.FLUID_REFILL_TASK
+
+    def test_docking_matches_on_command_or_cycle(self):
+        from roombapy_prime.models.mission_history import FaultScene
+
+        assert FaultScene.scene_for(command="dock") is FaultScene.DOCK_TASK
+        assert FaultScene.scene_for(cycle="dock") is FaultScene.DOCK_TASK
+        assert FaultScene.scene_for(cycle="clean", phase="run") is None
 
     def test_evacuation_checks_three_sources(self):
         from roombapy_prime.models.mission_history import FaultScene
@@ -7653,3 +7662,299 @@ def test_a_timeline_event_of_any_shape_parses(data) -> None:
 @given(_JSON)
 def test_a_timeline_of_any_shape_parses(data) -> None:
     assert isinstance(parse_mission_timeline(data), list)
+
+
+# ── The wire names from the app's serializers ────────────────────────
+
+import pytest  # noqa: E402
+
+from roombapy_prime.models.mission_history import (  # noqa: E402
+    DiscoveryEvent,
+    PadDryEvent,
+    RefillEvent,
+)
+
+
+def test_a_discovery_reads_the_short_wire_names() -> None:
+    """DiscoveryInfoDto: p2mapId, p2mapvId, rid, as RoomEvent's real data."""
+    event = DiscoveryEvent.from_json({"p2mapId": "M1", "p2mapvId": "V2", "rid": "7"})
+    assert (event.map_id, event.map_version, event.region_id) == ("M1", "V2", "7")
+    old = DiscoveryEvent.from_json({"mapId": "M1", "mapVersion": "V2", "regionId": "7"})
+    assert (old.map_id, old.map_version, old.region_id) == ("M1", "V2", "7")
+
+
+@pytest.mark.parametrize("state", [0, 3])
+def test_a_pad_dry_reads_pd_state(state) -> None:
+    """PadDryInfoDto: pdState; a state of 0 is a state, not an absence."""
+    assert PadDryEvent.from_json({"pdState": state, "padDryState": 9}).pad_dry_state == state
+    assert PadDryEvent.from_json({"padDryState": state}).pad_dry_state == state
+
+
+@pytest.mark.parametrize("value", [0, 5])
+def test_a_refill_reads_fl_amt_and_fr_state(value) -> None:
+    """RefillInfoDto: flAmt, frState; 0 is a value."""
+    event = RefillEvent.from_json({"flAmt": value, "frState": value, "error": 0,
+                                   "fluidAmount": 9, "fluidReplenishmentState": 9})
+    assert (event.fluid_amount, event.fluid_replenishment_state) == (value, value)
+    old = RefillEvent.from_json({"fluidAmount": value, "fluidReplenishmentState": value})
+    assert (old.fluid_amount, old.fluid_replenishment_state) == (value, value)
+
+
+
+# ── Which wire key fills which field ─────────────────────────────────
+#
+# Written out so a renamed key shows here as a changed line. mutmut found
+# most of these unasserted: a parser that read a field from a misspelt
+# key passed every test. Whether a key is the one robots send is checked
+# separately, against the app's serializers (test_vendor_reference.py).
+
+from roombapy_prime.models.mission_history import (  # noqa: E402
+    CommandEvent,
+    ErrorEvent,
+    EvacEvent,
+    LiveViewEvent,
+    MissionCommandRecord,
+    PadWashEvent,
+    PanoramaEvent,
+    PlanEvent,
+    PolygonEvent,
+    RoomEvent,
+    SubRoomEvent,
+    TentativeLocationEvent,
+    TravelEvent,
+    TraversalEvent,
+    WaypointEvent,
+    WetOutEvent,
+    ZoneEvent,
+)
+
+_WIRE_KEYS = [
+    (MissionCommandRecord, "cleanAll", "clean_all"),
+    (MissionCommandRecord, "command", "command"),
+    (MissionCommandRecord, "initiator", "initiator"),
+    (MissionCommandRecord, "p2map_id", "map_id"),
+    (MissionCommandRecord, "mapId", "map_id"),
+    (MissionCommandRecord, "favoriteId", "favorite_id"),
+    (MissionCommandRecord, "favorite_id", "favorite_id"),
+    (MissionCommandRecord, "userMapId", "user_map_id"),
+    (MissionCommandRecord, "user_p2mapv_id", "map_version_id"),
+    (MissionCommandRecord, "mapVersionId", "map_version_id"),
+    (MissionCommandRecord, "ordered", "ordered"),
+    (MissionCommandRecord, "robot_id", "robot_id"),
+    (MissionCommandRecord, "robotId", "robot_id"),
+    (MissionCommandRecord, "time", "time"),
+    (MissionHistoryEntry, "missionId", "mission_id"),
+    (MissionHistoryEntry, "robot_id", "robot_id"),
+    (MissionHistoryEntry, "startTime", "start_time"),
+    (MissionHistoryEntry, "timestamp", "timestamp"),
+    (MissionHistoryEntry, "durationM", "duration_m"),
+    (MissionHistoryEntry, "runM", "minutes_running"),
+    (MissionHistoryEntry, "pauseM", "minutes_paused"),
+    (MissionHistoryEntry, "chrgM", "minutes_charging"),
+    (MissionHistoryEntry, "doneM", "minutes_done"),
+    (MissionHistoryEntry, "done_raw", "done_raw"),
+    (MissionHistoryEntry, "errorCode", "error_code"),
+    (MissionHistoryEntry, "sqft", "square_feet_covered"),
+    (MissionHistoryEntry, "evacs", "number_of_evacuations"),
+    (MissionHistoryEntry, "oModeStats", "o_mode_stats"),
+    (MissionHistoryEntry, "dockedAtStart", "docked_at_start"),
+    (MissionHistoryEntry, "eDock", "ended_on_dock"),
+    (CommandEvent, "command", "command"),
+    (CommandEvent, "initiator", "initiator"),
+    (CommandEvent, "time", "time"),
+    (DiscoveryEvent, "p2mapId", "map_id"),
+    (DiscoveryEvent, "mapId", "map_id"),
+    (DiscoveryEvent, "p2mapvId", "map_version"),
+    (DiscoveryEvent, "mapVersion", "map_version"),
+    (DiscoveryEvent, "rid", "region_id"),
+    (DiscoveryEvent, "regionId", "region_id"),
+    (ErrorEvent, "value", "value"),
+    (EvacEvent, "error", "error"),
+    (EvacEvent, "state", "state"),
+    (LiveViewEvent, "eventId", "event_id"),
+    (LiveViewEvent, "status", "status"),
+    (PadDryEvent, "error", "error"),
+    (PadWashEvent, "error", "error"),
+    (PadWashEvent, "flAmt", "fluid_amount"),
+    (PadWashEvent, "fluidAmount", "fluid_amount"),
+    (PadWashEvent, "pwState", "pad_wash_state"),
+    (PadWashEvent, "padWashState", "pad_wash_state"),
+    (PadWashEvent, "reason", "reason"),
+    (PanoramaEvent, "eventId", "event_id"),
+    (PanoramaEvent, "mapId", "map_id"),
+    (PanoramaEvent, "mapVersion", "map_version"),
+    (PanoramaEvent, "panoramaId", "panorama_id"),
+    (PanoramaEvent, "status", "status"),
+    (PanoramaEvent, "waypointId", "waypoint_id"),
+    (PlanEvent, "mapId", "map_id"),
+    (PlanEvent, "mapVersion", "map_version"),
+    (PlanEvent, "ordered", "ordered"),
+    (PolygonEvent, "area", "area"),
+    (PolygonEvent, "areaCleaned", "area_cleaned"),
+    (PolygonEvent, "p2mapId", "map_id"),
+    (PolygonEvent, "p2mapvId", "map_version"),
+    (PolygonEvent, "polyid", "poly_id"),
+    (PolygonEvent, "rid", "region_id"),
+    (RefillEvent, "error", "error"),
+    (RoomEvent, "area", "area"),
+    (RoomEvent, "conPasses", "con_passes"),
+    (RoomEvent, "coverage", "coverage"),
+    (RoomEvent, "p2mapId", "map_id"),
+    (RoomEvent, "pmapId", "map_id"),
+    (RoomEvent, "mapId", "map_id"),
+    (RoomEvent, "p2mapvId", "map_version"),
+    (RoomEvent, "pmapvId", "map_version"),
+    (RoomEvent, "mapVersion", "map_version"),
+    (RoomEvent, "passArea", "pass_area"),
+    (RoomEvent, "passCount", "pass_count"),
+    (RoomEvent, "rid", "region_id"),
+    (RoomEvent, "regionId", "region_id"),
+    (RoomEvent, "status", "status"),
+    (RoomEvent, "totalArea", "total_area"),
+    (SubRoomEvent, "area", "area"),
+    (SubRoomEvent, "mapId", "map_id"),
+    (SubRoomEvent, "mapVersion", "map_version"),
+    (SubRoomEvent, "operatingMode", "operating_mode"),
+    (SubRoomEvent, "passArea", "pass_area"),
+    (SubRoomEvent, "passCount", "pass_count"),
+    (SubRoomEvent, "polyId", "poly_id"),
+    (SubRoomEvent, "regionId", "region_id"),
+    (SubRoomEvent, "status", "status"),
+    (SubRoomEvent, "subRegionId", "sub_region_id"),
+    (SubRoomEvent, "totalArea", "total_area"),
+    (SubRoomEvent, "zoneId", "zone_id"),
+    (TentativeLocationEvent, "confp2mapId", "confirmed_map_id"),
+    (TentativeLocationEvent, "confirmedMapId", "confirmed_map_id"),
+    (TentativeLocationEvent, "confp2mapvId", "confirmed_map_version"),
+    (TentativeLocationEvent, "confirmedMapVersion", "confirmed_map_version"),
+    (TentativeLocationEvent, "confRid", "confirmed_region_id"),
+    (TentativeLocationEvent, "confirmedRegionId", "confirmed_region_id"),
+    (TentativeLocationEvent, "p2mapId", "map_id"),
+    (TentativeLocationEvent, "mapId", "map_id"),
+    (TentativeLocationEvent, "p2mapvId", "map_version"),
+    (TentativeLocationEvent, "mapVersion", "map_version"),
+    (TentativeLocationEvent, "rid", "region_id"),
+    (TentativeLocationEvent, "regionId", "region_id"),
+    (TravelEvent, "p2mapId", "map_id"),
+    (TravelEvent, "mapId", "map_id"),
+    (TravelEvent, "p2mapvId", "map_version"),
+    (TravelEvent, "mapVersion", "map_version"),
+    (TravelEvent, "polyid", "poly_id"),
+    (TravelEvent, "polyId", "poly_id"),
+    (TravelEvent, "reason", "reason"),
+    (TravelEvent, "rid", "region_id"),
+    (TravelEvent, "regionId", "region_id"),
+    (TravelEvent, "status", "status"),
+    (TravelEvent, "wid", "waypoint_id"),
+    (TravelEvent, "waypointId", "waypoint_id"),
+    (TravelEvent, "wip", "in_progress"),
+    (TravelEvent, "zid", "zone_id"),
+    (TravelEvent, "zoneId", "zone_id"),
+    (TraversalEvent, "p2mapId", "map_id"),
+    (TraversalEvent, "mapId", "map_id"),
+    (TraversalEvent, "p2mapvId", "map_version"),
+    (TraversalEvent, "mapVersion", "map_version"),
+    (TraversalEvent, "rid", "region_id"),
+    (TraversalEvent, "regionId", "region_id"),
+    (TraversalEvent, "zid", "zone_id"),
+    (TraversalEvent, "zoneId", "zone_id"),
+    (WaypointEvent, "mapId", "map_id"),
+    (WaypointEvent, "mapVersion", "map_version"),
+    (WaypointEvent, "waypointId", "waypoint_id"),
+    (WetOutEvent, "status", "status"),
+    (WetOutEvent, "type", "wet_out_type"),
+    (ZoneEvent, "area", "area"),
+    (ZoneEvent, "p2mapId", "map_id"),
+    (ZoneEvent, "mapId", "map_id"),
+    (ZoneEvent, "p2mapvId", "map_version"),
+    (ZoneEvent, "pmapvId", "map_version"),
+    (ZoneEvent, "mapVersion", "map_version"),
+    (ZoneEvent, "passArea", "pass_area"),
+    (ZoneEvent, "passCount", "pass_count"),
+    (ZoneEvent, "coverage", "coverage"),
+    (ZoneEvent, "status", "status"),
+    (ZoneEvent, "totalArea", "total_area"),
+    (ZoneEvent, "zid", "zone_id"),
+    (ZoneEvent, "zoneId", "zone_id"),
+    (MissionTimelineEvent, "ts", "start_time"),
+    (MissionTimelineEvent, "startTime", "start_time"),
+    (MissionTimelineEvent, "ets", "end_time"),
+    (MissionTimelineEvent, "endTime", "end_time"),
+    (MissionTimelineEvent, "type", "event_type"),
+    (MissionTimelineReport, "mission_id", "mission_id"),
+    (MissionTimelineReport, "nMssn", "n_missions"),
+    (MissionTimelineReport, "ver", "version"),
+    (MissionTimelineReport, "timelineRequestId", "timeline_request_id"),
+]
+
+
+@pytest.mark.parametrize(("cls", "key", "field"), _WIRE_KEYS,
+                         ids=[f"{c.__name__}.{f}<-{k}" for c, k, f in _WIRE_KEYS])
+def test_a_wire_key_fills_its_field(cls, key, field) -> None:
+    value = f"from {key}"
+    assert getattr(cls.from_json({key: value}), field) == value
+
+
+_SUB_EVENTS = [
+    ("cmd", "command", CommandEvent),
+    ("command", "command", CommandEvent),
+    ("disc", "discovery", DiscoveryEvent),
+    ("discovery", "discovery", DiscoveryEvent),
+    ("error", "error", ErrorEvent),
+    ("evac", "evac", EvacEvent),
+    ("liveView", "live_view", LiveViewEvent),
+    ("padDry", "pad_dry", PadDryEvent),
+    ("padWash", "pad_wash", PadWashEvent),
+    ("panorama", "panorama", PanoramaEvent),
+    ("plan", "plan", PlanEvent),
+    ("poly", "polygon", PolygonEvent),
+    ("polygon", "polygon", PolygonEvent),
+    ("refill", "refill", RefillEvent),
+    ("reloc", "relocalizing", TentativeLocationEvent),
+    ("relocalizing", "relocalizing", TentativeLocationEvent),
+    ("room", "room", RoomEvent),
+    ("subRoom", "sub_room", SubRoomEvent),
+    ("tentativeLoc", "tentative_location", TentativeLocationEvent),
+    ("tentativeLocation", "tentative_location", TentativeLocationEvent),
+    ("travel", "travel", TravelEvent),
+    ("traversal", "traversal", TraversalEvent),
+    ("waypoint", "waypoint", WaypointEvent),
+    ("wetOut", "wet_out", WetOutEvent),
+    ("zone", "zone", ZoneEvent),
+]
+
+
+@pytest.mark.parametrize(("key", "attribute", "cls"), _SUB_EVENTS,
+                         ids=[f"{k}->{a}" for k, a, _c in _SUB_EVENTS])
+def test_a_sub_event_lands_in_its_attribute(key, attribute, cls) -> None:
+    event = MissionTimelineEvent.from_json({"type": key, key: {}})
+    assert isinstance(getattr(event, attribute), cls)
+    others = {a for _k, a, _c in _SUB_EVENTS if a != attribute}
+    assert all(getattr(event, other) is None for other in others)
+
+
+
+# ── The fallbacks behind a conversion ────────────────────────────────
+
+from roombapy_prime.models.mission_history import RankOverlap, TravelDestination  # noqa: E402
+
+
+@pytest.mark.parametrize("value", list(RankOverlap))
+def test_the_rank_overlap_is_read(value) -> None:
+    assert MissionHistoryEntry.from_json({"rankOverlap": value.value}).rank_overlap is value
+
+
+@pytest.mark.parametrize("key", ["dest", "destination"])
+def test_the_travel_destination_is_read_under_either_name(key) -> None:
+    assert TravelEvent.from_json({key: "dock"}).destination is TravelDestination("dock")
+
+
+@pytest.mark.parametrize("key", ["cmd", "command"])
+def test_the_missions_command_is_read_under_either_name(key) -> None:
+    entry = MissionHistoryEntry.from_json({key: {"command": "start"}})
+    assert entry.command is not None and entry.command.command == "start"
+
+
+@pytest.mark.parametrize("key", ["events", "timeline"])
+def test_a_timeline_envelope_is_read_under_either_name(key) -> None:
+    assert len(parse_mission_timeline({key: [{"type": "room"}]})) == 1

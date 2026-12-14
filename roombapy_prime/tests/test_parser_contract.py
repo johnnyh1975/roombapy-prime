@@ -57,7 +57,10 @@ def _parsers() -> list[tuple[str, type]]:
     return sorted(found, key=lambda item: item[0])
 
 
-def _cases():
+def _cases() -> list:
+    """A list, not a generator: a runner that collects twice in one
+    process (mutmut does) finds a generator empty the second time."""
+    cases = []
     for name, cls in _parsers():
         if name in FEATURES:
             continue
@@ -65,7 +68,8 @@ def _cases():
         if name in REQUIRED_FIELDS_OPEN:
             marks = pytest.mark.xfail(strict=True, raises=TypeError,
                                       reason="required fields, no empty instance (open)")
-        yield pytest.param(cls, id=name, marks=marks)
+        cases.append(pytest.param(cls, id=name, marks=marks))
+    return cases
 
 
 @pytest.mark.parametrize("cls", _cases())

@@ -735,7 +735,11 @@ class CommandEvent:
 
 @dataclass(frozen=True)
 class DiscoveryEvent:
-    """Confirmed (jadx): mapId, mapVersion, regionId.
+    """THE WIRE NAMES ARE `p2mapId`, `p2mapvId`, `rid`: the app's
+    serializer (`DiscoveryInfoDto`, vendor_reference.json). `mapId`,
+    `mapVersion`, `regionId` were the jadx property names, read as wire
+    names -- the reading RoomEvent already corrected from real data. They
+    stay as a fallback.
 
     TWO VALUES OF `mapVersion` ARE MARKERS, NOT VERSIONS.
     `MapVersionType` (app 3.0.0, `map_to_pb.dart`) declares:
@@ -760,7 +764,11 @@ class DiscoveryEvent:
     def from_json(cls, data: dict[str, Any]) -> DiscoveryEvent:
         if not isinstance(data, dict):
             return cls()
-        return cls(map_id=data.get("mapId"), map_version=data.get("mapVersion"), region_id=data.get("regionId"))
+        return cls(
+            map_id=data.get("p2mapId") or data.get("mapId"),
+            map_version=data.get("p2mapvId") or data.get("mapVersion"),
+            region_id=data.get("rid") or data.get("regionId"),
+        )
 
 
 @dataclass(frozen=True)
@@ -807,7 +815,10 @@ class LiveViewEvent:
 
 @dataclass(frozen=True)
 class PadDryEvent:
-    """Confirmed (jadx): error, padDryState -- mop pad drying cycle."""
+    """Mop pad drying cycle. The state is `pdState` on the wire (the
+    app's serializer, `PadDryInfoDto`); `padDryState` was the jadx
+    property name, as `padWashState` was for PadWashEvent, and stays as
+    a fallback."""
 
     error: int | None = None
     pad_dry_state: int | None = None
@@ -816,7 +827,10 @@ class PadDryEvent:
     def from_json(cls, data: dict[str, Any]) -> PadDryEvent:
         if not isinstance(data, dict):
             return cls()
-        return cls(error=data.get("error"), pad_dry_state=data.get("padDryState"))
+        pad_dry_state = data.get("pdState")
+        if pad_dry_state is None:
+            pad_dry_state = data.get("padDryState")
+        return cls(error=data.get("error"), pad_dry_state=pad_dry_state)
 
 
 @dataclass(frozen=True)
@@ -945,8 +959,11 @@ class PolygonEvent:
 
 @dataclass(frozen=True)
 class RefillEvent:
-    """Confirmed (jadx): error, fluidAmount, fluidReplenishmentState --
-    fresh water/cleaning solution refill process."""
+    """Fresh water/cleaning solution refill. On the wire `flAmt` and
+    `frState` (the app's serializer, `RefillInfoDto`, and `flAmt` as in
+    PadWashEvent's real data); `fluidAmount` and
+    `fluidReplenishmentState` were the jadx property names and stay as a
+    fallback."""
 
     error: int | None = None
     fluid_amount: int | None = None
@@ -956,11 +973,14 @@ class RefillEvent:
     def from_json(cls, data: dict[str, Any]) -> RefillEvent:
         if not isinstance(data, dict):
             return cls()
-        return cls(
-            error=data.get("error"),
-            fluid_amount=data.get("fluidAmount"),
-            fluid_replenishment_state=data.get("fluidReplenishmentState"),
-        )
+        fluid_amount = data.get("flAmt")
+        if fluid_amount is None:
+            fluid_amount = data.get("fluidAmount")
+        state = data.get("frState")
+        if state is None:
+            state = data.get("fluidReplenishmentState")
+        return cls(error=data.get("error"), fluid_amount=fluid_amount,
+                   fluid_replenishment_state=state)
 
 
 class RoomStatus(IntEnum):

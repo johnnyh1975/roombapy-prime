@@ -20,6 +20,14 @@ This file only tracks what changed from a user's point of view.
 - **`MissionTimelineReport.from_json`** raised on a `cmd` that is not a
   mapping and on event lists that are not lists; they read as absent, as
   everywhere else in the mission history.
+- **Three timeline sub-events read only the jadx property names**, which
+  no robot sends, so their fields were always None: `DiscoveryEvent`
+  (`mapId`, `mapVersion`, `regionId`), `PadDryEvent` (`padDryState`) and
+  `RefillEvent` (`fluidAmount`, `fluidReplenishmentState`). They read the
+  app's serializer names first now (`p2mapId`, `p2mapvId`, `rid`;
+  `pdState`; `flAmt`, `frState`), the old ones as a fallback -- the
+  correction `PadWashEvent` and `RoomEvent` had already had from real
+  data.
 
 ### Added
 
@@ -27,6 +35,11 @@ This file only tracks what changed from a user's point of view.
   shape a field can take, and every model is checked against the first
   parser rule of `docs/API_REFERENCE.md` (an empty instance for what is no
   mapping). Pushes run 200 examples, a nightly CI run 20 000.
+- **The mission history against the app's serializers**: every field
+  must read a name the serializer of its object declares, or be listed
+  with what the parser's notes say of it. And a table of which wire key
+  fills which field. Mutation testing (`docs/MUTATION_TESTING.md`) of
+  `mission_history.py`: 72 % of the changes caught before, 98 % after.
 
 ## [1.0.1] - 2026-12-05
 
