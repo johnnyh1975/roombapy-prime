@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from roombapy_prime.models import MissionHistoryEntry, OdoaFeatures, parse_mission_history
 
 _FIXTURES = Path(__file__).parent / "fixtures"
@@ -173,3 +175,33 @@ def test_odd_values_are_left_out_not_raised() -> None:
     assert review.creation_time is None and review.expires_at() is None
     assert review.schema_version is None and review.key_holders == ("IOS-1",)
     assert MissionImageReview.from_json(None).images == ()
+
+
+# --- Every field of an obstacle image (mutmut: those read through the
+# --- helpers and the box's order were unpinned) ------------------------------
+
+def test_an_obstacle_image_reads_every_field() -> None:
+    from roombapy_prime.models.obstacle_review import BoundingBox, ObstacleImage, ObstaclePose
+
+    image = ObstacleImage.from_json({
+        "image_id": "i1", "event_id": 7, "event_type": "obstacle", "class_label": "shoes",
+        "taxonomy_name": "t", "confidence": 0.5, "bounding_box": {"x": 1, "y": 2, "w": 3, "h": 4},
+        "width": 640, "height": 480, "timestamp_us": 123, "pmap_id": "p", "pmapv_id": "pv",
+        "region_id": 5, "zone_id": "z", "pose": {"x": 1.5, "y": 2.5, "theta": 0.1},
+    }, name="a.jpg")
+    assert (image.name, image.image_id, image.event_id, image.event_type) == ("a.jpg", "i1", "7", "obstacle")
+    assert (image.class_label, image.taxonomy_name, image.confidence) == ("shoes", "t", 0.5)
+    assert image.bounding_box == BoundingBox(1, 2, 3, 4)
+    assert (image.bounding_box.x, image.bounding_box.y, image.bounding_box.w, image.bounding_box.h) == (1, 2, 3, 4)
+    assert (image.width, image.height) == (640, 480)
+    assert (image.timestamp_us, image.pmap_id, image.pmapv_id, image.region_id, image.zone_id) == (
+        "123", "p", "pv", "5", "z")
+    assert image.pose == ObstaclePose(1.5, 2.5, 0.1)
+
+
+@pytest.mark.parametrize("value", [True, None, 2.5, ["x"], {"a": 1}])
+def test_an_obstacle_id_that_is_no_text_or_number_is_none(value) -> None:
+    from roombapy_prime.models.obstacle_review import ObstacleImage
+
+    image = ObstacleImage.from_json({"image_id": value, "width": value})
+    assert (image.image_id, image.width) == (None, None)

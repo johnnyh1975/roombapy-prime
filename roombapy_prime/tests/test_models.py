@@ -8760,3 +8760,154 @@ def test_an_expiry_that_is_unusable_is_none(value) -> None:
     from roombapy_prime.models.livemap import _as_datetime
 
     assert _as_datetime(value) is None
+
+
+# --- Map edits: zones to walls, zone and furniture bodies, the result --------
+
+def _zone(zone_type, geometry_json, feature_id="z1"):
+    from roombapy_prime.models.map_bundle import PolicyZoneFeature
+
+    return PolicyZoneFeature.from_json({"id": feature_id, "geometry": geometry_json,
+                                        "properties": {"type": zone_type}})
+
+
+_POLY = {"type": "Polygon", "coordinates": [_RING]}
+_LINE = {"type": "LineString", "coordinates": [[0.0, 0.0], [1.0, 1.0], [3.0, 2.0]]}
+
+
+def test_a_keep_out_polygon_is_a_rectangle_wall() -> None:
+    from roombapy_prime.models import map_editing as edit
+
+    wall = edit.policy_zone_to_virtual_wall(_zone("KeepOutZone", _POLY))
+    assert isinstance(wall, edit.VirtualWallRectangleV1)
+    assert (wall.wall_id, wall.polygon.coordinates) == ("z1", [[tuple(p) for p in _RING]])
+
+
+def test_a_keep_out_line_is_a_wall_from_its_first_to_its_last_point() -> None:
+    from roombapy_prime.models import map_editing as edit
+
+    wall = edit.policy_zone_to_virtual_wall(_zone("KeepOutZone", _LINE))
+    assert isinstance(wall, edit.VirtualWallLinearV1)
+    assert (wall.wall_id, wall.from_pos, wall.to_pos) == ("z1", (0.0, 0.0), (3.0, 2.0))
+    short = {"type": "LineString", "coordinates": [[0.0, 0.0]]}
+    assert edit.policy_zone_to_virtual_wall(_zone("KeepOutZone", short)) is None
+
+
+def test_a_no_mop_polygon_is_a_no_mop_wall_and_other_shapes_are_nothing() -> None:
+    from roombapy_prime.models import map_editing as edit
+
+    wall = edit.policy_zone_to_virtual_wall(_zone("NoMopZone", _POLY))
+    assert isinstance(wall, edit.VirtualWallNoMopZoneV1)
+    assert (wall.wall_id, wall.polygon.coordinates) == ("z1", [[tuple(p) for p in _RING]])
+    assert edit.policy_zone_to_virtual_wall(_zone("NoMopZone", _LINE)) is None
+    assert edit.policy_zone_to_virtual_wall(_zone("Threshold", _POLY)) is None
+
+
+def test_zone_and_furniture_bodies_carry_their_id_only_when_given() -> None:
+    from roombapy_prime.models import map_editing as edit
+    from roombapy_prime.models.enums_common import FurnitureType
+
+    square = _square()
+    assert edit.KeepOutZone(geometry=square, zone_id="k").to_geojson() == {"id": "k", "geometry": _SQUARE}
+    assert edit.KeepOutZone(geometry=square).to_geojson() == {"geometry": _SQUARE}
+    assert edit.CleanZone(name="Z", geometry=square, zone_id="c").to_geojson() == {
+        "name": "Z", "geometry": _SQUARE, "id": "c"}
+    assert edit.CleanZone(name="Z", geometry=square).to_geojson() == {"name": "Z", "geometry": _SQUARE}
+    furniture_type = next(iter(FurnitureType))
+    assert edit.Furniture(furniture_type=furniture_type, geometry=square, furniture_id="f").to_geojson() == {
+        "user_modified": True, "geometry": _SQUARE, "type": furniture_type.name.lower(), "id": "f"}
+    assert "id" not in edit.Furniture(furniture_type=furniture_type, geometry=square).to_geojson()
+
+
+def test_a_favorite_body_sends_only_what_is_set() -> None:
+    from roombapy_prime.models import favorites as fav
+
+    full = fav.FavoriteV1(
+        name="N", color="c", icon="i", order="o", display_order=2, modification_secs=3,
+        version=4, creation_timestamp=5, last_user_modified=6, last_modified=7,
+        time_estimates=[fav.FavoriteTimeEstimate(estimate=1.0, unit=fav.TimeEstimateTimeUnit.MINUTE,
+                                                 confidence=fav.TimeEstimateConfidence.GOOD)],
+    )
+    assert full.to_json() == {
+        "default": False, "deleted": False, "hidden": False, "commanddefs": [],
+        "name": "N", "color": "c", "icon": "i", "order": "o", "display_order": 2,
+        "modification_secs": 3, "version": 4, "creation_timestamp": 5,
+        "last_user_modified": 6, "last_modified": 7,
+        "time_estimates": [{"estimate": 1.0, "unit": "minute", "confidence": "good"}],
+    }
+    assert fav.FavoriteV1().to_json() == {
+        "default": False, "deleted": False, "hidden": False, "commanddefs": []}
+
+
+@pytest.mark.parametrize(("answer", "url", "version", "message"), [
+    ({"map_url": "https://m.example.invalid/a", "status": "done"}, "https://m.example.invalid/a", None, None),
+    ({"p2mapv_id": "v2", "status": "partial"}, None, "v2", None),
+    ({"code": 7, "message": "nope"}, None, None, "nope"),
+    ({"code": 7, "Message": "from the gateway"}, None, None, "from the gateway"),
+    ({"code": 7, "Message": {"text": "x"}}, None, None, None),
+])
+def test_a_map_edit_result(answer, url, version, message) -> None:
+    from roombapy_prime.models.map_editing import MapEditResult
+
+    result = MapEditResult.from_json(answer)
+    assert (result.map_url, result.map_version_id, result.error_message) == (url, version, message)
+    assert result.raw == answer
+
+
+# --- Stats shadow: its parts, and the navigation stats' two spellings --------
+
+_STATS_PARTS = [
+    ("bbchg", "bbchg", "BbChgStats", "nChgOk"), ("bbchg3", "bbchg3", "BbChg3Stats", "nAvail"),
+    ("bbmssn", "bbmssn", "BbMssnStats", "nMssn"), ("bbpause", "bbpause", "BbPauseStats", "bbpause"),
+    ("bbrstinfo", "bbrstinfo", "BbRstInfoStats", "nNavRst"), ("bbsys", "bbsys", "BbSysStats", "hr"),
+    ("bbrun", "bbrun", "BbRunStats", "nCBump"), ("bbswitch", "bbswitch", "BbSwitchStats", "nBumper"),
+    ("bbnav", "bbnav", "BbNavStats", "aExpo"), ("bbpanic", "bbpanic", "BbPanicStats", "panics"),
+    ("mssnNavStats", "mssn_nav_stats", "MssnNavStats", "lmk"),
+]
+
+
+@pytest.mark.parametrize(("key", "field", "part", "inner"), _STATS_PARTS, ids=[p[0] for p in _STATS_PARTS])
+def test_a_stats_part_is_parsed_by_its_class(key, field, part, inner) -> None:
+    from roombapy_prime.models import shadow_stats
+
+    cls = getattr(shadow_stats, part)
+    payload = {inner: f"from {inner}"}
+    got = getattr(shadow_stats.StatsShadow.from_json({key: payload}), field)
+    assert isinstance(got, cls) and got == cls.from_json(payload) and got != cls()
+    assert getattr(shadow_stats.StatsShadow.from_json({key: 5}), field) is None
+
+
+def test_the_stats_runtime_summary() -> None:
+    from roombapy_prime.models.shadow_state import RuntimeStatsSummary
+    from roombapy_prime.models.shadow_stats import StatsShadow
+
+    assert StatsShadow.from_json({"runtimestats": {"hr": 5}}).runtimestats == RuntimeStatsSummary.from_json({"hr": 5})
+    assert StatsShadow.from_json({"runtimestats": "x"}).runtimestats is None
+
+
+_NAV_SPELLINGS = [
+    ("missionId", "mission_id", "mission_id"), ("nMssn", "n_mssn", "n_mssn"),
+    ("gLmk", "g_lmk", "g_lmk"), ("hDrift", "h_drift", "h_drift"), ("lDrift", "l_drift", "l_drift"),
+    ("hSqual", "h_squal", "h_squal"), ("lSqual", "l_squal", "l_squal"), ("mTrk", "m_trk", "m_trk"),
+    ("mpSt", "mp_st", "mp_st"), ("plnErr", "pln_err", "pln_err"), ("reLc", "re_lc", "re_lc"),
+]
+
+
+@pytest.mark.parametrize(("camel", "snake", "field"), _NAV_SPELLINGS, ids=[s[2] for s in _NAV_SPELLINGS])
+def test_navigation_stats_read_both_spellings_camel_first(camel, snake, field) -> None:
+    from roombapy_prime.models.shadow_stats import MssnNavStats
+
+    assert getattr(MssnNavStats.from_json({camel: 1}), field) == 1
+    assert getattr(MssnNavStats.from_json({snake: 2}), field) == 2
+    assert getattr(MssnNavStats.from_json({camel: 1, snake: 2}), field) == 1
+    assert getattr(MssnNavStats.from_json({camel: None, snake: 2}), field) == 2
+    assert getattr(MssnNavStats.from_json({camel: 0, snake: 2}), field) == 0
+
+
+def test_robot_status_reads_both_error_lists() -> None:
+    from roombapy_prime.models.robot_status import RobotStatusError, RobotStatusV2
+
+    status = RobotStatusV2.from_json({"errors": [{"error_id": "e1"}], "conditional_errors": [{"error_id": "c1"}]})
+    assert status.errors == [RobotStatusError.from_json({"error_id": "e1"})]
+    assert status.conditional_errors == [RobotStatusError.from_json({"error_id": "c1"})]
+    assert status.errors[0] != RobotStatusError()
