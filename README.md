@@ -230,7 +230,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-3430+ tests for the library, plus 650 for the command-line tools —
+3450+ tests for the library, plus 650 for the command-line tools —
 structural checks against decompiled source, property tests of the
 parsers (a hundred times as many examples every night), mutation testing
 before a release ([`docs/MUTATION_TESTING.md`](docs/MUTATION_TESTING.md)),

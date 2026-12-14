@@ -1106,3 +1106,39 @@ async def test_prefix_change_is_signalled_without_migrating_raw_or_sending_comma
         await watch.stop()
         assert not client._persistent
         await robot.disconnect()
+
+
+def test_a_resume_is_recorded_with_its_timings_to_the_millisecond(monkeypatch) -> None:
+    import roombapy_prime.prime_robot as prime_robot_module
+    from roombapy_prime.prime_robot import _ResumeTiming
+
+    robot = PrimeRobot(blid=BLID, mqtt_client=MagicMock(), rest_client=AsyncMock())
+    timing = _ResumeTiming(100.0)
+    timing.waiting, timing.login, timing.connecting = 1.23456, 2.34567, 3.45678
+    timing.backoff, timing.subscriptions, timing.failed_attempts = 4.56789, 5.67891, 2
+    monkeypatch.setattr(prime_robot_module._time, "monotonic", lambda: 112.3456789)
+    robot._resumed("t", timing, "dropped", rebuilt_by="this_watcher")
+    (record,) = robot.reconnect_log
+    at = record.pop("at")
+    assert at.endswith("+00:00") and len(at) == len("2026-01-01T00:00:00+00:00")
+    assert record == {
+        "reason": "dropped", "rebuilt_by": "this_watcher", "total_s": 12.346,
+        "waiting_s": 1.235, "login_s": 2.346, "connecting_s": 3.457, "failed_attempts": 2,
+        "backoff_s": 4.568, "subscriptions_s": 5.679,
+    }
+
+
+@pytest.mark.parametrize(("ago", "warned"), [(299.0, True), (300.0, False)])
+def test_three_drops_count_within_five_minutes_exactly(monkeypatch, caplog, ago, warned) -> None:
+    import roombapy_prime.prime_robot as prime_robot_module
+
+    robot = PrimeRobot(blid=BLID, mqtt_client=MagicMock(), rest_client=AsyncMock())
+    now = [1000.0]
+    monkeypatch.setattr(prime_robot_module._time, "monotonic", lambda: now[0])
+    with caplog.at_level(logging.WARNING):
+        robot._report_drop(1, "r", "t")
+        now[0] += 1.0
+        robot._report_drop(2, "r", "t")
+        now[0] += ago - 1.0
+        robot._report_drop(3, "r", "t")
+    assert ("3 disconnections in five minutes" in caplog.text) is warned
