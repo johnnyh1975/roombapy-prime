@@ -94,3 +94,51 @@ def test_every_exception_still_exists() -> None:
     stale exception."""
     names = {name for name, _cls in _parsers()}
     assert (FEATURES | RETURNS_NONE | RAISES_VALUE_ERROR) - names == set()
+
+
+# --- Any value at any key a parser reads ------------------------------------
+#
+# The second half of the rule: a parser handed an object reads what it can
+# and never raises for a value of the wrong kind at one of its keys. Each
+# parser is given the keys its own source reads, each with any JSON value.
+# This found two dozen places that iterated a number or called `.get` on a
+# list -- the `data.get(key) or []` idiom (models/_shape.py).
+
+import re  # noqa: E402
+
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
+_JSON = st.recursive(
+    st.none() | st.booleans() | st.integers(-10**6, 10**6)
+    | st.floats(allow_nan=False, allow_infinity=False) | st.text(max_size=6),
+    lambda inner: st.lists(inner, max_size=3) | st.dictionaries(st.text(max_size=6), inner, max_size=3),
+    max_leaves=8,
+)
+
+
+def _keys(cls: type) -> list[str]:
+    return sorted(set(re.findall(r'\.get\(\s*"([^"]+)"', inspect.getsource(cls.from_json)))) or ["x"]
+
+
+_ALL = [(name, cls) for name, cls in _parsers()]
+
+
+@pytest.mark.parametrize(("name", "cls"), _ALL, ids=[name for name, _cls in _ALL])
+def test_any_value_at_any_key_is_read_without_raising(name, cls) -> None:
+    keys = _keys(cls)
+
+    # 60 per parser on a push, a twentieth of the profile's count at night
+    # (1 000 per parser): there are some 150 parsers.
+    @settings(max_examples=max(60, settings().max_examples // 20))
+    @given(st.dictionaries(st.sampled_from(keys), _JSON, max_size=len(keys)))
+    def check(data) -> None:
+        if name in RAISES_VALUE_ERROR:
+            try:
+                cls.from_json(data)
+            except ValueError:
+                pass
+            return
+        cls.from_json(data)
+
+    check()

@@ -7989,12 +7989,12 @@ from roombapy_prime.models.shadow_state import (  # noqa: E402
 
 _SHADOW_KEYS = [
     (ClassicShadowState, 'nsmip', 'nsmip'),
-    (ClassicShadowState, 'cleanSchedule2', 'clean_schedule2_raw'),
+    (ClassicShadowState, 'cleanSchedule2', 'clean_schedule2_raw', [{"cmdStr": "x"}]),
     (ClassicShadowState, 'schedHold', 'sched_hold'),
     (ClassicShadowState, 'sku', 'sku'),
     (ClassicShadowState, 'soldAsSku', 'sold_as_sku'),
     (ClassicShadowState, 'svcEndpoints', 'svc_endpoints'),
-    (ScheduleShadow, 'cleanSchedule2', 'clean_schedule2_raw'),
+    (ScheduleShadow, 'cleanSchedule2', 'clean_schedule2_raw', [{"cmdStr": "x"}]),
     (ScheduleShadow, 'nsmip', 'nsmip'),
     (ScheduleShadow, 'cleanSchedule', 'clean_schedule_raw'),
     (ConnectionStatusShadow, 'connected', 'connected'),
@@ -8282,3 +8282,21 @@ def test_a_command_keeps_only_regions_that_are_objects() -> None:
     record = MissionCommandRecord.from_json({"regions": [{"region_id": "3"}, 4, "x"]})
     assert [r.region_id for r in record.regions] == ["3"]
     assert MissionCommandRecord.from_json({"regions": 7}).regions == []
+
+
+def test_a_furniture_type_this_library_does_not_know_stays_a_number() -> None:
+    from roombapy_prime.models.map_bundle import FurnitureFeatureProperties
+
+    assert FurnitureFeatureProperties.from_json({"type": 506}).furniture_type == 506
+
+
+@pytest.mark.parametrize("coordinates", [
+    "1,2", 5, [[0, 0], "x", [1, 1], None, [True, 2]], {"a": 1},
+])
+def test_geometry_coordinates_that_are_no_positions_are_skipped(coordinates) -> None:
+    from roombapy_prime.models.geometry import _linestring_from_geojson, _polygon_from_geojson
+
+    line = _linestring_from_geojson({"coordinates": coordinates})
+    assert all(isinstance(p, tuple) and len(p) == 2 for p in line.coordinates)
+    assert _polygon_from_geojson({"coordinates": [coordinates]}).coordinates in ([], [line.coordinates])
+    assert _linestring_from_geojson(None).coordinates == []

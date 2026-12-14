@@ -26,6 +26,7 @@ from enum import IntEnum, StrEnum
 from io import BytesIO
 from typing import Any
 
+from ._shape import _as_dict, _as_list
 from .enums_common import FurnitureType, _enum_or_none
 from .geometry import (
     LineString,
@@ -194,7 +195,7 @@ class RoomFeatureProperties:
             name=data.get("name"),
             room_type=data.get("type"),
             simplified_geometry=_polygon_from_geojson(simplified) if simplified else None,
-            adjacent_room_ids=data.get("adjacentRoomIDs") or [],
+            adjacent_room_ids=_as_list(data.get("adjacentRoomIDs")),
             visibility=data.get("visibility"),
         )
 
@@ -219,8 +220,8 @@ class RoomFeature:
             return cls()
         return cls(
             feature_id=data.get("id", ""),
-            geometry=_polygon_from_geojson(data.get("geometry") or {}),
-            properties=RoomFeatureProperties.from_json(data.get("properties") or {}),
+            geometry=_polygon_from_geojson(_as_dict(data.get("geometry"))),
+            properties=RoomFeatureProperties.from_json(_as_dict(data.get("properties"))),
             feature_type=data.get("type", "Feature"),
         )
 
@@ -242,7 +243,7 @@ class BorderFeature:
             return cls()
         return cls(
             feature_id=data.get("id", ""),
-            geometry=_multipolygon_from_geojson(data.get("geometry") or {}),
+            geometry=_multipolygon_from_geojson(_as_dict(data.get("geometry"))),
             feature_type=data.get("type", "Feature"),
         )
 
@@ -258,7 +259,7 @@ class TrajectoryFeatureProperties:
     def from_json(cls, data: dict[str, Any]) -> TrajectoryFeatureProperties:
         if not isinstance(data, dict):
             return cls()
-        return cls(index=data.get("index"), operating_modes=data.get("operatingModes") or [])
+        return cls(index=data.get("index"), operating_modes=_as_list(data.get("operatingModes")))
 
 
 @dataclass(frozen=True)
@@ -277,8 +278,8 @@ class TrajectoryFeature:
             return cls()
         return cls(
             feature_id=data.get("id", ""),
-            geometry=_linestring_from_geojson(data.get("geometry") or {}),
-            properties=TrajectoryFeatureProperties.from_json(data.get("properties") or {}),
+            geometry=_linestring_from_geojson(_as_dict(data.get("geometry"))),
+            properties=TrajectoryFeatureProperties.from_json(_as_dict(data.get("properties"))),
             feature_type=data.get("type", "Feature"),
         )
 
@@ -293,7 +294,7 @@ class CoverageFeatureProperties:
     def from_json(cls, data: dict[str, Any]) -> CoverageFeatureProperties:
         if not isinstance(data, dict):
             return cls()
-        return cls(operating_modes=data.get("operatingModes") or [])
+        return cls(operating_modes=_as_list(data.get("operatingModes")))
 
 
 @dataclass(frozen=True)
@@ -312,8 +313,8 @@ class CoverageFeature:
             return cls()
         return cls(
             feature_id=data.get("id", ""),
-            geometry=_multipolygon_from_geojson(data.get("geometry") or {}),
-            properties=CoverageFeatureProperties.from_json(data.get("properties") or {}),
+            geometry=_multipolygon_from_geojson(_as_dict(data.get("geometry"))),
+            properties=CoverageFeatureProperties.from_json(_as_dict(data.get("properties"))),
             feature_type=data.get("type", "Feature"),
         )
 
@@ -348,8 +349,8 @@ class DockFeature:
             return cls()
         return cls(
             feature_id=data.get("id", ""),
-            geometry=_point_from_geojson(data.get("geometry") or {}),
-            properties=DockFeatureProperties.from_json(data.get("properties") or {}),
+            geometry=_point_from_geojson(_as_dict(data.get("geometry"))),
+            properties=DockFeatureProperties.from_json(_as_dict(data.get("properties"))),
             feature_type=data.get("type", "Feature"),
         )
 
@@ -384,8 +385,8 @@ class HazardFeature:
             return cls()
         return cls(
             feature_id=data.get("id", ""),
-            geometry=_point_from_geojson(data.get("geometry") or {}),
-            properties=HazardFeatureProperties.from_json(data.get("properties") or {}),
+            geometry=_point_from_geojson(_as_dict(data.get("geometry"))),
+            properties=HazardFeatureProperties.from_json(_as_dict(data.get("properties"))),
             feature_type=data.get("type", "Feature"),
         )
 
@@ -408,7 +409,10 @@ class FurnitureFeatureProperties:
             return cls()
         cleaning_area = data.get("cleaningArea")
         raw_type = data.get("type")
-        furniture_type = FurnitureType(raw_type) if isinstance(raw_type, int) else raw_type
+        # A number this library does not know stays a number, as the
+        # annotation says; FurnitureType() raised ValueError for it and
+        # took the whole map bundle with it.
+        furniture_type = _enum_or_none(FurnitureType, raw_type) if isinstance(raw_type, int) else raw_type
         return cls(
             furniture_type=furniture_type,
             source=data.get("source"),
@@ -433,8 +437,8 @@ class FurnitureFeature:
             return cls()
         return cls(
             feature_id=data.get("id", ""),
-            geometry=_polygon_from_geojson(data.get("geometry") or {}),
-            properties=FurnitureFeatureProperties.from_json(data.get("properties") or {}),
+            geometry=_polygon_from_geojson(_as_dict(data.get("geometry"))),
+            properties=FurnitureFeatureProperties.from_json(_as_dict(data.get("properties"))),
             feature_type=data.get("type", "Feature"),
         )
 
@@ -490,8 +494,8 @@ class FloorPlanFeature:
             return cls()
         return cls(
             feature_id=data.get("id", ""),
-            geometry=_polygon_from_geojson(data.get("geometry") or {}),
-            properties=FloorPlanFeatureProperties.from_json(data.get("properties") or {}),
+            geometry=_polygon_from_geojson(_as_dict(data.get("geometry"))),
+            properties=FloorPlanFeatureProperties.from_json(_as_dict(data.get("properties"))),
             feature_type=data.get("type", "Feature"),
         )
 
@@ -650,8 +654,8 @@ class PolicyZoneFeature:
             return cls()
         return cls(
             feature_id=data.get("id", ""),
-            geometry=_policy_zone_geometry_from_geojson(data.get("geometry") or {}),
-            properties=PolicyZoneFeatureProperties.from_json(data.get("properties") or {}),
+            geometry=_policy_zone_geometry_from_geojson(_as_dict(data.get("geometry"))),
+            properties=PolicyZoneFeatureProperties.from_json(_as_dict(data.get("properties"))),
             feature_type=data.get("type", "Feature"),
         )
 
@@ -741,8 +745,8 @@ class CleanZoneFeature:
             return cls()
         return cls(
             feature_id=data.get("id", ""),
-            geometry=_polygon_from_geojson(data.get("geometry") or {}),
-            properties=CleanZoneFeatureProperties.from_json(data.get("properties") or {}),
+            geometry=_polygon_from_geojson(_as_dict(data.get("geometry"))),
+            properties=CleanZoneFeatureProperties.from_json(_as_dict(data.get("properties"))),
             feature_type=data.get("type", "Feature"),
         )
 
@@ -764,7 +768,7 @@ class AdHocCleanZoneFeature:
             return cls()
         return cls(
             feature_id=data.get("id", ""),
-            geometry=_polygon_from_geojson(data.get("geometry") or {}),
+            geometry=_polygon_from_geojson(_as_dict(data.get("geometry"))),
             feature_type=data.get("type", "Feature"),
         )
 
@@ -822,8 +826,8 @@ class FloorTypeFeature:
             return cls()
         return cls(
             feature_id=data.get("id", ""),
-            geometry=_polygon_from_geojson(data.get("geometry") or {}),
-            properties=FloorTypeFeatureProperties.from_json(data.get("properties") or {}),
+            geometry=_polygon_from_geojson(_as_dict(data.get("geometry"))),
+            properties=FloorTypeFeatureProperties.from_json(_as_dict(data.get("properties"))),
             feature_type=data.get("type", "Feature"),
         )
 
@@ -904,8 +908,8 @@ class BundleManifest:
             return cls()
         return cls(
             metadata=data.get("metadata"),
-            features=[ManifestFeature.from_json(f) for f in (data.get("features") or [])],
-            experimental_features=[ManifestFeature.from_json(f) for f in (data.get("experimentalFeatures") or [])],
+            features=[ManifestFeature.from_json(f) for f in _as_list(data.get("features"))],
+            experimental_features=[ManifestFeature.from_json(f) for f in _as_list(data.get("experimentalFeatures"))],
         )
 
 

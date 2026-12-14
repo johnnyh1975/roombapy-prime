@@ -57,6 +57,7 @@ from typing import Any
 
 from .favorites import TimeEstimateConfidence
 
+from ._shape import _as_dict, _as_list
 __all__ = [
     "TimeEstimate",
     "TimeEstimates",
@@ -138,7 +139,7 @@ class TimeEstimate:
             estimate=_estimate(raw),
             unit=str(data.get("unit") or ""),
             confidence=str(data.get("confidence") or ""),
-            params=data.get("params") or {},
+            params=_as_dict(data.get("params")),
             deviation=data.get("deviation"),
         )
 
@@ -198,14 +199,14 @@ class TimeEstimates:
         # THE LIVE SHAPE FIRST. `smart_maps` / `areas` is what a real
         # robot returns; the `pmaps` / `regions` branch below is the
         # simulator's and is kept because it costs one loop.
-        for smart_map in data.get("smart_maps") or []:
+        for smart_map in _as_list(data.get("smart_maps")):
             if not isinstance(smart_map, dict):
                 continue
             map_id = str(smart_map.get("smart_map_id") or "")
-            for key, value in (smart_map.get("cleaning_rates") or {}).items():
+            for key, value in _as_dict(smart_map.get("cleaning_rates")).items():
                 if isinstance(value, (int, float)):
                     rates[str(key)] = float(value)
-            for area in smart_map.get("areas") or []:
+            for area in _as_list(smart_map.get("areas")):
                 if not isinstance(area, dict):
                     continue
                 area_id = str(area.get("area_id") or "")
@@ -219,13 +220,13 @@ class TimeEstimates:
                     by_region[area_id] = estimates
                     by_map_region[(map_id, area_id)] = estimates
 
-        for pmap in data.get("pmaps") or []:
+        for pmap in _as_list(data.get("pmaps")):
             if not isinstance(pmap, dict):
                 continue
             pmap_id = str(pmap.get("pmap_id") or "")
             if pmap_id:
                 by_map[pmap_id] = _estimates(pmap.get("time_estimates"))
-            for region in pmap.get("regions") or []:
+            for region in _as_list(pmap.get("regions")):
                 if not isinstance(region, dict):
                     continue
                 rid = str(region.get("region_id") or "")
@@ -234,7 +235,7 @@ class TimeEstimates:
                 estimates = _estimates(region.get("time_estimates"))
                 by_region[rid] = estimates
                 by_map_region[(pmap_id, rid)] = estimates
-            for zone in pmap.get("zones") or []:
+            for zone in _as_list(pmap.get("zones")):
                 if not isinstance(zone, dict):
                     continue
                 zid = str(zone.get("zone_id") or "")

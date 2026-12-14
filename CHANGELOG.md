@@ -55,6 +55,15 @@ This file only tracks what changed from a user's point of view.
   passes on -- before, a `pos_update` of the wrong shape raised in the
   MQTT callback. An estimate that is no number is 0.0 instead of
   raising.
+- **A value of the wrong kind at one key took a whole answer down** in
+  some two dozen parsers: a number or text where a list belongs was
+  iterated, a list where an object belongs got `.get`. Households, parts,
+  robot status and settings, routines, schedules, time estimates, map
+  bundle manifests and features, plans in the mission history, among
+  others. They read it as nothing now (`models/_shape.py`), as an answer
+  that is no object already was. GeoJSON coordinates skip what is no
+  list of numbers, and a furniture type this library does not know
+  stays a number instead of raising `ValueError`.
 
 ### Added
 
@@ -70,6 +79,9 @@ This file only tracks what changed from a user's point of view.
 - **The shadow parsers**: a table of every key they read and the field
   it fills, properties that give each key any value, and mutation
   testing of `shadow_state.py`: 75 % caught before, all after.
+- **Every parser against any value at every key it reads** (Hypothesis,
+  `test_parser_contract.py`): 60 examples per parser on a push, 1 000 at
+  night.
 - **The Prime REST client**: what each call sends (method, address,
   query, body), every favourite key and its field, and the log lines that
   tell an empty account from an unreadable answer. Mutation testing of

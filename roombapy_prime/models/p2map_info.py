@@ -10,6 +10,7 @@ from typing import Any
 from .enums_common import RoomCategory, _enum_or_none
 from .mission_control import CommandParams, RegionType
 
+from ._shape import _as_dict, _as_list
 __all__ = [
     "P2MapData",
     "P2MapEditPartialSuccess",
@@ -202,7 +203,7 @@ class P2MapEditPartialSuccess:
         return cls(
             status=data.get("status"),
             p2mapv_id=data.get("p2mapv_id"),
-            p2map_metadata=data.get("p2map_metadata") or {},
+            p2map_metadata=_as_dict(data.get("p2map_metadata")),
         )
 
 
@@ -230,7 +231,7 @@ class P2MapEditSuccessFallback:
             status=data.get("status"),
             map_url=data.get("map_url"),
             p2mapv_id=data.get("p2mapv_id"),
-            p2map_metadata=data.get("p2map_metadata") or {},
+            p2map_metadata=_as_dict(data.get("p2map_metadata")),
         )
 
 
@@ -337,7 +338,7 @@ def parse_map_version_regions(data: dict[str, Any] | None) -> dict[str, str]:
         return {}
 
     names: dict[str, str] = {}
-    for region in details.get("regions") or []:
+    for region in _as_list(details.get("regions")):
         if not isinstance(region, dict):
             continue
         region_id = region.get("id")
@@ -367,7 +368,7 @@ def parse_map_version_region_ids(data: dict[str, Any] | None) -> list[str]:
         return []
     ids: list[str] = []
     seen: set[str] = set()
-    for region in details.get("regions") or []:
+    for region in _as_list(details.get("regions")):
         if not isinstance(region, dict):
             continue
         region_id = region.get("id")

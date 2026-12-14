@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
+from ._shape import _as_list, _as_dict
 
 
 __all__ = [
@@ -84,8 +85,8 @@ class DockPadDryReport:
             start_time=data.get("startTime"),
             end_time=data.get("endTime"),
             report_time=data.get("reportTime"),
-            capabilities=data.get("cap") or {},
-            bbk=data.get("bbk") or {},
+            capabilities=_as_dict(data.get("cap")),
+            bbk=_as_dict(data.get("bbk")),
         )
 
 
@@ -191,11 +192,11 @@ class RobotStatusV2:
             is_robot_on_dock=data.get("is_robot_on_dock"),
             current_p2map_id=data.get("p2mapId"),
             current_p2map_version_id=data.get("p2mapvId"),
-            dock_controls=[DockControl.from_json(d) for d in (data.get("dock_controls") or [])],
-            errors=[RobotStatusError.from_json(e) for e in (data.get("errors") or [])],
-            conditional_errors=[RobotStatusError.from_json(e) for e in (data.get("conditional_errors") or [])],
-            buttons=[RobotStatusButton.from_json(b) for b in (data.get("buttons") or [])],
-            localization_args=data.get("localization_args") or {},
+            dock_controls=[DockControl.from_json(d) for d in _as_list(data.get("dock_controls"))],
+            errors=[RobotStatusError.from_json(e) for e in _as_list(data.get("errors"))],
+            conditional_errors=[RobotStatusError.from_json(e) for e in _as_list(data.get("conditional_errors"))],
+            buttons=[RobotStatusButton.from_json(b) for b in _as_list(data.get("buttons"))],
+            localization_args=_as_dict(data.get("localization_args")),
         )
 
     @classmethod

@@ -1380,7 +1380,7 @@ class CommandParams:
             return cls()
         pad_wetness_data = data.get("padWetness")
         pad_wetness = None
-        if pad_wetness_data:
+        if isinstance(pad_wetness_data, dict) and pad_wetness_data:
             pad_wetness = PadWetnessParam(
                 disposable=pad_wetness_data.get("disposable"),
                 pad_plate=pad_wetness_data.get("padPlate"),

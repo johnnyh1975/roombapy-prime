@@ -129,6 +129,7 @@ class DoneCode(StrEnum):
 #: string, which is what an unrecognised value has always become here.
 from .mission_control import CommandParams, PadCategory, Region
 
+from ._shape import _as_list, _as_dict
 __all__ = [
     "CommandEvent",
     "CoverageStrategy",
@@ -562,7 +563,7 @@ class MissionHistoryEntry:
         if not isinstance(data, dict):
             return cls()
         command_data = data.get("cmd") or data.get("command")
-        timeline_data = data.get("timeline") or {}
+        timeline_data = _as_dict(data.get("timeline"))
         # `covStrat` IS THE VENDOR'S KEY, from `MissionTimelineDto`.
         # `coverageStrategy` was the readable guess, and like `dirt` and
         # `map_id` before it, no robot has ever sent that spelling --
@@ -669,10 +670,10 @@ def parse_mission_history(data: dict[str, Any] | list[dict[str, Any]]) -> list[M
     SIMULATOR's wrapper, not the server's -- every `*_sim_responses.json`
     in that directory carries the same one."""
     if isinstance(data, dict):
-        entries = data.get("missions") or data.get("history") or []
+        entries = data.get("missions") or data.get("history")
     else:
         entries = data
-    return [MissionHistoryEntry.from_json(e) for e in entries]
+    return [MissionHistoryEntry.from_json(e) for e in _as_list(entries)]
 
 
 class PlanType(StrEnum):
@@ -916,7 +917,7 @@ class PlanEvent:
             map_version=data.get("mapVersion"),
             ordered=data.get("ordered"),
             plan_type=_enum_or_none(PlanType, data.get("type")),
-            upcoming=[_enum_or_none(PlanUpcoming, v) for v in (data.get("upcoming") or [])],
+            upcoming=[_enum_or_none(PlanUpcoming, v) for v in _as_list(data.get("upcoming"))],
         )
 
 
@@ -959,7 +960,7 @@ class PolygonEvent:
             area_cleaned=data.get("areaCleaned"),
             map_id=data.get("p2mapId"),
             map_version=data.get("p2mapvId"),
-            poly=data.get("poly") or [],
+            poly=_as_list(data.get("poly")),
             poly_id=data.get("polyid"),
             region_id=data.get("rid"),
         )

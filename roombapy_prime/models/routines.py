@@ -11,6 +11,7 @@ from typing import Any
 from .enums_common import _enum_or_none
 from .mission_control import CommandParams
 
+from ._shape import _as_list, _as_dict
 __all__ = [
     "CleaningProfile",
     "CleaningProfileType",
@@ -88,7 +89,7 @@ class CleaningProfile:
         return cls(
             profile=_enum_or_none(CleaningProfileType, data.get("profile")),
             command_params=CommandParams.from_json(params_data) if params_data else None,
-            regions=data.get("regions") or [],
+            regions=_as_list(data.get("regions")),
         )
 
 
@@ -152,7 +153,7 @@ class HouseholdSetting:
         return cls(
             setting_id=data.get("settingId"),
             setting_type=data.get("settingType"),
-            options=data.get("options") or {},
+            options=_as_dict(data.get("options")),
         )
 
 
@@ -184,10 +185,10 @@ class Routine:
             return cls()
         return cls(
             name=data.get("name"),
-            command_defs=data.get("commanddefs") or [],
+            command_defs=_as_list(data.get("commanddefs")),
             last_run=data.get("last_run"),
             name_loc_key=data.get("name_loc_key"),
-            name_loc_args=data.get("name_loc_args") or [],
+            name_loc_args=_as_list(data.get("name_loc_args")),
             time_estimate=data.get("time_estimate"),
             time_estimate_seconds=data.get("time_estimate_seconds"),
         )
@@ -262,7 +263,7 @@ class RegionDefaults:
     def from_json(cls, data: dict[str, Any]) -> RegionDefaults:
         if not isinstance(data, dict):
             return cls()
-        raw_by_mode = data.get("by_operating_mode") or {}
+        raw_by_mode = _as_dict(data.get("by_operating_mode"))
         return cls(
             region_type=data.get("type"),
             operating_mode=data.get("operating_mode"),
@@ -295,7 +296,7 @@ class RoutineBuilderDefaults:
     def from_json(cls, data: dict[str, Any]) -> RoutineBuilderDefaults:
         if not isinstance(data, dict):
             return cls()
-        raw_regions = data.get("regions") or {}
+        raw_regions = _as_dict(data.get("regions"))
         return cls(regions={k: RegionDefaults.from_json(v) for k, v in raw_regions.items()})
 
 

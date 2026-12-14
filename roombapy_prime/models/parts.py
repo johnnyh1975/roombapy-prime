@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
+from ._shape import _as_list
 
 
 __all__ = [
@@ -56,7 +57,7 @@ class RobotSerialInfo:
             sku=data.get("sku"),
             series=data.get("series"),
             family=data.get("family"),
-            serial_history=data.get("serial_history") or [],
+            serial_history=_as_list(data.get("serial_history")),
         )
 
 
@@ -125,7 +126,7 @@ class RobotPartsInfo:
         return cls(
             robot_id=data.get("robot_id"),
             num_parts=data.get("num_parts"),
-            parts=[RobotPart.from_json(p) for p in (data.get("parts") or [])],
+            parts=[RobotPart.from_json(p) for p in _as_list(data.get("parts"))],
         )
 
 
@@ -217,7 +218,7 @@ class PartsCatalog:
             buy_parts_url=data.get("buyPartsUrl"),
             parts=[
                 CatalogPart.from_json(p)
-                for p in (data.get("parts") or [])
+                for p in _as_list(data.get("parts"))
                 if isinstance(p, dict)
             ],
         )

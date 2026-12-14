@@ -9,6 +9,7 @@ from typing import Any
 
 from .mission_control import PadWetnessParam
 
+from ._shape import _as_dict
 __all__ = [
     "CapabilityFlags",
     "CutHeightStatus",
@@ -309,7 +310,7 @@ class RobotSettings:
     def from_json(cls, data: dict[str, Any]) -> RobotSettings:
         if not isinstance(data, dict):
             return cls()
-        audio = data.get("audio") or {}
+        audio = _as_dict(data.get("audio"))
         # BORROWED FROM THE COMMAND DOMAIN, AND UNVERIFIED HERE.
         #
         # PadWetnessParam lives in mission_control.py, decompiled from
@@ -328,7 +329,7 @@ class RobotSettings:
         # nothing writes this field: ha_roomba_plus deliberately ships no
         # pad-wetness control.
         pad_wetness_data = data.get("padWetness")
-        svc_endpoints = data.get("svcEndpoints") or {}
+        svc_endpoints = _as_dict(data.get("svcEndpoints"))
         return cls(
             audio_volume=audio.get("volume"),
             autoevac_freq=data.get("autoevacFreq"),

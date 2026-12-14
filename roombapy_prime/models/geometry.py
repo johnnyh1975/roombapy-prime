@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
+from ._shape import _as_list
 
 __all__ = [
     "LineString",
@@ -72,23 +73,43 @@ class MultiPolygon:
         return {"type": "MultiPolygon", "coordinates": [p.to_geojson()["coordinates"] for p in self.coordinates]}
 
 
+def _coordinates(data: Any) -> list[Any]:
+    """The `coordinates` of a GeoJSON geometry, or none for a geometry
+    that is no object or carries no list there."""
+    return _as_list(data.get("coordinates")) if isinstance(data, dict) else []
+
+
+def _position(value: Any) -> tuple[Any, ...] | None:
+    """A GeoJSON position: a list of numbers. Anything else is no
+    position -- tuple() of a number raised TypeError, and of text made
+    one coordinate per character."""
+    if isinstance(value, list) and all(
+        isinstance(v, (int, float)) and not isinstance(v, bool) for v in value
+    ):
+        return tuple(value)
+    return None
+
+
+def _ring(value: Any) -> list[tuple[Any, ...]]:
+    return [p for p in map(_position, _as_list(value)) if p is not None]
+
+
 def _point_from_geojson(data: dict[str, Any]) -> Point:
-    coords = data.get("coordinates") or [0.0, 0.0]
+    coords = _position(_coordinates(data)) or (0.0, 0.0)
     return Point(coordinates=tuple(coords[:2]))
 
 
 def _linestring_from_geojson(data: dict[str, Any]) -> LineString:
-    coords = data.get("coordinates") or []
-    return LineString(coordinates=[tuple(p) for p in coords])
+    return LineString(coordinates=_ring(_coordinates(data)))
 
 
 def _polygon_from_geojson(data: dict[str, Any]) -> Polygon:
-    coords = data.get("coordinates") or []
-    return Polygon(coordinates=[[tuple(p) for p in ring] for ring in coords])
+    return Polygon(coordinates=[_ring(ring) for ring in _coordinates(data)])
 
 
 def _multipolygon_from_geojson(data: dict[str, Any]) -> MultiPolygon:
-    coords = data.get("coordinates") or []
-    return MultiPolygon(coordinates=[Polygon(coordinates=[[tuple(p) for p in ring] for ring in poly]) for poly in coords])
+    return MultiPolygon(coordinates=[
+        Polygon(coordinates=[_ring(ring) for ring in _as_list(poly)]) for poly in _coordinates(data)
+    ])
 
 

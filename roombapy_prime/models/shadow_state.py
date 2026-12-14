@@ -12,6 +12,7 @@ from typing import Any
 from .enums_common import _enum_or_none
 from .robot_settings import CapabilityFlags, DigiCap
 
+from ._shape import _as_list
 __all__ = [
     "BinStatus",
     "ClassicShadowState",
@@ -88,7 +89,7 @@ class ClassicShadowState:
             digi_cap=DigiCap.from_json(digi_cap) if isinstance(digi_cap, dict) else None,
             nsmip=data.get("nsmip"),
             cap=CapabilityFlags.from_json(cap) if isinstance(cap, dict) else None,
-            clean_schedule2_raw=data.get("cleanSchedule2") or [],
+            clean_schedule2_raw=_as_list(data.get("cleanSchedule2")),
             sched_hold=data.get("schedHold"),
             sku=data.get("sku"),
             sold_as_sku=data.get("soldAsSku"),
@@ -162,7 +163,7 @@ class ScheduleShadow:
         if not isinstance(data, dict):
             return cls()
         return cls(
-            clean_schedule2_raw=data.get("cleanSchedule2") or [],
+            clean_schedule2_raw=_as_list(data.get("cleanSchedule2")),
             nsmip=data.get("nsmip"),
             clean_schedule_raw=data.get("cleanSchedule"),
         )
@@ -269,13 +270,6 @@ class SubModuleSwVersions:
             pwr=data.get("pwr"),
             sft=data.get("sft"),
         )
-
-
-def _list(value: Any) -> list[Any]:
-    """A list the shadow should carry, or none: a robot sending
-    something else for it leaves the list empty instead of the parse
-    failing."""
-    return value if isinstance(value, list) else []
 
 
 def _ml(value: Any) -> Any:
@@ -570,7 +564,7 @@ class CleanMissionStatus:
             # lie about the type. A non-int entry is dropped and the
             # rest survives.
             cond_not_ready=[
-                v for v in _list(data.get("condNotReady"))
+                v for v in _as_list(data.get("condNotReady"))
                 if isinstance(v, int) and not isinstance(v, bool)
             ],
             cycle=data.get("cycle"),
@@ -1360,7 +1354,7 @@ class CurrentStateShadow:
             ),
             dock=DockStatus.from_json(dock_data) if isinstance(dock_data, dict) else None,
             last_disconnect=data.get("lastDisconnect"),
-            p2maps=[P2MapRef.from_json(m) for m in _list(data.get("p2maps"))],
+            p2maps=[P2MapRef.from_json(m) for m in _as_list(data.get("p2maps"))],
             reg_date=data.get("regDate"),
             runtime_stats=RuntimeStatsSummary.from_json(runtime_data) if isinstance(runtime_data, dict) else None,
             tank_present=data.get("tankPresent"),

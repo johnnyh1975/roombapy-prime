@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
+from ._shape import _as_list
 
 
 __all__ = [
@@ -87,8 +88,8 @@ class Household:
             owner_cognito_id=data.get("owner_cognito_id"),
             household_name=data.get("household_name"),
             has_precise_location=data.get("has_precise_location"),
-            household_robots=[HouseholdRobot.from_json(r) for r in (data.get("household_robots") or [])],
-            household_users=[HouseholdUser.from_json(u) for u in (data.get("household_users") or [])],
+            household_robots=[HouseholdRobot.from_json(r) for r in _as_list(data.get("household_robots"))],
+            household_users=[HouseholdUser.from_json(u) for u in _as_list(data.get("household_users"))],
         )
 
 

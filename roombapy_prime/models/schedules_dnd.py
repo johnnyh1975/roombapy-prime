@@ -12,6 +12,7 @@ from typing import Any, overload
 from .enums_common import _enum_or_none
 from .mission_control import RoutineCommand
 
+from ._shape import _as_list, _as_dict
 __all__ = [
     "Automation",
     "DNDDailySchedule",
@@ -67,7 +68,7 @@ class ScheduleTime:
     def from_json(cls, data: dict[str, Any]) -> ScheduleTime:
         if not isinstance(data, dict):
             return cls()
-        return cls(day=data.get("day") or [], hour=data.get("hour"), min=data.get("min"))
+        return cls(day=_as_list(data.get("day")), hour=data.get("hour"), min=data.get("min"))
 
 
 @dataclass(frozen=True)
@@ -350,8 +351,8 @@ class ScheduleOptions:
             until=ScheduleDateEntry.from_json(until_data) if until_data else None,
             commands=_unwrap_commands(data.get("commands")),
             end_commands=_unwrap_commands(data.get("end_commands")),
-            append=data.get("append") or [],
-            exclude=data.get("exclude") or [],
+            append=_as_list(data.get("append")),
+            exclude=_as_list(data.get("exclude")),
             created_time=data.get("created_time"),
             deleted=data.get("deleted"),
             enabled=data.get("enabled"),
@@ -409,10 +410,10 @@ class HouseholdSchedule:
             # error.
             schedule_id=(
                 data.get("schedule_id")
-                or (data.get("options") or {}).get("schedule_id")
+                or _as_dict(data.get("options")).get("schedule_id")
                 or ""
             ),
-            options=ScheduleOptions.from_json(data.get("options") or {}),
+            options=ScheduleOptions.from_json(_as_dict(data.get("options"))),
         )
 
 
@@ -515,7 +516,7 @@ class DNDStatusResponse:
             daily_start=data.get("dailyStart"),
             daily_end=data.get("dailyEnd"),
             ends_at=data.get("endsAt"),
-            status=data.get("status") or {},
+            status=_as_dict(data.get("status")),
         )
 
 
