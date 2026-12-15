@@ -7633,6 +7633,13 @@ def test_a_timeline_that_is_a_list_has_no_strategy() -> None:
     assert entry.coverage_strategy is None
 
 
+def test_a_timeline_that_is_a_list_is_read_as_its_events() -> None:
+    """1.0.1 read them; the shape guard of the parser round read the
+    list as no timeline at all."""
+    entry = MissionHistoryEntry.from_json({"missionId": "M1", "timeline": [{"type": "room"}]})
+    assert len(entry.timeline) == 1
+
+
 def test_events_that_are_no_list_are_none() -> None:
     entry = MissionHistoryEntry.from_json({"missionId": "M1", "timeline": {"finEvents": 3}})
     assert entry.timeline == []
@@ -9129,3 +9136,56 @@ def test_robot_settings_read_the_cut_height() -> None:
     assert settings.cut_height == CutHeightStatus.from_json({"currentMM": 45})
     assert settings.cut_height.current_mm == 45
     assert RobotSettings.from_json({"cutHeight": 45}).cut_height is None
+
+
+# --- Exact parsing and bodies, a mutmut round --------------------------------
+
+
+def test_services_keep_opt_feats_only_as_a_mapping() -> None:
+    from roombapy_prime.models.shadow_config import ServicesShadow
+
+    assert ServicesShadow.from_json({"optFeats": ["x"]}).opt_feats is None
+    assert ServicesShadow.from_json({"optFeats": {"a": 1}}).opt_feats == {"a": 1}
+
+
+def test_a_part_without_an_id_has_an_empty_one() -> None:
+    from roombapy_prime.models.parts import RobotPart
+
+    assert RobotPart.from_json({"counter": 3}).part_id == ""
+
+
+def test_a_mission_with_an_empty_command_or_a_non_numeric_number_has_neither() -> None:
+    entry = MissionHistoryEntry.from_json({"missionId": "M1", "cmd": {}, "nMssn": "7"})
+
+    assert entry.command is None
+    assert entry.mission_number is None
+
+
+def test_a_routine_command_sends_an_unknown_command_as_it_came() -> None:
+    from roombapy_prime.models.mission_control import MissionCommandType, RoutineCommand
+
+    known = RoutineCommand(command_type=MissionCommandType("start"), asset_id="0123456789ABCDEF")
+    unknown = RoutineCommand(command_type="futureCommand", asset_id="0123456789ABCDEF")  # type: ignore[arg-type]
+
+    assert known.to_json()["command"] == "start"
+    assert unknown.to_json()["command"] == "futureCommand"
+
+
+def test_a_furniture_item_says_whether_the_user_moved_it() -> None:
+    from roombapy_prime.models.geometry import Polygon
+    from roombapy_prime.models.map_bundle import FurnitureType
+    from roombapy_prime.models.map_editing import FurnitureItemV1
+
+    square = Polygon(coordinates=[[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]])
+    kind = next(iter(FurnitureType))
+
+    assert FurnitureItemV1("f", kind, square, user_modified=False).to_json()[2] == 0
+    assert FurnitureItemV1("f", kind, square).to_json()[2] == 1
+
+
+def test_a_known_furniture_number_becomes_its_type() -> None:
+    from roombapy_prime.models.map_bundle import FurnitureFeatureProperties, FurnitureType
+
+    kind = next(iter(FurnitureType))
+
+    assert isinstance(FurnitureFeatureProperties.from_json({"type": int(kind)}).furniture_type, FurnitureType)

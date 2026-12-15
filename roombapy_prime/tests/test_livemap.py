@@ -104,3 +104,49 @@ class TestAMapUpdateWithoutTheBundleUrl:
         msg = parse_livemap_message_data({"map_update": None})
 
         assert (msg.livemap_url, msg.livemap_url_raw, msg.timestamp) == (None, None, None)
+
+
+# --- Exact parsing (mutmut) -------------------------------------------------
+
+
+def test_a_position_message_is_stamped_in_utc() -> None:
+    import datetime as dt
+
+    from roombapy_prime.models import PositionUpdateMessage
+
+    message = PositionUpdateMessage.from_json({"cur_path": [7, 1, 2, 90, 0, 1_700_000_000]})
+
+    assert message.last_update_timestamp.tzinfo is dt.UTC
+
+
+def test_a_position_message_without_a_path_quotes_at_most_300_characters() -> None:
+    from roombapy_prime.models import PositionUpdateMessage
+
+    with pytest.raises(ValueError) as excinfo:
+        PositionUpdateMessage.from_json({"cur_path": None, "pad": "x" * 400})
+
+    assert str(excinfo.value).startswith("pos_update without a cur_path list: {'cur_path': None")
+    assert len(str(excinfo.value)) == 300
+
+
+def test_a_path_that_holds_no_numbers_says_so() -> None:
+    from roombapy_prime.models import PositionUpdateMessage
+
+    with pytest.raises(ValueError, match="^cur_path holds what is not a number: "):
+        PositionUpdateMessage.from_json({"cur_path": ["x", 1, 2, 90, 0, 1]})
+
+
+def test_a_map_update_keeps_only_a_whole_number_as_its_stamp(caplog: pytest.LogCaptureFixture) -> None:
+    import logging
+
+    from roombapy_prime.models import MapUpdateMessage
+
+    caplog.set_level(logging.DEBUG, logger="roombapy_prime")
+
+    assert MapUpdateMessage.from_json({"map_update": {}, "timestamp": 5}).timestamp == 5
+    assert MapUpdateMessage.from_json({"map_update": {}, "timestamp": True}).timestamp is None
+    caplog.clear()
+    MapUpdateMessage.from_json({"map_update": {"livemap_url": 123}})
+    assert caplog.records[-1].getMessage() == (
+        "livemap: map update without livemap_url, keys ['livemap_url']"
+    )

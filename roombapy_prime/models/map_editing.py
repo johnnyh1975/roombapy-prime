@@ -279,27 +279,21 @@ class MapEditResult:
 
         The error shape has no class: `P2MapError` was named in the
         extract but never modelled, so its two fields are read here."""
-        from .robot_info import (  # noqa: PLC0415
-            P2MapEditPartialSuccess,
-            P2MapEditSuccessFallback,
-        )
+        from .robot_info import P2MapEditSuccessFallback  # noqa: PLC0415
 
         if not isinstance(data, dict):
             return cls()
 
         # The fallback shape is the wider of the two and reads every
-        # field the partial one does, so it parses both.
-        success = (
-            P2MapEditSuccessFallback.from_json(data)
-            if "map_url" in data
-            else P2MapEditPartialSuccess.from_json(data)
-        )
+        # field the partial one does, so it parses both: an answer
+        # without `map_url` reads it as None either way.
+        success = P2MapEditSuccessFallback.from_json(data)
         message = data.get("message")
         if message is None:
             container = data.get("Message")
             message = container if isinstance(container, str) else None
         return cls(
-            map_url=getattr(success, "map_url", None) or data.get("map_url"),
+            map_url=success.map_url,
             status=success.status,
             map_version_id=success.p2mapv_id,
             map_metadata=success.p2map_metadata,

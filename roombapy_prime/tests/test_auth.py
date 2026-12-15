@@ -2592,3 +2592,15 @@ async def test_a_discovery_that_is_not_an_object_says_what_it_was() -> None:
             await login(_FakeSequentialSession([response]), "user@example.com", "hunter2", "US")
         assert str(excinfo.value) == message
         assert excinfo.value.raw_response == raw
+
+
+def test_credentials_keep_each_of_their_four_parts() -> None:
+    from roombapy_prime.auth import CloudCredentials
+
+    creds = CloudCredentials.from_json(
+        {"AccessKeyId": "a", "SecretKey": "s", "SessionToken": "t", "CognitoId": "c"}
+    )
+
+    assert (creds.access_key_id, creds.secret_key, creds.session_token, creds.cognito_id) == (
+        "a", "s", "t", "c",
+    )

@@ -205,3 +205,29 @@ def test_an_obstacle_id_that_is_no_text_or_number_is_none(value) -> None:
 
     image = ObstacleImage.from_json({"image_id": value, "width": value})
     assert (image.image_id, image.width) == (None, None)
+
+
+def test_a_pose_needs_both_coordinates() -> None:
+    from roombapy_prime.models.obstacle_review import ObstaclePose
+
+    assert ObstaclePose.from_json({"x": 1.0}) is None
+    assert ObstaclePose.from_json({"y": 1.0}) is None
+
+
+def test_the_bundle_counts_its_files_and_names_the_key_holders() -> None:
+    review = MissionImageReview.from_json({
+        "manifest": {
+            "creation_time": 1_700_000_000,
+            "files": [
+                {"type": "image", "name": "a", "image": {}},
+                {"type": "image", "name": "b", "image": {}},
+                {"type": "edek_list_kek", "name": "by-name",
+                 "edek_list_kek": {"association_id": "app-1"}},
+                {"type": "edek_list_kek", "name": "only-a-name"},
+            ],
+        },
+    })
+
+    assert review.file_types == {"image": 2, "edek_list_kek": 2}
+    assert review.key_holders == ("app-1", "only-a-name")
+    assert review.creation_time == 1_700_000_000

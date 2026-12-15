@@ -129,7 +129,7 @@ class DoneCode(StrEnum):
 #: string, which is what an unrecognised value has always become here.
 from .mission_control import CommandParams, PadCategory, Region
 
-from ._shape import _as_list, _as_dict
+from ._shape import _as_list
 __all__ = [
     "CommandEvent",
     "CoverageStrategy",
@@ -563,7 +563,10 @@ class MissionHistoryEntry:
         if not isinstance(data, dict):
             return cls()
         command_data = data.get("cmd") or data.get("command")
-        timeline_data = _as_dict(data.get("timeline"))
+        # A LIST IS THE EVENTS THEMSELVES (1.0.1 read it so): only what is
+        # neither a mapping nor a list counts as no timeline.
+        timeline_raw = data.get("timeline")
+        timeline_data = timeline_raw if isinstance(timeline_raw, (dict, list)) else {}
         # `covStrat` IS THE VENDOR'S KEY, from `MissionTimelineDto`.
         # `coverageStrategy` was the readable guess, and like `dirt` and
         # `map_id` before it, no robot has ever sent that spelling --

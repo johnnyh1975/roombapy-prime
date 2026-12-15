@@ -49,3 +49,13 @@ class TestMapLink:
     def test_no_link(self) -> None:
         assert MapLink.from_json({}).url is None
         assert MapLink.from_json(None).url is None
+
+
+def test_the_confirmed_key_wins_over_any_other_address() -> None:
+    link = MapLink.from_json({
+        "other": "https://a.example.com/x.json",
+        "map_url": "https://b.example.com/y.json",
+    })
+
+    assert link.url is not None
+    assert link.url.reveal() == "https://b.example.com/y.json"

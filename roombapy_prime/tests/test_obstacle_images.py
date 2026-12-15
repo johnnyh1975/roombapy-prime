@@ -24,7 +24,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from roombapy_prime import obstacle_images as oi
 from roombapy_prime.auth import GigyaSession, LoginResult
-from roombapy_prime.errors import CloudError, InvalidArgumentError
+from roombapy_prime.errors import CloudError, CloudErrorReason, InvalidArgumentError
 from roombapy_prime.models import MissionImageReview
 from roombapy_prime.rest_client import RestHTTPError
 
@@ -397,6 +397,7 @@ REVIEW_JSON = {
 def _bundle(
     key: oi.DeviceKey, *, kek: bytes | None = None, entries: Any = None,
     names: tuple[str, str, str] = ("encrypted_data", "hash", "iv"),
+    edit: Any = None,
 ) -> tuple[dict[str, bytes], list[dict[str, str]]]:
     """A bundle laid out as the APK reads it: the KEK file raw RSA, the
     `edek_list` file JSON with the encrypted list, its hash and IV, the
@@ -410,6 +411,8 @@ def _bundle(
         rows.append({"dek": base64.b64encode(dek).decode(), "dek_iv": base64.b64encode(iv).decode(),
                      "image_id": image_id, "image_hash": _digest(plain)})
     rows.reverse()
+    if edit is not None:
+        rows = edit(rows)
     listing = json.dumps(entries if entries is not None else rows).encode()
     data_name, hash_name, iv_name = names
     files["edek_list"] = json.dumps({
@@ -693,3 +696,141 @@ def test_a_registration_opens_a_key_saved_with_a_password(key: oi.DeviceKey) -> 
     assert registration.key(b"pw").public_key_base64() == key.public_key_base64()
     with pytest.raises((TypeError, ValueError)):
         registration.key()
+
+
+# --- Exactly, a mutmut round ---------------------------------------------------
+
+
+class TestTheCertificateServiceExactly:
+    @pytest.mark.asyncio
+    async def test_a_refusal_names_the_call_and_keeps_the_answer_and_its_wait(self) -> None:
+        from roombapy_prime.rest.errors import RestRateLimitedError
+
+        busy = _Resp(429, "slow down")
+        busy.headers = {"Retry-After": "30"}
+
+        with pytest.raises(RestRateLimitedError) as excinfo:
+            await oi._post_cca(_Session(busy), "https://cert.example.invalid/CreateAppCertificate", {}, 5.0)  # type: ignore[arg-type]
+
+        assert str(excinfo.value).startswith("HTTP 429 from CreateAppCertificate")
+        assert excinfo.value.raw_response == "slow down"
+        assert excinfo.value.retry_after == 30
+
+    @pytest.mark.asyncio
+    async def test_an_answer_that_is_not_json_is_malformed(self) -> None:
+        with pytest.raises(CloudError) as excinfo:
+            await oi._post_cca(_Session(_Resp(200, "<html>")), "https://c.example.invalid/X", {}, 5.0)  # type: ignore[arg-type]
+
+        assert str(excinfo.value) == "X answered no JSON (6 characters)"
+        assert excinfo.value.reason is CloudErrorReason.RESPONSE_MALFORMED
+
+    @pytest.mark.asyncio
+    async def test_both_requests_keep_the_callers_timeout(
+        self, key: oi.DeviceKey, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        timeouts: list[float | None] = []
+        real_send = oi.send
+
+        async def record(*args: Any, timeout: float | None = None, **kwargs: Any) -> Any:
+            timeouts.append(timeout)
+            return await real_send(*args, timeout=timeout, **kwargs)
+
+        monkeypatch.setattr(oi, "send", record)
+        epoch = os.urandom(32)
+
+        async def fetch_epoch(message: dict[str, Any]) -> str:
+            return _ecb(base64.b64decode(message["getEpoch"]["params"]["key"]), epoch)
+
+        session = _Session(
+            _Resp(200, {"certification": {"certificate": "A"}}),
+            _Resp(200, {"certification": {"certificate": "R"}}),
+        )
+        await oi.register_device(
+            session, _login(), BLID, app_id=APP_ID,  # type: ignore[arg-type]
+            fetch_epoch=fetch_epoch, cloud_env="prod", key=key, request_timeout=12.0,
+        )
+
+        assert timeouts == [12.0, 12.0]
+
+    @pytest.mark.asyncio
+    async def test_what_a_registration_cannot_start_without(self, key: oi.DeviceKey) -> None:
+        import dataclasses
+
+        no_gigya = dataclasses.replace(_login(), gigya=None)
+
+        async def never(_m: Any) -> str:
+            raise AssertionError
+
+        with pytest.raises(InvalidArgumentError, match=r"^The login carries no Gigya session \(GigyaSession\)$"):
+            await oi.register_device(  # type: ignore[arg-type]
+                _Session(), no_gigya, BLID, app_id=APP_ID, fetch_epoch=never, cloud_env="prod", key=key,
+            )
+        with pytest.raises(CloudError) as excinfo:
+            await oi.register_device(
+                _Session(), _login(httpProdSecBaseAuth=""), BLID, app_id=APP_ID,  # type: ignore[arg-type]
+                fetch_epoch=never, cloud_env="prod", key=key,
+            )
+        assert excinfo.value.reason is CloudErrorReason.RESPONSE_MALFORMED
+
+
+class TestTheImagesExactly:
+    def test_an_image_whose_hash_does_not_match_is_refused(self, key: oi.DeviceKey) -> None:
+        def wrong_hash(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+            rows[0]["image_hash"] = _digest(b"something else")
+            return rows
+
+        files, _ = _bundle(key, edit=wrong_hash)
+
+        with pytest.raises(oi.ImageBundleError, match="hash"):
+            _decrypt(files, key)
+
+    def test_a_list_whose_hash_does_not_match_is_refused(self, key: oi.DeviceKey) -> None:
+        files, _ = _bundle(key)
+        listing = json.loads(files["edek_list"])
+        listing["hash"] = _digest(b"something else")
+        files["edek_list"] = json.dumps(listing).encode()
+
+        with pytest.raises(oi.ImageBundleError, match="hash"):
+            _decrypt(files, key)
+
+    def test_an_image_without_an_entry_does_not_stop_the_next(self, key: oi.DeviceKey) -> None:
+        files, _ = _bundle(key, edit=lambda rows: [r for r in rows if r["image_id"] == "i1"])
+
+        assert [i.image.class_label for i in _decrypt(files, key)] == ["cables"]
+
+
+class TestTheDekListExactly:
+    def test_a_list_wrapped_in_an_object_is_found_among_its_values(self) -> None:
+        row = {"image_id": "i", "dek": "d", "dek_iv": "v"}
+        assert oi._dek_entries(json.dumps({"n": 1, "rows": [row]}).encode()) == {"i": row}
+
+    def test_an_object_without_a_list_is_an_unknown_layout(self) -> None:
+        with pytest.raises(oi.ImageBundleError, match="^Unknown edek_list layout: a dict$"):
+            oi._dek_entries(b'{"n": 1}')
+
+    def test_an_entry_needs_all_three_parts_and_the_error_names_what_came(self) -> None:
+        with pytest.raises(oi.ImageBundleError) as excinfo:
+            oi._dek_entries(json.dumps([{"image_id": "i", "dek": "d"}, {"dek": "d", "dek_iv": "v"}]).encode())
+
+        assert str(excinfo.value) == (
+            "edek_list has no image_id/dek/dek_iv entries (keys: ['dek', 'dek_iv', 'image_id'])"
+        )
+
+
+def test_the_refusals_say_what_was_wrong(key: oi.DeviceKey) -> None:
+    pem = ec.generate_private_key(ec.SECP256R1()).private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    cases = [
+        (lambda: oi.DeviceKey.from_pem(pem), "^Not an RSA private key$"),
+        (lambda: oi.epoch_request(b"short"), r"^The epoch key is 32 bytes \(AES-256\)$"),
+        (lambda: oi.decrypt_epoch(bytes(32), base64.b64encode(b"abc").decode()),
+         "^epochseedencr is 3 bytes, not a whole number of AES blocks$"),
+        (lambda: oi.signed_string([("a", "1")], ["key"]), r"^Signed parameters without a value: \['key'\]$"),
+        (lambda: oi.aes_cbc_decrypt(bytes(32), bytes(16), bytes(16)),
+         "^Wrong key or IV: the padding does not check out$"),
+    ]
+    for call, message in cases:
+        with pytest.raises((InvalidArgumentError, oi.ImageBundleError), match=message):
+            call()
