@@ -3207,3 +3207,86 @@ class TestMessagesAndEndsExactly:
         for excinfo in (refused, down):
             assert f"PUBLISH to {_SUB_SHOWN} " in str(excinfo.value)
             assert "0123456789ABCDEF" not in str(excinfo.value)
+
+
+# --- Taking a client down while it is busy ---------------------------------
+#
+# Home Assistant cancels the watchers and reads of a robot it unloads.
+# Each case below is a fault that would show only then: a waiter left
+# behind, network calls started during a cancellation, a connection
+# left open under the robot's client id.
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("generation", [None, 1])
+async def test_a_cancelled_wait_for_a_disconnect_leaves_no_waiter(generation) -> None:
+    client, _fake = _connected_client()
+    client._generation = 1
+    waiting = asyncio.ensure_future(client.wait_for_disconnect(generation))
+    await asyncio.sleep(0)
+    assert len(client._disconnect_waiters) == 1
+
+    waiting.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiting
+
+    assert client._disconnect_waiters == []
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_read_releases_no_answer_topics() -> None:
+    """A finished read tidies its answer topics up; a cancelled one
+    leaves that to the next read rather than unsubscribing while it is
+    being cancelled."""
+    client, fake = _connected_client()
+    client.GET_SUBSCRIPTION_CACHE = 0  # type: ignore[misc]
+    fake.on_publish_react = _react_with(client, "get", "accepted", {})
+    await client.get_shadow(named="a", timeout=1.0)
+    assert fake.unsubscribed  # a finished read releases them
+    fake.unsubscribed.clear()
+    fake.on_publish_react = None
+
+    read = asyncio.ensure_future(client.get_shadow(named="b", timeout=30.0))
+    for _ in range(100):
+        if any(topic.endswith("/name/b/get") for topic, _payload in fake.published):
+            break
+        await asyncio.sleep(0)
+    read.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await read
+
+    assert fake.unsubscribed == []
+
+
+@pytest.mark.asyncio
+async def test_a_handshake_done_when_the_cancel_arrives_is_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The connection came up in the same moment the caller was
+    cancelled. Nobody holds it, and left open it would keep the robot's
+    client id busy on the broker."""
+    client = PrimeMqttClient(token=_dummy_token(), endpoint="e", blid="B")
+    release, entered = asyncio.Event(), asyncio.Event()
+    fake = _LiveFake()
+
+    async def enter() -> _LiveFake:
+        entered.set()
+        await release.wait()
+        return fake
+
+    fake.__aenter__ = enter  # type: ignore[method-assign]
+    monkeypatch.setattr(client, "_build_client", lambda timeout: fake)
+    caller = asyncio.ensure_future(client.connect(timeout=4.0))
+    await entered.wait()
+
+    release.set()      # the handshake finishes first ...
+    caller.cancel()    # ... and the cancel lands right after it
+    with pytest.raises(asyncio.CancelledError):
+        await caller
+
+    entered_future, closings, _timeout = client._late  # type: ignore[misc]
+    assert entered_future.done()
+    (closing,) = closings
+    await closing
+    assert fake.exited
+    assert not client.connected
