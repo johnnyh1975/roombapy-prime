@@ -51,3 +51,16 @@ Rounds so far:
   it), key spellings `_either()` matches without regard to case,
   `bool(get(key, None))` for `bool(get(key, False))`, and a default
   passed as itself.
+- The whole library, December 2026: 15 248 mutants, 92.1 % killed or
+  timed out (84.4 % before the last tests of that round). Of the 1 210
+  left, 624 change only the wording of a message and 48 only the
+  letter case of an HTTP method; 538 change logic. Most of those are in
+  the connection machinery -- `mqtt_client.py` (196) and
+  `prime_robot.py` (114): reconnects, watchers, log arguments -- then
+  `obstacle_images.py` (46) and `auth.py` (44). Every model module is at
+  or above 92 %, twelve at 100 %.
+
+A run over everything takes about two and a half hours on two cores;
+most of it is spent on mutants that make a watcher wait for mutmut's
+timeout. One module at a time (a temporary `do_not_mutate` listing the
+others) takes minutes.
