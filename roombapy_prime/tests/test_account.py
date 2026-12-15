@@ -806,3 +806,38 @@ async def test_the_errors_about_a_robot_mask_its_id() -> None:
     )
     for excinfo, blid in ((unknown, _UNKNOWN_BLID), (classic, _CLASSIC_BLID)):
         assert blid not in str(excinfo.value)
+
+
+class TestEachRobotByItsOwnToken:
+    """mutmut: the freshness checks and the robot's connection read the
+    first robot's token, or no robot at all, without a test noticing.
+    The robot asked about is the second here, with the first one due."""
+
+    @pytest.mark.asyncio
+    async def test_the_freshness_checks_read_the_robots_own_token(self, clock) -> None:
+        account = _account(_tokens({"P1": 0, "P2": 3600}))
+        with patch.object(account_module, "login", AsyncMock()) as fake:
+            await account.ensure_mqtt_token("P2", min_remaining=600)
+            await account._prime_relogin("P2")
+        fake.assert_not_awaited()
+
+    def test_a_new_connection_goes_to_the_endpoint_for_its_robot(self) -> None:
+        account = _account(_tokens({"P1": None, "P2": None}))
+
+        connection = account._connection_for("P2")
+
+        assert connection._endpoint == account.login_result.mqtt_endpoint
+        assert connection._blid == "P2"
+
+    @pytest.mark.asyncio
+    async def test_a_robot_is_built_with_the_accounts_login_and_its_own_relogin(self) -> None:
+        session = object()
+        account = CloudAccount(session, "user@example.com", "secret", "DE", _tokens({"P1": None, "P2": None}))
+        with patch.object(account_module, "build_prime_robot", AsyncMock()) as build:
+            await account.prime_robot("P2", auto_refresh=True)
+
+        kwargs = build.await_args.kwargs
+        assert (kwargs["session"], kwargs["username"], kwargs["password"], kwargs["country_code"]) == (
+            session, "user@example.com", "secret", "DE",
+        )
+        assert kwargs["relogin"].args == ("P2",)

@@ -2370,3 +2370,225 @@ async def test_an_irobot_answer_that_is_no_object(body, message) -> None:
     with pytest.raises(AuthError) as caught:
         await login(session, "user@example.com", "hunter2", "US")
     assert str(caught.value) == message
+
+
+# --- The login's checks, exactly -------------------------------------------
+#
+# mutmut: each malformed part of the iRobot login answer raised an
+# AuthError, but nothing checked which message, or that the answer was
+# attached for debugging. The fallback discovery's timeout and the
+# result's identity fields were unpinned too.
+
+_BAD_IROBOT_LOGIN = {
+    "tokens-not-objects": (
+        _with(_IROBOT_LOGIN_RESPONSE, connection_tokens=[1]),
+        "connection_tokens in iRobot login response is not a list of objects",
+    ),
+    "token-without-a-key": (
+        _with(_IROBOT_LOGIN_RESPONSE, connection_tokens=[{"client_id": "c"}]),
+        "Missing 'iot_token' in an iRobot connection token",
+    ),
+    "credentials-a-list": (
+        _with(_IROBOT_LOGIN_RESPONSE, credentials=["x"]),
+        "No credentials in iRobot login response",
+    ),
+    "credentials-without-a-key": (
+        _with(_IROBOT_LOGIN_RESPONSE, credentials__SessionToken=_DROP),
+        "Missing 'SessionToken' in iRobot credentials response",
+    ),
+    "robots-not-objects": (
+        _with(_IROBOT_LOGIN_RESPONSE, robots={"0123456789ABCDEF": 1}),
+        "robots in iRobot login response is not an object of objects",
+    ),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("answer", "message"), list(_BAD_IROBOT_LOGIN.values()), ids=list(_BAD_IROBOT_LOGIN)
+)
+async def test_a_malformed_login_answer_is_named_and_attached(answer: dict, message: str) -> None:
+    session = _FakeSequentialSession([
+        _FakeResp(200, json_body=_DISCOVERY_RESPONSE),
+        _FakeResp(200, text_body=json.dumps(_GIGYA_RESPONSE)),
+        _FakeResp(200, text_body=json.dumps(answer)),
+    ])
+
+    with pytest.raises(AuthError) as excinfo:
+        await login(session, "user@example.com", "hunter2", "US")
+
+    assert str(excinfo.value) == message
+    assert isinstance(excinfo.value.raw_response, dict)
+    assert set(excinfo.value.raw_response) == set(answer)
+
+
+@pytest.mark.asyncio
+async def test_the_fallback_discovery_keeps_the_callers_timeout(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import roombapy_prime.auth as auth_module
+
+    timeouts: list[float | None] = []
+    real_timeout = asyncio.timeout
+
+    def record(delay: float | None) -> Any:
+        timeouts.append(delay)
+        return real_timeout(delay)
+
+    monkeypatch.setattr(auth_module.asyncio, "timeout", record)
+    session = _FakeSequentialSession([
+        _FakeResp(200, json_body=_DISCOVERY_WITHOUT_LOGIN),
+        _FakeResp(200, json_body=_DISCOVERY_RESPONSE),
+        _FakeResp(200, text_body=json.dumps(_GIGYA_RESPONSE)),
+        _FakeResp(200, text_body=json.dumps(_IROBOT_LOGIN_RESPONSE)),
+    ])
+
+    with caplog.at_level(logging.INFO, logger="roombapy_prime.auth"):
+        await login(session, "user@example.com", "hunter2", "NC", request_timeout=7.5)
+
+    assert timeouts[:2] == [7.5, 7.5]
+    assert caplog.records[0].getMessage() == (
+        "iRobot's endpoint discovery has no login settings for country 'NC'; "
+        "using those of US"
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_result_carries_the_deployments_address_and_the_gigya_uid() -> None:
+    result = await login(_full_success_session(), "user@example.com", "hunter2", "US")
+
+    assert result.http_base == _DISCOVERY_RESPONSE["deployments"]["prod"]["httpBase"]
+    assert result.gigya.uid == _GIGYA_RESPONSE["UID"]
+
+
+@pytest.mark.asyncio
+async def test_deployments_that_are_a_list_leave_the_others_empty() -> None:
+    discovery = _with(
+        _DISCOVERY_RESPONSE,
+        deployments=[_DISCOVERY_RESPONSE["deployments"]["prod"]],
+        current_deployment=0,
+    )
+    session = _FakeSequentialSession([
+        _FakeResp(200, json_body=discovery),
+        _FakeResp(200, text_body=json.dumps(_GIGYA_RESPONSE)),
+        _FakeResp(200, text_body=json.dumps(_IROBOT_LOGIN_RESPONSE)),
+    ])
+
+    result = await login(session, "user@example.com", "hunter2", "US")
+
+    assert result.deployments == {}
+
+
+@pytest.mark.asyncio
+async def test_the_login_line_names_an_ownership_conflict(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    answer = _with(
+        _IROBOT_LOGIN_RESPONSE,
+        conflicted_robots=["0123456789ABCDEF", "FEDCBA9876543210"],
+        conflicted_user_count=1,
+    )
+    session = _FakeSequentialSession([
+        _FakeResp(200, json_body=_DISCOVERY_RESPONSE),
+        _FakeResp(200, text_body=json.dumps(_GIGYA_RESPONSE)),
+        _FakeResp(200, text_body=json.dumps(answer)),
+    ])
+
+    with caplog.at_level(logging.INFO, logger="roombapy_prime.auth"):
+        await login(session, "user@example.com", "hunter2", "US")
+
+    assert caplog.records[-1].getMessage() == (
+        "roombapy-prime: authenticated, 1 robot(s) found -- the login reports an "
+        "ownership conflict: 2 robot(s) listed as owned by another account, 1 other "
+        "account(s) involved. Remove the robot from the other account in the iRobot "
+        "app, then add it to this one."
+    )
+
+
+def test_one_other_account_alone_is_an_ownership_conflict() -> None:
+    from roombapy_prime.auth import _ownership_hint
+
+    assert _ownership_hint((), 1).startswith(" -- the login reports an ownership conflict: 1 other")
+    assert _ownership_hint((), 0) == ""
+
+
+_REFUSALS = {
+    "rate-limited": (
+        {"errorCode": "x", "errorMessage": "No mqtt slot available"},
+        AuthRateLimitedError,
+        "Cloud auth rate-limited. Close the iRobot app and try again. "
+        "(No mqtt slot available)",
+    ),
+    "refused": (
+        {"errorCode": "x", "errorMessage": "Unknown user"},
+        AuthCredentialsError,
+        "iRobot cloud login failed: Unknown user",
+    ),
+    "refused-without-words": (
+        {"errorCode": "x"},
+        AuthCredentialsError,
+        "iRobot cloud login failed: {'errorCode': 'x'}",
+    ),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("answer", "kind", "message"), list(_REFUSALS.values()), ids=list(_REFUSALS))
+async def test_a_refused_irobot_login_says_why_and_keeps_the_answer(
+    answer: dict, kind: type, message: str
+) -> None:
+    session = _FakeSequentialSession([
+        _FakeResp(200, json_body=_DISCOVERY_RESPONSE),
+        _FakeResp(200, text_body=json.dumps(_GIGYA_RESPONSE)),
+        _FakeResp(200, text_body=json.dumps(answer)),
+    ])
+
+    with pytest.raises(kind) as excinfo:
+        await login(session, "user@example.com", "hunter2", "US")
+
+    assert str(excinfo.value) == message
+    assert excinfo.value.raw_response == answer
+
+
+@pytest.mark.asyncio
+async def test_a_gigya_lockout_keeps_gigyas_answer() -> None:
+    answer = {"errorCode": 403041, "errorMessage": "Account temporarily locked out"}
+    session = _FakeSequentialSession([
+        _FakeResp(200, json_body=_DISCOVERY_RESPONSE),
+        _FakeResp(200, text_body=json.dumps(answer)),
+    ])
+
+    with pytest.raises(AuthCredentialsError) as excinfo:
+        await login(session, "user@example.com", "hunter2", "US")
+
+    assert excinfo.value.raw_response == answer
+
+
+class _BrokenJson(_FakeResp):
+    def __init__(self, error: BaseException) -> None:
+        super().__init__(200)
+        self._error = error
+
+    async def json(self) -> Any:
+        raise self._error
+
+
+@pytest.mark.asyncio
+async def test_a_discovery_that_is_not_an_object_says_what_it_was() -> None:
+    from unittest.mock import MagicMock
+
+    import aiohttp
+
+    cases = [
+        (_BrokenJson(aiohttp.ContentTypeError(MagicMock(), (), message="text/html")),
+         "Endpoint discovery answered with 'text/html', not JSON", None),
+        (_BrokenJson(json.JSONDecodeError("x", "doc", 0)),
+         "Endpoint discovery answered with invalid JSON", None),
+        (_FakeResp(200, json_body=["prod"]),  # type: ignore[arg-type]
+         "Endpoint discovery answered with list, not an object", ["prod"]),
+    ]
+    for response, message, raw in cases:
+        with pytest.raises(AuthError) as excinfo:
+            await login(_FakeSequentialSession([response]), "user@example.com", "hunter2", "US")
+        assert str(excinfo.value) == message
+        assert excinfo.value.raw_response == raw

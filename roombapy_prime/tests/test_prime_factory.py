@@ -280,3 +280,50 @@ async def test_the_deprecated_factory_passes_everything_on_and_says_what_instead
         got = await prime_factory.PrimeFactory.create_prime_robot("s", "u", blid="B")
     assert got == "robot"
     assert seen == [(("s", "u"), {"blid": "B"})]
+
+
+@pytest.mark.asyncio
+async def test_every_login_gets_the_callers_account_and_the_robot_its_own_token_and_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """mutmut: the login's arguments, the second robot's token and id and
+    the relogin handed to the REST client were unpinned."""
+    from roombapy_prime.auth import RobotLoginEntry
+
+    first, second = "0123456789ABCDE1", "0123456789ABCDE2"
+    tokens = [
+        ConnectionToken(client_id=f"c{n}", iot_token=f"t{n}", iot_signature="s",
+                        iot_authorizer_name="a", expires=None, devices=[blid])
+        for n, blid in enumerate((first, second))
+    ]
+    result = LoginResult(
+        mqtt_endpoint="mqtt.example.invalid",
+        http_base="https://http-base.example.invalid",
+        http_base_auth="https://http-base-auth.example.invalid",
+        credentials=CloudCredentials(
+            access_key_id="ak", secret_key="sk", session_token="st", cognito_id="us-east-1:0",
+        ),
+        robots={first: RobotLoginEntry(robot_id="id-1"), second: RobotLoginEntry(robot_id="id-2")},
+        connection_tokens=tokens,
+        raw={},
+        irbt_topic_prefix="irbt",
+    )
+    calls: list[tuple] = []
+    session = object()
+
+    async def fake_login(*args, **kwargs):
+        calls.append((args, kwargs))
+        return result
+
+    monkeypatch.setattr(prime_factory, "login", fake_login)
+
+    robot = await prime_factory.build_prime_robot(
+        session, "user@example.com", "hunter2", "DE", second,
+        auto_refresh=True, app_id="APP", request_timeout=9.0,
+    )
+    await robot._rest._relogin()
+
+    expected = ((session, "user@example.com", "hunter2", "DE", "APP"), {"request_timeout": 9.0})
+    assert calls == [expected, expected]
+    assert robot._mqtt._token is tokens[1]
+    assert robot.robot_id == "id-2"
