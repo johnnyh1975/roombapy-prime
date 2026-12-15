@@ -113,6 +113,10 @@ pytest_add_cli_args = [
     "--deselect", "roombapy_prime/tests/test_build_reference.py",
     "--deselect", "roombapy_prime/tests/test_errors.py::test_every_raise_in_the_library_names_its_reason",
     "--deselect", "roombapy_prime/tests/test_prime_robot.py::test_prime_robot_keeps_exactly_the_rest_passthroughs_ha_roomba_plus_uses",
+    # These two check which frame a log record or a warning names as its
+    # caller; mutmut's trampoline adds a frame of its own.
+    "--deselect", "roombapy_prime/tests/test_mqtt_client.py::TestMessagesAndEndsExactly::test_paho_lines_keep_their_details_at_debug",
+    "--deselect", "roombapy_prime/tests/test_prime_robot.py::test_a_deprecation_warning_points_at_the_caller",
 ]
 pytest_add_cli_args_test_selection = ["roombapy_prime/tests/"]
 # The repository checks among the tests read these; mutmut copies only

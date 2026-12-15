@@ -75,6 +75,14 @@ This file only tracks what changed from a user's point of view.
   `parse_robot_status_v2`, the map version region helpers and
   `parse_livemap_message_data` take an answer that is no object or list
   as nothing (or, for the live map, as a `ValueError`).
+- **Robot ids in error messages.** A failed MQTT publish named its topic
+  with the full robot id, and so did three `CloudAccount` errors (a robot
+  not on the account, one in neither SKU table, a Classic robot asked
+  for as Prime). Applications log these errors and users paste them into
+  public issues; the id is masked as in every log line of the library
+  (`…CDEF`).
+- **A SUBSCRIBE that was never sent** named its topics but not the paho
+  error codes its message announced; it names both now.
 
 ### Added
 

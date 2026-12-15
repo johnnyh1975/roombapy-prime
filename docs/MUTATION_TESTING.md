@@ -38,6 +38,8 @@ Two things to know:
   mutmut's renamed functions and fail without a mutant. `pyproject.toml`
   deselects them for a mutation run; they check the code's shape, not
   its behaviour.
+- So are two tests that check which caller a log record or a
+  deprecation warning names: mutmut's trampoline is one call deeper.
 
 Rounds so far:
 
