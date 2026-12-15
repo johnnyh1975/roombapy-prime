@@ -2296,7 +2296,7 @@ class TestAnAnswerAWatcherReceivesIsNotSubscribedAgain:
 # unpinned through the channel: a command meant for one robot of a
 # household could have gone to the other.
 
-_FIRST, _SECOND = "AAAA000000000000", "BBBB000000000000"
+_FIRST, _SECOND = "0123456789ABCDE1", "0123456789ABCDE2"
 
 
 @pytest.mark.parametrize(("name", "args", "kwargs", "topic"), [
