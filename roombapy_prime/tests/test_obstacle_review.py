@@ -231,3 +231,19 @@ def test_the_bundle_counts_its_files_and_names_the_key_holders() -> None:
     assert review.file_types == {"image": 2, "edek_list_kek": 2}
     assert review.key_holders == ("app-1", "only-a-name")
     assert review.creation_time == 1_700_000_000
+
+
+def test_a_review_expires_after_its_last_day_not_at_its_end() -> None:
+    review = MissionImageReview.from_json({"creation_time": 1_700_000_000, "manifest": {}}, 1)
+    expires = review.expires_at()
+    assert expires is not None
+
+    assert review.status(expires) is not ReviewStatus.TIME_EXPIRED
+    assert review.status(expires + _dt.timedelta(seconds=1)) is ReviewStatus.TIME_EXPIRED
+
+
+def test_only_text_is_text() -> None:
+    from roombapy_prime.models.obstacle_review import _text
+
+    assert _text(5) is None
+    assert _text("a") == "a"

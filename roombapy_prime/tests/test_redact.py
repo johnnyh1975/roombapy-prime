@@ -141,3 +141,8 @@ def test_a_signed_url_deep_in_a_list_is_redacted() -> None:
     out = redact_secrets({"a": [{"b": ["https://h.example.invalid/f?X-Amz-Signature=s"]}]})
     assert "X-Amz-Signature" not in str(out)
     assert out["a"][0]["b"][0].startswith("https://h.example.invalid/f?")
+
+
+def test_an_id_of_five_characters_shows_its_last_four() -> None:
+    assert mask_id("ABCDE") == "…BCDE"
+    assert mask_id("ABCD") == "…"

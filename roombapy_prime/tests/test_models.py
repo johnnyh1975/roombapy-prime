@@ -9189,3 +9189,24 @@ def test_a_known_furniture_number_becomes_its_type() -> None:
     kind = next(iter(FurnitureType))
 
     assert isinstance(FurnitureFeatureProperties.from_json({"type": int(kind)}).furniture_type, FurnitureType)
+
+
+def test_geometry_reads_numbers_only_and_points_in_two_dimensions() -> None:
+    from roombapy_prime.models.geometry import (
+        _multipolygon_from_geojson,
+        _point_from_geojson,
+        _position,
+    )
+
+    assert _position([True, 1.0]) is None
+    assert _point_from_geojson({"coordinates": [1.0, 2.0, 3.0]}).coordinates == (1.0, 2.0)
+    assert _point_from_geojson({}).coordinates == (0.0, 0.0)
+    multi = _multipolygon_from_geojson({"coordinates": [[[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]]]})
+    assert [p.coordinates for p in multi.coordinates] == [[[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)]]]
+
+
+def test_a_polygon_without_rings_flattens_to_nothing() -> None:
+    from roombapy_prime.models.geometry import Polygon
+    from roombapy_prime.models.map_editing import _flatten_ring
+
+    assert _flatten_ring(Polygon(coordinates=[])) == []

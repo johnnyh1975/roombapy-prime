@@ -150,3 +150,17 @@ def test_a_map_update_keeps_only_a_whole_number_as_its_stamp(caplog: pytest.LogC
     assert caplog.records[-1].getMessage() == (
         "livemap: map update without livemap_url, keys ['livemap_url']"
     )
+
+
+def test_a_stamp_past_the_year_2200_is_read_as_milliseconds() -> None:
+    from roombapy_prime.models.livemap import _as_datetime
+
+    assert _as_datetime(7_258_118_400).timestamp() == 7_258_118_400  # type: ignore[union-attr]
+    assert _as_datetime(7_258_118_401).timestamp() == 7_258_118.401  # type: ignore[union-attr]
+
+
+def test_a_rawmap_size_that_is_no_number_is_named() -> None:
+    from roombapy_prime.models.livemap import _expect_int
+
+    with pytest.raises(ValueError, match="^rawmap width: expected a varint, got bytes$"):
+        _expect_int(b"x", "width")

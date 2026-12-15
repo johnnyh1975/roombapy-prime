@@ -3343,3 +3343,46 @@ async def test_a_non_json_answer_keeps_its_status_and_body() -> None:
     assert str(caught.value).startswith("Non-JSON response from ")
     assert caught.value.status == 200
     assert caught.value.raw_response == "<html>gateway</html>"
+
+
+# --- Exactly, a mutmut round ---------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_favorites_are_unwrapped_and_the_classic_client_passes_its_edition() -> None:
+    from unittest.mock import AsyncMock
+
+    from roombapy_prime.rest import ClassicRestClient
+
+    client = ClassicRestClient(None, HTTP_BASE_AUTH, _dummy_credentials())  # type: ignore[arg-type]
+    client._request = AsyncMock(return_value={"favorites": [{"id": "f1"}]})  # type: ignore[method-assign]
+
+    assert await client.get_favorites_raw("2") == [{"id": "f1"}]
+    assert client._request.await_args.kwargs["query"] == {"app_edition": "2"}
+
+
+@pytest.mark.asyncio
+async def test_an_empty_umf_keeps_the_start_of_what_came() -> None:
+    from unittest.mock import AsyncMock
+
+    from roombapy_prime.rest import ClassicRestClient
+
+    client = ClassicRestClient(None, HTTP_BASE_AUTH, _dummy_credentials())  # type: ignore[arg-type]
+    client._request = AsyncMock(return_value=["x" * 400])  # type: ignore[method-assign]
+
+    with pytest.raises(RestError) as excinfo:
+        await client.get_pmap_umf("0123456789ABCDEF", "p", "v")
+
+    assert excinfo.value.raw_response == str(["x" * 400])[:300]
+
+
+def test_an_image_review_needs_an_app_id_and_a_whole_mission_number() -> None:
+    from roombapy_prime.errors import InvalidArgumentError
+    from roombapy_prime.rest import ClassicRestClient
+
+    client = ClassicRestClient(None, HTTP_BASE_AUTH, _dummy_credentials(), app_id="")  # type: ignore[arg-type]
+
+    with pytest.raises(InvalidArgumentError, match=r"^The obstacle image review needs the app id the account logged in with \(association_id\); this client has none\.$"):
+        client._image_review_query(3, None)
+    with pytest.raises(InvalidArgumentError, match=r"^mission_number must be a whole number \(nMssn\), got True$"):
+        client._image_review_query(True, "APP")  # type: ignore[arg-type]

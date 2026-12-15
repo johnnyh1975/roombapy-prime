@@ -45,3 +45,10 @@ def test_main_says_where_it_went(capsys: pytest.CaptureFixture[str]) -> None:
         diagnostics.main()
     assert caught.value.code == 2
     assert capsys.readouterr().err == diagnostics.MOVED + "\n"
+
+
+def test_a_dunder_probe_is_a_plain_attribute_error_naming_it() -> None:
+    module = importlib.import_module("roombapy_prime.diagnostics")
+
+    with pytest.raises(AttributeError, match="^__wrapped__$"):
+        module.__wrapped__  # noqa: B018

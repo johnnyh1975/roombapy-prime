@@ -146,3 +146,12 @@ class TestTheScheduleEndpointsHaveTwoTraps:
 
         assert "household_schedule_id" in doc
         assert "500" in doc, "the failure mode is what makes it hard to place"
+
+
+def test_a_time_off_the_clock_is_named() -> None:
+    import pytest
+
+    from roombapy_prime.models.schedules_dnd import DNDDailySchedule
+
+    with pytest.raises(ValueError, match="^not a clock time: 24:0$"):
+        DNDDailySchedule.from_clock(24, 0, 6, 0)

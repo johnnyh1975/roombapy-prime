@@ -3327,3 +3327,108 @@ class TestResumeAfterEnd:
             "client_id, and this server assigns it. Each drop reconnects on its own; "
             "watch for the 'watch resumed' line."
         )
+
+
+@pytest.mark.filterwarnings("ignore:PrimeRobot.*:DeprecationWarning")
+@pytest.mark.asyncio
+async def test_the_deprecated_rest_passthroughs_hand_on_every_argument() -> None:
+    """mutmut: the arguments of these passthroughs were unpinned, so a
+    dropped one would have gone unnoticed until they are removed."""
+    robot, rest = _robot_with_autospec_rest()
+    rest.get_map_version.return_value = {}
+
+    await robot.get_favorites_raw("2")
+    await robot.get_favorites_raw()
+    await robot.get_favorites("2")
+    await robot.get_clean_score_raw("p2map-1")
+    await robot.get_schedules_raw("household-1")
+    await robot.reset_robot_parts(["filter"], {"filter": 0})
+    await robot.get_time_estimates(region_id="7")
+    await robot.get_map_region_names("map-1", "v-2")
+    await robot.get_mission_history(
+        max_reports=3, max_age=4, filter_type="f", exclusive_start_timestamp=5,
+        supported_done_codes=["ok"],
+    )
+
+    assert [c.args for c in rest.get_favorites_raw.await_args_list] == [("2",), ()]
+    rest.get_favorites.assert_awaited_once_with("2")
+    rest.get_clean_score_raw.assert_awaited_once_with("p2map-1")
+    rest.get_schedules_raw.assert_awaited_once_with("household-1")
+    rest.reset_robot_parts.assert_awaited_once_with("BLID123", ["filter"], {"filter": 0})
+    rest.get_time_estimates.assert_awaited_once_with("BLID123", region_id="7")
+    rest.get_map_version.assert_awaited_once_with("map-1", "v-2")
+    rest.get_mission_history.assert_awaited_once_with(
+        "BLID123", max_reports=3, max_age=4, filter_type="f", exclusive_start_timestamp=5,
+        supported_done_codes=["ok"],
+    )
+
+
+def test_a_full_watch_queue_names_the_topic_and_what_it_dropped(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from roombapy_prime.prime_robot import _put_with_backpressure
+
+    queue: asyncio.Queue[Any] = asyncio.Queue(maxsize=1)
+    queue.put_nowait(ValueError("lost"))
+    _put_with_backpressure(queue, "a", _RESUME_TOPIC)
+    _put_with_backpressure(queue, "b", _RESUME_TOPIC)
+
+    assert [r.getMessage() for r in caplog.records] == [
+        f"watch_*() queue for topic {_RESUME_SHOWN} full -- an ERROR was dropped while "
+        "discarding the oldest entry (not just a routine message): ValueError('lost'). "
+        "The caller missed this error signal.",
+        f"watch_*() queue for topic {_RESUME_SHOWN} full -- oldest entry dropped to make "
+        "room (consumer is falling behind)",
+    ]
+    assert queue.get_nowait() == "b"
+
+
+def test_an_empty_or_missing_fallback_prefix_is_no_evidence() -> None:
+    robot = PrimeRobot(
+        blid="0123456789ABCDEF", mqtt_client=_mqtt_mock(), rest_client=MagicMock(),
+        irbt_topic_prefix="v1-irbt", deployment={"irbtTopics": "v1-irbt"},
+    )
+
+    assert robot._fallback_is_evidence("", None) is False
+    assert robot._fallback_is_evidence(None, None) is False
+    assert robot._fallback_is_evidence("v2-irbt", None) is True
+
+
+def test_a_changed_topic_prefix_is_logged_with_the_robot_id_masked(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from roombapy_prime.auth import LoginResult, RobotLoginEntry
+
+    robot = PrimeRobot(
+        blid="0123456789ABCDEF", mqtt_client=_mqtt_mock(), rest_client=MagicMock(),
+        irbt_topic_prefix="v1-irbt", deployment={"irbtTopics": "v1-irbt"},
+    )
+    result = LoginResult(
+        mqtt_endpoint="", http_base="", http_base_auth="", credentials=None,  # type: ignore[arg-type]
+        robots={"0123456789ABCDEF": RobotLoginEntry(svc_deployment_id=5)},  # type: ignore[arg-type]
+        connection_tokens=[], raw={}, irbt_topic_prefix="v2-irbt",
+    )
+
+    robot._check_topic_prefix(result)
+
+    assert [r.getMessage() for r in caplog.records] == [
+        "roombapy-prime: MQTT topic prefix changed for robot …CDEF in a renewed login; "
+        "rebuild the robot to use it",
+    ]
+
+
+def test_the_robots_documented_defaults() -> None:
+    import inspect
+
+    assert inspect.signature(PrimeRobot.connect).parameters["timeout"].default == 10.0
+    assert inspect.signature(PrimeRobot.watch_live_map).parameters["keep_alive_interval"].default == 10.0
+
+
+@pytest.mark.asyncio
+async def test_a_deprecation_warning_points_at_the_caller() -> None:
+    robot, _rest = _robot_with_autospec_rest()
+
+    with pytest.warns(DeprecationWarning) as record:
+        await robot.get_favorites()
+
+    assert record[0].filename == __file__

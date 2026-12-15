@@ -342,3 +342,12 @@ def test_imperial_history_and_shipped_feet() -> None:
     assert classic_vendor_error(74, "en", imperial=True)["history"] != classic_vendor_error(74, "en")["history"]
     assert "history_feet" in classic_vendor_error(74, "en", as_shipped=True)
     assert "history_feet" not in classic_vendor_error(74, "en")
+
+
+def test_a_code_without_sku_variants_keeps_its_own_title_as_label() -> None:
+    """mutmut: _apply_sku's "nothing to apply" answered as if a variant
+    had left the title behind, which turns the label generic."""
+    found = classic.classic_vendor_error(17)
+
+    assert found is not None
+    assert found["label"] == found["title"] != found["history"]
