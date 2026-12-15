@@ -31,6 +31,17 @@ def test_running_it_says_where_it_went(
     assert "roombapy-prime-validate" in capsys.readouterr().err
 
 
+def test_main_says_where_it_went(capsys: pytest.CaptureFixture[str]) -> None:
+    # Called directly as well: under runpy a mutation tool cannot tell
+    # which test reached it.
+    from roombapy_prime import diagnostics
+
+    with pytest.raises(SystemExit) as caught:
+        diagnostics.main()
+    assert caught.value.code == 2
+    assert "roombapy-prime-validate" in capsys.readouterr().err
+
+
 def test_the_program_is_in_the_tools() -> None:
     tools = pytest.importorskip("roombapy_prime_tools.diagnostics")
     assert callable(tools.main) and hasattr(tools, "Report")

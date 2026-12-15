@@ -8458,8 +8458,12 @@ def _bodies():
     ]
 
 
-@pytest.mark.parametrize(("sent", "expected"), _bodies())
-def test_a_write_body(sent, expected) -> None:
+# Built inside the test, not at collection: a body built while the
+# tests are collected is built before a mutation run switches its
+# mutant on, and no test would see the mutant.
+@pytest.mark.parametrize("index", range(len(_bodies())))
+def test_a_write_body(index) -> None:
+    sent, expected = _bodies()[index]
     assert sent == expected
 
 

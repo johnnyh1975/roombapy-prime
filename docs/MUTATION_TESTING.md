@@ -65,7 +65,13 @@ rounds:
   no public input reaches the case, and never for a branch nothing
   reaches.
 - **Extend, don't duplicate.** Look for a test of the behaviour and add
-  a row to its table.
+  a row to its table. A second test is no duplicate when the first
+  reaches the code where mutmut cannot see it (through `runpy` or a
+  subprocess).
+- **Build in the test, not at collection.** A parametrize value that
+  calls the code under test is computed while the tests are collected,
+  before mutmut switches a mutant on; no test then sees that mutant
+  (mutmut shows it as having no tests). Pass what builds it instead.
 - **Nothing that cannot fail.** No real waits and no ordering by
   `sleep`: wait on a condition. A case about a time zone, locale or
   platform sets it. A kill rate quoted in the results is measured after
@@ -91,8 +97,17 @@ Rounds so far:
   `prime_robot.py` (114): reconnects, watchers, log arguments -- then
   `obstacle_images.py` (46) and `auth.py` (44). Every model module is at
   or above 92 %, twelve at 100 %.
+- A second round on those 538 (15 December): tests for the reconnect,
+  the subscriptions, the login and the account's wiring, the models and
+  the obstacle images, 95.8 % killed. An independent review then found
+  a fifth of the round's tests guarding no realistic fault (whole
+  messages, defaults, duplicates; see "Which survivors get a test"),
+  and they were loosened or removed. Measured after that: 15 231
+  mutants, 93.6 % killed or timed out, 968 left. The 333 more than
+  before the review are, as intended, mostly message wording, log
+  arguments and defaults; masked ids and the wiring stay pinned.
 
-A run over everything takes about two and a half hours on two cores;
+A run over everything takes about one hour on two cores;
 most of it is spent on mutants that make a watcher wait for mutmut's
 timeout. One module at a time (a temporary `do_not_mutate` listing the
 others) takes minutes.
