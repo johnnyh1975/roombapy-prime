@@ -783,3 +783,26 @@ async def test_associated_robots_are_asked_with_the_accounts_timeout(monkeypatch
     account = CloudAccount(object(), "u", "p", "DE", _login_result(), request_timeout=6.5)
     await account.get_associated_robots_raw()
     assert seen == [6.5]
+
+
+@pytest.mark.asyncio
+async def test_the_errors_about_a_robot_mask_its_id() -> None:
+    """Applications log these errors and users paste them into public
+    issues: the robot id shows as its last four characters, as in every
+    log line of the library."""
+    account = _account()
+
+    with pytest.raises(KeyError) as foreign:
+        account.generation("0123456789ABCDEF")
+    with pytest.raises(ValueError) as unknown:
+        account.rest(_UNKNOWN_BLID)
+    with pytest.raises(ValueError) as classic:
+        await account.prime_robot(_CLASSIC_BLID)
+
+    assert str(foreign.value) == "'…CDEF is not a robot on this account'"
+    assert f"of …{_UNKNOWN_BLID[-4:]} is in neither SKU table" in str(unknown.value)
+    assert str(classic.value) == (
+        f"…{_CLASSIC_BLID[-4:]} is a Classic robot; PrimeRobot is for Prime robots"
+    )
+    for excinfo, blid in ((unknown, _UNKNOWN_BLID), (classic, _CLASSIC_BLID)):
+        assert blid not in str(excinfo.value)

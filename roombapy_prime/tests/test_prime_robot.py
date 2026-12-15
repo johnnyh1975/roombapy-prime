@@ -2998,3 +2998,332 @@ def test_the_pacing_falls_back_and_stays_between_a_second_and_an_hour() -> None:
         expiry.set_result_if_pending(now + timedelta(seconds=ahead))
         delay = expiry.next_delay(7.0)
         assert low <= delay <= high, (ahead, delay, _LIVEMAP_REFRESH_WINDOW_S)
+
+
+# --- The resume after a drop, stage by stage --------------------------------
+#
+# mutmut left most of `_resume_after_end()` unpinned: which drop reason is
+# reported, how the backoff grows, how long each stage took and which
+# connection a reconnect is meant for. The connection below is scripted
+# and the clock only moves when the connection does something, so every
+# duration in `reconnect_log` is exact.
+
+_RESUME_TOPIC = "$aws/things/0123456789ABCDEF/livemap/update"
+_RESUME_SHOWN = "$aws/things/…CDEF/livemap/update"
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 100.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+
+class _ScriptedConnection:
+    """What `_resume_after_end()` and `_confirm_subscriptions()` read of a
+    connection, scripted. Each step moves the clock by a fixed amount."""
+
+    def __init__(self, clock: _Clock, *, generation: int = 1) -> None:
+        self.clock = clock
+        self.generation = generation
+        self.connected = False
+        self.closed = False
+        self.disconnect_reason: str | None = "keepalive timeout"
+        self.ends: dict[int, tuple[str, bool]] = {}
+        self.token_due = False
+        self.reconnect_failures: list[Exception] = []
+        self.reconnects: list[int | None] = []
+        self.tokens: list[str] = []
+        self.state_waits: list[float] = []
+        self.unconfirmed: list[list[str]] = []
+        self.open_generation = generation
+
+    async def wait_until_settled(self) -> None:
+        self.clock.now += 0.25
+
+    def ended(self, generation: int) -> tuple[str, bool] | None:
+        return self.ends.get(generation)
+
+    def seconds_until_token_refresh_due(self) -> float:
+        return 0.0 if self.token_due else 600.0
+
+    def _come_up(self) -> None:
+        self.generation += 1
+        self.connected = True
+
+    async def reconnect(self, *, if_generation: int | None = None) -> None:
+        self.reconnects.append(if_generation)
+        self.clock.now += 2.0
+        if self.reconnect_failures:
+            raise self.reconnect_failures.pop(0)
+        self._come_up()
+
+    async def replace_token(self, token: str) -> None:
+        self.tokens.append(token)
+        self.clock.now += 1.0
+        if self.reconnect_failures:
+            raise self.reconnect_failures.pop(0)
+        self._come_up()
+
+    async def wait_for_state_change(self, timeout: float) -> None:
+        self.state_waits.append(timeout)
+        self.clock.now += timeout
+
+    async def wait_until_open(self) -> None:
+        self.closed = False
+        self.generation = self.open_generation
+
+    def resubscribe_still_unconfirmed(self) -> list[str]:
+        return self.unconfirmed.pop(0) if self.unconfirmed else []
+
+
+class TestResumeAfterEnd:
+    @pytest.fixture
+    def clock(self, monkeypatch: pytest.MonkeyPatch) -> _Clock:
+        import roombapy_prime.prime_robot as module
+
+        clock = _Clock()
+        monkeypatch.setattr(module, "_time", clock)
+        # The waits are not slept here, so they keep whole seconds.
+        monkeypatch.setattr(PrimeRobot, "_FIRST_RECONNECT_BACKOFF", 1.0)
+        monkeypatch.setattr(PrimeRobot, "_SUBACK_RECHECK_SECONDS", 1.0)
+        return clock
+
+    @pytest.fixture
+    def no_sleep(self, monkeypatch: pytest.MonkeyPatch) -> list[float]:
+        real_sleep = asyncio.sleep
+        slept: list[float] = []
+
+        async def _sleep(delay: float, *args: Any) -> None:
+            slept.append(delay)
+            await real_sleep(0)
+
+        monkeypatch.setattr(asyncio, "sleep", _sleep)
+        return slept
+
+    @staticmethod
+    def _robot(connection: _ScriptedConnection, relogin: Any = None) -> PrimeRobot:
+        return PrimeRobot(
+            blid="0123456789ABCDEF", mqtt_client=connection, rest_client=MagicMock(),
+            irbt_topic_prefix="irbt", relogin=relogin,
+        )
+
+    @staticmethod
+    def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+        return [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+
+    @staticmethod
+    def _entry(robot: PrimeRobot) -> dict[str, Any]:
+        (entry,) = robot.reconnect_log
+        del entry["at"]
+        return entry
+
+    @pytest.mark.asyncio
+    async def test_a_drop_another_caller_repaired_is_reported_with_its_reason(
+        self, clock: _Clock, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        connection = _ScriptedConnection(clock)
+        connection.generation, connection.connected = 2, True
+        connection.ends = {1: ("broker closed", False)}
+        robot = self._robot(connection)
+        caplog.set_level("DEBUG", logger="roombapy_prime")
+
+        assert await robot._resume_after_end(1, _RESUME_TOPIC, 30.0) == 2
+
+        assert self._warnings(caplog) == [
+            "roombapy-prime: MQTT connection dropped (broker closed) while watching "
+            f"{_RESUME_SHOWN} -- reconnecting",
+            f"roombapy-prime: MQTT reconnected, watch resumed for {_RESUME_SHOWN} after "
+            "0.2s (rebuilt by another caller; waited 0.2s for it)",
+        ]
+        assert self._entry(robot) == {
+            "reason": "broker closed", "rebuilt_by": "another_caller",
+            "total_s": 0.25, "waiting_s": 0.25, "login_s": 0.0, "connecting_s": 0.0,
+            "failed_attempts": 0, "backoff_s": 0.0, "subscriptions_s": 0.0,
+        }
+
+    @pytest.mark.asyncio
+    async def test_our_own_end_repaired_by_another_caller_is_only_a_debug_line(
+        self, clock: _Clock, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        connection = _ScriptedConnection(clock)
+        connection.generation, connection.connected = 2, True
+        connection.ends = {1: ("token refresh", True)}
+        robot = self._robot(connection)
+        caplog.set_level("DEBUG", logger="roombapy_prime")
+
+        assert await robot._resume_after_end(1, _RESUME_TOPIC, 30.0) == 2
+
+        assert [r.getMessage() for r in caplog.records] == [
+            f"roombapy-prime: resuming {_RESUME_SHOWN} on connection 2",
+        ]
+        assert robot.reconnect_log == ()
+
+    @pytest.mark.asyncio
+    async def test_this_watcher_rebuilds_with_a_doubling_backoff_and_times_each_stage(
+        self, clock: _Clock, no_sleep: list[float], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        connection = _ScriptedConnection(clock, generation=3)
+        connection.reconnect_failures = [OSError("refused"), OSError("refused"), OSError("reset")]
+        robot = self._robot(connection)
+        caplog.set_level("WARNING", logger="roombapy_prime")
+
+        assert await robot._resume_after_end(3, _RESUME_TOPIC, 3.0) == 4
+
+        assert connection.reconnects == [3, 3, 3, 3]
+        assert connection.state_waits == [1.0, 2.0, 3.0]
+        assert self._warnings(caplog) == [
+            "roombapy-prime: MQTT connection dropped (keepalive timeout) while watching "
+            f"{_RESUME_SHOWN} -- reconnecting",
+            "roombapy-prime: MQTT reconnect attempt failed (refused) -- retrying in 1s",
+            "roombapy-prime: MQTT reconnect attempt failed (refused) -- retrying in 2s",
+            "roombapy-prime: MQTT reconnect attempt failed (reset) -- retrying in 3s",
+            f"roombapy-prime: MQTT reconnected, watch resumed for {_RESUME_SHOWN} after "
+            "14.2s (waiting for another reconnect 0.2s, login 0.0s, connecting 8.0s, "
+            "3 failed attempt(s) with 6.0s backoff, subscriptions 0.0s)",
+        ]
+        assert self._entry(robot) == {
+            "reason": "keepalive timeout", "rebuilt_by": "this_watcher",
+            "total_s": 14.25, "waiting_s": 0.25, "login_s": 0.0, "connecting_s": 8.0,
+            "failed_attempts": 3, "backoff_s": 6.0, "subscriptions_s": 0.0,
+        }
+
+    @pytest.mark.asyncio
+    async def test_a_drop_without_a_reason_is_reported_as_unknown(
+        self, clock: _Clock, no_sleep: list[float], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        connection = _ScriptedConnection(clock)
+        connection.disconnect_reason = None
+        robot = self._robot(connection)
+        caplog.set_level("WARNING", logger="roombapy_prime")
+
+        await robot._resume_after_end(1, _RESUME_TOPIC, 30.0)
+
+        assert "MQTT connection dropped (unknown)" in self._warnings(caplog)[0]
+        assert self._entry(robot)["reason"] == "unknown"
+
+    @pytest.mark.asyncio
+    async def test_a_due_token_logs_in_and_each_try_adds_to_the_login_time(
+        self, clock: _Clock, no_sleep: list[float]
+    ) -> None:
+        connection = _ScriptedConnection(clock)
+        connection.token_due = True
+        connection.reconnect_failures = [OSError("refused")]
+        asked: list[str] = []
+
+        class _Login:
+            def token_for_blid(self, blid: str) -> str:
+                asked.append(blid)
+                return f"token-{len(asked)}"
+
+        async def relogin() -> Any:
+            clock.now += 3.0
+            return _Login()
+
+        robot = self._robot(connection, relogin)
+        robot._check_topic_prefix = lambda result: None  # type: ignore[method-assign]
+
+        assert await robot._resume_after_end(1, _RESUME_TOPIC, 30.0) == 2
+
+        assert asked == ["0123456789ABCDEF", "0123456789ABCDEF"]
+        assert connection.tokens == ["token-1", "token-2"]
+        assert connection.reconnects == []
+        entry = self._entry(robot)
+        assert (entry["login_s"], entry["connecting_s"], entry["backoff_s"]) == (6.0, 2.0, 1.0)
+
+    @pytest.mark.asyncio
+    async def test_a_client_closed_during_a_failed_try_waits_until_it_is_opened(
+        self, clock: _Clock, no_sleep: list[float]
+    ) -> None:
+        connection = _ScriptedConnection(clock)
+        connection.open_generation = 9
+
+        async def fail_and_close(*, if_generation: int | None = None) -> None:
+            connection.closed = True
+            raise OSError("closed")
+
+        connection.reconnect = fail_and_close  # type: ignore[method-assign]
+        robot = self._robot(connection)
+
+        assert await robot._resume_after_end(1, _RESUME_TOPIC, 30.0) == 9
+        assert connection.state_waits == []
+
+    @pytest.mark.asyncio
+    async def test_the_restored_subscriptions_are_checked_with_the_topic_and_backoff(
+        self, clock: _Clock, no_sleep: list[float], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        connection = _ScriptedConnection(clock)
+        topic_b = "$aws/things/0123456789ABCDEF/rejected/report"
+        connection.connected = True
+        connection.unconfirmed = [[topic_b], [topic_b], [topic_b]]
+        robot = self._robot(connection)
+        caplog.set_level("WARNING", logger="roombapy_prime")
+
+        await robot._confirm_subscriptions(_RESUME_TOPIC, 3.0, 10.0)
+
+        shown_b = "$aws/things/…CDEF/rejected/report"
+        assert connection.reconnects == [1, 2]
+        assert no_sleep == [1.0, 3.0, 1.0, 6.0, 1.0]
+        assert self._warnings(caplog) == [
+            f"roombapy-prime: MQTT reconnected for {_RESUME_SHOWN} but 1 subscription(s) "
+            f"were never acknowledged (['{shown_b}']) -- reconnecting again in 3s (1 of 2)",
+            f"roombapy-prime: MQTT reconnected for {_RESUME_SHOWN} but 1 subscription(s) "
+            f"were never acknowledged (['{shown_b}']) -- reconnecting again in 6s (2 of 2)",
+            f"roombapy-prime: after 2 reconnects, 1 subscription(s) are still "
+            f"unacknowledged (['{shown_b}']) -- resuming anyway. Some sessions deliver "
+            f"without a visible SUBACK; if {_RESUME_SHOWN} stays silent, this is why.",
+        ]
+
+    @pytest.mark.asyncio
+    async def test_a_failed_reconnect_for_a_subscription_ends_the_check(
+        self, clock: _Clock, no_sleep: list[float], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        connection = _ScriptedConnection(clock, generation=5)
+        connection.connected = True
+        connection.unconfirmed = [["a"], ["a"], ["a"]]
+        connection.reconnect_failures = [OSError("refused")]
+        robot = self._robot(connection)
+        caplog.set_level("WARNING", logger="roombapy_prime")
+
+        await robot._confirm_subscriptions(_RESUME_TOPIC, 1.0, 10.0)
+
+        assert connection.reconnects == [5]
+        assert self._warnings(caplog)[-1] == "roombapy-prime: MQTT reconnect attempt failed (refused)"
+
+    @pytest.mark.asyncio
+    async def test_a_rebuilt_connection_checks_the_watched_topics_subscriptions(
+        self, clock: _Clock, no_sleep: list[float], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The watcher hands its own topic to the subscription check, so
+        the warning names the watch that may stay silent."""
+        connection = _ScriptedConnection(clock)
+        connection.unconfirmed = [["x"], ["x"], ["x"]]
+        robot = self._robot(connection)
+        caplog.set_level("WARNING", logger="roombapy_prime")
+
+        await robot._resume_after_end(1, _RESUME_TOPIC, 30.0)
+
+        assert f"if {_RESUME_SHOWN} stays silent" in self._warnings(caplog)[-2]
+
+    @pytest.mark.asyncio
+    async def test_the_third_drop_in_five_minutes_names_the_usual_cause(
+        self, clock: _Clock, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        robot = self._robot(_ScriptedConnection(clock))
+        caplog.set_level("WARNING", logger="roombapy_prime")
+
+        for generation in (1, 2, 3):
+            robot._report_drop(generation, "gone", _RESUME_TOPIC)
+            clock.now += 100.0
+
+        assert self._warnings(caplog)[-1] == (
+            f"roombapy-prime: 3 disconnections in five minutes on {_RESUME_SHOWN} -- "
+            "faster than a session lifetime, so something is cutting them short. Our "
+            "own token refresh is no longer a candidate: those are recognised and not "
+            "reported here. Another client on the same account (a second Home "
+            "Assistant, a diagnostic script, the iRobot app) is the thing to rule out "
+            "-- AWS IoT evicts the older connection when a second one uses the same "
+            "client_id, and this server assigns it. Each drop reconnects on its own; "
+            "watch for the 'watch resumed' line."
+        )

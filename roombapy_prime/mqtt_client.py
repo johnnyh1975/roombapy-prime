@@ -457,7 +457,6 @@ class PrimeMqttClient:
         #: counts -- see resubscribe_still_unconfirmed(). Cancelled on
         #: disconnect: a new session answers none of them.
         self._subscribe_tasks: dict[str, asyncio.Task[Any]] = {}
-        self._last_subscribe_topics: list[str] = []
         #: Topics of the last subscribe that had no SUBACK when the wait
         #: ended, and a running count across the session.
         self.last_subscribe_unconfirmed: list[str] = []
@@ -523,9 +522,6 @@ class PrimeMqttClient:
         self._deliberate_disconnect = False
         self._was_deliberate = False
         self._disconnect_reason: str | None = None
-        #: Counts reconnects (logging only; the client id stays the
-        #: server-issued one -- see reconnect()).
-        self._reconnects = 1
 
     def _build_client(self, timeout: float) -> aiomqtt.Client:
         try:
@@ -936,7 +932,6 @@ class PrimeMqttClient:
             )
             await self._close(deliberate=True)
             self._connected = False
-            self._reconnects += 1
             try:
                 await self._open(timeout)
             except BaseException as exc:
@@ -1050,7 +1045,6 @@ class PrimeMqttClient:
             if failed:
                 rejected[topic] = failed
 
-        self._last_subscribe_topics = list(tasks)
         self.last_subscribe_unconfirmed = unconfirmed
         self.subscribe_unconfirmed_count += len(unconfirmed)
         if unconfirmed:
@@ -1069,7 +1063,8 @@ class PrimeMqttClient:
             )
         if not_sent:
             raise SubscriptionRejectedError(
-                f"SUBSCRIBE was never sent for {redact_topics(not_sent)} (paho error codes) -- the "
+                f"SUBSCRIBE was never sent for "
+                f"{ {redact_topic(t): c for t, c in not_sent.items()} } (paho error codes) -- the "
                 "client reported a failure before anything reached the broker. "
                 "Distinct from a rejection: the broker never saw this.",
                 reason=CloudErrorReason.SUBSCRIPTION_NOT_SENT,
@@ -1216,7 +1211,7 @@ class PrimeMqttClient:
         client = self._client
         if client is None or not self._connected:
             raise ShadowError(
-                f"PUBLISH to {topic} has no connection to go out on.",
+                f"PUBLISH to {redact_topic(topic)} has no connection to go out on.",
                 reason=CloudErrorReason.PUBLISH_NOT_DELIVERED,
             )
         try:
@@ -1232,13 +1227,13 @@ class PrimeMqttClient:
                 if self._disconnect_reason else ""
             )
             raise ShadowError(
-                f"PUBLISH to {topic} was refused by the client (paho rc={exc.rc}) -- "
+                f"PUBLISH to {redact_topic(topic)} was refused by the client (paho rc={exc.rc}) -- "
                 f"the request never left, so a timeout below would mean nothing.{why}",
                 reason=CloudErrorReason.PUBLISH_NOT_DELIVERED,
             ) from exc
         except MqttError as exc:
             raise ShadowError(
-                f"PUBLISH to {topic} was not acknowledged within {timeout}s -- "
+                f"PUBLISH to {redact_topic(topic)} was not acknowledged within {timeout}s -- "
                 "the connection accepts messages and is not delivering them.",
                 reason=CloudErrorReason.PUBLISH_NOT_DELIVERED,
             ) from exc
