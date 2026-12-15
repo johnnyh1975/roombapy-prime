@@ -8,6 +8,31 @@ This file only tracks what changed from a user's point of view.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-15
+
+### Changed
+
+What a caller may notice. All of it follows from answers of an
+unexpected shape being read rather than raising; with the answers seen
+so far, nothing changes.
+
+- **Other exception types for broken input.** `decode_rawmap_to_png` and
+  `parse_map_bundle` raise `ValueError` (was `IndexError`,
+  `tarfile.ReadError` or `EOFError`); a login whose connection token
+  lacks a key raises `AuthError` (was `KeyError`).
+- **`Region.from_json` and `HouseholdSchedule.from_json` return None**
+  for what is no object; their return types say so.
+- **An empty part of the current state is an empty part.** `bin`,
+  `cleanMissionStatus`, `dock`, `runtimeStats` and the dock's `cap` sent
+  as `{}` parse to an instance whose fields are None (was None); sent as
+  a number or text they are None (was an empty instance). Code that
+  tests the part for None should look at the field it needs.
+- **A live map position that cannot be read ends `watch_live_map()`'s
+  iteration with `ValueError`**, as an answer that is no object already
+  did. Before, it raised inside the MQTT callback and was dropped.
+- **Error messages name a robot by the last four characters of its id**,
+  as the log lines do.
+
 ### Fixed
 
 - **A mission history entry whose `timeline` is a list** raised
