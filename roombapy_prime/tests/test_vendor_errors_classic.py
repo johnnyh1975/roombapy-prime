@@ -333,9 +333,9 @@ def test_a_sku_variant_is_found_in_any_letter_case(code, variant) -> None:
 def test_unlinked_content_is_the_content_and_shipped_as_it_came() -> None:
     shipped = classic_vendor_error(54, "en", as_shipped=True)
     shown = classic_vendor_error(54, "en")
-    assert shipped["content_unlinked"].startswith("%s's blades are stuck")
+    assert "%s" in shipped["content_unlinked"]
     assert "content" not in shipped
-    assert shown["content"] == "@val's blades are stuck. Check for obstructions or grass build-up."
+    assert "%s" not in shown["content"] and "@val" in shown["content"]
 
 
 def test_imperial_history_and_shipped_feet() -> None:

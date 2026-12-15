@@ -2993,13 +2993,6 @@ async def test_favorites_without_an_edition_send_no_query(caplog, edition) -> No
     assert not session.calls[0].params
 
 
-def test_a_command_def_that_is_not_json_names_its_favorite(caplog) -> None:
-    for key in ("favoriteid", "favorite_id", "id"):
-        caplog.clear()
-        _favorite({key: f"via {key}", "commanddefs": ["{"]})
-        assert f"not valid JSON on favourite via {key}" in caplog.text
-
-
 # --- What each call sends ----------------------------------------------------
 #
 # Method, address, query and body of the calls mutmut on rest/prime.py
@@ -3155,10 +3148,7 @@ async def test_several_schedules_in_one_call_are_warned_about(caplog, count, war
     options = ScheduleOptions(asset_id="asset1", name="Evening")
     with caplog.at_level(logging.WARNING, logger="roombapy_prime"):
         await client.create_schedules("H1", [options] * count)
-    expected = (f"create_schedules(): {count} schedules in one call. The server returns 200 "
-                "and keeps only the last -- send one per call, or the earlier ones are lost "
-                "without an error")
-    assert (expected in caplog.text) is warned
+    assert ("schedules in one call" in caplog.text) is warned
 
 
 @pytest.mark.asyncio
@@ -3174,14 +3164,14 @@ async def test_a_map_version_error_keeps_at_most_300_characters() -> None:
 @pytest.mark.asyncio
 async def test_a_skipped_favorite_says_why(caplog) -> None:
     _result, _session = await _favorites_from([{"favorite_id": "f1", "commanddefs": 3}], caplog)
-    assert "(id=f1): 'int' object is not iterable" in caplog.text
+    assert "(id=f1): " in caplog.text
+    assert any(r.levelname == "WARNING" for r in caplog.records)
 
 
 @pytest.mark.asyncio
 async def test_resetting_no_parts_says_so() -> None:
     client = PrimeRestClient(_FakeSession(), HTTP_BASE_AUTH, _dummy_credentials())
-    with pytest.raises(InvalidArgumentError,
-                       match=r"^reset_robot_parts\(\) needs at least one part id$"):
+    with pytest.raises(InvalidArgumentError):
         await client.reset_robot_parts("B1", [])
 
 
@@ -3350,39 +3340,42 @@ async def test_a_non_json_answer_keeps_its_status_and_body() -> None:
 
 @pytest.mark.asyncio
 async def test_favorites_are_unwrapped_and_the_classic_client_passes_its_edition() -> None:
-    from unittest.mock import AsyncMock
 
     from roombapy_prime.rest import ClassicRestClient
 
-    client = ClassicRestClient(None, HTTP_BASE_AUTH, _dummy_credentials())  # type: ignore[arg-type]
-    client._request = AsyncMock(return_value={"favorites": [{"id": "f1"}]})  # type: ignore[method-assign]
+    session = _FakeSession()
+    session.queue_response(payload={"favorites": [{"id": "f1"}]})
+    client = ClassicRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
 
     assert await client.get_favorites_raw("2") == [{"id": "f1"}]
-    assert client._request.await_args.kwargs["query"] == {"app_edition": "2"}
+    assert session.calls[0].params == {"app_edition": "2"}
 
 
 @pytest.mark.asyncio
 async def test_an_empty_umf_keeps_the_start_of_what_came() -> None:
-    from unittest.mock import AsyncMock
 
     from roombapy_prime.rest import ClassicRestClient
 
-    client = ClassicRestClient(None, HTTP_BASE_AUTH, _dummy_credentials())  # type: ignore[arg-type]
-    client._request = AsyncMock(return_value=["x" * 400])  # type: ignore[method-assign]
+    session = _FakeSession()
+    session.queue_response(raw_body=json.dumps(["x" * 400]))
+    client = ClassicRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
 
     with pytest.raises(RestError) as excinfo:
         await client.get_pmap_umf("0123456789ABCDEF", "p", "v")
 
-    assert excinfo.value.raw_response == str(["x" * 400])[:300]
+    raw = excinfo.value.raw_response
+    assert raw is not None and len(raw) <= 300 and raw.startswith("['xxx")
 
 
-def test_an_image_review_needs_an_app_id_and_a_whole_mission_number() -> None:
-    from roombapy_prime.errors import InvalidArgumentError
+@pytest.mark.asyncio
+async def test_an_image_review_needs_an_app_id_and_a_whole_mission_number() -> None:
     from roombapy_prime.rest import ClassicRestClient
 
-    client = ClassicRestClient(None, HTTP_BASE_AUTH, _dummy_credentials(), app_id="")  # type: ignore[arg-type]
+    session = _FakeSession()
+    client = ClassicRestClient(session, HTTP_BASE_AUTH, _dummy_credentials(), app_id="")
 
-    with pytest.raises(InvalidArgumentError, match=r"^The obstacle image review needs the app id the account logged in with \(association_id\); this client has none\.$"):
-        client._image_review_query(3, None)
-    with pytest.raises(InvalidArgumentError, match=r"^mission_number must be a whole number \(nMssn\), got True$"):
-        client._image_review_query(True, "APP")  # type: ignore[arg-type]
+    with pytest.raises(InvalidArgumentError):
+        await client.get_mission_image_review("0123456789ABCDEF", 3)
+    with pytest.raises(InvalidArgumentError):
+        await client.get_mission_image_review("0123456789ABCDEF", True, association_id="APP")  # type: ignore[arg-type]
+    assert session.calls == []

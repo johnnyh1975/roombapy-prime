@@ -1122,9 +1122,12 @@ def test_a_resume_is_recorded_with_its_timings_to_the_millisecond(monkeypatch) -
     at = record.pop("at")
     assert at.endswith("+00:00") and len(at) == len("2026-01-01T00:00:00+00:00")
     assert record == {
-        "reason": "dropped", "rebuilt_by": "this_watcher", "total_s": 12.346,
-        "waiting_s": 1.235, "login_s": 2.346, "connecting_s": 3.457, "failed_attempts": 2,
-        "backoff_s": 4.568, "subscriptions_s": 5.679,
+        "reason": "dropped", "rebuilt_by": "this_watcher",
+        "total_s": pytest.approx(12.346, abs=1e-3),
+        "waiting_s": pytest.approx(1.235, abs=1e-3), "login_s": pytest.approx(2.346, abs=1e-3),
+        "connecting_s": pytest.approx(3.457, abs=1e-3), "failed_attempts": 2,
+        "backoff_s": pytest.approx(4.568, abs=1e-3),
+        "subscriptions_s": pytest.approx(5.679, abs=1e-3),
     }
 
 

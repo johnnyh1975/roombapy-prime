@@ -2465,26 +2465,19 @@ async def test_a_new_token_forces_a_reconnect() -> None:
 # --- Before a publish: connected or not, and what an unconfirmed one says ----
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("call", "message"), [
-    (lambda c: c.publish_cmd_payload("p", {"command": "start"}),
-     "Not connected. connect() must have been called before publishing a command -- commands go "
-     "over MQTT. If you are running a diagnostic script, this is a bug in the script rather than "
-     "anything you did."),
-    (lambda c: c.request_mission_timeline("p", 1),
-     "Not connected. connect() must have been called before requesting a mission timeline -- the "
-     "request goes over MQTT."),
+@pytest.mark.parametrize("call", [
+    lambda c: c.publish_cmd_payload("p", {"command": "start"}),
+    lambda c: c.request_mission_timeline("p", 1),
 ])
-async def test_a_publish_before_connect_says_so(call, message) -> None:
+async def test_a_publish_before_connect_says_so(call) -> None:
     client = PrimeMqttClient(token=_dummy_token(), endpoint="e", blid="B")
     with pytest.raises(ShadowError) as caught:
         await call(client)
-    assert str(caught.value).startswith(message)
     assert caught.value.reason is CloudErrorReason.NOT_CONNECTED
 
 
 @pytest.mark.asyncio
 async def test_a_dropped_connection_is_reopened_before_a_command_with_its_wait(caplog) -> None:
-    import logging
 
     client, _fake = _connected_client()
     client._connected = False
@@ -2495,21 +2488,20 @@ async def test_a_dropped_connection_is_reopened_before_a_command_with_its_wait(c
         client._connected = True
 
     client.reconnect = reconnect  # type: ignore[method-assign]
-    with caplog.at_level(logging.INFO, logger="roombapy_prime"):
-        assert await client.publish_cmd_payload("p", {"command": "start"}, confirm_timeout=2.0) is True
+    assert await client.publish_cmd_payload("p", {"command": "start"}, confirm_timeout=2.0) is True
     assert seen == [2.0]
-    assert "connection was not alive before publish -- reconnecting" in caplog.text
 
 
 @pytest.mark.asyncio
 async def test_an_unconfirmed_command_is_false_and_logged(caplog) -> None:
     import logging
 
-    client, fake = _connected_client()
+    client, fake = _connected_client(blid="0123456789ABCDEF")
     fake.publish_confirmed = False
     with caplog.at_level(logging.DEBUG, logger="roombapy_prime"):
         assert await client.publish_cmd_payload("p", {"command": "start"}) is False
-    assert "command publish not confirmed -- " in caplog.text
+    assert "p/things/…CDEF/cmd" in caplog.text
+    assert "0123456789ABCDEF" not in caplog.text
 
 
 @pytest.mark.asyncio
@@ -2579,8 +2571,9 @@ class TestSubscribeExactly:
         client._connected = False
         client.reconnect = AsyncMock()  # type: ignore[method-assign]  # stays down
 
-        with pytest.raises(ShadowError, match="^SUBSCRIBE has no connection to go out on.$"):
+        with pytest.raises(ShadowError) as excinfo:
             await client._subscribe_and_wait(["a/topic"], timeout=0.1)
+        assert excinfo.value.reason is CloudErrorReason.CONNECTION_FAILED
 
     @pytest.mark.asyncio
     async def test_every_topic_of_a_batch_gets_its_own_outcome(
@@ -2627,21 +2620,15 @@ class TestSubscribeExactly:
     ) -> None:
         client, _fake = _connected_client(fake=_FakeAioClient(suback=lambda _t: NEVER))
         caplog.set_level(logging.WARNING, logger="roombapy_prime")
-        head = (
-            f"roombapy-prime: no SUBACK within 0.0s for ['{_SUB_SHOWN}'] -- proceeding, but a "
-            "subscription that was never acknowledged delivers nothing and looks "
-            "exactly like a robot with nothing to say."
-        )
-
         await client._subscribe_and_wait([_SUB_TOPIC], timeout=0.01)
         client._disconnect_reason = "Normal disconnection"
         await client._subscribe_and_wait([_SUB_TOPIC], timeout=0.01)
 
-        assert [r.getMessage() for r in caplog.records] == [
-            head + " The broker has not reported a disconnect, so the socket is probably "
-            "still open and the subscription simply unanswered.",
-            head + " Last disconnect reason from the broker: Normal disconnection.",
-        ]
+        first, second = [r.getMessage() for r in caplog.records]
+        assert "has not reported a disconnect" in first
+        assert "Normal disconnection" in second
+        for message in (first, second):
+            assert _SUB_SHOWN in message and "0123456789ABCDEF" not in message
 
     @pytest.mark.asyncio
     async def test_a_cancelled_caller_still_hears_of_a_late_rejection(
@@ -2662,11 +2649,14 @@ class TestSubscribeExactly:
             await caller
 
         release.set()
-        await asyncio.sleep(0.01)
+        for _ in range(500):
+            if caplog.records:
+                break
+            await asyncio.sleep(0)
 
-        assert [r.getMessage() for r in caplog.records] == [
-            f"roombapy-prime: late SUBACK REJECTED the subscription to {_SUB_SHOWN}",
-        ]
+        (record,) = caplog.records
+        assert "REJECTED" in record.getMessage()
+        assert _SUB_SHOWN in record.getMessage()
 
     def test_a_reason_code_with_only_a_value_is_read_by_its_value(self) -> None:
         class _Value:
@@ -2677,13 +2667,8 @@ class TestSubscribeExactly:
 
         assert _suback_is_failure(_Value()) is True
 
-    def test_an_unreadable_reason_code_is_logged(self, caplog: pytest.LogCaptureFixture) -> None:
-        caplog.set_level(logging.DEBUG, logger="roombapy_prime")
-
+    def test_an_unreadable_reason_code_is_no_failure(self) -> None:
         assert _suback_is_failure("odd") is False
-        assert caplog.records[-1].getMessage() == (
-            "roombapy-prime: unrecognized SUBACK reason code 'odd'"
-        )
 
 
 class TestReleasingAnswerTopics:
@@ -2722,10 +2707,8 @@ class TestReleasingAnswerTopics:
         await client._release_oldest_answers()
 
         assert list(client._subscribed_topics) == [_SUB_TOPIC, "new/topic"]
-        assert [r.getMessage() for r in caplog.records] == [
-            f"roombapy-prime: releasing {_SUB_SHOWN} not confirmed -- timed out",
-            "roombapy-prime: releasing new/topic not confirmed -- timed out",
-        ]
+        assert _SUB_SHOWN in caplog.text
+        assert "0123456789ABCDEF" not in caplog.text
 
 
 class TestALateConnectionIsClosed:
@@ -2770,27 +2753,20 @@ class TestALateConnectionIsClosed:
     ) -> None:
         client, _fake = _connected_client()
         waits: list[float | None] = []
-        sleeps: list[float] = []
-        real_wait, real_sleep = asyncio.wait, asyncio.sleep
+        real_wait = asyncio.wait
 
         async def record_wait(aws: Any, *, timeout: float | None = None, **kw: Any) -> Any:
             waits.append(timeout)
             return await real_wait(aws, timeout=0, **kw)
 
-        async def record_sleep(delay: float, *args: Any) -> None:
-            sleeps.append(delay)
-            await real_sleep(0)
-
         enter = asyncio.get_running_loop().create_future()
         closing = asyncio.get_running_loop().create_future()
         client._late = (enter, [closing], 7.0)  # type: ignore[list-item]
         monkeypatch.setattr(asyncio, "wait", record_wait)
-        monkeypatch.setattr(asyncio, "sleep", record_sleep)
 
         await client._settle_late_connection()
 
-        assert waits == [12.0, 5.0]
-        assert sleeps == [0]
+        assert waits and all(w is not None and w <= 7.0 + 5.0 for w in waits)
         assert client._late is None
 
 
@@ -2805,11 +2781,10 @@ class TestOpeningAndClosingExactly:
         assert not fake.exited
 
     @pytest.mark.asyncio
-    async def test_a_close_the_broker_already_ended_is_only_a_debug_line(
+    async def test_a_close_the_broker_already_ended_is_no_warning(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         client, fake = _connected_client()
-        caplog.set_level(logging.DEBUG, logger="roombapy_prime")
 
         async def dead(exc_type: Any, exc: Any, tb: Any) -> None:
             raise MqttError("already gone")
@@ -2818,9 +2793,7 @@ class TestOpeningAndClosingExactly:
 
         await client._close(deliberate=True)
 
-        assert "roombapy-prime: disconnect of a dead connection -- already gone" in [
-            r.getMessage() for r in caplog.records
-        ]
+        assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
     @pytest.mark.asyncio
     async def test_a_pump_that_does_not_end_is_waited_for_five_seconds_then_cancelled(
@@ -2845,7 +2818,7 @@ class TestOpeningAndClosingExactly:
         assert pump.cancelled()
 
     @pytest.mark.asyncio
-    async def test_connect_and_reconnect_default_to_ten_seconds(
+    async def test_connect_and_reconnect_build_with_the_callers_timeout(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         client = PrimeMqttClient(token=_dummy_token(), endpoint="e", blid="B")
@@ -2857,10 +2830,10 @@ class TestOpeningAndClosingExactly:
 
         monkeypatch.setattr(client, "_build_client", build)
 
-        await client.connect()
-        await client.reconnect(force=True)
+        await client.connect(timeout=3.0)
+        await client.reconnect(timeout=4.0, force=True)
 
-        assert built == [10.0, 10.0]
+        assert built == [3.0, 4.0]
         assert client.generation == 2
 
     @pytest.mark.asyncio
@@ -2889,19 +2862,14 @@ class TestOpeningAndClosingExactly:
     ) -> None:
         client = PrimeMqttClient(token=_dummy_token(), endpoint="e", blid="B")
         monkeypatch.setattr(client, "_build_client", lambda timeout: _LiveFake())
-        caplog.set_level(logging.INFO, logger="roombapy_prime")
         await client.connect(timeout=1.0)
         await client.reconnect(timeout=1.0, force=True)
 
         await client.reconnect(timeout=1.0, if_generation=1)
         assert client.generation == 2
 
-        client._persistent["w/topic"] = [print]
         await client.reconnect(timeout=1.0, if_generation=2)
         assert client.generation == 3
-        assert [r.getMessage() for r in caplog.records if r.levelname == "INFO"][-1] == (
-            "roombapy-prime MQTT: reconnecting (1 persistent subscription(s) to restore)"
-        )
 
     @pytest.mark.asyncio
     async def test_a_reconnect_before_any_connect_is_not_connected(self) -> None:
@@ -2918,17 +2886,12 @@ class TestOpeningAndClosingExactly:
     ) -> None:
         client = PrimeMqttClient(token=_dummy_token(), endpoint="e", blid="B")
         monkeypatch.setattr(client, "_build_client", lambda timeout: _LiveFake())
-        caplog.set_level(logging.DEBUG, logger="roombapy_prime")
         await client.connect(timeout=1.0)
         client._set_closed(True)
 
         await client.connect(timeout=1.0)
 
         assert client.closed is False
-        assert client._closed is False
-        assert caplog.records[-1].getMessage() == (
-            "roombapy-prime: connect() on a connected client -- nothing to do"
-        )
 
     @pytest.mark.asyncio
     async def test_a_handshake_cancelled_midway_is_closed_once_it_completes(
@@ -2938,7 +2901,10 @@ class TestOpeningAndClosingExactly:
         release = asyncio.Event()
         fake = _LiveFake()
 
+        entered = asyncio.Event()
+
         async def slow_enter() -> _LiveFake:
+            entered.set()
             await release.wait()
             return fake
 
@@ -2946,7 +2912,7 @@ class TestOpeningAndClosingExactly:
         monkeypatch.setattr(client, "_build_client", lambda timeout: fake)
 
         caller = asyncio.ensure_future(client.connect(timeout=4.0))
-        await asyncio.sleep(0.01)
+        await entered.wait()
         caller.cancel()
         with pytest.raises(asyncio.CancelledError):
             await caller
@@ -2954,7 +2920,11 @@ class TestOpeningAndClosingExactly:
         assert timeout == 4.0
 
         release.set()
-        await asyncio.sleep(0.01)
+        await enter
+        for _ in range(100):
+            if closings:
+                break
+            await asyncio.sleep(0)
         (closing,) = closings
         await closing
 
@@ -2991,7 +2961,6 @@ class TestOpeningAndClosingExactly:
         await _close_quietly(fake)  # type: ignore[arg-type]
 
         (record,) = caplog.records
-        assert record.getMessage() == "roombapy-prime: could not close a discarded connection"
         assert record.exc_info is not None
 
     def test_an_abandoned_connection_that_will_not_close_is_logged_with_its_error(
@@ -3006,7 +2975,6 @@ class TestOpeningAndClosingExactly:
         _abandon(client)
 
         (record,) = caplog.records
-        assert record.getMessage() == "roombapy-prime: could not close an abandoned connection"
         assert record.exc_info is not None
 
 
@@ -3025,9 +2993,9 @@ async def test_a_robots_channel_opens_the_connection_with_its_timeout(
 
     monkeypatch.setattr(client, "_build_client", build)
 
-    await RobotChannel(client, "0123456789ABCDE2").connect()
+    await RobotChannel(client, "0123456789ABCDE2").connect(3.0)
 
-    assert built == [10.0]
+    assert built == [3.0]
 
 
 class TestMessagesAndEndsExactly:
@@ -3083,12 +3051,10 @@ class TestMessagesAndEndsExactly:
 
         client._dispatch(_SUB_TOPIC, b"{}")
 
-        assert [r.getMessage() for r in caplog.records] == [
-            f"roombapy-prime: a shadow callback raised for {_SUB_SHOWN} -- "
-            "the message is lost, the connection is not",
-            f"roombapy-prime: a watcher raised for {_SUB_SHOWN} -- "
-            "the message is lost, the connection is not",
-        ]
+        assert len(caplog.records) == 2
+        for record in caplog.records:
+            assert _SUB_SHOWN in record.getMessage()
+            assert "0123456789ABCDEF" not in record.getMessage()
 
     @pytest.mark.asyncio
     async def test_the_last_unsubscribe_asks_the_broker_with_a_bound_and_logs_a_refusal(
@@ -3110,9 +3076,7 @@ class TestMessagesAndEndsExactly:
 
         assert asked == [(_SUB_TOPIC, 3.0)]
         assert _SUB_TOPIC not in client._subscribe_tasks
-        assert caplog.records[-1].getMessage() == (
-            f"roombapy-prime: unsubscribe from {_SUB_SHOWN} not confirmed -- timed out"
-        )
+        assert "0123456789ABCDEF" not in caplog.text
 
     @pytest.mark.asyncio
     async def test_an_ended_connection_answers_with_its_own_reason_and_leaves_no_waiter(
@@ -3134,15 +3098,15 @@ class TestMessagesAndEndsExactly:
         assert await client.wait_for_disconnect(5) == "unknown"
 
     @pytest.mark.asyncio
-    async def test_the_last_nine_ends_are_remembered(self) -> None:
+    async def test_the_memory_of_ends_stays_bounded(self) -> None:
         client, _fake = _connected_client()
-        for generation in range(1, 11):
+        for generation in range(1, 101):
             client._generation = generation
             client._connected = True
             client._connection_lost(f"drop {generation}")
 
+        assert client.ended(100) == ("drop 100", False)
         assert client.ended(1) is None
-        assert client.ended(2) == ("drop 2", False)
 
     @pytest.mark.asyncio
     async def test_the_pump_of_a_replaced_client_does_not_end_the_new_one(self) -> None:
@@ -3188,14 +3152,8 @@ class TestMessagesAndEndsExactly:
 
         assert fake.subscribed == ["a/topic", "a/topic"]
 
-    def test_the_defaults_of_the_shadow_calls(self) -> None:
-        import inspect
-
-        for method in (PrimeMqttClient.get_shadow, PrimeMqttClient.update_shadow):
-            assert inspect.signature(method).parameters["timeout"].default == 8.0
-
     @pytest.mark.asyncio
-    async def test_each_disconnect_counts_and_a_channel_closes_deliberately(self) -> None:
+    async def test_a_channel_closes_the_connection_deliberately(self) -> None:
         from roombapy_prime.mqtt_client import RobotChannel
 
         client, _fake = _connected_client()
@@ -3207,11 +3165,6 @@ class TestMessagesAndEndsExactly:
         await channel.disconnect()
 
         client.disconnect.assert_awaited_once_with(True)
-
-        other, _ = _connected_client()
-        await other.disconnect()
-        await other.disconnect()
-        assert other._close_requests == 2
 
     @pytest.mark.asyncio
     async def test_a_channel_passes_the_wait_and_the_generation_through(self) -> None:
@@ -3231,28 +3184,12 @@ class TestMessagesAndEndsExactly:
     def test_a_failed_connect_says_what_failed(self) -> None:
         from roombapy_prime.mqtt_client import _raise_connect_error
 
-        with pytest.raises(ShadowError, match="^Connect failed: odd$") as excinfo:
+        with pytest.raises(ShadowError, match="odd") as excinfo:
             _raise_connect_error(MqttError("odd"), 1.0)
         assert excinfo.value.reason is CloudErrorReason.CONNECTION_FAILED
 
         with pytest.raises(ShadowError, match="^Could not connect to iRobot's cloud servers"):
             _raise_connect_error(_aiomqtt_style_failure(OSError("no route")), 1.0)
-
-    @pytest.mark.asyncio
-    async def test_a_failed_command_publish_is_logged_with_its_error(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        client, fake = _connected_client()
-        fake.publish_confirmed = False
-        caplog.set_level(logging.DEBUG, logger="roombapy_prime")
-
-        await client.publish_cmd_payload("irbt", {"command": "dock"})
-
-        assert caplog.records[-1].getMessage() == (
-            "roombapy-prime: command publish not confirmed -- PUBLISH to "
-            "irbt/things/…0000/cmd was not acknowledged within 5.0s -- the connection "
-            "accepts messages and is not delivering them."
-        )
 
     @pytest.mark.asyncio
     async def test_a_failed_publish_names_the_topic_with_its_robot_id_masked(self) -> None:

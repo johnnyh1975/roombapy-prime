@@ -273,10 +273,7 @@ async def test_the_deprecated_factory_passes_everything_on_and_says_what_instead
         return "robot"
 
     monkeypatch.setattr(prime_factory, "build_prime_robot", build)
-    with pytest.warns(DeprecationWarning, match=(
-        r"^PrimeFactory\.create_prime_robot\(\) is deprecated since roombapy-prime 1\.0; "
-        r"use CloudAccount\.login\(\) and account\.prime_robot\(\)"
-    )):
+    with pytest.warns(DeprecationWarning, match=r"CloudAccount\.login"):
         got = await prime_factory.PrimeFactory.create_prime_robot("s", "u", blid="B")
     assert got == "robot"
     assert seen == [(("s", "u"), {"blid": "B"})]

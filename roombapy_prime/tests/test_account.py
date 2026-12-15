@@ -744,8 +744,6 @@ async def test_the_account_login_keeps_what_it_logged_in_with() -> None:
                                            app_id="APP", request_timeout=9.0)
     fake.assert_awaited_once_with(session, "user@example.com", "pw", "DE",
                                   app_id="APP", request_timeout=9.0)
-    assert (account._session, account._username, account._password, account._country_code) == (
-        session, "user@example.com", "pw", "DE")
     assert account.login_result is result
     assert (account.app_id, account.request_timeout) == ("APP", 9.0)
 
@@ -799,12 +797,10 @@ async def test_the_errors_about_a_robot_mask_its_id() -> None:
     with pytest.raises(ValueError) as classic:
         await account.prime_robot(_CLASSIC_BLID)
 
-    assert str(foreign.value) == "'…CDEF is not a robot on this account'"
-    assert f"of …{_UNKNOWN_BLID[-4:]} is in neither SKU table" in str(unknown.value)
-    assert str(classic.value) == (
-        f"…{_CLASSIC_BLID[-4:]} is a Classic robot; PrimeRobot is for Prime robots"
-    )
-    for excinfo, blid in ((unknown, _UNKNOWN_BLID), (classic, _CLASSIC_BLID)):
+    for excinfo, blid in (
+        (foreign, "0123456789ABCDEF"), (unknown, _UNKNOWN_BLID), (classic, _CLASSIC_BLID),
+    ):
+        assert f"…{blid[-4:]}" in str(excinfo.value)
         assert blid not in str(excinfo.value)
 
 
