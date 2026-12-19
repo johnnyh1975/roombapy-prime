@@ -65,6 +65,13 @@ from .auth import ConnectionToken, _ssl_diagnosis
 
 _LOGGER = logging.getLogger(__name__)
 
+#: Seconds between pings on an idle connection: the iRobot app's value.
+#: iRobot's cloud closes a connection idle for about this long.
+KEEPALIVE_SEC = 20
+#: How long iRobot's cloud lets a connection sit idle before closing it,
+#: as measured in Roomba+ #297.
+CLOUD_IDLE_LIMIT_SEC = 60
+
 
 # HISTORICAL NOTE -- do not re-add a User-Agent header without new
 # evidence. One was added here in a22, on a third-party project's
@@ -410,7 +417,7 @@ class PrimeMqttClient:
     thread, awaited SUBACKs and PUBACKs, and one task here that reads
     incoming messages and dispatches them. What goes over the wire is
     unchanged -- the WebSocket path, the three authorizer headers, TLS,
-    MQTT 3.1.1, keepalive 60, the in-flight window of 1000 -- because
+    MQTT 3.1.1, the keepalive, the in-flight window of 1000 -- because
     aiomqtt hands all of it to the same paho code as before.
 
     Every method that talks to the broker is a coroutine now. The topic
@@ -551,12 +558,16 @@ class PrimeMqttClient:
             tls_params=aiomqtt.TLSParameters(
                 ca_certs=ca_certs, tls_version=ssl.PROTOCOL_TLS_CLIENT
             ),
-            # keepalive=60, LOWERED FROM 300 in 0.3. MQTT declares a
-            # connection dead after 1.5x the keepalive interval, so 300
-            # meant a broken connection went unnoticed for up to 450
-            # seconds -- and during that window a publish looked queued
-            # while nothing reached the broker. AWS IoT accepts 30 upward.
-            keepalive=60,
+            # keepalive=20, THE iROBOT APP'S (1.1.1). iRobot's cloud closes
+            # a connection that has sent nothing for about 60 s; at 60 the
+            # ping only sometimes came first, and an idle connection
+            # dropped every two minutes with code 128. @draculabus69
+            # measured it (Roomba+ #297): drops at multiples of 60 s, at
+            # 300 every 59 s, at 30 none. The app connects with 20 (app
+            # 3.2.0 and 3.4.1). AWS IoT holds the client to 30 for its own
+            # timeout, but takes the pings. Too long a keepalive also hides
+            # a broken connection: dead only after 1.5 times it.
+            keepalive=KEEPALIVE_SEC,
             # The iRobot app's in-flight window; paho's default is 20. A
             # restore carrying more than twenty topics would otherwise
             # queue behind the window. Found in samm-git/irobot-explore's

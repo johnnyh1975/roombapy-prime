@@ -31,6 +31,7 @@ from aiomqtt.exceptions import MqttConnectError
 from roombapy_prime.auth import ConnectionToken
 from roombapy_prime.errors import CloudError, CloudErrorReason
 from roombapy_prime.mqtt_client import (
+    CLOUD_IDLE_LIMIT_SEC,
     PrimeMqttClient,
     ShadowConnectionError,
     ShadowError,
@@ -1560,10 +1561,14 @@ class TestTheConnectionIsBuiltAsBefore:
         assert kwargs["tls_params"].ca_certs  # certifi's bundle
         assert kwargs["timeout"] == 8.0
 
-    def test_keepalive_is_short_enough_to_notice_a_dead_connection(self) -> None:
-        """At 300 s a dead connection went unnoticed for up to 450 s,
-        during which publishes looked fine and reached nobody."""
-        assert self._kwargs()["keepalive"] == 60
+    def test_an_idle_connection_pings_before_the_cloud_closes_it(self) -> None:
+        """iRobot's cloud closes a connection idle for about 60 s. At 60,
+        idle connections dropped every two minutes with code 128 (Roomba+
+        #297); the app connects with 20, and two pings fit before the
+        limit."""
+        keepalive = self._kwargs()["keepalive"]
+        assert keepalive == 20
+        assert 2 * keepalive <= CLOUD_IDLE_LIMIT_SEC
 
     def test_the_apps_in_flight_window(self) -> None:
         assert self._kwargs()["max_inflight_messages"] == 1000
