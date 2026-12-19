@@ -8,6 +8,17 @@ This file only tracks what changed from a user's point of view.
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-19
+
+### Fixed
+
+- **An idle connection no longer drops every two minutes.** The MQTT
+  keepalive is 20 s, the iRobot app's, instead of 60. iRobot's cloud
+  closes a connection that has sent nothing for about 60 s, and at 60
+  the ping only sometimes came first: outside a mission the connection
+  dropped about every two minutes with `[code:128]` and was rebuilt.
+  Found and measured by @draculabus69 (johnnyh1975/ha_roomba_plus#297).
+
 ## [1.1.0] - 2026-12-15
 
 ### Changed
