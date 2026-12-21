@@ -79,10 +79,22 @@ jobs:
       # this is a re-run for an existing tag (see the input's own
       # description above), and creating it again would fail/move it,
       # so it's deliberately skipped rather than forced.
+      # EVERY TAG IS CUT FROM main, betas included: they have always come
+      # from main here. A manual run tags the branch picked in the
+      # dropdown, and the tag ruleset keeps a tag from being moved or
+      # deleted afterwards, so a wrong one could not be put right.
+      - name: Refuse a commit that isn't on main
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main \
+            || { echo "::error::$TAG would be cut from a commit that isn't on main"; exit 1; }
+
       - name: Create and push the tag if it doesn't exist yet
         if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
         run: |
-          TAG="${{ steps.resolve.outputs.tag }}"
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null 2>&1; then
             echo "Tag '$TAG' already exists -- releasing it as-is, not moving it."
           else
@@ -103,8 +115,9 @@ jobs:
       # used -- so a tag cut on a branch whose pyproject says something
       # else must stop here, before anything is built.
       - name: Refuse a tag that does not match pyproject.toml
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
         run: |
-          TAG="${{ steps.resolve.outputs.tag }}"
           HAVE=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
           if [ "${TAG#v}" != "$HAVE" ]; then
             echo "::error::Tag ${TAG} would publish, but pyproject.toml says ${HAVE}."
@@ -181,8 +194,9 @@ jobs:
           /tmp/install-check-tools/bin/roombapy-prime-verify-region-commands --help > /dev/null
 
       - name: Check for a matching release-notes file
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
         run: |
-          TAG="${{ steps.resolve.outputs.tag }}"
           if [ ! -f "release-notes/$TAG.md" ]; then
             echo "::error::No release-notes/$TAG.md found for this tag."
             echo "::error::Add one (matching the tag name exactly) before releasing."

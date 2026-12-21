@@ -1788,7 +1788,7 @@ def test_mission_timeline_events_from_real_live_mission_history() -> None:
         "type": "room",
         "room": {
             "area": 0, "p2mapvId": "260715T212223.861", "rid": "11",
-            "passCount": 0, "p2mapId": "6F55705AE0BF169D69BDBFC9D858B5D2-1758329350",
+            "passCount": 0, "p2mapId": "0123456789ABCDEF0123456789ABCDEF-1758329350",
         },
         "ts": 1784150543,
     })
@@ -1805,7 +1805,7 @@ def test_mission_timeline_events_from_real_live_mission_history() -> None:
         "type": "traversal",
         "traversal": {
             "p2mapvId": "260715T130113.944", "rid": "11", "type": "region",
-            "p2mapId": "6F55705AE0BF169D69BDBFC9D858B5D2-1758329350",
+            "p2mapId": "0123456789ABCDEF0123456789ABCDEF-1758329350",
         },
         "ts": 1784120473, "ets": 1784120479,
     })
@@ -1925,7 +1925,7 @@ def test_robot_serial_info_from_real_live_response() -> None:
     from roombapy_prime.models import RobotSerialInfo
 
     result = RobotSerialInfo.from_json({
-        "RobotID": "6F55705AE0BF169D69BDBFC9D858B5D2",
+        "RobotID": "0123456789ABCDEF0123456789ABCDEF",
         "SerialNumber": "G185020H250311N105749",
         "built_as_sku": "g185020",
         "family_variant": "g1",
@@ -1940,7 +1940,7 @@ def test_robot_serial_info_from_real_live_response() -> None:
         "family": "Roomba Combo",
     })
 
-    assert result.robot_id == "6F55705AE0BF169D69BDBFC9D858B5D2"
+    assert result.robot_id == "0123456789ABCDEF0123456789ABCDEF"
     assert result.serial_number == "G185020H250311N105749"
     assert result.name == "House_Bot"
     assert result.family == "Roomba Combo"
@@ -1963,8 +1963,8 @@ def test_parse_user_households_from_real_live_response() -> None:
             "household_robots": [
                 {
                     "household_id": "c4714a01-f6ad-4ace-b111-d326d83867a5",
-                    "entity_id": "robot#6F55705AE0BF169D69BDBFC9D858B5D2",
-                    "robot_id": "6F55705AE0BF169D69BDBFC9D858B5D2",
+                    "entity_id": "robot#0123456789ABCDEF0123456789ABCDEF",
+                    "robot_id": "0123456789ABCDEF0123456789ABCDEF",
                     "creation_timestamp": 1758328461,
                 }
             ],
@@ -1984,7 +1984,7 @@ def test_parse_user_households_from_real_live_response() -> None:
     assert h.household_id == "c4714a01-f6ad-4ace-b111-d326d83867a5"
     assert h.household_name == "#AUTO_GENERATED_HOUSEHOLD#"
     assert len(h.household_robots) == 1
-    assert h.household_robots[0].robot_id == "6F55705AE0BF169D69BDBFC9D858B5D2"
+    assert h.household_robots[0].robot_id == "0123456789ABCDEF0123456789ABCDEF"
     assert len(h.household_users) == 1
     assert h.household_users[0].cognito_id == "us-east-1:b06855a2-d0ed-45d8-a458-0ea4cecdacab"
 
@@ -3100,7 +3100,7 @@ def test_dock_paddry_report_from_real_live_capture() -> None:
             "pdState": 701,
             "reportTime": 1784569442,
             "reportType": "padDry",
-            "robotId": "6F55705AE0BF169D69BDBFC9D858B5D2",
+            "robotId": "0123456789ABCDEF0123456789ABCDEF",
             "startTime": 1784556592,
             "varId": -1,
         }

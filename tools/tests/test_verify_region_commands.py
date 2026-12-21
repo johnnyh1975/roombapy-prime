@@ -1247,8 +1247,8 @@ class TestPreflightTargetRobotCheck:
         return report.results[-1]
 
     def test_matching_identifiers_pass(self):
-        """jayjay13011's real account: BLID and robot_id identical."""
-        same = "0ECDE8AF7343838938E479DAFECD831B"
+        """As on jayjay13011's account: BLID and robot_id identical."""
+        same = "0123456789ABCDEF0123456789ABCDEF"
 
         assert self._check(same, same).status == "OK"
 
@@ -1284,7 +1284,7 @@ class TestPreflightTargetRobotCheck:
         from roombapy_prime_tools.diagnostics import Report
         from roombapy_prime_tools.verify_region_commands import preflight_target_robot_check
 
-        same = "0ECDE8AF7343838938E479DAFECD831B"
+        same = "0123456789ABCDEF0123456789ABCDEF"
 
         assert preflight_target_robot_check(self._command(same), same, Report()) is True
 
