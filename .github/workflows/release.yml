@@ -215,7 +215,7 @@ jobs:
       # The comment that stood here said every tag was marked a
       # pre-release while the line below said `false` -- the code won.
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ steps.resolve.outputs.tag }}
           prerelease: ${{ steps.resolve.outputs.prerelease }}
