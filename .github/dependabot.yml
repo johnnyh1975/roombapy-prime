@@ -22,3 +22,9 @@ updates:
     # or malicious one to be found and pulled first.
     cooldown:
       default-days: 7
+    # The CodeQL steps of one run must have the same version: a PR for each
+    # alone fails its own check (#109, #110, #111).
+    groups:
+      codeql:
+        patterns:
+          - "github/codeql-action/*"
