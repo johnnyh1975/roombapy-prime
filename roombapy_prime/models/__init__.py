@@ -1,17 +1,9 @@
-"""State/command payload types for roombapy-prime -- split into a
-package for navigability, after the single-file version
-grew to 4213 lines / 154 classes across many sessions.
+"""What iRobot's cloud and the robots send, as objects.
 
-This re-exports everything from every submodule, so existing code
-(`from roombapy_prime.models import X`) is completely unaffected by
-this split -- see docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md for the
-full story behind this refactor and every individual model's
-evidence trail.
-
-Import order below follows the actual dependency graph (no cycles):
-geometry/enums_common have no internal dependencies; everything else
-builds on those and, in a few cases, on mission_control's
-CommandParams/Region."""
+One module per topic; all public names can be imported from here. The
+meaning of the fields is in
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/README.md
+"""
 
 from .geometry import *  # noqa: F401,F403
 from .links import *  # noqa: F401,F403
@@ -26,14 +18,8 @@ from .obstacle_review import *  # noqa: F401,F403
 from .mission_history import *  # noqa: F401,F403
 from .robot_info import *  # noqa: F401,F403
 
-# EXPLICIT RE-EXPORT, because a `py.typed` package has to say so.
-#
-# The star imports above carry each module's own `__all__` and are
-# re-exported implicitly. This line names two symbols, and under
-# `--strict` a consumer importing them from here gets "does not
-# explicitly export attribute TimeEstimates" -- which is what happened
-# to ha_roomba_plus in CI, on three call sites, while a local editable
-# install resolved them fine.
+# Named one by one, or a caller under `mypy --strict` is told that this package
+# does not export them.
 from .time_estimates import (  # noqa: E402
     TimeEstimate as TimeEstimate,
     TimeEstimates as TimeEstimates,
@@ -54,8 +40,7 @@ from . import (  # noqa: E402
     time_estimates as _time_estimates,
 )
 
-# The public models: every submodule's own `__all__`, in import order.
-# `robot_info` stands for the nine modules it was split into.
+# The public models, in the order of the imports.
 __all__: list[str] = []
 __all__ += _geometry.__all__
 __all__ += _links.__all__

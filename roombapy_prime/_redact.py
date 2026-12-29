@@ -1,16 +1,11 @@
-"""What a log line, an exception or a dump may show (0.9.6).
-
-One place for the library's redaction, used by the transport layers
-and the diagnostics alike. Until 0.9.6 it lived in the diagnostics
-command line tool, and the REST errors put presigned URLs, signature
-and session token included, into their messages, which applications
-log.
+"""What a log line, an error or a dump may show.
 
 - mask_id(): a robot id as its last four characters.
 - redact_topic(): an MQTT topic with its robot id masked.
 - redact_url(): a URL without its query and with long ids masked.
 - redact_secrets(): a copy of a JSON value with secret fields blanked.
-"""
+
+Applications log the text of errors, and people paste logs into public issues."""
 
 from __future__ import annotations
 
@@ -23,13 +18,8 @@ REDACTED = "<redacted>"
 
 
 def mask_id(value: object) -> str:
-    """A robot id as a log may show it: its last four characters (0.8.2).
-
-    THE FULL ID WAS IN EVERY RECONNECT WARNING. The topics this library
-    logs are `$aws/things/<blid>/...`, and Home Assistant users paste
-    those lines into public issues (@glowpartyy noticed, and kept them
-    out). Four characters still tell two robots of one account apart.
-    """
+    """A robot id by its last four characters: enough to tell two robots of one
+    account apart."""
     text = str(value)
     return "…" + text[-4:] if len(text) > 4 else "…"
 
@@ -38,12 +28,12 @@ _THING = re.compile(r"(?<=/things/)[^/]+")
 
 
 def redact_topic(topic: object) -> str:
-    """A topic with its robot id masked (mask_id), for a log line."""
+    """A topic with its robot id masked."""
     return _THING.sub(lambda m: mask_id(m.group(0)), str(topic))
 
 
 def redact_topics(topics: Any) -> list[str]:
-    """Several topics, each masked (redact_topic)."""
+    """Several topics, each masked."""
     return [redact_topic(t) for t in topics]
 
 
@@ -53,14 +43,10 @@ _ID_SEGMENT = re.compile(r"^(?=[^/]*\d)[0-9A-Za-z_-]{16,}$")
 
 
 def redact_url(url: object) -> str:
-    """A URL as an exception or a log may show it.
+    """Scheme, host and path of a URL, with ids masked and without the query.
 
-    THE WHOLE QUERY GOES, not known parameter names: a presigned URL
-    carries its signature, credential and session token there, and a
-    URL signed some other way would carry its own names. What stays is
-    scheme, host and path, with every id-like segment masked, which is
-    enough to tell which endpoint failed.
-    """
+    The whole query goes, not only names that are known: a signed address carries its
+    signature and session token there."""
     text = str(url)
     try:
         parts = urlsplit(text)
@@ -91,12 +77,8 @@ SECRET_KEYS = frozenset(
 
 
 def redact_secrets(value: Any, _depth: int = 0) -> Any:
-    """A copy of a JSON value with every secret field blanked.
-
-    The shape stays, so an error that carries a server answer still
-    shows which keys were there; the values of SECRET_KEYS do not.
-    Strings that are URLs lose their query (redact_url).
-    """
+    """A copy of a JSON value with the values of SECRET_KEYS blanked and URLs without
+    their query. The keys stay, so an error still shows what the server sent."""
     if _depth > 32:
         return REDACTED
     if isinstance(value, dict):

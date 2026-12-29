@@ -60,8 +60,9 @@ For both kinds of robots. Examples: [connection.md](protocol/connection.md).
 There is no class for both kinds of robots on purpose: half of its methods would
 fail for one of them.
 
-Ids of robots and maps: `is_valid_id(value)`, `normalise_id(value)` for
-comparing, and `id_problem(value)`, which says what is wrong with one.
+Ids of missions: `is_valid_id(value)`, `normalise_id(value)` for comparing, and
+`id_problem(value)`, which says what is wrong with one. Ids of robots and maps have
+another form; do not check those with it.
 
 ## State and changes
 

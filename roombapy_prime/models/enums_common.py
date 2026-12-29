@@ -1,8 +1,4 @@
-"""Small, cross-cutting enums/helpers shared across multiple feature areas.
-
-Part of roombapy_prime.models. See roombapy_prime/models/__init__.py for the full
-picture and docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md for the
-evidence trail behind any individual field."""
+"""Names and values that several topics share: shadows, furniture and rooms."""
 from __future__ import annotations
 
 from enum import IntEnum, StrEnum
@@ -18,7 +14,7 @@ __all__ = [
 
 
 class NamedShadow(StrEnum):
-    """The robot's named device shadows (1.0).
+    """The named shadows of a robot.
 
     Every method that takes a shadow name accepts one of these or the
     plain string; a StrEnum compares equal to its value. The unnamed

@@ -1,6 +1,4 @@
-"""Robot/household metadata -- since 1.0 split into themed modules;
-this module re-exports every name it held, so imports from here keep
-working. See roombapy_prime/models/__init__.py."""
+"""Every name of the nine modules below, so that older imports from here work."""
 # ruff: noqa: F405 -- __all__ names what the star imports bring in.
 from __future__ import annotations
 

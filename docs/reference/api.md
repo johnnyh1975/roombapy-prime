@@ -29,25 +29,25 @@ docstring and the README; the guide with examples is
 | `CloudRestClient` | class | What the clients of both kinds of robots share. |
 | `ConnectionToken` | dataclass | What opens an MQTT connection, for the robots in `devices`. |
 | `count_associated_robots` | function | How many robots an answer of `get_associated_robots_raw()` lists. |
-| `id_problem` | function | None if `value` is a valid ID, else a short reason. |
+| `id_problem` | function | What is wrong with an id of a mission or deployment, None if nothing is. |
 | `InvalidArgumentError` | exception | An argument cannot be sent. |
 | `is_classic_sku` | function | Whether this is known to be a Classic robot. |
 | `is_prime_sku` | function | Whether this is known to be a Prime robot. |
-| `is_valid_id` | function | True if `value` is a well-formed 26-char Crockford base32 ID. |
+| `is_valid_id` | function | True if `value` is a well-formed id of a mission or deployment. |
 | `login` | async function | Log in and return what the cloud says about the account. |
 | `LoginResult` | dataclass | What a login returned: the robots, their MQTT tokens, the keys for REST and the addresses. |
-| `normalise_id` | function | Uppercase an ID for comparison. |
+| `normalise_id` | function | The id in capitals, as robots send it, for comparing. |
 | `PRIME_SKU_PREFIXES` | constant |  |
 | `PrimeFactory` | class | Deprecated: use `CloudAccount.login()` and `account.prime_robot()`. |
 | `PrimeRestClient` | class | The cloud calls of Prime robots. |
 | `PrimeRobot` | class | A Prime robot over the cloud. |
-| `RestClientError` | exception | 4xx other than 429: the request itself was refused -- not found, not allowed, malformed. |
-| `RestConnectionError` | exception | Could not establish a connection at all (DNS failure, connection refused, network unreachable). |
-| `RestError` | exception | Raised for any non-2xx response or unparseable body, with the raw response text attached where available. |
+| `RestClientError` | exception | 4xx other than 429: the request was refused, for example not found or not allowed. |
+| `RestConnectionError` | exception | There was no connection, or, with the reason CONNECTION_BROKEN, it broke off before the answer was complete. |
+| `RestError` | exception | A REST call failed. |
 | `RestHTTPError` | exception | The server answered with an error; `status` is the HTTP status. |
 | `RestRateLimitedError` | exception | 429: too many requests. |
 | `RestServerError` | exception | 5xx: the problem is on iRobot's side. |
-| `RestSSLError` | exception | TLS/certificate verification failure. |
+| `RestSSLError` | exception | iRobot's certificate could not be checked. |
 | `RestTimeoutError` | exception | No answer in time. |
 | `RobotLoginEntry` | dataclass | One robot of the account, from `LoginResult.robots`. |
 | `RobotNotReadyError` | exception | The login did not give what this call needs, usually the topic prefix. |
@@ -144,7 +144,7 @@ What the clients of both kinds of robots share.
 | `await .get_parts_catalog_raw(sku: str, language: str='en-US', country: str='US') -> Any` | The parts catalogue as it was sent. |
 | `await .get_favorites_raw(app_edition: str \| None='1') -> list[dict[str, Any]]` | The favorites as the cloud sent them. |
 | `await .get_automations_raw() -> Any` | Rules of other services and places ("when I leave, start"), no schedules. |
-| `await .get_associated_robots_raw() -> Any` | GET /v1/user/associations/robots -- the robots associated with the account, unparsed. |
+| `await .get_associated_robots_raw() -> Any` | The robots of the account as the Prime app lists them, unread. |
 
 ### `PrimeRestClient`
 

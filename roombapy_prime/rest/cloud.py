@@ -173,31 +173,13 @@ class CloudRestClient:
         return await self._request("GET", url)
 
     async def get_associated_robots_raw(self) -> Any:
-        """GET /v1/user/associations/robots -- the robots associated with
-        the account, unparsed. NEW in 0.7.1, READ ONLY.
+        """The robots of the account as the Prime app lists them, unread.
 
-        WHY. This is where the Prime app 3.2.0 takes its device list
-        from (`AssetListRequest`, called from the device list's
-        `_fetchAssetsWithRetry`); the login answer's `robots` serves it
-        only for deployments and passwords. A login that returns no
-        robots is therefore not proof that the account has none, and
-        this call is how to tell the two apart (ha_roomba_plus #218).
+        Tells an account without robots from a login that did not name them. A robot that is
+        only listed here has no password and no deployment in the login and cannot be connected.
 
-        HOST AND SIGNING [inferred]: `AssetListRequest` goes to the
-        app's `BaseAuthenticatedHost`, the host of
-        `AssetHealthRequest` -- which is `GET /v1/robots/{id}/parts`,
-        answered on `http_base_auth` with SigV4 since. Not yet
-        called live.
-
-        THE ANSWER'S SHAPE IS UNKNOWN; count_associated_robots() counts
-        it without assuming one. A robot that appears only here has no
-        login entry, so no deployment and no password, and cannot be
-        connected from this login -- this call explains, it does not
-        replace the login's list.
-
-        The Classic app 7.18.0 has the path as a constant
-        (`kGetAssociatedRobots`) and no reader; Classic accounts are
-        reported by `robots` and `conflicted_robots` in the login."""
+        Not tried yet: address and signature are taken from the app, and the form of the
+        answer is not known. `count_associated_robots()` counts it all the same."""
         url = f"{self._http_base_auth}/v1/user/associations/robots"
         return await self._request("GET", url)
 
@@ -218,9 +200,8 @@ class CloudRestClient:
         compact_body: bool = False,
     ) -> Any:
         parsed = urllib.parse.urlparse(url)
-        # compact_body: the Classic calls send JSON without spaces, as
-        # the integration did. Every Prime call keeps json.dumps()'s
-        # default -- those bytes are what the Prime field tests sent.
+        # Classic calls send JSON without spaces, Prime calls with: each as it was
+        # seen to work.
         separators = (",", ":") if compact_body else None
         body_str = json.dumps(body, separators=separators) if body is not None else ""
         headers = self._signer().signed_headers(
@@ -235,11 +216,7 @@ class CloudRestClient:
 
         request_kwargs: dict[str, Any] = {"params": query, "headers": headers}
         if body is not None:
-            # NOTE: must send the EXACT same bytes we hashed for the
-            # signature -- aiohttp's json= would re-serialize
-            # independently (possibly different key order/whitespace)
-            # and invalidate the signature. data= sends our own string
-            # verbatim.
+            # Exactly the bytes that were signed; json= would write them anew.
             request_kwargs["data"] = body_str.encode()
 
         relogin_first = _retry and self._relogin is not None

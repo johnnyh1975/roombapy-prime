@@ -174,31 +174,9 @@ class PrimeRestClient(CloudRestClient):
         return LiveMapStreamInit.from_json(data)
 
     # --- Favorites (FavoriteV1) -------------------------------------------
-    #
-    # Base URL and app_edition query param
-    # confirmed from FavoriteCommonRequest.java, see models/favorites.py's
-    # favorites section for the full derivation including which
-    # HTTP methods are confirmed vs. assumed.
 
-    #: `app_edition=1` SELECTS WHICH FAVOURITES THE SERVER RETURNS, and
-    #: that is the prime suspect for favourites going missing.
-    #:
-    #: The parameter comes from 2.2.4's `FetchFavoriteRequest`. It does
-    #: not appear anywhere in the 3.0.0 analysis -- neither in the
-    #: request classes nor in the wire keys -- so either the newer app
-    #: omits it or it uses a different value.
-    #:
-    #: @chairstacker's two favourites appear as buttons on Roomba+
-    #: v3.5.1, which reads them from the CLASSIC cloud coordinator, and
-    #: not on the alpha, which calls this. His robot is on the Prime app
-    #: 3.0. A server segmenting favourites by app edition would produce
-    #: exactly that: the same account, two answers.
-    #:
-    #: UNPROVEN. Nothing here changes it, because a wrong edition value
-    #: could hide favourites just as effectively -- and one field report
-    #: is not enough to pick a new constant. What would settle it is a
-    #: single call without the parameter, or with `2`, on an account
-    #: whose favourites are known to exist.
+    #: The app sends `app_edition=1`. What another value gives on Prime is not known;
+    #: Classic accounts get nothing with it.
     _FAVORITES_QUERY = {"app_edition": "1"}
 
     async def get_favorites(

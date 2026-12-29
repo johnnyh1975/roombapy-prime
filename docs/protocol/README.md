@@ -21,11 +21,8 @@ rest.
 The local connection of Classic robots is not described here; it belongs to
 [roombapy](https://github.com/pschmitt/roombapy).
 
-A file is added when its first entries move here. Until then the knowledge
-is in the docstrings and in
-[EVIDENCE_TRAIL.md](../internal/EVIDENCE_TRAIL.md). That file gets no new
-entries; it goes to `docs/archive/` once everything in it that still holds
-has been checked and moved.
+Older notes are in [`docs/archive/`](../archive/README.md). Where they say
+something else, the files here count.
 
 ## How a file is built
 

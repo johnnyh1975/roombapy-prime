@@ -442,7 +442,7 @@ async def _check_candidate_shadows(
     content of all three.
 
     Full evidence trail, correction history and open questions:
-    docs/internal/EVIDENCE_TRAIL.md#diagnostics_check_candidate_shadows
+    docs/archive/EVIDENCE_TRAIL.md#diagnostics_check_candidate_shadows
     """
     # `na-irbtfeatures` IS A GUESS, AND CHEAP TO TEST.
     #
