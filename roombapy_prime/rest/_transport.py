@@ -1,6 +1,4 @@
-"""What every REST call shares: path escaping, the one place a request
-is sent under its timeout, and the mapping of what can go wrong on the
-way to a RestError."""
+"""How every REST call is sent, and which error its failure becomes."""
 from __future__ import annotations
 
 import asyncio
@@ -26,65 +24,24 @@ from .errors import (
 )
 
 
-#: One logger name for the whole REST layer, the one it had as a single
-#: module, so a filter on it keeps working.
+#: The name filters in applications use.
 _LOGGER = logging.getLogger("roombapy_prime.rest_client")
 
 
 def _path_segment(value: str) -> str:
-    """Every identifier this
-    library embeds into a URL path (BLIDs, p2map IDs, favorite IDs,
-    household IDs, etc.) was previously interpolated directly via an
-    f-string, with no escaping at all. In this library's own normal
-    usage these values typically come from a trusted source (this
-    library's own login/API responses, or values a developer passes
-    directly) -- but this library provides no protection at all if a
-    consuming application (e.g. a Home Assistant integration built on
-    top of this, which is an explicit goal for this project) ever lets
-    a corrupted config value or, in principle, untrusted input reach
-    one of these parameters. A value like `"../whatever"` or one
-    containing a literal `/` could redirect the request to an
-    unintended path on the same host.
-
-    `urllib.parse.quote(value, safe="")` is a no-op for any
-    legitimate identifier this API actually uses (BLIDs, UUIDs, and
-    similar are alphanumeric/hyphen strings, unaffected by
-    URL-encoding) -- this is purely additive safety, not a behavior
-    change for any well-formed input. Applied at every URL
-    construction site in this file that embeds a caller-supplied
-    identifier."""
+    """An id as part of an address. Encoded, so that one with "/" or ".." cannot lead
+    the request somewhere else."""
     return urllib.parse.quote(str(value), safe="")
 
 
 def _raise_clear_ssl_error(exc: aiohttp.ClientSSLError) -> NoReturn:
-    """Re-raise an aiohttp SSL/certificate failure as a clear
-    RestSSLError instead of letting the raw aiohttp exception bubble
-    up as an opaque "unknown error occurred".
-
-    (V4/Prime prep, following the same fix in auth.py). This
-    class's own _request() is the single chokepoint nearly every
-    endpoint method in this file goes through, so wrapping it there
-    covers p2maps, favorites, schedules, DND, mission history, and map
-    editing all at once; download_map_bundle() is the one call that
-    deliberately bypasses _request() (a different, unsigned host, see
-    its own docstring) and is wrapped separately below for the same
-    reason.
-
-    SINCE 0.4.0 THE SAME DIAGNOSIS AS LOGIN (auth._ssl_diagnosis). Until
-    then this said "almost always a temporary problem on iRobot's
-    servers ... not something wrong with your setup" for every
-    certificate failure -- wrong for a machine without a usable trust
-    store, where waiting fixes nothing. Login had stopped saying it
-    after a field report; REST had not."""
+    """Raise RestSSLError with the reason: the same diagnosis as at the login."""
     reason, message = _ssl_diagnosis(exc)
     raise RestSSLError(message, reason=reason) from exc
 
 
 def _raise_clear_connection_error(exc: aiohttp.ClientConnectorError) -> NoReturn:
-    """Re-raise a connection failure (DNS, connection refused, network
-    unreachable) as a clear RestConnectionError. See auth.py's
-    equivalent for why this deliberately doesn't claim confident fault
-    attribution the way _raise_clear_ssl_error() does."""
+    """Raise RestConnectionError. Whose fault it is cannot be known here."""
     raise RestConnectionError(
         "Could not connect to iRobot's cloud servers. This could be a "
         "temporary problem with iRobot's servers, or with your own "
@@ -94,8 +51,7 @@ def _raise_clear_connection_error(exc: aiohttp.ClientConnectorError) -> NoReturn
 
 
 def _raise_clear_timeout_error(exc: BaseException) -> NoReturn:
-    """Re-raise a request timeout as a clear RestTimeoutError. Accepts
-    BaseException -- see auth.py's equivalent for why."""
+    """Raise RestTimeoutError."""
     raise RestTimeoutError(
         "iRobot's cloud servers took too long to respond. This is "
         "usually temporary -- please try again in a few minutes."
@@ -103,13 +59,10 @@ def _raise_clear_timeout_error(exc: BaseException) -> NoReturn:
 
 
 def _raise_transport_error(exc: BaseException) -> NoReturn:
-    """Maps ANY failure of a REST request to its RestError -- the REST
-    twin of auth._raise_transport_error(), and there for the same
-    measured reason: a dropped connection (ServerDisconnectedError) and
-    a timeout (bare TimeoutError) used to escape as raw aiohttp/asyncio,
-    past every `except RestError` and `except CloudError`.
+    """Raise the RestError for any failure of a request, so that no error of aiohttp
+    or asyncio reaches the caller.
 
-    Order matters: ClientSSLError is a ClientConnectorError, and
+    The order matters: ClientSSLError is a ClientConnectorError, and
     aiohttp.ServerTimeoutError is a TimeoutError."""
     if isinstance(exc, aiohttp.ClientSSLError):
         _raise_clear_ssl_error(exc)
@@ -132,13 +85,12 @@ def _raise_transport_error(exc: BaseException) -> NoReturn:
 
 
 async def _parse_response(resp: aiohttp.ClientResponse) -> Any:
-    """A response's JSON, or the RestError its status or body calls for."""
+    """The JSON of an answer, or the RestError for its status or content."""
     text = await resp.text()
     if resp.status >= 400:
         raise _http_error(
             resp.status, f"HTTP {resp.status} from {redact_url(resp.url)}", text,
-            # getattr: a real response always has headers; the check
-            # keeps minimal test doubles working.
+            # Test doubles may have none.
             getattr(resp, "headers", None),
         )
     if not text:
@@ -163,14 +115,10 @@ async def send(
     timeout: float | None,
     **kwargs: Any,
 ) -> _T:
-    """Send one request and read its answer under one timeout; whatever
-    goes wrong on the way becomes its RestError (_raise_transport_error).
+    """Send a request and read its answer, both within `timeout` seconds.
 
-    THE ONE PLACE A REST REQUEST IS SENT (1.0, review R8). The signed
-    calls, the presigned and content-host downloads and the certificate
-    requests each had their own copy of this block. `read` turns the
-    response into the result, inside the timeout; an error it raises
-    passes through unchanged."""
+    The only place where a REST request is sent. `read` turns the answer into the result; an
+    error it raises is passed on."""
     request = getattr(session, method.lower())
     try:
         async with asyncio.timeout(timeout):

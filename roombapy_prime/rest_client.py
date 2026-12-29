@@ -1,10 +1,4 @@
-"""The REST clients, as one module: every name this module held before 1.0.
-
-Since 1.0 the code lives in the package `roombapy_prime.rest`
-(errors, transport, cloud, prime, classic, content). This module keeps
-importing from here working, without a warning: the public names are
-`roombapy_prime.__all__`, and the module path is not part of the API.
-"""
+"""Older imports: every name this module had before `roombapy_prime.rest`."""
 # ruff: noqa: F401 -- the private names below stay importable from here.
 from __future__ import annotations
 

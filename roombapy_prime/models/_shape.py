@@ -1,14 +1,11 @@
 """What a parser does with a value that should be a list or an object.
 
-`data.get(key) or []` is the idiom these parsers grew up with, and it
-reads a missing key and an empty value well. It does not read a value of
-the wrong kind: a number or text where a list belongs is iterated and
-raises TypeError, an object where a list belongs is iterated over its
-keys, and anything but an object where one belongs raises
-AttributeError on `.get`. One such value took the whole answer down.
+`data.get(key) or []` reads a missing key and an empty value well, but not a
+value of the wrong kind: a number where a list belongs raises TypeError, text
+where an object belongs AttributeError, and the whole answer is lost.
 
-These two read the wrong kind as nothing, the way the first parser rule
-(docs/API_REFERENCE.md) reads an answer that is no object.
+These read the wrong kind as nothing, as the first parser rule asks:
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/API_REFERENCE.md#two-rules-the-parsers-follow
 """
 
 from __future__ import annotations

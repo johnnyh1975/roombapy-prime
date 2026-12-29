@@ -1,62 +1,23 @@
-"""iRobot's error texts as the CLASSIC app shows them.
+"""iRobot's error texts for Classic robots, as their app shows them.
 
-**THE PRIME TABLE IS NOT THE CLASSIC ONE.** `vendor_errors` comes from
-the Prime app, and the two apps disagree on what some codes mean, not
-just on the wording:
+    text = classic_vendor_error(2, "en", sku="R694020")
+    name = text["label"]
 
-    code  Classic app (iRobot Home 7.18.0)    Prime app (Roomba Home 3.2.0)
-    2     "Brushes need cleaning"             "Main Brush stuck"
-    6     stuck near a cliff                  clean the cliff sensors
-    47    reboot required                     important update available
-    106   battery error, take it off the base wait for the battery to cool down
-    228   reboot required                     important update available
+Three separate sets of numbers: errors, reasons not to start
+(`notReady`) and dock codes. A Prime robot needs `vendor_errors`.
 
-A j7 showing "Main Brush stuck" names a part the robot does not have.
-A Classic robot's code is looked up here; a Prime robot's in
-`vendor_errors`.
+The answers have these keys, each only where the app has a text:
 
-SOURCE: `com.irobot.home` 7.18.0 (versionCode 1607180002). The strings
-come from `base.apk:resources.arsc`; which string belongs to which code
-from `RobotStatusResolver` (Java) and `libcore_jni.so`
-(StatusMessageUtility, DockStatusProvider). The table is
-`vendor_errors_classic.json`, cut from that extraction by
-`scripts/generate_vendor_errors_classic.py` and left byte for byte as
-the app ships it. The normalising happens here, on the way out.
+- `title`: the heading. For many codes only "Error" or "Unable to start".
+- `content`: what to do.
+- `history`: the line in the mission history.
+- `label`: the best short name, put together here: `title`, or `history`
+  where the title is one of those shared headings.
 
-WHAT THE APP SHOWS FOR ONE CODE, AND WHAT THIS RETURNS:
+`@val` in a text stands for the robot's name.
 
-    title     the status card's heading. For whole groups it is one
-              shared line -- "Error", "Charging error", "Unable to
-              start" -- rather than a name for the code.
-    content   the status card's explanation.
-    history   the line in the mission history.
-    label     DERIVED, not an app field: `title`, unless that is one of
-              the shared lines; then `history`, when there is one.
-              What a caller puts where a code needs a name.
-
-A code the status card never shows (54-63, 1000-1004, 350-360 ...) has
-no `title`; its `label` is the history line. Where the app ships a
-`notification_error_<N>` text but no display path for it was found
-(1000/1001 side brush among them), that text is the `content` --
-the key names the code, and an explanation beats none.
-
-FOUR THINGS DEPEND ON THE ROBOT, AS THEY DO IN THE APP:
-
-  - SKU. The status card and the history choose separately. The card:
-    `^[Rr]69` (Roomba 69x) and `^[Qq]0` / `^[Yy]0` (Roomba Vac / Combo
-    Essential) by regex. The history: the SKU's first three characters,
-    upper-cased -- R69 and T72. Codes 2 and 206 are why: the 69x has a
-    bristle brush, the default text speaks of rubber ones.
-  - A Clean Base changes 36.
-  - Imperial units change 74's history line.
-  - Dock codes are their own namespace (`classic_dock_text`): the
-    Classic app never reads 450-463 or 501-509 from the robot's error
-    field. The Prime app does -- there they are faults like any other.
-
-`@val` IS THE ROBOT'S NAME, as in `vendor_errors`: the app's `%s` and
-`%1$s` become `@val`, so a caller handles one placeholder for both
-apps. In dock texts the app's other argument -- `(%s)` and `%2$s`, at
-the end, in brackets -- is the code, and it is filled in here.
+Examples, and where the texts come from:
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/error-texts.md
 """
 
 from __future__ import annotations
@@ -69,8 +30,7 @@ from typing import Any, Final, cast
 
 _TABLE: Final = Path(__file__).with_name("vendor_errors_classic.json")
 
-#: The languages extracted. Anything else falls back to English, as in
-#: `vendor_errors`.
+#: The languages of the table. Any other gives English.
 LANGUAGES: Final[tuple[str, ...]] = ("de", "en", "es", "fr", "it", "nl", "pl", "pt")
 
 _STATUS_SKU: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
@@ -83,8 +43,7 @@ _STATUS_FIELDS: Final = ("title", "content")
 #: The code in a dock text: "(%s)" or "%2$s" at the end, in brackets.
 _DOCK_CODE: Final = re.compile(r"(?<=\()%s(?=\))|%2\$s")
 _NAME: Final = re.compile(r"%1\$s|%s")
-#: French writes "(Erreur 1 015)": the code is an identifier, not a
-#: quantity, and reads back as the robot reports it.
+#: French writes a code like a quantity: "(Erreur 1 015)".
 _GROUPED_CODE: Final = re.compile(r"(?<=\d)[   ](?=\d{3}\))")
 _ZERO_WIDTH: Final = "​"
 
@@ -94,17 +53,9 @@ def _table() -> dict[str, Any]:
     return cast("dict[str, Any]", json.loads(_TABLE.read_text(encoding="utf-8")))
 
 
-# READ AT IMPORT (0.8.1), not at the first lookup. 0.8.0 read the 500 KB
-# here on the first call, and a caller's first call can be in an event
-# loop: Home Assistant reported "Detected blocking call to read_text ...
-# inside the event loop" for Roomba+ 4.5.0b2. Importing is where file
-# I/O is expected (Home Assistant imports in its executor); a lookup
-# should only look up. About 8 ms, paid by whoever imports this module
-# -- `roombapy_prime` itself does not.
-#
-# A file that cannot be read must not break the import of everything
-# that imports this module: the lookup then reads it itself and raises
-# there, as 0.8.0 did.
+# Read while importing, not at the first lookup: that one may happen in an
+# event loop, which must not wait for a file. If the file cannot be read,
+# the import still works and the first lookup raises.
 try:
     _table()
 except (OSError, ValueError):
@@ -142,12 +93,10 @@ def _history_variant(sku: str | None) -> str | None:
 
 
 def _apply_sku(found: dict[str, str], code: int, lang: str, sku: str | None) -> bool:
-    """The SKU's variants into `found`; True when the title was left behind.
+    """Put the texts of this model into `found`; True if the title stayed.
 
-    The app replaces a 69x's explanation of error 2 ("main brushes")
-    and keeps the heading ("Gummibürsten" in German) -- a heading
-    naming a part the robot does not have. The label then follows the
-    replaced history line, not the heading.
+    For some models the app replaces the explanation and keeps a heading
+    that names a part they do not have. The label must not use that heading.
     """
     variants = _table()["sku_overrides"].get(str(code))
     if not variants:
@@ -178,14 +127,18 @@ def classic_vendor_error(
     imperial: bool = False,
     as_shipped: bool = False,
 ) -> dict[str, str] | None:
-    """The Classic app's texts for a robot error code, or None.
+    """The texts for an error code of a Classic robot, or None.
 
-    Keys present: any of `title`, `content`, `history`, and `label`
-    (see the module docstring). `sku` is the robot's own (`sku` in its
-    state, e.g. "R694020"); without it the default texts apply, as in
-    the app for a robot it cannot place. `as_shipped=True` returns the
-    app's fields with their placeholders untouched and no `label`.
-    Either way the answer is a copy.
+    `sku` is the robot's model, e.g. "R694020"; without it the texts are
+    those for most models. `clean_base` is for a robot that empties itself,
+    `imperial` for square feet. A language other than the eight gives
+    English.
+
+    None means that iRobot has no text for the code. The answer is a new
+    dictionary; the module docstring lists its keys. `as_shipped=True`
+    returns the app's fields unchanged, without `label`.
+
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/error-texts.md#name-an-error-of-a-classic-robot
     """
     number = _number(code)
     if number is None:
@@ -224,19 +177,14 @@ def classic_vendor_error(
 def classic_not_ready_text(
     number: Any, language: str = "en", *, sku: str | None = None, as_shipped: bool = False
 ) -> dict[str, str] | None:
-    """The Classic app's start refusal for `cleanMissionStatus.notReady`.
+    """Why a Classic robot does not start, or None.
 
-    `number` IS THE VALUE AS THE ROBOT REPORTS IT, not an index into a
-    list of readiness states: the app's tables (`kCommonStartRefuse
-    States*`) are keyed by it -- 15 InsufficientCharge, 33 Bumped, 39
-    SavingMap. A caller that decodes the wire value into a state index
-    first looks up the wrong refusal.
+    `number` is `cleanMissionStatus.notReady` as the robot sent it. These
+    are no error codes: 15 is a low battery here and a restart there.
 
-    Its own namespace: notReady 15 is "battery too low to start", error
-    15 is "robot rebooted". The history shows the same text under code
-    200 + N, which is where the SKU variants are filed (notReady 6 on a
-    69x speaks of its brush). `title` is always the shared "Unable to
-    start"; `label` is the history line.
+    `title` is always "Unable to start"; take `label`.
+
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/error-texts.md#say-why-it-does-not-start
     """
     n = _number(number)
     if n is None:
@@ -246,6 +194,7 @@ def classic_not_ready_text(
     if entry is None:
         return None
     found = dict(entry.get(lang, {}))
+    # The app keeps the texts for single models under 200 + n.
     _apply_sku(found, 200 + n, lang, sku)
     if as_shipped:
         return found
@@ -255,14 +204,12 @@ def classic_not_ready_text(
 def classic_dock_text(
     code: Any, language: str = "en", *, as_shipped: bool = False
 ) -> dict[str, str] | None:
-    """The Classic app's text for a dock state or dock error code.
+    """The text for a state or an error of a Classic robot's dock, or None.
 
-    301-304 and 350-365 are the Clean Base, 401-463 the refill dock,
-    500-520 errors common to docks, 601-669 pad wash, 701-757 pad dry.
-    The live status reads them from the robot's `dock` state; the
-    mission history from the dock's evacuation history. `content` is
-    the live text, `history` the mission history's, `history_complete`
-    the history's line when the mission itself finished.
+    `content` is what the app shows live, `history` its line in the mission
+    history, `history_complete` that line when the mission still finished.
+
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/error-texts.md#numbers-of-a-classic-dock
     """
     number = _number(code)
     if number is None:
@@ -278,20 +225,13 @@ def classic_dock_text(
 
 
 def classic_help_id(code: Any = None, *, not_ready: Any = None) -> str | None:
-    """The key iRobot's help catalogue files a Classic error under.
+    """The `id` of a Classic robot's error in iRobot's help catalogue.
 
-    The Classic app asks `GET <content host>/v2/help/{lang}/{country}/
-    {sku}` for the help of a robot model and picks the entry whose `id`
-    is this key (`HelpContentId`, `libcore_jni.so`):
+    Pass an error code, or `not_ready=` for a reason not to start. The
+    catalogue is `content.get_help_catalog_raw()`. It does not have an entry
+    for every id. None for something that is no code.
 
-        error 1-99, 1000+   "Error <N>"
-        error 101-121       "Charging Error <N-100>"
-        error 200-299       "Start-Refuse <N-200>"
-        notReady n          "Start-Refuse <n>"
-
-    Interface information, not text: what the entry links to is iRobot's
-    page for that model, in the language asked for. A key the catalogue
-    does not carry is simply not found; nothing is made up for it.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/error-texts.md#ids-in-the-help-catalogue
     """
     if not_ready is not None:
         n = _number(not_ready)

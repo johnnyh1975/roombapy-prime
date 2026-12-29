@@ -1,10 +1,8 @@
 # Changelog
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-For the detailed, session-by-session reverse-engineering trail behind
-any of this (what was tried, what's still uncertain, why), see
-[`docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md`](docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md).
-This file only tracks what changed from a user's point of view.
+What changed for a user of the library. What robots and the cloud send is in
+[`docs/protocol/`](docs/protocol/README.md).
 
 ## [Unreleased]
 

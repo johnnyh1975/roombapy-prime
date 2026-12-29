@@ -21,34 +21,34 @@ docstring and the README; the guide with examples is
 | `AuthSSLError` | exception | iRobot's certificate could not be checked. |
 | `AuthTimeoutError` | exception | iRobot's cloud did not answer in time. |
 | `CLASSIC_SKU_PREFIXES` | constant |  |
-| `ClassicRestClient` | class | The cloud calls of Classic robots (900 series, i/s/j series). |
+| `ClassicRestClient` | class | The cloud calls of Classic robots (900, i, s and j series). |
 | `CloudAccount` | class | An iRobot account after login, for Prime and Classic robots. |
 | `CloudCredentials` | dataclass | AWS keys from the login that sign the REST requests of both generations. |
 | `CloudError` | exception | Base of every error raised for iRobot's cloud -- login, REST, MQTT. |
 | `CloudErrorReason` | enum | Why a CloudError was raised. |
-| `CloudRestClient` | class | The signed REST surface of iRobot's cloud, shared by both robot generations -- the base of PrimeRestClient and ClassicRestClient. |
+| `CloudRestClient` | class | What the clients of both kinds of robots share. |
 | `ConnectionToken` | dataclass | What opens an MQTT connection, for the robots in `devices`. |
-| `count_associated_robots` | function | How many robots an answer of get_associated_robots_raw() lists, or None when its shape does not say. |
-| `id_problem` | function | None if `value` is a valid ID, else a short reason. |
+| `count_associated_robots` | function | How many robots an answer of `get_associated_robots_raw()` lists. |
+| `id_problem` | function | What is wrong with an id of a mission or deployment, None if nothing is. |
 | `InvalidArgumentError` | exception | An argument cannot be sent. |
 | `is_classic_sku` | function | Whether this is known to be a Classic robot. |
 | `is_prime_sku` | function | Whether this is known to be a Prime robot. |
-| `is_valid_id` | function | True if `value` is a well-formed 26-char Crockford base32 ID. |
+| `is_valid_id` | function | True if `value` is a well-formed id of a mission or deployment. |
 | `login` | async function | Log in and return what the cloud says about the account. |
 | `LoginResult` | dataclass | What a login returned: the robots, their MQTT tokens, the keys for REST and the addresses. |
-| `normalise_id` | function | Uppercase an ID for comparison. |
+| `normalise_id` | function | The id in capitals, as robots send it, for comparing. |
 | `PRIME_SKU_PREFIXES` | constant |  |
 | `PrimeFactory` | class | Deprecated: use `CloudAccount.login()` and `account.prime_robot()`. |
-| `PrimeRestClient` | class | The Prime/V4 robots' REST surface: p2maps, favorites with their command definitions, mission history as the Prime app asks for it, households, schedules, ... |
+| `PrimeRestClient` | class | The cloud calls of Prime robots. |
 | `PrimeRobot` | class | A Prime robot over the cloud. |
-| `RestClientError` | exception | 4xx other than 429: the request itself was refused -- not found, not allowed, malformed. |
-| `RestConnectionError` | exception | Could not establish a connection at all (DNS failure, connection refused, network unreachable). |
-| `RestError` | exception | Raised for any non-2xx response or unparseable body, with the raw response text attached where available. |
-| `RestHTTPError` | exception | The server answered with an HTTP error status (4xx or 5xx); `status` is always set. |
+| `RestClientError` | exception | 4xx other than 429: the request was refused, for example not found or not allowed. |
+| `RestConnectionError` | exception | There was no connection, or, with the reason CONNECTION_BROKEN, it broke off before the answer was complete. |
+| `RestError` | exception | A REST call failed. |
+| `RestHTTPError` | exception | The server answered with an error; `status` is the HTTP status. |
 | `RestRateLimitedError` | exception | 429: too many requests. |
 | `RestServerError` | exception | 5xx: the problem is on iRobot's side. |
-| `RestSSLError` | exception | TLS/certificate verification failure. |
-| `RestTimeoutError` | exception | Request was sent but no response came back in time. |
+| `RestSSLError` | exception | iRobot's certificate could not be checked. |
+| `RestTimeoutError` | exception | No answer in time. |
 | `RobotLoginEntry` | dataclass | One robot of the account, from `LoginResult.robots`. |
 | `RobotNotReadyError` | exception | The login did not give what this call needs, usually the topic prefix. |
 | `ShadowConnectionError` | exception | No connection could be made. |
@@ -134,21 +134,21 @@ A Prime robot over the cloud.
 
 ### `CloudRestClient`
 
-The signed REST surface of iRobot's cloud, shared by both robot generations -- the base of PrimeRestClient and ClassicRestClient.
+What the clients of both kinds of robots share.
 
 | Call | What it does |
 |---|---|
-| `await .get_robot_parts(blid: str) -> RobotPartsInfo` | GET /v1/robots/{blid}/parts -- CONFIRMED from the actual APK configuration file (res/raw/base_roomba_config.json, commandId "GetRobotParts": httpMethod=GET, ... |
-| `await .get_robot_parts_raw(blid: str) -> Any` | GET /v1/robots/{blid}/parts, unparsed -- the object the server sent, every key of it. |
-| `await .get_parts_catalog(sku: str, language: str='en-US', country: str='US') -> PartsCatalog` | The parts catalogue for a model: names, care guides, shop links, joined to get_robot_parts()'s counters on `part_id`. |
-| `await .get_parts_catalog_raw(sku: str, language: str='en-US', country: str='US') -> Any` | GET content-prod.iot.irobotapi.com/v2/{language}/{country}/{sku}/parts, unparsed. |
-| `await .get_favorites_raw(app_edition: str \| None='1') -> list[dict[str, Any]]` | Same endpoint as get_favorites(), but returns the UNPARSED response. |
+| `await .get_robot_parts(blid: str) -> RobotPartsInfo` | How worn the parts of a robot are. |
+| `await .get_robot_parts_raw(blid: str) -> Any` | The counters of the parts as the cloud sent them. |
+| `await .get_parts_catalog(sku: str, language: str='en-US', country: str='US') -> PartsCatalog` | The names, order numbers and instructions of the parts of a model. |
+| `await .get_parts_catalog_raw(sku: str, language: str='en-US', country: str='US') -> Any` | The parts catalogue as it was sent. |
+| `await .get_favorites_raw(app_edition: str \| None='1') -> list[dict[str, Any]]` | The favorites as the cloud sent them. |
 | `await .get_automations_raw() -> Any` | Rules of other services and places ("when I leave, start"), no schedules. |
-| `await .get_associated_robots_raw() -> Any` | GET /v1/user/associations/robots -- the robots associated with the account, unparsed. |
+| `await .get_associated_robots_raw() -> Any` | The robots of the account as the Prime app lists them, unread. |
 
 ### `PrimeRestClient`
 
-The Prime/V4 robots' REST surface: p2maps, favorites with their command definitions, mission history as the Prime app asks for it, households, schedules, ...
+The cloud calls of Prime robots.
 
 Inherits: `CloudRestClient`.
 
@@ -170,11 +170,11 @@ Inherits: `CloudRestClient`.
 | `await .edit_map(p2map_id: str, command: MapEditCommandV1, response_type: str \| None='link') -> dict[str, Any]` | Changes a map and returns the answer as it was sent; `edit_map_checked()` reads it. |
 | `await .edit_map_checked(p2map_id: str, command: MapEditCommandV1, response_type: str \| None='link') -> MapEditResult` | Changes a map. |
 | `await .get_live_map_stream(blid: str) -> LiveMapStreamInit` | Asks the robot to send its live map for about another minute. |
-| `await .get_favorites(app_edition: str \| None='1') -> list[FavoriteV1]` | GET /v1/user/favorites?app_edition=1 -- CONFIRMED (FetchFavoriteRequest, httpMethod = "GET"). |
-| `await .create_favorite(favorite: FavoriteV1) -> dict[str, Any]` | POST /v1/user/favorites?app_edition=1 -- CONFIRMED (CreateFavoriteRequest.<init> sets httpMethod = "POST" directly, androguard bytecode inspection -- ... |
-| `await .update_favorite(favorite_id: str, favorite: FavoriteV1) -> dict[str, Any]` | PUT /v1/user/favorites/{favoriteId}?app_edition=1 -- CONFIRMED (UpdateFavoriteRequest.<init> sets httpMethod = "PUT" directly -- previously only assumed). |
-| `await .delete_favorite(favorite_id: str) -> dict[str, Any]` | DELETE /v1/user/favorites/{favoriteId}?app_edition=1 -- CONFIRMED (DeleteFavoriteRequest, httpMethod = "DELETE"). |
-| `await .order_favorite(favorite_id: str, *, insert_at: int \| None=None, insert_before: str \| None=None, insert_after: str \| None=None) -> dict[str, Any]` | PUT /v1/user/favorites/{favoriteId}/order?app_edition=1 -- CONFIRMED (OrderFavoriteRequest, httpMethod = "PUT"). |
+| `await .get_favorites(app_edition: str \| None='1') -> list[FavoriteV1]` | The favorites of the account. |
+| `await .create_favorite(favorite: FavoriteV1) -> dict[str, Any]` | Create a favorite; `answer["favorite_id"]` is its id. |
+| `await .update_favorite(favorite_id: str, favorite: FavoriteV1) -> dict[str, Any]` | Replace a favorite. |
+| `await .delete_favorite(favorite_id: str) -> dict[str, Any]` | Delete a favorite. |
+| `await .order_favorite(favorite_id: str, *, insert_at: int \| None=None, insert_before: str \| None=None, insert_after: str \| None=None) -> dict[str, Any]` | Move a favorite in the list. |
 | `await .get_mission_history(blid: str, *, max_reports: int \| None=None, max_age: int \| None=None, filter_type: str \| None=None, exclusive_start_timestamp: int \| None=None, supported_done_codes: list[str] \| None=None) -> Any` | The missions of a Prime robot, as the list iRobot sends. |
 | `await .get_schedules(household_id: str) -> SchedulesResponse` | The schedules of a household, in groups. |
 | `await .get_schedules_raw(household_id: str) -> Any` | The answer behind `get_schedules()`, unread. |
@@ -185,21 +185,21 @@ Inherits: `CloudRestClient`.
 | `await .get_dnd_settings(household_id: str) -> DNDStatusResponse` | The quiet times of a household. |
 | `await .get_dnd_settings_raw(household_id: str) -> Any` | The answer behind `get_dnd_settings()`, unread. |
 | `await .set_dnd_settings(household_id: str, settings: dict[str, Any]) -> dict[str, Any]` | Sets the quiet times. |
-| `await .get_cleaning_profiles(asset_id: str, p2map_id: str \| None=None) -> dict[str, Any]` | GET /v1/profiles -- CONFIRMED from CleaningProfileRequest (httpMethod = "GET"). |
-| `await .get_default_routines(p2map_id: str) -> RoutinesDefaultsResponse` | GET /v1/p2maps/{p2mapId}/routines/defaults -- Automatically generated cleaning suggestions per map (e.g. "whole home", "kitchen only"). |
+| `await .get_cleaning_profiles(asset_id: str, p2map_id: str \| None=None) -> dict[str, Any]` | What the levels of cleaning mean on a robot, as the cloud sent it. |
+| `await .get_default_routines(p2map_id: str) -> RoutinesDefaultsResponse` | iRobot's suggestions for a map, and the usual settings of its rooms. |
 | `await .get_firmware_raw(sku: str \| None=None, software_ver: str \| None=None, track: str \| None=None, dock_fw_ver: str \| None=None, dock_fw_ver_sec: str \| None=None, dock_hw_rev: str \| None=None) -> Any` | The firmware catalogue as it was sent. |
 | `await .get_firmware(sku: str \| None=None) -> list[FirmwareItem]` | Firmware releases for a model; an empty list when the catalogue has none. |
-| `await .reset_robot_parts(blid: str, part_ids: Sequence[str], counters: Mapping[str, int] \| None=None) -> dict[str, Any]` | POST /v1/robots/{blid}/parts: set the named parts' counters, to zero unless `counters` says otherwise -- "this part is new". |
-| `await .get_serial_number_data(blid: str) -> RobotSerialInfo` | GET /v1/robots?robot_id={blid} -- CONFIRMED from the same configuration file (commandId "GetSerialNumberData", httpMethod=GET, ... |
-| `await .poll_echo_value(blid: str) -> dict[str, Any]` | POST /v1/robots/{blid}/echo -- CONFIRMED from base_roomba_config.json (commandId "PollEchoValueCommand,Set", httpMethod=POST, urlPath="/v1/robots/%s/echo"). |
-| `await .get_time_estimates(blid: str, smart_map_id: str \| None=None, region_id: str \| None=None, zone_id: str \| None=None) -> dict[str, Any]` | POST /v1/time-estimates -- CONFIRMED from base_roomba_config.json (commandId "GetTimeEstimates", httpMethod=POST despite "read": true -- presumably POST ... |
+| `await .reset_robot_parts(blid: str, part_ids: Sequence[str], counters: Mapping[str, int] \| None=None) -> dict[str, Any]` | Set the counters of these parts to new, or to what `counters` says, in percent used. |
+| `await .get_serial_number_data(blid: str) -> RobotSerialInfo` | Serial number, model and name of a robot. |
+| `await .poll_echo_value(blid: str) -> dict[str, Any]` | Does not make the robot chime, despite its name. |
+| `await .get_time_estimates(blid: str, smart_map_id: str \| None=None, region_id: str \| None=None, zone_id: str \| None=None) -> dict[str, Any]` | How long each room takes, for each combination of settings, as the cloud sent it. |
 | `await .get_clean_score_raw(p2map_id: str) -> Any` | How dirty each room of a map is, as it was sent; `CleanScoreResponse.from_json()` reads it. |
-| `await .reset_robot(blid: str, robot_password: str \| None=None, synchronous: bool \| None=None, send_wipe: bool \| None=None) -> dict[str, Any]` | POST /v1/{blid}/reset -- CONFIRMED from base_roomba_config.json (commandId "ResetRobotCommand", httpMethod=POST, networkList contains both awsApiGateway and ... |
-| `await .get_notifications(blid: str, app_version: str='2.2.4') -> dict[str, Any]` | GET /v1/robots/{blid}/timeline. |
+| `await .reset_robot(blid: str, robot_password: str \| None=None, synchronous: bool \| None=None, send_wipe: bool \| None=None) -> dict[str, Any]` | Reset the robot. |
+| `await .get_notifications(blid: str, app_version: str='2.2.4') -> dict[str, Any]` | The messages of the app about a robot, as the cloud sent them: mostly surveys and advertising. |
 
 ### `ClassicRestClient`
 
-The cloud calls of Classic robots (900 series, i/s/j series).
+The cloud calls of Classic robots (900, i, s and j series).
 
 Inherits: `CloudRestClient`.
 
@@ -207,16 +207,16 @@ Inherits: `CloudRestClient`.
 |---|---|
 | `await .get_mission_history(blid: str, *, app_id: str \| None=None, filter_type: str \| None=MISSION_HISTORY_FILTER, supported_done_codes: Sequence[str] \| None=MISSION_HISTORY_DONE_CODES, count: int \| None=MISSION_HISTORY_COUNT, before: int \| None=None) -> Any` | The recent missions of a Classic robot, as the list iRobot sends. |
 | `await .get_mission_history_page(blid: str, *, before: int \| None=None, page_size: int \| None=MISSION_HISTORY_COUNT, filter_type: str \| None=MISSION_HISTORY_FILTER, supported_done_codes: Sequence[str] \| None=MISSION_HISTORY_DONE_CODES) -> Any` | One page of the missions of a Classic robot, newest first, as the list iRobot sends. |
-| `await .get_mission_image_review_raw(blid: str, mission_number: int, *, association_id: str \| None=None) -> Any` | GET /v1/robots/{blid}/imageupload/metadata, unparsed. |
-| `await .get_mission_image_review(blid: str, mission_number: int, *, association_id: str \| None=None) -> MissionImageReview` | The obstacle image review of one mission. |
-| `await .get_mission_images_url(blid: str, mission_number: int, *, association_id: str \| None=None) -> SignedUrl \| None` | Where the mission's encrypted image bundle lies, or None (404). |
-| `await .download_mission_images(url: str \| SignedUrl) -> bytes` | The encrypted image bundle (`application/x-gtar`), unsigned as the app fetches it (`performUnauthenticatedRequest`). |
-| `await .get_favorites_raw(app_edition: str \| None=None) -> list[dict[str, Any]]` | The Classic request: no `app_edition`. |
-| `await .get_favorites() -> list[dict[str, Any]]` | The favourites as a list, and ONLY favourites: an answer with no list in it is no favourites, not one favourite made of the whole answer. |
-| `await .get_automations() -> dict[str, Any]` | GET /v1/user/automations as an object; anything else comes back as `{}`, as it did in ha_roomba_plus. |
+| `await .get_mission_image_review_raw(blid: str, mission_number: int, *, association_id: str \| None=None) -> Any` | The photos of a mission as the cloud sent them. |
+| `await .get_mission_image_review(blid: str, mission_number: int, *, association_id: str \| None=None) -> MissionImageReview` | What a Classic robot with a camera photographed in a mission. |
+| `await .get_mission_images_url(blid: str, mission_number: int, *, association_id: str \| None=None) -> SignedUrl \| None` | The address of the encrypted photos, or None. |
+| `await .download_mission_images(url: str \| SignedUrl) -> bytes` | The encrypted photos. |
+| `await .get_favorites_raw(app_edition: str \| None=None) -> list[dict[str, Any]]` | The favorites as the cloud sent them. |
+| `await .get_favorites() -> list[dict[str, Any]]` | The favorites of a Classic account, as the cloud sent each. |
+| `await .get_automations() -> dict[str, Any]` | The automations of the account as an object; `{}` for any other answer. |
 | `await .get_pmaps(blid: str) -> list[dict[str, Any]]` | The maps of a Classic robot as they were sent, with the names of rooms and zones in `active_pmapv_details`. |
 | `await .get_pmap_umf(blid: str, pmap_id: str, version_id: str) -> dict[str, Any]` | A map version of a Classic robot with the shapes of its rooms. |
-| `await .set_robot_part_counter(blid: str, part_id: str, counter: int) -> dict[str, Any]` | POST /v1/robots/{blid}/parts with the body Classic robots accept: `{"parts": [{"part_id": ..., "counter": ...}]}`, sent compact, byte for byte what the ... |
+| `await .set_robot_part_counter(blid: str, part_id: str, counter: int) -> dict[str, Any]` | Set the counter of a part, in percent used: 0 is new. |
 
 ### `LoginResult`
 
@@ -244,25 +244,25 @@ Catalogues that need no login.
 
 | Call | What it does |
 |---|---|
-| `await get_help_catalog_raw(session: aiohttp.ClientSession, sku: str, language: str='en-US', country: str='US', *, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT) -> Any` | The help catalogue for a model (error and readiness articles), unparsed, without a login (1.0): GET ... |
-| `await get_parts_catalog(session: aiohttp.ClientSession, sku: str, language: str='en-US', country: str='US', *, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT) -> PartsCatalog` | The parts catalogue for a model, parsed. |
-| `await get_parts_catalog_raw(session: aiohttp.ClientSession, sku: str, language: str='en-US', country: str='US', *, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT) -> Any` | The parts catalogue for a model, unparsed, WITHOUT A LOGIN (1.0). |
+| `await get_help_catalog_raw(session: aiohttp.ClientSession, sku: str, language: str='en-US', country: str='US', *, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT) -> Any` | iRobot's help pages for a model as they were sent, without a login. |
+| `await get_parts_catalog(session: aiohttp.ClientSession, sku: str, language: str='en-US', country: str='US', *, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT) -> PartsCatalog` | The parts of a model: names, care guides and where to buy them. |
+| `await get_parts_catalog_raw(session: aiohttp.ClientSession, sku: str, language: str='en-US', country: str='US', *, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT) -> Any` | The parts catalogue of a model as it was sent, without a login. |
 
 ## `roombapy_prime.vendor_errors`
 
 | Call | What it does |
 |---|---|
-| `prime_help_id(code: Any) -> str \| None` | The key iRobot's help catalogue files a Prime error under (0.8.0). |
-| `vendor_error(code: Any, language: str='en', *, as_shipped: bool=False) -> dict[str, str] \| None` | iRobot's own title and explanation for a code, or None. |
+| `prime_help_id(code: Any) -> str \| None` | The `id` of a Prime robot's error in iRobot's help catalogue. |
+| `vendor_error(code: Any, language: str='en', *, as_shipped: bool=False) -> dict[str, str] \| None` | The title and explanation of an error code, or None. |
 
 ## `roombapy_prime.vendor_errors_classic`
 
 | Call | What it does |
 |---|---|
-| `classic_dock_text(code: Any, language: str='en', *, as_shipped: bool=False) -> dict[str, str] \| None` | The Classic app's text for a dock state or dock error code. |
-| `classic_help_id(code: Any=None, *, not_ready: Any=None) -> str \| None` | The key iRobot's help catalogue files a Classic error under. |
-| `classic_not_ready_text(number: Any, language: str='en', *, sku: str \| None=None, as_shipped: bool=False) -> dict[str, str] \| None` | The Classic app's start refusal for `cleanMissionStatus.notReady`. |
-| `classic_vendor_error(code: Any, language: str='en', *, sku: str \| None=None, clean_base: bool=False, imperial: bool=False, as_shipped: bool=False) -> dict[str, str] \| None` | The Classic app's texts for a robot error code, or None. |
+| `classic_dock_text(code: Any, language: str='en', *, as_shipped: bool=False) -> dict[str, str] \| None` | The text for a state or an error of a Classic robot's dock, or None. |
+| `classic_help_id(code: Any=None, *, not_ready: Any=None) -> str \| None` | The `id` of a Classic robot's error in iRobot's help catalogue. |
+| `classic_not_ready_text(number: Any, language: str='en', *, sku: str \| None=None, as_shipped: bool=False) -> dict[str, str] \| None` | Why a Classic robot does not start, or None. |
+| `classic_vendor_error(code: Any, language: str='en', *, sku: str \| None=None, clean_base: bool=False, imperial: bool=False, as_shipped: bool=False) -> dict[str, str] \| None` | The texts for an error code of a Classic robot, or None. |
 
 ## `roombapy_prime.models`
 

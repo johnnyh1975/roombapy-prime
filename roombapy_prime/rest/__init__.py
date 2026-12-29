@@ -1,16 +1,10 @@
-"""The REST layer of the iRobot cloud (1.0: a package instead of one
-module).
+"""The REST side of iRobot's cloud.
 
-- `errors`: the RestError family;
-- `_transport`: path escaping, sending under a timeout, and mapping
-  what goes wrong on the way to a RestError, shared by every call;
-- `cloud`: CloudRestClient, what both generations share;
-- `prime`: PrimeRestClient; `classic`: ClassicRestClient;
-- `content`: the unauthenticated content host.
-
-`roombapy_prime.rest_client` still holds every name it held; the public
-ones are also at the top level of the package.
-"""
+- `cloud`: what the clients of both kinds of robots share
+- `prime`, `classic`: the client of each kind
+- `content`: the public catalogues, without a login
+- `errors`: the RestError family
+- `_transport`: how a request is sent, and what its failures become"""
 from __future__ import annotations
 
 from .classic import ClassicRestClient

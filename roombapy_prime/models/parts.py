@@ -1,6 +1,6 @@
-"""Serial number, wear parts and the parts catalogue.
+"""Parts of a robot, their counters and names, and the serial number.
 
-Part of roombapy_prime.models; split out of robot_info.py (1.0)."""
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/parts.md"""
 from __future__ import annotations
 
 
@@ -19,12 +19,9 @@ __all__ = [
 
 @dataclass(frozen=True)
 class RobotSerialInfo:
-    """Confirmed (real live response, chairstacker,
-    get_serial_number_data()). "family" observed as "Roomba Combo"
-    (vacuum+mop combo device), "series" as "G1". is_raas presumably
-    "Robot as a Service" (subscription/rental model), is_smartcare
-    presumably a maintenance-contract flag -- both names taken from
-    the JSON, their exact meaning not further investigated."""
+    """Serial number and model, from `PrimeRestClient.get_serial_number_data()`. Do
+    not log `serial_number`, `robot_id` and `serial_history`.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/parts.md#fields-of-the-serial-number"""
 
     robot_id: str | None = None
     serial_number: str | None = None
@@ -63,25 +60,10 @@ class RobotSerialInfo:
 
 @dataclass(frozen=True)
 class RobotPart:
-    """Confirmed (real live response): part_id, counter,
-    minutes_remaining (-1 if not time-based), last_updated_ts
-    (optional, not present for every part), count_type,
-    count_remaining, count_used, counter_category, reset_by.
-
-    THE VALUE SETS ARE THE PRIME APP'S (3.2.0 enums), kept as strings so
-    a value the app does not know yet still arrives:
-
-    - `count_type` (`AssetHealthCountType`): "minutes", "missions",
-      "combo_missions", "evacs", "pad_washes_used", "sqft", "battery".
-      The app turns minutes into hours and shows no remaining-count text
-      at all for "battery".
-    - `counter_category` (`AssetHealthCounterCategory`): "replacement"
-      or "maintenance" -- whether confirming the part means it was
-      replaced or cleaned. Both are the same reset.
-    - `reset_by` (`AssetHealthResetBy`): "user" or "auto". This said
-      "cloud"; the app has no such value.
-    - `counter` is percent used, and the app clamps it to 0-100 before
-      drawing it. It is passed on unclamped here."""
+    """The counter of a part. `counter` is percent used and can pass 100;
+    `count_type` says what `count_used` and `count_remaining` count. -1 means
+    that the cloud does not count it.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/parts.md#fields-of-a-counter"""
 
     part_id: str = ""
     counter: int | None = None
@@ -112,8 +94,7 @@ class RobotPart:
 
 @dataclass(frozen=True)
 class RobotPartsInfo:
-    """Confirmed (real live response, get_robot_parts()): robot_id,
-    num_parts, parts (list of RobotPart)."""
+    """The counters of a robot, from `get_robot_parts()`."""
 
     robot_id: str | None = None
     num_parts: int | None = None
@@ -132,32 +113,9 @@ class RobotPartsInfo:
 
 @dataclass(frozen=True)
 class CatalogPart:
-    """One part of a model, from the parts catalogue (NEW in 0.6.0, see
-    rest_client.py::get_parts_catalog()).
-
-    WHAT THE CATALOGUE ADDS TO THE COUNTERS. get_robot_parts() says how
-    worn a part is and nothing else: no name, no care guide, no link to
-    a replacement. This is the other half, per model rather than per
-    robot, and joined on `part_id`.
-
-    THE FIELDS, AND HOW SURE EACH IS. The app's `AssetPartDto` declares
-    seven: part_id, part_name, robot_health_image,
-    robot_health_description_id, buy_url, guide_url and, since app
-    3.2.0, counter_enabled. The rest are what the live catalogue
-    returned for six models (R980020, i715020, j715020, s955020,
-    e515020, R690020): the app reads none of them, and they are kept
-    because they are what a caller wants -- `sku` carries the
-    replacement part numbers, `*_text_id` the interval keys.
-
-    `counter_enabled` was absent from all six answers. False, where it
-    arrives, says the cloud keeps no counter for the part, which is the
-    likeliest reading of a counter that never moves.
-
-    Text fields are keys or links, not prose: `part_name_id`,
-    `*_text_id` and `robot_health_description_id` name strings in the
-    app's own language packs, and `image` is an identifier, not a URL.
-    `clean_interval` and `replace_interval` arrived empty in every
-    answer."""
+    """A part in the catalogue of a model. The `*_id` fields name texts inside the
+    app, they are not texts.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/parts.md#fields-of-the-catalogue"""
 
     part_id: str = ""
     part_name: str | None = None
@@ -181,7 +139,7 @@ class CatalogPart:
         if not isinstance(data, dict):
             return cls()
         return cls(
-            # A null id is no id, not the string "None".
+            # A null id is no id, not the text "None".
             part_id="" if data.get("part_id") is None else str(data["part_id"]),
             part_name=data.get("part_name"),
             part_name_id=data.get("part_name_id"),
@@ -203,9 +161,7 @@ class CatalogPart:
 
 @dataclass(frozen=True)
 class PartsCatalog:
-    """The parts catalogue for one model (NEW in 0.6.0): a shop link for
-    the model and its parts. `buyPartsUrl` and `parts`, as the app's
-    `AssetPartsDto` declares and the live catalogue returned."""
+    """The parts of a model and its shop page, from `get_parts_catalog()`."""
 
     buy_parts_url: str | None = None
     parts: list[CatalogPart] = field(default_factory=list)
@@ -224,7 +180,6 @@ class PartsCatalog:
         )
 
     def part(self, part_id: str | int) -> CatalogPart | None:
-        """The entry for a counter's `part_id`, or None. Part ids are
-        numbered per model, so join a robot's counters only against its
-        own model's catalogue."""
+        """The entry for the `part_id` of a counter, or None. Ids belong to a model,
+        so use the catalogue of the robot's own model."""
         return next((p for p in self.parts if p.part_id == str(part_id)), None)

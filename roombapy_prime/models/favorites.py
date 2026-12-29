@@ -1,8 +1,6 @@
-"""Favorites (FavoriteV1) -- saved cleaning routines.
+"""Favorites, the saved cleanings of the app.
 
-Part of roombapy_prime.models. See roombapy_prime/models/__init__.py for the full
-picture and docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md for the
-evidence trail behind any individual field."""
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -20,41 +18,19 @@ __all__ = [
 
 
 class TimeEstimateConfidence(StrEnum):
-    """TWO VOCABULARIES, BOTH REAL, and this enum had only one.
-
-    The UPPER_SNAKE members are the 2.2.4 constant names. App 3.0.0's
-    `Confidence` declares the wire values outright, and they are
-    lowercase words:
-
-        POOR -> poor    PARTIAL -> partial    GOOD -> good
-
-    THIS WAS A LIVE FILTER, NOT A LABEL. `TimeEstimate.is_usable()`
-    compares `confidence.upper()` against these members' values, so a
-    robot reporting `"good"` produced `"GOOD"`, matched nothing, and its
-    estimate was DISCARDED as low-confidence. Exactly backwards.
-
-    Nothing has broken yet only because the live response carries no
-    `confidence` field at all, and absence is handled separately. The
-    moment one arrives, every good estimate would have been dropped.
-
-    Both spellings are members so `is_usable()` keeps working whichever
-    a robot sends. Which vocabulary a given firmware uses is not
-    established -- 2.2.4 and 3.0.0 are two clients of one server, and
-    only the server decides."""
+    """How sure an estimate is. The names in capitals are from the app 2.2.4, the
+    small ones from 3.0.0. No answer has held any."""
 
     GOOD_CONFIDENCE = "GOOD_CONFIDENCE"
     POOR_CONFIDENCE = "POOR_CONFIDENCE"
     PARTIAL_CONFIDENCE = "PARTIAL_CONFIDENCE"
-    #: App 3.0.0 `Confidence` @SerialName values.
     GOOD = "good"
     POOR = "poor"
     PARTIAL = "partial"
 
 
 class TimeEstimateTimeUnit(StrEnum):
-    """Confirmed from TimeEstimateTimeUnit -- both singular and plural
-    forms exist as their own values (not an error correction on my
-    part, that's how it is in the source code)."""
+    """The unit of an estimate, in singular and plural."""
 
     HOUR = "hour"
     HOURS = "hours"
@@ -66,13 +42,7 @@ class TimeEstimateTimeUnit(StrEnum):
 
 @dataclass(frozen=True)
 class FavoriteTimeEstimate:
-    """Confirmed via androguard bytecode inspection (the base class
-    itself wasn't emitted by jadx, no error reported for it -- a
-    similar silent failure as with the createFavorite/updateFavorite
-    lambdas): confidence (TimeEstimateConfidence), estimate (double),
-    unit (TimeEstimateTimeUnit). No @SerialName deviation found for
-    the field names themselves -- presumably serialized directly
-    under their property name."""
+    """The estimate inside a favorite. It is written, not read."""
 
     estimate: float
     unit: TimeEstimateTimeUnit
@@ -88,18 +58,9 @@ class FavoriteTimeEstimate:
 
 @dataclass(frozen=True)
 class FavoriteV1:
-    """Confirmed from FavoriteV1.java (@Serializable, cleanly
-    decompiled). Field name mapping from the @SerialName annotations:
-      commandDefs -> "commanddefs" (List<RoutineCommand> -- see
-      above), creationTimestamp -> "creation_timestamp",
-      displayOrder -> "display_order", favoriteId -> "favorite_id",
-      lastModified -> "last_modified",
-      lastUserModified -> "last_user_modified",
-      modificationSecs -> "modification_secs",
-      timeEstimates -> "time_estimates", isDefault -> "default",
-      isDeleted -> "deleted", isHidden -> "hidden". color/icon/name/
-      order/version have NO dedicated @SerialName -- property name
-      taken directly."""
+    """A favorite. To change one, take it from `PrimeRestClient.get_favorites()`
+    and use `dataclasses.replace()`: the request replaces all of it.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md#fields-of-a-favorite"""
 
     name: str | None = None
     color: str | None = None
@@ -148,5 +109,3 @@ class FavoriteV1:
         if self.time_estimates is not None:
             body["time_estimates"] = [t.to_json() for t in self.time_estimates]
         return body
-
-

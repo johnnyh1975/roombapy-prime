@@ -50,25 +50,12 @@ __all__ = [
 
 @dataclass(frozen=True)
 class ClassicShadowState:
-    """CONFIRMED LIVE, STRUCTURE AND REAL VALUES (
-    chairstacker's raw_shadows.json capture) -- the actual, complete
-    content of get_state()'s classic/unnamed shadow, previously
-    returned only as an untyped ShadowResponse with no dedicated model
-    at all (unlike get_settings()'s RobotSettings). Confirmed real
-    fields: cap (see CapabilityFlags), digiCap (see DigiCap),
-    cleanSchedule2 (kept raw -- see ScheduleShadow's own docstring for
-    why; same shape, reused rather than duplicated), schedHold, sku,
-    soldAsSku, svcEndpoints.
+    """Model and capabilities of a robot, the unnamed shadow. It does not change
+    while the robot works.
 
-    IMPORTANT, SEPARATE FROM rw-settings.sched_hold: this shadow has
-    its OWN "schedHold" field, confirmed via metadata timestamps to be
-    updated independently (~January 2026) from rw-settings' own
-    sched_hold (~unchanged since device registration in the one real
-    capture seen) -- NOT necessarily the same value at any given
-    moment. Before building a schedule-hold switch against
-    rw-settings.sched_hold alone, confirm which of the two the actual
-    schedule executor reads -- see the project's own notes on this
-    open question."""
+    `sched_hold` is a second one beside `RobotSettings.sched_hold`, and the two
+    can differ; neither stops a schedule.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#ask-what-a-robot-can-do"""
 
     digi_cap: DigiCap | None = None
     nsmip: int | None = None

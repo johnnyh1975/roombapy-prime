@@ -7761,7 +7761,7 @@ def test_a_timeline_envelope_is_read_under_either_name(key) -> None:
 # from the wrong key fails here (mutmut on shadow_state.py found 100-odd
 # such mappings no test pinned). The keys are the ones the parsers read
 # today; where they come from is in each class's docstring and
-# docs/internal/EVIDENCE_TRAIL.md.
+# docs/archive/EVIDENCE_TRAIL.md.
 from roombapy_prime.models.shadow_state import (  # noqa: E402
     BinStatus,
     ClassicShadowState,

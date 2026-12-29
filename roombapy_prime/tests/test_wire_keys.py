@@ -11,7 +11,7 @@ Each row: module, class, key, field, and -- where the field keeps only
 values of one kind -- the value to send. A row without one sends the
 text "from <key>". The keys are the ones the parsers read today; where
 each is confirmed is in the class docstrings and
-docs/internal/EVIDENCE_TRAIL.md.
+docs/archive/EVIDENCE_TRAIL.md.
 """
 
 from __future__ import annotations

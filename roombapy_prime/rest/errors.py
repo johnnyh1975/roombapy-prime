@@ -1,5 +1,5 @@
-"""The errors of the REST calls: one RestError family, mapped from the
-HTTP status (`_http_error`)."""
+"""The errors of the REST calls. When to try again:
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#errors"""
 from __future__ import annotations
 
 import datetime
@@ -11,14 +11,9 @@ from ..errors import CloudError, CloudErrorReason, reason_for_status
 
 
 class RestError(CloudError):
-    """Raised for any non-2xx response or unparseable body, with the
-    raw response text attached where available.
+    """A REST call failed. Raised itself when the answer had another form than expected.
 
-    A PLAIN RestError is an answer in a shape the call did not expect,
-    so that is its reason -- unless it carries an HTTP error status, in
-    which case the status says why (reason_for_status), exactly as for
-    the RestHTTPError subclasses. A subclass with a reason of its own
-    keeps it."""
+    `status` is the HTTP status and `raw_response` the text of the answer, where there is one."""
 
     reason: CloudErrorReason = CloudErrorReason.RESPONSE_MALFORMED
 
@@ -43,40 +38,28 @@ class RestError(CloudError):
 
 
 class RestSSLError(RestError):
-    """TLS/certificate verification failure -- see
-    _raise_clear_ssl_error(). `reason` says which of three causes."""
+    """iRobot's certificate could not be checked. `reason` says which of three causes."""
 
     reason: CloudErrorReason = CloudErrorReason.SSL_UNVERIFIED
 
 
 class RestConnectionError(RestError):
-    """Could not establish a connection at all (DNS failure, connection
-    refused, network unreachable) -- see _raise_clear_connection_error().
-    Deliberately does NOT claim to know whether this is iRobot's fault
-    or the caller's own network.
-
-    `reason` is CONNECTION_BROKEN when a connection was made and broke
-    off mid-answer, CONNECTION_FAILED when none was made."""
+    """There was no connection, or, with the reason CONNECTION_BROKEN, it broke off
+    before the answer was complete."""
 
     reason: CloudErrorReason = CloudErrorReason.CONNECTION_FAILED
 
 
 class RestTimeoutError(RestError):
-    """Request was sent but no response came back in time -- see
-    _raise_clear_timeout_error()."""
+    """No answer in time."""
 
     reason: CloudErrorReason = CloudErrorReason.TIMEOUT
 
 
 class RestHTTPError(RestError):
-    """The server answered with an HTTP error status (4xx or 5xx);
-    `status` is always set.
+    """The server answered with an error; `status` is the HTTP status.
 
-    NEW IN 0.4.0, and only a finer name for what was raised before:
-    until then every such answer was a plain RestError with the status
-    in an attribute, so a caller could not tell "do not send this again"
-    from "try again later" without reading numbers. The three subclasses
-    below say it. Every `except RestError` still catches all of them."""
+    The subclasses say whether trying again can help."""
 
     status: int
 
@@ -85,16 +68,14 @@ class RestHTTPError(RestError):
 
 
 class RestClientError(RestHTTPError):
-    """4xx other than 429: the request itself was refused -- not found,
-    not allowed, malformed. Sending it again unchanged will not help.
-    A 403 reaches here only after the one relogin has not cured it."""
+    """4xx other than 429: the request was refused, for example not found or not
+    allowed. Do not repeat it unchanged. A 403 comes only after a new login did not help."""
 
     reason: CloudErrorReason = CloudErrorReason.REQUEST_REFUSED
 
 
 class RestRateLimitedError(RestHTTPError):
-    """429: too many requests. Try again later -- `retry_after` is the
-    wait in seconds the server asked for, or None when it named none."""
+    """429: too many requests. `retry_after` is the wait in seconds, None if the server named none."""
 
     reason: CloudErrorReason = CloudErrorReason.RATE_LIMITED
 
@@ -116,9 +97,8 @@ class RestServerError(RestHTTPError):
 
 
 def _retry_after_seconds(value: str | None) -> float | None:
-    """A Retry-After header as seconds from now: either a number of
-    seconds or an HTTP date (RFC 9110). None when absent or unreadable,
-    and never negative."""
+    """The header Retry-After, a number or a date, as seconds from now. None if missing
+    or unreadable, never negative."""
     if not value:
         return None
     try:
@@ -140,7 +120,7 @@ def _http_error(
     raw_response: str | None = None,
     headers: Mapping[str, str] | None = None,
 ) -> RestHTTPError:
-    """The RestHTTPError subclass for an error status."""
+    """The error for an HTTP status of 400 or more."""
     if status == 429:
         retry_after = _retry_after_seconds((headers or {}).get("Retry-After"))
         return RestRateLimitedError(message, status, raw_response, retry_after=retry_after)

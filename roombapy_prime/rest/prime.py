@@ -40,14 +40,10 @@ from .cloud import CloudRestClient, _either
 
 
 class PrimeRestClient(CloudRestClient):
-    """The Prime/V4 robots' REST surface: p2maps, favorites with their
-    command definitions, mission history as the Prime app asks for it,
-    households, schedules, DND, time estimates and the rest.
+    """The cloud calls of Prime robots.
 
-    Built on CloudRestClient since 0.4.0; constructor, methods and
-    import path are unchanged. Everything here is either Prime-only or
-    unmeasured on Classic robots -- see ClassicRestClient for what
-    Classic robots are confirmed to answer."""
+    Get it from `CloudAccount.prime_rest()`. What can be done with it:
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/README.md"""
 
     async def get_map_metadata(self, p2map_id: str) -> P2MapData:
         """One map with its rooms. Use its `current_map_version` for the other calls.
@@ -178,68 +174,22 @@ class PrimeRestClient(CloudRestClient):
         return LiveMapStreamInit.from_json(data)
 
     # --- Favorites (FavoriteV1) -------------------------------------------
-    #
-    # Base URL and app_edition query param
-    # confirmed from FavoriteCommonRequest.java, see models/favorites.py's
-    # favorites section for the full derivation including which
-    # HTTP methods are confirmed vs. assumed.
 
-    #: `app_edition=1` SELECTS WHICH FAVOURITES THE SERVER RETURNS, and
-    #: that is the prime suspect for favourites going missing.
-    #:
-    #: The parameter comes from 2.2.4's `FetchFavoriteRequest`. It does
-    #: not appear anywhere in the 3.0.0 analysis -- neither in the
-    #: request classes nor in the wire keys -- so either the newer app
-    #: omits it or it uses a different value.
-    #:
-    #: @chairstacker's two favourites appear as buttons on Roomba+
-    #: v3.5.1, which reads them from the CLASSIC cloud coordinator, and
-    #: not on the alpha, which calls this. His robot is on the Prime app
-    #: 3.0. A server segmenting favourites by app edition would produce
-    #: exactly that: the same account, two answers.
-    #:
-    #: UNPROVEN. Nothing here changes it, because a wrong edition value
-    #: could hide favourites just as effectively -- and one field report
-    #: is not enough to pick a new constant. What would settle it is a
-    #: single call without the parameter, or with `2`, on an account
-    #: whose favourites are known to exist.
+    #: The app sends `app_edition=1`. What another value gives on Prime is not known;
+    #: Classic accounts get nothing with it.
     _FAVORITES_QUERY = {"app_edition": "1"}
 
     async def get_favorites(
         self, app_edition: str | None = "1"
     ) -> list[FavoriteV1]:
-        """GET /v1/user/favorites?app_edition=1 -- CONFIRMED (FetchFavoriteRequest,
-        httpMethod = "GET")."""
+        """The favorites of the account.
+
+        A favorite that cannot be read is left out, with a warning that names it.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md#list-favorites"""
         url = f"{self._http_base_auth}/v1/user/favorites"
         query = {"app_edition": app_edition} if app_edition else {}
         data = await self._request("GET", url, query=query)
-        # A NON-LIST RESPONSE RETURNS NOTHING, SILENTLY, and that is
-        # indistinguishable from an account with no favourites.
-        #
-        # @chairstacker has two favourites that appear as buttons on
-        # v3.5.1 and not on the alpha. Everything between this call and
-        # the entities is wired correctly, so if the buttons are missing
-        # the list is empty -- and this line is the one place an empty
-        # list can be manufactured from a perfectly good response.
-        #
-        # Logging it does not fix anything. It replaces "no favourites"
-        # with "the server sent a dict where a list was expected", which
-        # is the difference between a shrug and a next step.
-        # THE RESPONSE IS SOMETIMES AN OBJECT WRAPPING THE LIST.
-        #
-        # Roomba+ v3.5.1 calls this same endpoint through its Classic
-        # cloud client, which does:
-        #
-        #     result if isinstance(result, list) else result.get("favorites", [])
-        #
-        # This returned `[]` instead. So the same account, on the same
-        # endpoint, produced two favourites there and none here -- which
-        # is exactly what @chairstacker saw when he downgraded by
-        # accident and found his buttons.
-        #
-        # That unwrap has been in the Classic path since it was written,
-        # so the wrapped shape is not a new server behaviour. This side
-        # simply never handled it.
+        # The list comes plain or inside an object.
         if isinstance(data, dict):
             raw_list = data.get("favorites") or []
             if not isinstance(raw_list, list):
@@ -259,26 +209,11 @@ class PrimeRestClient(CloudRestClient):
                 type(data).__name__,
             )
             raw_list = []
-        # ONE UNPARSEABLE FAVOURITE USED TO COST ALL OF THEM.
-        #
-        # `_favorite_from_json` builds each command with
-        # `MissionCommandType(c["command"])` -- a hard constructor that
-        # raises ValueError on any value this enum does not know, and
-        # KeyError if a command def has no `command` key at all. Either
-        # exception escaped the whole list comprehension.
-        #
-        # The caller in ha_roomba_plus catches Exception, logs at DEBUG
-        # and returns []. So a single stored favourite carrying an
-        # unfamiliar command produced an account that looked empty, with
-        # nothing above DEBUG to say otherwise. @chairstacker has seven
-        # and saw none.
-        #
-        # Now each is parsed on its own and a failure costs exactly that
-        # one, at WARNING with the id and the reason.
         parsed: list[FavoriteV1] = []
         for item in raw_list:
             try:
                 parsed.append(self._favorite_from_json(item))
+            # One odd favorite must not hide the others.
             except Exception as err:  # noqa: BLE001
                 _LOGGER.warning(
                     "roombapy-prime: skipping a favourite that failed to "
@@ -295,31 +230,25 @@ class PrimeRestClient(CloudRestClient):
         return parsed
 
     async def create_favorite(self, favorite: FavoriteV1) -> dict[str, Any]:
-        """POST /v1/user/favorites?app_edition=1 -- CONFIRMED (CreateFavoriteRequest.<init> sets httpMethod = "POST"
-        directly, androguard bytecode inspection -- previously only
-        assumed, since jadx had silently skipped the lambda class for
-        this). Response is a FavoriteIdResponse -- its one field's real key is confirmed via
-        FavoriteIdResponse$$serializer's <clinit> to be `favorite_id`,
-        not a guessed/heuristically-detected key. Passed through here
-        as raw JSON (not worth a dedicated dataclass for one field),
-        but callers can now reliably do `result["favorite_id"]`."""
+        """Create a favorite; `answer["favorite_id"]` is its id.
+
+        Give it a command: the app does not show a favorite without one.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md#create-a-favorite"""
         url = f"{self._http_base_auth}/v1/user/favorites"
         return await self._request_object(
             "POST", url, query=self._FAVORITES_QUERY, body=favorite.to_json()
         )
 
     async def update_favorite(self, favorite_id: str, favorite: FavoriteV1) -> dict[str, Any]:
-        """PUT /v1/user/favorites/{favoriteId}?app_edition=1 --
-        CONFIRMED (UpdateFavoriteRequest.<init> sets
-        httpMethod = "PUT" directly -- previously only assumed)."""
+        """Replace a favorite. Start from one of `get_favorites()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md#change-a-favorite"""
         url = f"{self._http_base_auth}/v1/user/favorites/{_path_segment(favorite_id)}"
         return await self._request_object(
             "PUT", url, query=self._FAVORITES_QUERY, body=favorite.to_json()
         )
 
     async def delete_favorite(self, favorite_id: str) -> dict[str, Any]:
-        """DELETE /v1/user/favorites/{favoriteId}?app_edition=1 --
-        CONFIRMED (DeleteFavoriteRequest, httpMethod = "DELETE")."""
+        """Delete a favorite."""
         url = f"{self._http_base_auth}/v1/user/favorites/{_path_segment(favorite_id)}"
         return await self._request_object("DELETE", url, query=self._FAVORITES_QUERY)
 
@@ -331,16 +260,8 @@ class PrimeRestClient(CloudRestClient):
         insert_before: str | None = None,
         insert_after: str | None = None,
     ) -> dict[str, Any]:
-        """PUT /v1/user/favorites/{favoriteId}/order?app_edition=1 --
-        CONFIRMED (OrderFavoriteRequest, httpMethod = "PUT"). CORRECTED:
-        insert_at/insert_before/insert_after are QUERY PARAMETERS
-        (snake_case: insert_at/insert_before/insert_after), not body
-        fields -- bytecode-confirmed from OrderFavoriteRequest.
-        getQueryParams() (via androguard/jadx: r0.put("insert_at", ...),
-        r0.put("insert_before", ...), r0.put("insert_after", ...)). No
-        httpBody found for this request. Presumably exactly one of the
-        three is expected -- which combination(s) the server actually
-        accepts is not confirmed."""
+        """Move a favorite in the list. Give one of the three places; whether the
+        cloud takes several was not tried."""
         url = f"{self._http_base_auth}/v1/user/favorites/{_path_segment(favorite_id)}/order"
         query = dict(self._FAVORITES_QUERY)
         if insert_at is not None:
@@ -456,35 +377,11 @@ class PrimeRestClient(CloudRestClient):
         return await self._request_object("PUT", url, body=settings)
 
     async def get_cleaning_profiles(self, asset_id: str, p2map_id: str | None = None) -> dict[str, Any]:
-        """GET /v1/profiles -- CONFIRMED
-        from CleaningProfileRequest (httpMethod = "GET").
+        """What the levels of cleaning mean on a robot, as the cloud sent it.
 
-        The previous query parameter names
-        ("asset_id"/"p2map_id") were wrong and are the confirmed cause
-        of a live HTTP 400 (chairstacker). Read directly from
-        CleaningProfileRequest.getQueryParams()'s decompiled Kotlin
-        logic (jadx, cleanly decompiled -- not a guess this time):
-          - robot/asset id key is "robotId" (NotificationCenterConsts
-            .IN_APP_NAV_QUERY_PARAM_ROBOT_ID's literal value) --
-            camelCase, NOT "asset_id" as previously assumed.
-          - map id key is "p2map_id" (PushNotificationConsts
-            .PERSISTENT_MAP_ID's literal value) -- this one was
-            already correct.
-          - a THIRD query parameter, "includeSmart", was completely
-            missing before: "true" whenever p2map_id is present and
-            non-blank, "false" otherwise -- and in the "false" case,
-            p2map_id itself is dropped from the query entirely (not
-            sent even as an empty string). `p2map_id` is therefore
-            made optional here to mirror that real branching, not
-            just to be permissive.
-
-        NOT yet live-verified with this corrected query shape -- the
-        previous snake_case attempt was itself an
-        unconfirmed guess that turned out wrong; this one is a direct
-        bytecode read, a much stronger basis, but still unconfirmed
-        against a real server until re-tested. Response shape modeled
-        -- models/robot_info.py::CleaningProfile.from_json() per
-        entry."""
+        `asset_id` is the id of the robot. Without a map there is no "smart" in
+        the answer. `CleaningProfile.from_json()` reads one entry.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md#cleaning-profiles"""
         url = f"{self._http_base_auth}/v1/profiles"
         query = {"robotId": asset_id}
         if p2map_id:
@@ -495,17 +392,8 @@ class PrimeRestClient(CloudRestClient):
         return await self._request_object("GET", url, query=query)
 
     async def get_default_routines(self, p2map_id: str) -> RoutinesDefaultsResponse:
-        """GET /v1/p2maps/{p2mapId}/routines/defaults --
-        Automatically generated cleaning suggestions
-        per map (e.g. "whole home", "kitchen only"). Response shape
-        confirmed --
-        models/robot_info.py::RoutinesDefaultsResponse.
-
-        Actually parsed into
-        RoutinesDefaultsResponse now (which also captures
-        routine_builder_defaults, previously not exposed here at all)
-        -- same architectural gap as get_robot_parts() and others, see
-        that method's docstring."""
+        """iRobot's suggestions for a map, and the usual settings of its rooms.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md#read-the-suggestions"""
         url = f"{self._http_base_auth}/v1/p2maps/{_path_segment(p2map_id)}/routines/defaults"
         data = await self._request("GET", url)
         return RoutinesDefaultsResponse.from_json(data)
@@ -560,40 +448,17 @@ class PrimeRestClient(CloudRestClient):
         part_ids: Sequence[str],
         counters: Mapping[str, int] | None = None,
     ) -> dict[str, Any]:
-        """POST /v1/robots/{blid}/parts: set the named parts' counters,
-        to zero unless `counters` says otherwise -- "this part is new".
+        """Set the counters of these parts to new, or to what `counters` says, in
+        percent used. There is no way back.
 
-        THE BODY, AS THE APP SENDS IT (corrected in 0.6.0):
-
-            {"parts": [{"part_id": "<id>", "counter": 0}]}
-
-        `AssetHealthPartResetRequest` serialises an
-        `AssetResetHealthPayloadDto` -- `parts` and nothing else -- whose
-        entries are `AssetPartResetDto`, `part_id` and `counter`. The app
-        builds it with one part and `counter` 0, and encodes defaults, so
-        the zero is sent. Apps 3.0.0 and 3.2.0 agree.
-
-        WHAT 0.5.0 SENT, AND WHY IT WAS WRONG. `robot_id` and
-        `num_parts` beside `parts`. Those are `AssetHealthResetDto`'s
-        fields, and `AssetHealthResetDto` is the request's RESPONSE type
-        -- the same shape get_robot_parts() answers with. The body was
-        modelled on the answer.
-
-        THE SAME BODY CLASSIC ROBOTS ACCEPT. ClassicRestClient's
-        set_robot_part_counter() sends exactly this, confirmed on
-        Classic, compact. This one keeps json.dumps()'s spacing, like
-        every Prime body.
-
-        `part_ids` IS REQUIRED. 0.5.0 sent `robot_id` alone when none
-        were named, a body that cannot mean anything; there is no
-        "reset everything" form, and guessing one rewrites somebody's
-        maintenance history. Several ids go in one body -- `parts` is a
-        list -- although the app only ever sends one."""
+        Raises InvalidArgumentError when no part is named. For a Classic robot
+        use `ClassicRestClient.set_robot_part_counter()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/parts.md#reset-a-counter"""
         ids = [str(part_id) for part_id in part_ids]
         if not ids or not all(ids):
             raise InvalidArgumentError("reset_robot_parts() needs at least one part id")
         url = f"{self._http_base_auth}/v1/robots/{_path_segment(blid)}/parts"
-        # Keyed as the ids are sent, so {35: 5} and {"35": 5} mean the same.
+        # So that {35: 5} and {"35": 5} mean the same.
         values = {str(k): v for k, v in (counters or {}).items()}
         body = {
             "parts": [
@@ -604,34 +469,15 @@ class PrimeRestClient(CloudRestClient):
         return await self._request_object("POST", url, body=body)
 
     async def get_serial_number_data(self, blid: str) -> RobotSerialInfo:
-        """GET /v1/robots?robot_id={blid} -- CONFIRMED
-        from the same configuration file (commandId "GetSerialNumberData",
-        httpMethod=GET, urlPath="/v1/robots?robot_id=%s").
-
-        Response shape confirmed (real live response
-        from chairstacker): RobotID, SerialNumber, built_as_sku,
-        family_variant, is_raas, is_refurbished, is_smartcare,
-        min_utc_reg_date, name (user-assigned robot name, e.g.
-        "House_Bot"), sku, series (e.g. "G1"), family (e.g.
-        "Roomba Combo" -- confirms a vacuum+mop combo device),
-        serial_history.
-
-        Actually parsed into RobotSerialInfo
-        now -- same architectural gap as get_robot_parts(), see that
-        method's docstring."""
+        """Serial number, model and name of a robot. Do not log the answer.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/parts.md#read-the-serial-number"""
         url = f"{self._http_base_auth}/v1/robots"
         data = await self._request("GET", url, query={"robot_id": blid})
         return RobotSerialInfo.from_json(data)
 
     async def poll_echo_value(self, blid: str) -> dict[str, Any]:
-        """POST /v1/robots/{blid}/echo -- CONFIRMED
-        from base_roomba_config.json (commandId "PollEchoValueCommand,Set",
-        httpMethod=POST, urlPath="/v1/robots/%s/echo"). Matches the
-        "echo" feature ("find my robot" -- audible chime/announcement)
-        -- consistent with the SetRoombaEchoAwsIotSerializer finding
-        from the native analysis. Body shape unknown -- presumably
-        empty or a simple trigger, no payload needed for the simplest
-        case. No body included, until proven otherwise."""
+        """Does not make the robot chime, despite its name. Use
+        `PrimeRobot.send_simple_command("find")`."""
         url = f"{self._http_base_auth}/v1/robots/{_path_segment(blid)}/echo"
         return await self._request_object("POST", url)
 
@@ -642,109 +488,13 @@ class PrimeRestClient(CloudRestClient):
         region_id: str | None = None,
         zone_id: str | None = None,
     ) -> dict[str, Any]:
-        """POST /v1/time-estimates -- CONFIRMED from
-        base_roomba_config.json (commandId "GetTimeEstimates",
-        httpMethod=POST despite "read": true -- presumably POST because
-        the request needs a body to know WHICH mission/rooms to
-        estimate, not because it's a write).
+        """How long each room takes, for each combination of settings, as the
+        cloud sent it. `TimeEstimates.from_json()` reads it.
 
-        PARTIALLY CONFIRMED (parallel native-analysis track,
-        MissionTimeEstimatesRepositoryImpl.java): the real call site is
-        fetchTimeEstimatesWithAreasForAsset(assetId, mapId,
-        commandDefRegions: ArrayList<String>, screen) --
-        commandDefRegions is a LIST OF REGION-ID STRINGS specifically
-        (not full region/command objects), and "screen" is an
-        analytics-tracking parameter only, not part of the actual wire
-        body. The exact JSON key names the body ultimately serializes
-        to remain unconfirmed (native-level from here) -- body is
-        still passed through as a raw dict, to be filled in by the
-        caller themselves.
-
-RESOLVED (30 July 2026) -- and the earlier "not determinable"
-        note in this docstring was wrong.
-
-        The body is a single field:
-
-            {"robot_id": "<BLID>"}
-
-        Confirmed by tracing the native call to StringUtils::vformat:
-        the format string is `{ "%s": "%s" }` (length 0x1c>>1 = 14
-        matches), x1 holds kRobotId and x2 the robot id itself. The
-        csinc pairs around it are libc++'s standard short-string
-        optimisation branch, so there is no ambiguity about which
-        pointer is passed.
-
-        THAT IS WHY NO SERIALIZER EXISTS. The body is assembled as a
-        string with printf-style substitution -- there is no
-        @Serializable class to find, which is what every earlier search
-        was looking for. Worth remembering: absence of a serializer is
-        not absence of a documented format.
-
-        And an earlier abort was premature. This was closed as "native,
-        therefore not determinable" on the grounds that native vtable
-        reconstruction is unreliable. That rule is about reconstructing
-        STRUCTURE from vtables; a format string with traced register
-        arguments is direct evidence of a different kind.
-
-        NOT IN THE BODY: mapId and the region list, despite both
-        appearing in fetchTimeEstimatesWithAreasForAsset(). The server
-        returns everything for the robot and the app filters
-        client-side.
-
-        RESPONSE SHAPE CONFIRMED 31 July 2026 (@DaRealGuGu, N185240):
-
-            {"robot_id": "<BLID>",
-             "api_version": "v1",
-             "smart_maps": [
-               {"smart_map_id": "<BLID>-<epoch>",
-                "areas": [
-                  {"area_id": "12", "area_type": "region",
-                   "estimates": [
-                     {"value": 533, "unit": "seconds", "deviation": 0.0,
-                      "data_model_version": "app_prime",
-                      "params": {"operatingMode": 512, "suctionLevel": 3,
-                                 "swScrub": 0, "twoPass": false}},
-                     ...
-                   ]}
-                ],
-                "cleaning_rates": {"deep": 885.0, "light": 391.0,
-                                   "standard": 479.0}}
-             ]}
-
-        THE SHAPE IS RICHER THAN EXPECTED. It is not one estimate per
-        room -- it is one per room PER PARAMETER COMBINATION. A single
-        room came back with 44 entries covering every mix of
-        operatingMode, suctionLevel, swScrub and twoPass.
-
-        So this answers "how long would this room take at these
-        settings", not just "how long does this room take". Anything
-        picking a single number has to select by params, and the sensible
-        selection is the room's own last_operating_mode from the map
-        metadata.
-
-        `cleaning_rates` is per profile in area-per-hour terms and is
-        map-wide rather than per room -- useful for a room that has no
-        estimate yet.
-
-        Note the parameter names are the camelCase wire keys used
-        everywhere else in the command domain, not the snake_case of this
-        library's models."""
+        Without a map, room or zone the answer holds all of them; only that
+        form was seen to work.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md#ask-how-long-a-room-takes"""
         url = f"{self._http_base_auth}/v1/time-estimates"
-        # Built here rather than taken as a raw dict. The old signature
-        # made every caller invent the body, which meant every caller
-        # could invent it differently -- and nobody could, because the
-        # key was unknown.
-        # THE BODY HAS FOUR FIELDS, and this sent one.
-        #
-        # `TimeEstimatesRequestBody` in app 3.0.0 declares `robot_id`,
-        # `smart_map_id`, `region_id` and `zone_id`. Sending only the
-        # first asks for every estimate on every map -- which works, and
-        # is what a caller wanting one room's number pays for.
-        #
-        # The three narrowing fields are optional here for the same
-        # reason they are nullable there: omitting them is a valid
-        # request, and the broad answer is the one this library has
-        # field-confirmed on two accounts.
         body: dict[str, Any] = {"robot_id": blid}
         if smart_map_id is not None:
             body["smart_map_id"] = smart_map_id
@@ -768,41 +518,12 @@ RESOLVED (30 July 2026) -- and the earlier "not determinable"
         synchronous: bool | None = None,
         send_wipe: bool | None = None,
     ) -> dict[str, Any]:
-        """POST /v1/{blid}/reset -- CONFIRMED from
-        base_roomba_config.json (commandId "ResetRobotCommand",
-        httpMethod=POST, networkList contains both awsApiGateway and
-        lss -- so it exists for both Classic AND Prime). WARNING:
-        presumably a factory reset or at least a significant reset
-        operation -- the name and "write": true suggest this triggers
-        a REAL, potentially consequential action on the device. Never
-        live-tested. Don't call this lightly.
+        """Reset the robot. NOBODY HAS TRIED THIS, and it may erase the robot.
 
-        THE BODY IS DECLARED AND THIS SENT NONE. `ResetRequest$Body`
-        carries two fields since app 3.4.1:
-
-            synchronous      wait for completion, or fire and forget
-            send_wipe        WHETHER TO WIPE
-
-        Apps 3.0.0 and 3.2.0 also sent `robot_password`, the robot's
-        own password; 3.4.1 no longer does. The parameter stays for
-        callers that pass it, and is sent only when given -- leave it
-        out (1.0.1).
-
-        `send_wipe` is the field that decides how consequential this
-        is, and until now it was neither sent nor known to exist. A
-        bodyless POST leaves that decision to the server's default, and
-        nobody here knows what that default is -- which is a worse
-        position than choosing, and it was arrived at by not looking.
-
-        DEFAULT BEHAVIOUR IS DELIBERATELY UNCHANGED: with no arguments
-        this still sends no body, exactly as before. Nothing here has
-        ever called this endpoint, so switching an untested call to a
-        different untested call would trade one unknown for another on
-        an operation that may wipe somebody's robot.
-
-        What is new is that a caller CAN be explicit. `send_wipe=False`
-        is the conservative choice and the one worth trying first if
-        this is ever exercised."""
+        `send_wipe` decides whether it is erased, `synchronous` whether the answer
+        waits for the end. Without arguments the cloud decides. `robot_password`
+        is only for older versions of the app.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/parts.md#other-calls"""
         url = f"{self._http_base_auth}/v1/{_path_segment(blid)}/reset"
         body: dict[str, Any] = {}
         if robot_password is not None:
@@ -816,47 +537,10 @@ RESOLVED (30 July 2026) -- and the earlier "not determinable"
         return await self._request_object("POST", url, body=body)
 
     async def get_notifications(self, blid: str, app_version: str = "2.2.4") -> dict[str, Any]:
-        """GET /v1/robots/{blid}/timeline.
-
-        MOSTLY MARKETING, and worth saying before anyone builds on it.
-        Six of the seven `details_type` values are surveys, banners and
-        commerce: `NPS_SURVEY`, `MISSION_SURVEY`, `E_COMMERCE`,
-        `CONTEXTUAL_MESSAGE`, `CONTEXTUAL_MESSAGE_NON_DISMISSIBLE`,
-        `BANNER`.
-
-        The robot events an integration wants are in `MissionTimelineDto`
-        / `MissionEventDto`, which this library already parses and which
-        arrive over MQTT without a REST call.
-
-        There is also a `GET /v1/user/timeline` covering every robot with
-        a filter. Same content; the per-robot path just saves the
-        filtering.
-
-        Originally: CONFIRMED
-        from base_roomba_config.json (commandId "GetNotifications",
-        urlPath="/v1/robots/%s/timeline?event_type=HKC&
-        details_type_filter=all&app_version=%s&limit=50"). "HKC" as an
-        event_type value not resolved (abbreviation unknown) -- carried
-        over 1:1 from the configuration file, not guessed.
-
-        KNOWN BUG, LIKELY CAUSE NOW IDENTIFIED: live against a
-        real account (chairstacker), this call failed with
-        HTTP 400 using the previous placeholder value ("1.0") -- a value
-        with zero evidentiary basis, never anything but a guess. The
-        analyzed APK's own `com.irobot.home.BuildConfig.VERSION_NAME`
-        and the `AndroidManifest.xml`'s `android:versionName` both
-        confirm the real app build used for this analysis was "2.2.4" --
-        a strong candidate for what `app_version` is actually meant to
-        carry (the calling app's own version string), now used as the
-        default here instead of the old placeholder. NOT yet live-tested
-        with this corrected value -- the real Prime app in the field may
-        since have moved to a newer version than "2.2.4", so this
-        remains a best-effort default, not a guaranteed-correct one. If
-        this call still fails with the corrected value, the cause lies
-        elsewhere (missing header/parameter not visible in the
-        configuration file, or a version the server no longer accepts).
-        Do NOT treat this as working until this is
-        resolved."""
+        """The messages of the app about a robot, as the cloud sent them: mostly
+        surveys and advertising. What the robot does comes from
+        `PrimeRobot.watch_mission_timeline()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/parts.md#other-calls"""
         url = f"{self._http_base_auth}/v1/robots/{_path_segment(blid)}/timeline"
         return await self._request_object(
             "GET",
@@ -871,33 +555,9 @@ RESOLVED (30 July 2026) -- and the earlier "not determinable"
 
     @staticmethod
     def _favorite_from_json(data: dict[str, Any]) -> FavoriteV1:
-        """Builds a FavoriteV1 from raw JSON. Deliberately tolerant
-        (.get() everywhere) -- never seen a real server response to
-        know which fields are truly always present.
-
-        Favorite's
-        own Kotlin/Java field is typed List<String>, not a list of
-        already-structured objects -- meaning each entry may arrive as
-        a JSON-ENCODED STRING (a serialized RoutineCommand) rather than
-        a dict directly. CONFIRMED (same track, follow-up): the real
-        app deserializes each string to a full RoutineCommand object
-        (bytecode shows `check-cast ... RoutineCommand`, not a plain
-        string being used opaquely) -- a favorite genuinely carries
-        complete command definitions (including regions/params), not
-        just a reference. Defensively handles both wire shapes here:
-        json.loads() first if an entry is a str, used as-is if it's
-        already a dict. Without this, a real string-shaped response
-        would crash outright on c["command"] (subscripting a string
-        by a non-integer key)."""
+        """A favorite from its JSON. A command comes as an object or as JSON in a
+        text; one that is neither is left out."""
         command_defs_raw = _either(data, "commanddefs", "command_defs") or []
-        # A STRING THAT IS NOT JSON DROPS THAT COMMAND, not the whole
-        # favourite. `json.loads` raised straight out of the parser, and
-        # the caller catches per favourite -- so one malformed command
-        # def deleted a working favourite from the user's list entirely.
-        #
-        # The rest of this function is deliberately tolerant: an unknown
-        # command parses to None rather than failing. This one line was
-        # not.
         decoded: list[Any] = []
         for entry in command_defs_raw:
             if not isinstance(entry, str):
@@ -928,18 +588,7 @@ RESOLVED (30 July 2026) -- and the earlier "not determinable"
             version=data.get("version"),
             command_defs=[
                 RoutineCommand(
-                    # TOLERANT, like every other enum read in this
-                    # library. A stored favourite is the server's data,
-                    # not ours, and it may carry a command a given
-                    # library version does not model -- `MissionCommandType`
-                    # lost two members today for being wrong, which is
-                    # exactly the kind of change that must not delete
-                    # somebody's favourites.
-                    #
-                    # `.get("command")` rather than `c["command"]`: a
-                    # command def with no command key raised KeyError
-                    # from a subscript, which read as a crash rather than
-                    # as missing data.
+                    # A command this library does not know must not cost the favorite.
                     command_type=_enum_or_none(
                         MissionCommandType, c.get("command")
                     ),
@@ -953,27 +602,8 @@ RESOLVED (30 July 2026) -- and the earlier "not determinable"
                     clean_all=bool(c.get("select_all", False)),
                     spot_geometry=c.get("geom"),
                     favorite_id=c.get("favorite_id"),
-                    # READ, NOT DROPPED. The stored command def carries
-                    # `initiator` and this did not parse it, so
-                    # `to_json()` omitted the key entirely -- while the
-                    # one region command CONFIRMED working on hardware
-                    # (@Echovictor37) carries `initiator: "rmtApp"`.
-                    #
-                    # That is the only difference between the confirmed
-                    # payload and the one a favourite button sends, and
-                    # @chairstacker reports his button does nothing.
-                    # Not proof: a PUBACK with no effect has had several
-                    # causes in this project. But sending a field the
-                    # server stored, in a payload otherwise identical to
-                    # one that works, is the change worth making before
-                    # looking further.
-                    #
-                    # `localApp` when the record carries none, matching
-                    # every other command this library sends.
+                    # Without `initiator` a robot ignores a command.
                     initiator=c.get("initiator") or "localApp",
-                    # Passthrough only -- see RoutineCommand.command_id's
-                    # own comment. Preserving what the server sent beats
-                    # dropping it, even while its meaning is unknown.
                     command_id=c.get("id"),
                 )
                 for c in command_defs_raw

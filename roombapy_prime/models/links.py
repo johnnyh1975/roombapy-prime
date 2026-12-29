@@ -1,12 +1,7 @@
-"""Presigned URLs as a type of their own (1.0).
+"""Addresses that give access by themselves.
 
-Part of roombapy_prime.models. A presigned URL carries its signature,
-credential and session token in its query, and whoever holds the URL
-can fetch what it points to until it expires. As a plain `str` it went
-wherever a string goes: into log lines, exception texts, `repr()` of
-the object holding it. A SignedUrl prints without its query; the URL
-itself is only had by asking for it, with reveal().
-"""
+Whoever has such an address can fetch what it points to until it expires, so it must
+not end up in a log."""
 from __future__ import annotations
 
 import datetime
@@ -21,13 +16,13 @@ __all__ = ["MapLink", "SignedUrl"]
 
 @dataclass(frozen=True)
 class SignedUrl:
-    """A URL that grants access by itself: printed redacted."""
+    """An address that gives access by itself. It prints without its query; `reveal()`
+    returns all of it."""
 
     _value: str = field(repr=False)
 
     def reveal(self) -> str:
-        """The URL, query and all -- for the request that uses it, and
-        nothing else."""
+        """The whole address, for the request that uses it and nothing else."""
         return self._value
 
     @property
@@ -36,8 +31,7 @@ class SignedUrl:
 
     @property
     def expires_at(self) -> datetime.datetime | None:
-        """When an AWS presigned URL stops working (X-Amz-Date plus
-        X-Amz-Expires), or None for any other kind."""
+        """When the address stops working, None if it does not say."""
         query = dict(parse_qsl(urlsplit(self._value).query))
         try:
             start = datetime.datetime.strptime(query["X-Amz-Date"], "%Y%m%dT%H%M%SZ")
@@ -54,7 +48,7 @@ class SignedUrl:
 
     @classmethod
     def from_json(cls, value: Any) -> SignedUrl | None:
-        """None for anything that is not an http(s) URL."""
+        """None for anything that is no http address."""
         if isinstance(value, str) and value.startswith(("https://", "http://")):
             return cls(value)
         return None
@@ -62,11 +56,10 @@ class SignedUrl:
 
 @dataclass(frozen=True)
 class MapLink:
-    """The answer of a map version link request: where to download the
-    map bundle (`map_url`, confirmed from P2MapURL's serializer).
+    """The link to the floor plan of a map version, for `download_map_bundle()`.
 
-    `raw` is the answer with the URL's query redacted, so the object as
-    a whole prints safely."""
+    `raw` is the answer without the secret part of the address.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#read-the-floor-plan"""
 
     url: SignedUrl | None = None
     raw: dict[str, Any] = field(default_factory=dict)
@@ -77,8 +70,7 @@ class MapLink:
             return cls()
         url = SignedUrl.from_json(data.get("map_url"))
         if url is None:
-            # Any other http value, as Roomba+ searched for one: the key
-            # is confirmed, but an answer under another key costs nothing.
+            # In case the server changes the key: the only address in the answer.
             url = next(
                 (u for u in map(SignedUrl.from_json, data.values()) if u is not None), None,
             )

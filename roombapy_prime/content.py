@@ -1,14 +1,10 @@
-"""iRobot's content host: catalogues anyone may read, no login (1.0).
+"""iRobot's public catalogues: parts and help pages, without a login.
 
-The parts catalogue (names, care guides and shop links per part, joined
-to a robot's part counters on `part_id`) and the help catalogue (the
-articles behind error and readiness codes) are served unauthenticated
-by content-prod.iot.irobotapi.com. Until 1.0 the parts catalogue could
-only be fetched through a REST client, which needs a login, and the
-help catalogue not at all.
+`language` and `country` are written `de-DE` and `DE`. `sku` is the model
+of the robot itself: each model numbers its parts on its own.
 
-`language` and `country` are the app's form, `de-DE` and `DE`. `sku` is
-the robot's own: part ids are numbered per model.
+- Parts: https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/parts.md#name-the-parts
+- Help pages: https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/error-texts.md#find-the-help-page
 """
 
 from __future__ import annotations
@@ -33,7 +29,7 @@ async def get_parts_catalog(
     *,
     request_timeout: float | None = DEFAULT_REQUEST_TIMEOUT,
 ) -> PartsCatalog:
-    """The parts catalogue for a model, parsed."""
+    """The parts of a model: names, care guides and where to buy them."""
     raw: Any = await get_parts_catalog_raw(
         session, sku, language, country, request_timeout=request_timeout,
     )

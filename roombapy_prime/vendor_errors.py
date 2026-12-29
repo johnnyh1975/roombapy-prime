@@ -1,44 +1,12 @@
-"""iRobot's own error texts, taken from the app rather than written here.
+"""iRobot's error texts for Prime robots, as their app shows them.
 
-**THIS LIBRARY HAD NO ERROR TABLE AT ALL.** It passed codes through as
-integers, so `verify_region_commands` printed `ERROR value=46` and left
-the reader to look it up. A library that surfaces a robot's errors can
-afford to name them.
+    text = vendor_error(46, "de")
 
-**126 LABELS OF OUR OWN AGREED WITH THE VENDOR IN TWO CASES.** The rest
-were written from observation, guesswork and older documentation, and
-they were not merely differently worded:
+112 codes in eight languages. A Classic robot needs
+`vendor_errors_classic`: the two apps mean different things by some codes.
 
-    ours                    iRobot
-    "Charging error"        "Charging Issue: unable to charge"
-    "No charge current"     "Charging Issue: contacts need to be cleaned"
-    "Right wheel error"     "Right wheel sensor issue"
-
-The second column tells somebody what to do. The first tells them
-something is wrong, which they already knew from the robot stopping.
-
-SOURCE: `com.irobot.home.prime` 3.2.0 (build 3020012), the Flutter
-rewrite, where the catalogue ships as plain locale JSON rather than
-compiled constants. 112 codes, each with a title and an explanation, in
-29 languages -- the eight this integration speaks are extracted here.
-Until 0.6.0 the source was 3.0.0 (build 3000008); 3.2.0 has the same
-112 codes and reworded 173 of the 1,792 strings taken here, in 79
-codes -- among them 234 (no mop is now "you can still vacuum"),
-4003/4004 (the DOCK's software is updating, not the robot's) and
-18/1010 (titles shortened).
-
-WHERE 3.2.0 MADE A TEXT WORSE, OURS: see `_CORRECTIONS`. The table
-itself stays iRobot's, byte for byte.
-
-`@val` IS THE ROBOT'S NAME in iRobot's own strings, and it is left in
-place: a caller that knows the name substitutes it, and one that does
-not gets a sentence with a placeholder rather than a mangled one.
-
-WHAT THIS DOES NOT REPLACE. Our own catalogue carries 75 codes the app
-does not, from field reports and older firmware -- @connormxy's 236 is
-not in iRobot's 112 either, so a robot can report a code its own maker
-does not document. The vendor text wins where both have an entry; ours
-answers where the vendor is silent.
+Examples, the corrected texts and where they come from:
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/error-texts.md
 """
 
 from __future__ import annotations
@@ -46,26 +14,10 @@ from __future__ import annotations
 import re
 from typing import Any, Final
 
-#: WHERE 3.2.0 MADE A TEXT WORSE, OURS (0.6.0). The table below stays a
-#: faithful copy of what iRobot ships; these replace single fields on
-#: the way out of vendor_error(). Each has its reason, and
-#: `vendor_error(..., as_shipped=True)` still returns iRobot's text.
-#:
-#:   234        3.0.0 said "attach a mop and try again"; 3.2.0 says only
-#:              that a "sweeping task" can be done -- what to do is
-#:              gone, and no robot here sweeps. Both halves now: attach
-#:              the mop to mop, vacuuming works without it. Titles kept.
-#:   4003/4004  3.2.0 renamed the English title to the dock's software
-#:              and left the other seven languages saying the robot is
-#:              updating. The source language decides; the seven follow
-#:              it, and the English loses its "Robot dock".
-#:              Dutch also said "basisstation" where 3.2.0's Dutch says
-#:              "laadstation" everywhere else.
-#:   18/1010    The English title lost "place it on the dock to charge",
-#:              and the explanation never had it. The other languages
-#:              kept it in the title; English gets it back in the text.
-#:   4001 nl    The only language whose blank line between the two
-#:              paragraphs was dropped.
+#: What replaces a field of the app's text on the way out, by code and
+#: language. The table below stays as iRobot ships it;
+#: `vendor_error(..., as_shipped=True)` returns it unchanged. The reasons
+#: are under "Corrected texts" in docs/protocol/error-texts.md.
 _CORRECTIONS: Final[dict[int, dict[str, dict[str, str]]]] = {
     234: {
         "de": {"content": "Setzen Sie den Wischmopp ein, um zu wischen. "
@@ -121,10 +73,8 @@ _CORRECTIONS: Final[dict[int, dict[str, dict[str, str]]]] = {
     },
 }
 
-#: A code in brackets written as a number, "(1 008)" or "(4\u00a0003)":
-#: 3.2.0's French groups thousands, with a space in some texts and a
-#: no-break space in others. The code is an identifier, not a quantity,
-#: and it is read back exactly as the robot reports it.
+#: A code written like a quantity, "(1 008)", as the French texts do it,
+#: with a space or a no-break space.
 _GROUPED_CODE = re.compile(r"\((\d{1,3}(?:[ \u00a0\u202f]\d{3})+)\)")
 
 
@@ -132,14 +82,10 @@ def _ungroup_code(text: str) -> str:
     return _GROUPED_CODE.sub(lambda m: "(" + re.sub(r"\D", "", m.group(1)) + ")", text)
 
 
-#: BROKEN PLACEHOLDERS, repaired on the way out (from ha_roomba_plus,
-#: whose own copy of this table they were written for). App 3.0.0
-#: shipped `%robotName` once, in English 251, and `@val` run into the
-#: next word three times in Spanish and Polish (`@valUpewnij`). 3.2.0
-#: has none of them; the repair stays, because a regeneration that
-#: brings one back should not put it in front of a user. A capital
-#: straight after `@val` is always the lost space: no language here
-#: continues a word that way.
+#: `@val` run into the next word. App 3.0.0 had it in three texts, and
+#: `%robotName` in another; 3.2.0 has neither. Repaired all the same, so
+#: that a newly generated table cannot put one in front of a user. No
+#: language here goes on with a capital straight after `@val`.
 _GLUED = re.compile(r"@val(?=[A-ZÁÉÍÓÚÑÜÖÄŻŁŚĆ])")
 
 
@@ -147,34 +93,9 @@ def _tidy(text: str) -> str:
     """One placeholder, `@val`, never run into the next word."""
     return _ungroup_code(_GLUED.sub("@val ", text).replace("%robotName", "@val"))
 
-#: PROVENANCE, CHECKED AGAINST THE PRIMARY SOURCE.
-#:
-#: The app ships iRobot's own language packs -- 29 files under
-#: `flutter_assets/packages/module_locale/assets/common/` in 3.2.0
-#: (25 in 3.0.0), JSON despite the `.odt` extension, 2037 to 2039
-#: strings each. `deviceFault_code<N>_title` and `_content` are where
-#: these texts come from.
-#:
-#: VERIFIED EXACTLY: 112 codes in the packs, 112 here, no code on either
-#: side that the other lacks. This table is a complete transcription of
-#: that source, not a sample of it. 286 has no `_content` in any
-#: locale; its explanation is "" here, as it always was.
-#:
-#: EIGHT LOCALES OF TWENTY-FIVE, deliberately. The packs carry Arabic,
-#: Hebrew, Japanese, Korean, Chinese, Russian, Turkish, Nordic and more.
-#: ha_roomba_plus ships translations for exactly de/en/es/fr/it/nl/pl/pt,
-#: so a ninth error locale would have no interface around it. Adding one
-#: is a decision about the integration, and this file follows rather
-#: than leads it.
-#:
-#: The packs were in the research package the whole time, in a `locale/`
-#: subdirectory that a top-level file listing does not show -- which is
-#: how a count of "45 files" was reported for a package holding 73.
-#:
-#: code -> locale -> {"title", "content"}. Generated from the app's
-#: locale files by `scripts/generate_vendor_errors.py`; not hand-edited.
-#: Regenerate rather than patch. Run against 3.0.0's files the script
-#: reproduces the 0.5.0 table byte for byte.
+#: code -> language -> {"title", "content"}, generated from the app's
+#: language files by `scripts/generate_vendor_errors.py`. Generate it anew
+#: rather than edit it. 286 has no explanation in the app; it is "" here.
 VENDOR_ERROR_TEXTS: Final[dict[int, dict[str, dict[str, str]]]] = {1: {'de': {'content': 'Bewegen Sie @val auf einen neuen, ebenen Untergrund. Wenn er sich bereits '
                        'auf einem ebenen Untergrund befindet, müssen Sie ihn möglicherweise neu '
                        'starten. (1)',
@@ -3152,16 +3073,16 @@ VENDOR_ERROR_TEXTS: Final[dict[int, dict[str, dict[str, str]]]] = {1: {'de': {'c
 def vendor_error(
     code: Any, language: str = "en", *, as_shipped: bool = False
 ) -> dict[str, str] | None:
-    """iRobot's own title and explanation for a code, or None.
+    """The title and explanation of an error code, or None.
 
-    Falls back to English when the requested language is not one of the
-    eight extracted -- an English sentence that says what to do beats a
-    localised label that does not.
+    None means that iRobot has no text for the code, not that there is no
+    error. `@val` in a text stands for the robot's name. A language other
+    than the eight gives English.
 
-    Where app 3.2.0 made a text worse, the field comes from
-    `_CORRECTIONS`, a code number grouped like a quantity is written as
-    the code, and a broken placeholder is repaired (0.6.0). `as_shipped=True` returns iRobot's text
-    unchanged. Either way the answer is a copy.
+    `as_shipped=True` returns iRobot's text without the corrections. The
+    answer is a new dictionary with `title` and `content`.
+
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/error-texts.md#name-an-error-of-a-prime-robot
     """
     try:
         number = int(code)
@@ -3184,19 +3105,12 @@ def vendor_error(
 
 
 def prime_help_id(code: Any) -> str | None:
-    """The key iRobot's help catalogue files a Prime error under (0.8.0).
+    """The `id` of a Prime robot's error in iRobot's help catalogue.
 
-    The same catalogue as for Classic (`GET <content host>/v2/help/
-    {lang}/{country}/{sku}`, no login), answered for a Prime SKU. Read
-    from the answer for G185020 (Plus 405 Combo) on 19.10.2026:
+    The catalogue is `content.get_help_catalog_raw()`. It does not have an
+    entry for every id. None for something that is no code.
 
-        "Error <N>"             robot and dock faults (2, 517, 1010 ...)
-        "Charging Error <N>"    101-121, the FULL code -- Classic uses
-                                N-100 here (`vendor_errors_classic.
-                                classic_help_id`)
-        "Start-Refuse <N-200>"  200-299 (222 -> "Start-Refuse 22")
-
-    A key the catalogue does not carry is simply not found.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/error-texts.md#ids-in-the-help-catalogue
     """
     try:
         number = int(code)
