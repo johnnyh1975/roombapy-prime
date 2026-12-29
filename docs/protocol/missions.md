@@ -68,7 +68,9 @@ errors = [event.error.value for event in mission.timeline if event.error]
 ```
 
 `done_code` says how it ended, `done_raw` more exactly. The errors are in the
-timeline; `error_code` was empty even on missions that got stuck. All values:
+timeline. `pause_id` is the error that ended the mission; it is 0 when there was
+none, and was 0 on some missions that got stuck too. `error_code` is left out by
+the robots. All values:
 [below](#how-a-mission-ended).
 
 ## Rooms of a mission
@@ -121,7 +123,8 @@ For the state at one moment read `ro-currentstate`, as in
 | a room with an area of millions | seen once on a cancelled visit | ignore a `total_area` far above the mission's own area |
 | `total_area` and `status` are None | the visit was still open when the robot reported it | not an error |
 | `number_of_dirt_detects` is None | Prime robots do not send it; Classic robots do | show "unknown", not 0 |
-| `command.map_id` is None on a Classic robot | it uses the key `pmap_id` | `mission.raw["cmd"].get("pmap_id")` |
+| a room has no `total_area` on a Classic robot | it sends `pass_area` instead | add up `pass_area` of the room's visits |
+| the same room id means two rooms | ids only count within one map | compare `room.map_id`, or `mission.maps` |
 | the history is empty | the filter left them out, or no mission is recent enough | ask without `filter_type` |
 
 ## Reference
@@ -145,12 +148,17 @@ from iRobot's app and not seen on a robot.
 | `docked_at_start`, `ended_on_dock` | `dockedAtStart`, `eDock` | on the dock at the start (yes/no) and at the end (0 or 1) | seen |
 | `command` | `cmd` | the command it was started with | seen |
 | `timeline` | `timeline.finEvents` | [events](#timeline-events) | seen |
+| `pause_id` | `pauseId` | number of the error that ended the mission, 0 for none | 0 seen on both; errors on Classic |
+| `number_of_recharges` | `chrgs` | how often it charged and went on | seen |
+| `initiator` | `initiator` | [who started it](#who-started-it); `none` when the robot did not say | seen |
+| `wifi_bars` | `wlBars` | share of time with 4, 3, 2, 1 and 0 bars, strongest first; in percent, on very short missions they do not add up to 100 | seen |
+| `wifi_channel` | `wifiChannel` | Wi-Fi channel; always 0 on Prime | seen |
+| `maps` | `p2maps`; on Classic `pmaps_info`, `pmaps` | the maps it ran on, each with its version; often empty on Prime | seen |
 | `odoa_features` | `odoaFeats` | objects seen by a Classic camera robot | app |
 | `coverage_strategy`, `rank_overlap`, `pad_category` | `covStrat`, `rankOverlap`, `padCategory` | no meaning known; Classic sends `rankOverlap` as a number | app |
 
-Only in `raw`: `pauseId` (on Classic the number of the error that ended the
-mission, 0 for none), `chrgs` (how often it charged in between), `initiator`,
-`softwareVer`, `wifiChannel`, `wlBars`.
+Only in `raw`: `softwareVer`, `startEndWlBars` (bars at the start and the end),
+`p2maps_robot` and `pmaps_robot` (the robot's own map versions).
 
 ### How a mission ended
 
@@ -170,7 +178,7 @@ do: it tells the server which newer codes the caller knows.
 
 ### Who started it
 
-`command.initiator`: `localApp` and `rmtApp` are apps (Roomba+ sends the
+`initiator` of the mission and of its `command`: `localApp` and `rmtApp` are apps (Roomba+ sends the
 first), `schedule` and `cloud` a schedule, `manual` the button on the robot.
 `Initiator` lists 26 values, among them `alexa`, `google`, `siri`, `matter`
 and `dockBtn`; most are known from the app only.
@@ -195,7 +203,9 @@ event has none. Events can overlap.
 | `padWash` | `pad_wash` | washes the pads | seen |
 | `error` | `error` | `value` is the number of the error | seen |
 | `kidnap`, `oClean` | | picked up; cleans without rooms | seen |
-| `plan`, `poly`, `subRoom`, `refill`, `padDry`, `wetOut`, `waypoint`, `panorama`, `liveView` | the same name in Python's style; `poly` is `polygon` | | app |
+| `plan` | `plan` | the rooms it is going to clean, in `upcoming` | seen on Classic |
+| `tentativeLoc` | `tentative_location` | is not sure yet where it is | seen on Classic |
+| `poly`, `subRoom`, `refill`, `padDry`, `wetOut`, `waypoint`, `panorama`, `liveView` | the same name in Python's style; `poly` is `polygon` | | app |
 
 `future_events` of a live report would hold what the robot still plans. No
 robot has sent it.
@@ -217,7 +227,8 @@ robot has sent it.
 | 8 | skipped, comes back later | app |
 
 `pass_count` counts from 0 or 1, depending on the robot. `coverage`,
-`pass_area` and `con_passes` were not in any recording of a Prime robot.
+`pass_area` and `con_passes` were not in any recording of a Prime robot. A
+Braava jet m6 sends `pass_area`, the area of this visit, and no `total_area`.
 
 ### Why it drives somewhere
 
@@ -292,6 +303,14 @@ tried.
 - **Classic**: an i3+ ([recording](../../roombapy_prime/tests/fixtures/classic_missionhistory_i3plus.json)),
   and paging measured on a Roomba 980 and an i7: 10 asked, 10 returned, the
   next page only older ones. Page sizes other than 10 were not measured.
+- **Rooms on Classic**: one mission of a Braava jet m6 with two rooms
+  ([recording](https://github.com/johnnyh1975/ha_roomba_plus/blob/main/tests/fixtures/roomba_plus_export_braava_m6.json)).
+  Its events name the map `pmapId`, `pmapvId`, `confPmapId` and `confPmapvId`;
+  firmware ruby-0.7.12 has the same names. It named two maps in `pmaps_info`,
+  the one it cleaned first.
+- **Order of `wlBars`**: compared with `startEndWlBars` in 42 missions of both
+  kinds. A robot with `[1, 1]` sent `[0, 0, 0, 100, 0]`, one with `[4, 4]` mostly
+  `[100, 0, 0, 0, 0]`: the first place is the strongest.
 - **Which codes the app counts as finished or cancelled**:
   `isMissionHistorySuccess` and `isMissionHistoryCancelled` in app 3.0.0.
   Firmware 3.8.126 has the same six for cancelled.

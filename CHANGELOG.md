@@ -8,6 +8,16 @@ This file only tracks what changed from a user's point of view.
 
 ## [Unreleased]
 
+### Added
+
+- **More of a mission is read**, from Prime and Classic robots:
+  `MissionHistoryEntry` has `pause_id` (the error that ended the mission),
+  `number_of_recharges`, `initiator`, `wifi_bars`, `wifi_channel` and `maps`
+  (a list of the new `MissionMap`). Until now they were only in `raw`.
+- **Missions of Classic robots name their map.** The events of the timeline,
+  the plan, the position and the command have `map_id` and `map_version`
+  there too; before, only rooms had them.
+
 ## [1.1.1] - 2026-12-19
 
 ### Fixed

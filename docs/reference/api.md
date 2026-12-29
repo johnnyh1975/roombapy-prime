@@ -357,7 +357,7 @@ Enums: `CarpetBoostSettings`, `CleaningMode`, `CleaningPasses`,
 ### `mission_history`
 
 Dataclasses: `CommandEvent`, `DiscoveryEvent`, `ErrorEvent`, `EvacEvent`,
-`LiveViewEvent`, `MissionCommandRecord`, `MissionHistoryEntry`,
+`LiveViewEvent`, `MissionCommandRecord`, `MissionHistoryEntry`, `MissionMap`,
 `MissionTimelineEvent`, `MissionTimelineReport`, `PadDryEvent`, `PadWashEvent`,
 `PanoramaEvent`, `PlanEvent`, `PolygonEvent`, `RefillEvent`, `RoomEvent`,
 `SubRoomEvent`, `TentativeLocationEvent`, `TravelEvent`, `TraversalEvent`,
