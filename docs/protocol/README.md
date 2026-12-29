@@ -8,7 +8,7 @@ rest.
 | File | Holds |
 |---|---|
 | `connection.md` | login, MQTT, topics, shadows |
-| `commands.md` | commands, rooms and zones |
+| [`commands.md`](commands.md) | commands, rooms and zones, cleaning parameters |
 | `missions.md` | mission history, timeline, result and status values |
 | `maps.md` | maps, the live map, map editing |
 | `settings.md` | settings, schedules, do not disturb |
