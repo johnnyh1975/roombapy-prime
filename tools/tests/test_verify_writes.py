@@ -1812,3 +1812,15 @@ class TestTheInitiatorMissionCheck:
         robot.send_simple_command.assert_awaited_once_with(
             "start", initiator="homeassistant"
         )
+
+
+def test_a_run_that_ends_with_an_error_gives_an_error_code(monkeypatch):
+    def refused(*_args, **_kwargs):
+        raise RuntimeError("wrong password")
+
+    monkeypatch.setattr(verify_writes, "connected_robot", refused)
+    monkeypatch.setattr(verify_writes, "resolve_credentials", lambda _args: ("u", "p"))
+    monkeypatch.setattr("sys.argv", ["tool", "--blid", "BLID", "schedules"])
+    with pytest.raises(SystemExit) as stopped:
+        verify_writes.main()
+    assert stopped.value.code == 1

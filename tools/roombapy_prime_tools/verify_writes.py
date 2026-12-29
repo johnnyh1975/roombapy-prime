@@ -993,7 +993,7 @@ def main() -> None:
         ) as (robot, report):
             await _run_check(check, robot, args, report)
 
-    run_script(_run())
+    sys.exit(run_script(_run()))
 
 
 if __name__ == "__main__":

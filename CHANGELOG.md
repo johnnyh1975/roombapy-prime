@@ -36,6 +36,16 @@ What changed for a user of the library. What robots and the cloud send is in
 - **A pad wash with 0 as amount or state reads 0**, not None.
 - **The error of `primary_blid()` for several robots masks their ids**, as
   every other error and log line does. The full ids are the keys of `robots`.
+- **The tools:**
+  - `verify-virtual-wall-write` sends nothing when `--p2mapv-id` is not the
+    current version of the map. Its older list would have deleted every zone
+    drawn since.
+  - `verify-region-commands` checks before every step that the favorite belongs
+    to the robot, not only for `--send-with-initiator`, and the option it names
+    for sending it anyway, `--i-know-the-robot-id-differs`, exists now.
+  - `verify-region-commands --list-rooms` lists the rooms also when the files of
+    the map cannot be read.
+  - `verify-writes` ends with an error code when the run failed.
 
 ## [1.1.1] - 2026-12-19
 
