@@ -290,12 +290,13 @@ class BinStatus:
     """The dust bin (`bin`)."""
 
     present: bool | None = None
+    full: bool | None = None
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> BinStatus:
         if not isinstance(data, dict):
             return cls()
-        return cls(present=data.get("present"))
+        return cls(present=data.get("present"), full=data.get("full"))
 
 
 @dataclass(frozen=True)
@@ -575,6 +576,8 @@ class DockCapabilities:
     pad_wash: int | None = None
     pad_wash_or: int | None = None
     fluid_refill: int | None = None
+    #: Numbers of `DockDetergent`.
+    detergent: int | None = None
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> DockCapabilities:
@@ -586,6 +589,7 @@ class DockCapabilities:
             pad_wash=data.get("pw"),
             pad_wash_or=data.get("pwo"),
             fluid_refill=data.get("fr"),
+            detergent=data.get("detergent"),
         )
 
 

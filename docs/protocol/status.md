@@ -156,6 +156,7 @@ The attributes of `CurrentStateShadow`, shadow `ro-currentstate`.
 | `clean_mission_status` | `cleanMissionStatus` | [what the robot does](missions.md#status-now) | seen |
 | `dock` | `dock` | [the dock](#dock) | seen |
 | `bin.present` | `bin.present` | the bin is in | seen |
+| `bin.full` | `bin.full` | the bin is full | Classic |
 | `detected_pad` | `detectedPad` | the pad: `padPlate`, `noPad` | seen |
 | `tank_present` | `tankPresent` | the water tank of the robot is in; not its level | seen |
 | `p2maps` | `p2maps` | map and version ids | seen |
@@ -164,7 +165,7 @@ The attributes of `CurrentStateShadow`, shadow `ro-currentstate`.
 | `last_disconnect` | `lastDisconnect` | a number, meaning not known | seen |
 | `tz`, `svc_endpoints` | `tz`, `svcEndpoints` | time zone, and [part of the cloud](connection.md#topics), as sent | seen |
 | `google_control` | `googleControl` | as sent; not looked at | seen |
-| `detergent` | `detergent` | detergent, `DockDetergent`; an X1 sent it in `dock.cap` instead | app |
+| `detergent` | `detergent` | detergent, `DockDetergent`; the robot seen sends it in [`dock.cap`](#what-a-dock-can-do) | app |
 | `teaming` | `teaming` | two robots cleaning together | app |
 | `pmap_share` | `pmapShare` | sharing maps between robots | app |
 | `streaming_video` | `streamingVideoStatus` | state of the camera stream; no pictures | app |
@@ -187,7 +188,7 @@ The attributes of `DockStatus`.
 | `known` | `known` | not known | seen |
 | `part_number`, `hardware_revision`, `fw_version_secondary` | `pn`, `hwRev`, `fwVerSec` | part number, revision, second firmware | Classic |
 | `variant_id` | `varId` | variant; Classic robots spell it `varID`, which is not read | app |
-| `dock_id`, `detergent` | `id`, `detergent` | id, detergent | app |
+| `dock_id`, `detergent` | `id`, `detergent` | id; detergent, as in `cap` | app |
 
 `DockState` has all names. Each range starts with "unknown" (300, 400, 600,
 700) and "okay" (301, 401, 601, 701); 302, 403, 602 and 702 mean that it is
@@ -207,6 +208,7 @@ state. 2 and 3 have two names each; Python shows the one for drying.
 | `pad_dry` | `pd` | `DockPadDrying`: 1 basic, 2 unheated air, 3 warm air | 2, 3 |
 | `pad_wash_or` | `pwo` | `DockPadWetOut`: 1 wets the pad | 1 |
 | `fluid_refill` | `fr` | `DockFluidRefill`: 1 on request, 2 by itself; only 1 is worth a button | 0, 2 |
+| `detergent` | `detergent` | `DockDetergent`: 1 adds detergent | 1 |
 
 `pad_wash` limits the setting [`pwHeat`](settings.md#values): below 2 the dock
 cannot heat, and only from 3 on it has the highest heat. Level 4 (app 3.2.0)
