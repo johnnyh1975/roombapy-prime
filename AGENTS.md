@@ -89,6 +89,11 @@ tests on Python 3.11 to 3.14; code has to work on all of them.
 15. **Leave versions to the maintainer.** No version bump and no new
     file in `release-notes/`; add a line under `[Unreleased]` in
     `CHANGELOG.md` when a caller notices the change.
+16. **Docs start with the reader's task**: the task, a tested example,
+    what to do when it goes wrong, then the reference, sources last. The
+    rules are in
+    [CONTRIBUTING.md](CONTRIBUTING.md#documents); the example to follow
+    is [`commands.md`](docs/protocol/commands.md).
 
 New code follows all of them. Older code does not everywhere yet and is
 brought along step by step; do not copy a pattern the rules forbid

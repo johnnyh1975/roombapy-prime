@@ -21,8 +21,8 @@ has been checked and moved.
 
 ## How a file is built
 
-A developer opens a file with a task or with something that does not work.
-The order follows that, as in [`commands.md`](commands.md):
+The [rules for documents](../../CONTRIBUTING.md#documents) apply. In this
+folder that means these sections, as in [`commands.md`](commands.md):
 
 1. **What do you want to do?** A table of tasks that links to the sections.
 2. **The tasks**, each with an example. The test suite runs the examples
@@ -34,6 +34,5 @@ The order follows that, as in [`commands.md`](commands.md):
 5. **Where this comes from**, for contributors: robot model and firmware,
    and what was tried without result.
 
-A file says how things are now. Corrected mistakes and earlier versions are
-left out; git has them. A dead end that somebody would otherwise try again
+A dead end that somebody would otherwise try again
 gets one sentence in the last section.
