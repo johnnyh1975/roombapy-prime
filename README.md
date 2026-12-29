@@ -256,6 +256,9 @@ a name lives inside the package, may change in any release.
 
 ## Contributing
 
+[`CONTRIBUTING.md`](CONTRIBUTING.md) says how to contribute and how names, errors
+and docs are written; [`AGENTS.md`](AGENTS.md) has the working rules.
+
 If you own a Prime/V4 robot, running the diagnostics against your own
 account is by far the most useful thing you can do. Every "confirmed"
 entry above exists because somebody did exactly that.
