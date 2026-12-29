@@ -124,7 +124,7 @@ def _map_version(p2map_id: str, p2mapv_id: str) -> object:
 
 
 @pytest.mark.asyncio
-async def test_fetch_bundle_rooms_parses_real_shaped_geojson() -> None:
+async def test_fetch_bundle_rooms_parses_real_shaped_geojson(monkeypatch) -> None:
     """Core happy-path test: a realistic bundle "rooms" file (bare list
     of GeoJSON Features, per the confirmed RoomFeature wire shape) is
     downloaded, parsed, and converted into typed RoomFeature objects."""
@@ -134,12 +134,12 @@ async def test_fetch_bundle_rooms_parses_real_shaped_geojson() -> None:
 
     import roombapy_prime_tools.verify_map_edit as vme
 
-    vme.parse_map_bundle = lambda _bytes: {  # type: ignore[assignment]
+    monkeypatch.setattr(vme, "parse_map_bundle", lambda _bytes: {
         "rooms": [
             {"type": "Feature", "id": "10", "geometry": {}, "properties": {"name": "Living Room", "type": "living_room"}},
             {"type": "Feature", "id": "11", "geometry": {}, "properties": {"name": "Kitchen"}},
         ]
-    }
+    })
 
     result = await _fetch_bundle_rooms(robot, [_map_version("MAP1", "v1")])
 
@@ -171,3 +171,60 @@ async def test_fetch_bundle_rooms_survives_a_failed_download() -> None:
     result = await _fetch_bundle_rooms(robot, [_map_version("MAP1", "v1")])
 
     assert result == []
+
+
+# =========================================================================
+# The two steps of an edit
+# =========================================================================
+
+
+async def _edit(monkeypatch, answers: list[bool], responses=None, category: bool = False):
+    from roombapy_prime_tools import verify_map_edit as tool
+    from roombapy_prime_tools.diagnostics import Report
+
+    rooms = [("MAP1", _room("10", "Kitchen", room_type="kitchen"))]
+    edit = tool._category_edit(rooms) if category else tool._name_edit(rooms)
+    robot, report = AsyncMock(), Report()
+    robot.edit_map.side_effect = responses or [{"status": "success"}] * 2
+    given = iter(answers)
+    monkeypatch.setattr(tool, "confirm", lambda _prompt: next(given))
+    await tool._change_and_revert(robot, report, {}, edit)
+    sent = [call.args[1] for call in robot.edit_map.await_args_list]
+    return sent, {r.name: r.status for r in report.results}
+
+
+@pytest.mark.asyncio
+async def test_the_name_is_changed_and_set_back(monkeypatch) -> None:
+    sent, report = await _edit(monkeypatch, [True] * 4)
+    assert [command.name for command in sent] == [f"Kitchen{_TEST_SUFFIX}", "Kitchen"]
+    assert report == {"Change room name (test)": "OK", "Revert room name": "OK"}
+
+
+@pytest.mark.asyncio
+async def test_the_category_is_changed_and_set_back(monkeypatch) -> None:
+    sent, _ = await _edit(monkeypatch, [True] * 4, category=True)
+    assert sent[0].room_type not in (None, RoomCategory.KITCHEN)
+    assert sent[1].room_type is RoomCategory.KITCHEN
+    assert [command.name for command in sent] == [None, None]
+
+
+@pytest.mark.asyncio
+async def test_a_no_sends_nothing(monkeypatch) -> None:
+    sent, report = await _edit(monkeypatch, [False])
+    assert sent == [] and report == {"Change room name (test)": "SKIPPED"}
+
+
+@pytest.mark.asyncio
+async def test_after_a_failed_change_nothing_is_set_back(monkeypatch) -> None:
+    sent, report = await _edit(monkeypatch, [True], responses=[RuntimeError("HTTP 500")])
+    assert len(sent) == 1 and report == {"Change room name (test)": "FAILED"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("answers", "responses"), [
+    ([True, True, False], None),
+    ([True, True, True], [{}, RuntimeError("HTTP 500")]),
+], ids=["declined", "failed"])
+async def test_a_room_that_stays_changed_is_named(monkeypatch, answers, responses) -> None:
+    _, report = await _edit(monkeypatch, answers, responses)
+    assert report["Room name left changed"] == "FAILED"

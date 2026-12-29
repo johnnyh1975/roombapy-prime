@@ -1,71 +1,15 @@
-"""Systematic test package for RobotSettings writes (set_setting()) --
-whether toggling a specific setting has real, observable effect on the
-robot, not just whether the write is accepted by the server.
+"""Change one setting of the robot and check that it was stored.
 
-CONTEXT: set_setting() itself, as a generic write mechanism, is
-already confirmed to produce a real, accepted response -- carpet_boost's
-own switch in ha_roomba_plus has shipped using exactly this mechanism.
-What's NOT confirmed is whether flipping any GIVEN field's value
-causes a real change in robot behavior -- carpet_boost itself shipped
-with this exact caveat unresolved ("write mechanism confirmed, effect
-on the robot not" per that switch's own docstring).
+    roombapy-prime-verify-settings-write --list-settings
+    roombapy-prime-verify-settings-write --toggle child_lock \\
+        --i-understand-this-changes-a-real-setting
 
-FIVE TARGET SETTINGS, all confirmed real fields via a live capture
-(RobotSettings, models/robot_info.py) but with UNCONFIRMED real-world
-behavioral effect: child_lock, eco_charge, sched_hold, no_auto_passes,
-vac_high.
+`--list-settings` only reads. `--toggle` shows what it sends, asks, writes the
+opposite value and reads it back; run it again to undo it.
 
-SPECIAL CASE -- sched_hold: this field exists in TWO PLACES --
-rw-settings.schedHold (RobotSettings) AND the classic/unnamed shadow's
-OWN schedHold (ClassicShadowState) -- confirmed via a real capture
-(chairstacker) to update independently of each other, not necessarily
-in sync (different metadata timestamps for the two, in the one real
-capture seen so far). This script's --toggle sched_hold specifically
-re-fetches BOTH sources after the write, to surface whether they move
-together or diverge -- the actual open question,
-not just "does set_setting() work at all".
-
-STAGED APPROACH:
-
-  Stage 0 (--list-settings): read-only, sends nothing. Shows current
-  values of all five target settings from rw-settings, plus BOTH
-  schedHold sources side by side for the sched_hold-specific
-  cross-check described above.
-
-  Stage 1 (--toggle KEY): flips ONE named setting to its opposite
-  boolean value, shows the exact payload, asks for confirmation, sends
-  it, then reads back rw-settings (and, for sched_hold specifically,
-  the classic/unnamed shadow too) to show whether the write actually
-  stuck. This is READ-BACK confirmation only, NOT confirmation of real
-  robot BEHAVIOR -- does the child lock actually engage? does the
-  schedule actually pause? Still needs a human present to observe the
-  robot directly and report back separately; this script cannot see
-  that on its own.
-
-  Running --toggle KEY a second time reverts it: the toggle always
-  flips to whatever is NOT currently set, so two consecutive runs
-  return the setting to its original value. No separate --revert
-  needed -- deliberately kept this simple rather than adding another
-  flag/code path for something the existing one already does.
-
-WHY THIS IS A DIFFERENT RISK PROFILE THAN verify_region_commands.py:
-toggling a boolean setting has no immediate physical effect the way a
-mission command does -- nothing starts moving. The risk here is
-subtler and slower: a setting silently NOT taking effect while the
-user believes it did (child_lock believed engaged, isn't; sched_hold
-believed paused, schedule fires anyway regardless). That's exactly why
-this script's read-back step exists, and why it explicitly does not
-claim to confirm real robot behavior on its own -- only that the
-write was accepted and (for sched_hold) whether both sources agree.
-
-TWO SAFETY GATES (same reasoning as verify_schedule_write.py -- the
-underlying set_setting() mechanism itself is already confirmed working
-via carpet_boost, so no separate "experimental transport" flag is
-needed on top of the change-acknowledgment one):
-  1. --i-understand-this-changes-a-real-setting
-  2. An interactive y/N confirmation showing the exact payload,
-     immediately before sending it.
-"""
+A stored value does not mean that the robot obeys it: watch the robot and report
+what it does. `sched_hold` is known to be stored without effect.
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#settings"""
 
 from __future__ import annotations
 
@@ -76,10 +20,7 @@ import sys
 
 from ._cli import add_account_arguments, confirm, connected_robot, require_blid, resolve_credentials, run_script
 
-# wire key <-> RobotSettings/ClassicShadowState attribute name, for the
-# five settings this script can toggle. Kept as a single source of
-# truth here rather than duplicated across list/toggle -- both read
-# from this same dict.
+#: Attribute of RobotSettings and its key on the wire.
 _TARGET_SETTINGS: dict[str, str] = {
     "child_lock": "childLock",
     "eco_charge": "ecoCharge",
@@ -89,10 +30,8 @@ _TARGET_SETTINGS: dict[str, str] = {
 }
 
 
-
-
 async def list_settings(username: str, password: str, country_code: str, blid: str) -> None:
-    """Stage 0 -- pure reconnaissance, sends nothing."""
+    """Print the settings. Sends nothing."""
     from roombapy_prime.models import ClassicShadowState, RobotSettings
 
     async with connected_robot(
@@ -106,19 +45,11 @@ async def list_settings(username: str, password: str, country_code: str, blid: s
             print(f"  {attr_name} ({wire_key}): {getattr(settings, attr_name)!r}")
 
         print("\n== classic/unnamed shadow's OWN schedHold (cross-check) ==")
-        # This reads the UNNAMED shadow, which not every robot has.
-        # A field run (DaRealGuGu, a Roomba Plus 505) timed out here
-        # after the five settings had already printed perfectly -- the
-        # whole run then died on a traceback, throwing away the useful
-        # part of its own output.
-        #
-        # The cross-check is a nice-to-have: it exists only to see
-        # whether two sources of schedHold disagree. Losing it must not
-        # cost the tester the primary result, so a failure is reported
-        # and the run continues.
+        # Not every robot has the unnamed shadow (a 505 timed out), and the
+        # settings above are the result.
         try:
             state_response = await robot.get_state()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - an extra check, see above
             print(f"  not available on this robot ({type(exc).__name__}: {exc})")
             print(
                 "  This is a cross-check only -- the five values above are the actual "
@@ -150,25 +81,13 @@ async def list_settings(username: str, password: str, country_code: str, blid: s
     print(f"Valid KEYs: {', '.join(_TARGET_SETTINGS)}")
 
 
-
-
-# Settings whose write is accepted and reads back correctly, but which
-# do not actually change the robot's behaviour.
-#
-# schedHold: confirmed by a field test (DaRealGuGu) -- write accepted,
-# read-back confirmed, and the schedule remained active in the app.
-# Notably this project's own cross-check against the classic/unnamed
-# shadow FLAGGED the divergence before the app was even checked, which
-# is what makes it a signal rather than noise: rw-settings said True
-# while classic still said False. Disabling moved both in step, so the
-# divergence is specific to enabling.
+#: Stored and read back, and the robot does not obey: with `schedHold` on, the
+#: schedule stayed active in the app (a 505).
 _WRITES_ACCEPTED_BUT_INEFFECTIVE: frozenset[str] = frozenset({"sched_hold"})
 
 
 async def send_toggle(username: str, password: str, country_code: str, blid: str, key: str) -> None:
-    """Stage 1 -- flips one setting to its opposite value. See this
-    module's own docstring for the full staged-risk explanation and
-    why running this twice in a row reverts the change."""
+    """Set one setting to its opposite and read it back."""
     from roombapy_prime.models import ClassicShadowState, RobotSettings
 
     if key not in _TARGET_SETTINGS:
@@ -248,9 +167,8 @@ async def send_toggle(username: str, password: str, country_code: str, blid: str
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=(
-            "Staged test package for RobotSettings writes (set_setting()) -- whether toggling "
-            "a specific setting has real, observable effect, not just whether the write is "
-            "accepted. See this module's own docstring before using --toggle."
+            "Changes one setting of the robot and checks that it was stored. "
+            "Whether the robot obeys it, only you can see."
         )
     )
     add_account_arguments(parser)

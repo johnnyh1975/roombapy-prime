@@ -1,9 +1,4 @@
-"""Tests for the testable parts of verify_virtual_wall_write.py --
-_fetch_current_walls()'s full pipeline (mocked robot/bundle download,
-real parsing/categorization logic). The actual purpose of the script
-(writing a real virtual-wall change to a real device) is by nature
-not automatable to test -- that's the whole point of the staged-risk
-approach described in its own module docstring."""
+"""Tests for verify_virtual_wall_write.py: what it sends, and that the map ends as it began."""
 
 from __future__ import annotations
 
@@ -153,211 +148,6 @@ class TestStaleMapVersionIsDetected:
         assert entry.status == "SKIPPED"
 
 
-class TestOnlyFirstWallNarrowsTheQuestion:
-    """Splits the virtual-wall failure into two answerable halves.
-
-    Three request envelopes have now been genuinely sent and all
-    rejected with HTTP 500 (DaRealGuGu, a29), so `response_type` is
-    ruled out -- the first negative result in this investigation that
-    was actually earned rather than produced by a local crash.
-
-    What remains open is whether the command SHAPE is wrong or whether
-    something about this particular list is. That distinction matters:
-    unlike rename_room, which is confirmed live, set_virtual_wall has
-    never been observed on the wire from the real app. Its entire
-    structure comes from decompilation, so "the shape is wrong" is a
-    live possibility rather than a long shot.
-
-    One wall is the cheapest way to separate the two, and both outcomes
-    say something -- which was not true of the whole-list test alone."""
-
-    def _walls(self, count: int):
-        from unittest.mock import MagicMock
-
-        return [MagicMock(name=f"wall{i}") for i in range(count)]
-
-    def test_only_the_first_wall_is_kept(self):
-        walls = self._walls(3)
-
-        assert walls[:1] == [walls[0]]
-
-    def test_a_single_wall_list_is_unaffected(self):
-        """With one wall there is nothing to narrow, and the flag must
-        not turn a valid request into an empty one."""
-        walls = self._walls(1)
-        only_first = True
-
-        result = walls[:1] if only_first and len(walls) > 1 else walls
-
-        assert result == walls
-
-    def test_the_flag_is_offered_on_the_command_line(self):
-        """Without this the option exists in code and nobody can reach
-        it -- a pattern that has cost this project real testing rounds."""
-        import inspect
-
-        import roombapy_prime_tools.verify_virtual_wall_write as mod
-
-        source = inspect.getsource(mod)
-
-        assert '"--only-first-wall"' in source
-        assert "args.only_first_wall" in source
-
-    def test_send_update_unchanged_accepts_the_parameter(self):
-        """The other half of the same trap: a flag parsed but never
-        forwarded. That exact mismatch -- parameter added to one layer
-        and not the next -- cost two testers a session each in a28."""
-        import inspect
-
-        from roombapy_prime_tools.verify_virtual_wall_write import send_update_unchanged
-
-        assert "only_first_wall" in inspect.signature(send_update_unchanged).parameters
-
-
-class TestOnlyFirstWallActuallyTruncatesThePayload:
-    """The banner and the payload must agree.
-
-    The first version of --only-first-wall built the command BEFORE
-    trimming the list, so it printed "sending 1 of 2 wall(s)" and then
-    sent both. DaRealGuGu ran it and the result looked like a clean
-    negative -- three shapes rejected -- when in fact the narrowing test
-    had never happened.
-
-    That is the second time this exact class of mistake has cost a
-    tester an evening here. a28 added a parameter to the REST client and
-    not to the wrapper; this added a truncation after the value it was
-    meant to affect had already been captured. Both were invisible
-    without reading real output line by line.
-
-    A test that only checked the local list would have passed in both
-    cases. This checks what actually goes out."""
-
-    def _walls(self, count):
-        from roombapy_prime.models.geometry import Polygon
-        from roombapy_prime.models.map_editing import (
-            VirtualWallNoMopZoneV1,
-            VirtualWallRectangleV1,
-        )
-
-        square = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
-        kinds = (VirtualWallRectangleV1, VirtualWallNoMopZoneV1)
-        return [
-            kinds[i % 2](str(i + 1), Polygon(coordinates=[square]))
-            for i in range(count)
-        ]
-
-    def _payload(self, walls, only_first):
-        from roombapy_prime.models.map_editing import SetVirtualWallsV1
-
-        if only_first and len(walls) > 1:
-            walls = walls[:1]
-        return SetVirtualWallsV1(walls=walls).to_v1_command_body()
-
-    def test_the_sent_payload_carries_one_wall(self):
-        """The whole point. Anything else and the run answers a question
-        nobody asked."""
-        payload = self._payload(self._walls(2), only_first=True)
-
-        assert payload["params"]["virwall"][0] == 1
-        assert len(payload["params"]["virwall"]) == 2
-
-    def test_it_is_the_first_wall(self):
-        payload = self._payload(self._walls(3), only_first=True)
-
-        assert payload["params"]["virwall"][1][0] == "1"
-
-    def test_without_the_flag_everything_is_sent(self):
-        payload = self._payload(self._walls(3), only_first=False)
-
-        assert payload["params"]["virwall"][0] == 3
-        assert len(payload["params"]["virwall"]) == 4
-
-    def test_a_single_wall_is_unaffected(self):
-        """No truncation to do, and the flag must not turn a valid
-        request into an empty one."""
-        payload = self._payload(self._walls(1), only_first=True)
-
-        assert payload["params"]["virwall"][0] == 1
-        assert len(payload["params"]["virwall"]) == 2
-
-    def test_the_command_is_built_after_the_truncation(self):
-        """Guards the ordering directly, since that is what broke. The
-        source check is blunt, but the bug was invisible to any test of
-        the list alone."""
-        import inspect
-
-        import roombapy_prime_tools.verify_virtual_wall_write as mod
-
-        source = inspect.getsource(mod.send_update_unchanged)
-        trim = source.index("walls = walls[:1]")
-        build = source.index("command = SetVirtualWallsV1(walls=walls)")
-
-        assert trim < build, "command built before the list was trimmed"
-
-
-class TestPayloadTypesWereSettledByBytecodeNotByGuessing:
-    """A type-variant probe was built here and then removed unused.
-
-    The reasoning behind it was sound: HTTP 500 rather than 400 points
-    at a body that parses and then fails deserialising, which is what a
-    type mismatch looks like. So the plan was to send the id as an Int
-    and the type code as a String and see which one the server liked.
-
-    APK bytecode answered both directly instead -- the id is a String
-    (no boxing in the bytecode) and the type code an Int
-    (Integer.valueOf followed by a Number cast). Sending variants
-    already known to be wrong would have spent real writes on real maps
-    and added noise.
-
-    And the actual cause was neither: the virwall array starts with a
-    COUNT of the walls. Every guess about types was aimed at element
-    zero being a wall, when element zero is a number.
-
-    Kept as a test so the removal reads as a decision. The temptation to
-    re-add "just to be sure" is real, and it costs a tester an evening
-    each time."""
-
-    def test_no_type_variant_machinery_remains(self):
-        import inspect
-
-        import roombapy_prime_tools.verify_virtual_wall_write as mod
-
-        source = inspect.getsource(mod)
-
-        assert "_RetypedWalls" not in source
-        assert "_with_payload_form" not in source
-
-    def test_response_type_variants_are_still_sent(self):
-        """These stay, and are now worth re-running: all three were
-        rejected before the count was known, so they were rejected FOR
-        the count and say nothing about response_type."""
-        import inspect
-
-        import roombapy_prime_tools.verify_virtual_wall_write as mod
-
-        source = inspect.getsource(mod.send_update_unchanged)
-
-        assert '"link"' in source
-        assert '"binary"' in source
-
-
-# ---------------------------------------------------------------------
-# Stage 2 -- --drop-one-wall
-#
-# The first write in this project that changes what the robot holds
-# rather than restating it. The send itself cannot be tested without a
-# robot; what CAN be tested is everything that decides whether a
-# tester's map survives the run, and that is the part worth guarding:
-#
-#   * the original list is captured BEFORE the change, so a restore
-#     never depends on a re-read that might fail
-#   * a map with one wall is refused, because dropping the only entry
-#     sends an EMPTY list and answers a different question
-#   * the restore is unconditional, not a second prompt
-#
-# Each of these is a way a tester could be left with a zone missing.
-# ---------------------------------------------------------------------
-
 def _walls_and_robot(count: int, shrink_after_first_read: bool = False):
     """A robot whose map holds `count` walls, recording every edit.
 
@@ -398,12 +188,14 @@ def _walls_and_robot(count: int, shrink_after_first_read: bool = False):
     return robot
 
 
-def _run_drop(robot, index=0, monkeypatch=None):
+def _run(step, robot, *arguments, answer=True):
+    """Runs one step and gives the report. The robot and the user are the only fakes."""
     from unittest.mock import patch
 
     from roombapy_prime_tools import verify_virtual_wall_write as mod
+    from roombapy_prime_tools.diagnostics import Report
 
-    report = MagicMock()
+    report = Report()
 
     class _Ctx:
         async def __aenter__(self):
@@ -413,11 +205,80 @@ def _run_drop(robot, index=0, monkeypatch=None):
             return False
 
     with patch.object(mod, "connected_robot", lambda *a, **k: _Ctx()), \
-         patch.object(mod, "confirm", lambda *a, **k: True):
-        asyncio.run(
-            mod.send_drop_one_wall("u", "p", "DE", "BLID", "MAP1", "V1", index)
-        )
-    return report
+         patch.object(mod, "confirm", lambda *a, **k: answer):
+        asyncio.run(getattr(mod, step)("u", "p", "DE", "BLID", "MAP1", "V1", *arguments))
+    return {r.name: r.status for r in report.results}
+
+
+def _sent(robot):
+    return [c.args[1].walls for c in robot.edit_map.await_args_list]
+
+
+def _run_drop(robot, index=0):
+    return _run("send_drop_one_wall", robot, index)
+
+
+class TestSendUnchanged:
+    def test_the_whole_list_is_sent_as_it_was_read(self):
+        robot = _walls_and_robot(3)
+        _run("send_update_unchanged", robot)
+        (walls,) = _sent(robot)
+        assert [w.wall_id for w in walls] == ["kz0", "kz1", "kz2"]
+
+    def test_only_first_wall_sends_one(self):
+        """The message shown and sent, not only a list in between."""
+        robot = _walls_and_robot(3)
+        _run("send_update_unchanged", robot, True)
+        (walls,) = _sent(robot)
+        assert [w.wall_id for w in walls] == ["kz0"]
+
+    def test_a_refused_form_is_followed_by_the_next(self):
+        robot = _walls_and_robot(1)
+        robot.edit_map.side_effect = [RuntimeError("HTTP 500"), {"status": "success"}]
+        report = _run("send_update_unchanged", robot)
+        assert [c.kwargs["response_type"] for c in robot.edit_map.await_args_list] == [None, "link"]
+        assert list(report.values())[-2:] == ["FAILED", "OK"]
+
+
+@pytest.mark.parametrize(("step", "arguments"), [
+    ("send_update_unchanged", ()), ("send_drop_one_wall", (0,)), ("send_move_one_wall", (0, None)),
+])
+def test_a_no_sends_nothing(step, arguments):
+    robot = _walls_and_robot(3)
+    _run(step, robot, *arguments, answer=False)
+    assert _sent(robot) == []
+
+
+@pytest.mark.parametrize(("step", "arguments"), [
+    ("send_drop_one_wall", (0,)), ("send_move_one_wall", (0, None)),
+])
+class TestTheMapIsPutBack:
+    def test_a_refused_change_needs_no_restore(self, step, arguments):
+        robot = _walls_and_robot(3)
+        robot.edit_map.side_effect = RuntimeError("HTTP 500")
+        _run(step, robot, *arguments)
+        assert len(_sent(robot)) == 1
+
+    def test_an_empty_answer_still_means_changed(self, step, arguments):
+        robot = _walls_and_robot(3)
+        robot.edit_map.return_value = None
+        _run(step, robot, *arguments)
+        assert len(_sent(robot)) == 2
+
+    def test_a_failed_restore_is_said_loudly(self, step, arguments, capsys):
+        robot = _walls_and_robot(3)
+        robot.edit_map.side_effect = [{"status": "success"}, RuntimeError("HTTP 500")]
+        assert _run(step, robot, *arguments)["Restore"] == "FAILED"
+        assert "***" in capsys.readouterr().out.split("Restoring")[1]
+
+
+def test_the_moved_zone_goes_back_to_where_it_was():
+    robot = _walls_and_robot(2)
+    _run("send_move_one_wall", robot, 1, None)
+    moved, restored = _sent(robot)
+    assert moved[0] == restored[0], "the other zone stays where it is"
+    assert moved[1].polygon.coordinates[0][0] == (1.25, 0.25)
+    assert restored[1].polygon.coordinates[0][0] == (1.0, 0.0)
 
 
 def test_a_single_wall_map_is_refused_rather_than_emptied():
@@ -569,39 +430,22 @@ def test_the_default_delta_is_a_quarter_of_the_zone():
 # ---------------------------------------------------------------------
 
 def test_the_verify_read_uses_the_returned_version():
-    from unittest.mock import patch
-
-    from roombapy_prime_tools import verify_virtual_wall_write as mod
-
     robot = _walls_and_robot(3)
-    robot.edit_map = AsyncMock(
-        return_value={"status": "success", "p2mapv_id": "NEW-VERSION"}
-    )
-    report = MagicMock()
-
-    class _Ctx:
-        async def __aenter__(self):
-            return robot, report
-
-        async def __aexit__(self, *exc):
-            return False
-
-    with patch.object(mod, "connected_robot", lambda *a, **k: _Ctx()), \
-         patch.object(mod, "confirm", lambda *a, **k: True):
-        asyncio.run(
-            mod.send_drop_one_wall("u", "p", "DE", "BLID", "MAP1", "OLD-VERSION", 0)
-        )
-
+    robot.edit_map = AsyncMock(return_value={"status": "success", "p2mapv_id": "NEW-VERSION"})
+    _run_drop(robot)
     versions = [c.args[1] for c in robot.get_map_geojson_link.await_args_list]
-    assert versions[0] == "OLD-VERSION", "the first read is the map as given"
+    assert versions[:2] == ["V1", "NEW-VERSION"]
 
-    # POSITIONAL, not membership. `"NEW-VERSION" in versions[1:]` passes
-    # even with the fix reverted, because the RESTORE verification reads
-    # the version its own response returned -- which this mock also
-    # calls NEW-VERSION. Checked by reverting: the membership form did
-    # not fail, this one does.
-    assert versions[1] == "NEW-VERSION", (
-        "the verify read straight after the drop must use the version the "
-        "edit returned; reading the command-line one reports 'unchanged' "
-        f"no matter what happened (got {versions!r})"
-    )
+
+def test_a_doorway_threshold_does_not_shift_the_kinds_in_the_list(capsys):
+    """It is not sent, so the zones after it must not get the kind of their neighbour."""
+    robot = _walls_and_robot(1)
+    zone = {"type": "Polygon", "coordinates": [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]]}
+    robot.download_map_bundle = AsyncMock(return_value=_make_bundle_bytes({"features": [
+        {"id": "door", "geometry": zone, "properties": {"type": "Threshold"}},
+        {"id": "mop", "geometry": zone, "properties": {"type": "NoMopZone"}},
+    ]}))
+    robot.get_active_map_versions = AsyncMock(return_value=[])
+    _run("list_walls", robot)
+    door, mop = [line for line in capsys.readouterr().out.splitlines() if "zone_type=" in line]
+    assert "threshold" in door and mop.endswith("VirtualWallNoMopZoneV1")

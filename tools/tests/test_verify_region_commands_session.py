@@ -168,6 +168,10 @@ class TestRunSessionFlowControl:
             await mod.run_session("u", "p", "US", "BLID", "fav1", 0, 2, 0)
 
         assert len(sends) == 3
+        messages = [command.to_json() for command in sends]
+        assert [m["favorite_id"] for m in messages] == ["fav1"] * 3
+        assert [m.get("initiator") for m in messages] == [None, "rmtApp", "rmtApp"]
+        assert [(m.get("params") or {}).get("suctionLevel") for m in messages] == [None, None, 2]
 
     @pytest.mark.asyncio
     async def test_an_unknown_favorite_id_sends_nothing(self):

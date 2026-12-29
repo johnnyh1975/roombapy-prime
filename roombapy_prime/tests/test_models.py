@@ -4942,16 +4942,6 @@ class TestTheLibraryCanNameAnError:
         assert vendor_error(None) is None
         assert vendor_error("nonsense") is None
 
-    def test_the_tool_uses_it(self):
-        import pathlib
-
-        source = pathlib.Path(
-            "tools/roombapy_prime_tools/verify_region_commands.py"
-        ).read_text()
-
-        assert "vendor_error(_code)" in source
-        assert "not in iRobot's catalogue" in source
-
 
 class TestTheModelsNameTheirOwnErrors:
     """A library that surfaces a robot's errors should name them.

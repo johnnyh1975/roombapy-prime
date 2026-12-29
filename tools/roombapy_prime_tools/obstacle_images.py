@@ -1,31 +1,20 @@
-"""roombapy-prime-obstacle-images: register an app key, then read obstacle photos.
+"""Read the photos a Classic robot took of obstacles. PROTOTYPE, WRITES TO THE ACCOUNT.
 
-PROTOTYPE, AND IT WRITES TO THE ACCOUNT. The Classic iRobot app reads a
-camera robot's obstacle photos with a key of its own, registered once
-per installation. `register` does what the app does
-(roombapy_prime/obstacle_images.py): a fresh RSA key, `getEpoch` to the
-robot over its LOCAL connection, then `CreateAppCertificate` and
-`AssociateUserToRobot` on iRobot's certificate service. There is no
-call to undo that: the registration stays on the account, like the
-entry of a phone the app was removed from, and is harmless once the key
-file is deleted.
+    roombapy-prime-obstacle-images register --help
+    roombapy-prime-obstacle-images fetch --help
 
-`fetch` then reads one mission: the review's metadata, the encrypted
-bundle, and the photos decrypted with the registered key -- for missions
-after the registration only. It prints a summary without ids, phones'
-app ids, positions or times; it writes the photos only to a folder given
-with --save-dir.
+`register` adds a key for this computer to the account and the robot, as the app does
+for a phone. It needs the local address of the robot. It cannot be undone, and without
+the key file the entry is useless and harmless.
 
-Classic robots with a camera only (j7 and later). Needs the robot's
-local address and `pip install "roombapy-prime[images]"`.
+`fetch` reads one mission after that: the review, and the photos, decrypted with the
+key. It prints a summary without ids, positions and times, and writes photos only to
+`--save-dir`.
 
-Nothing here has run against the live service yet. The one value the
-APK leaves open is `cloudEnv`: the app sends its own environment, which
-is not read from the APK, and compares the robot's with it. The tool
-takes the robot's reported value, the best stand-in known, or the one
-given with --cloud-env. A refusal prints the server's message, ids
-masked.
-"""
+For robots with a camera (j7 and later).
+Nobody has reported a run yet. Open is `cloudEnv`: the tool sends the value the robot
+reports, or the one from `--cloud-env`.
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/obstacle-images.md"""
 from __future__ import annotations
 
 import argparse

@@ -1,53 +1,22 @@
-"""Does the Prime app's form of a cloud call also work for a Classic robot?
+"""Do the Prime app's cloud calls also work for a Classic robot?
 
-WHY THIS EXISTS. roombapy-prime 0.4.0 took over ha_roomba_plus' Classic
-cloud calls unchanged -- the requests its own cloud_api.py sent, which
-are the ones confirmed on Classic robots. Three of those endpoints also
-exist in this library in the form the PRIME app uses, with different
-parameters or a different body:
+    roombapy-prime-verify-classic-cloud --compare-reads
+    roombapy-prime-verify-classic-cloud --reset-part-with-prime-body PART_ID \\
+        --i-understand-this-resets-a-real-part-counter
 
-  mission history   Classic: count / before       Prime: maxReports / exclusiveStartTimestamp
-  favorites         Classic: no parameter         Prime: app_edition=1
-  part counter      Classic: {"parts":[...]}      Prime: {"parts": [...]}
+Three calls exist in two forms:
 
-Nobody has shown that the Prime forms work on a Classic robot, so both
-are kept. This script answers the question on a real Classic account.
-If the Prime form holds, one variant per call can go; either way the
-answer is recorded instead of assumed.
+    mission history   Classic: count, before         Prime: maxReports, exclusiveStartTimestamp
+    favorites         Classic: no parameter          Prime: app_edition=1
+    part counter      Classic: {"parts":[...]}       Prime: {"parts": [...]}
 
-THE PART-COUNTER BODIES ARE ONE BODY SINCE 0.6.0. Until 0.5.0 the Prime
-form (reset_robot_parts()) added `robot_id` and `num_parts`, read off
-the response's DTO instead of the request's. Corrected from app 3.2.0,
-it is the Classic body with json.dumps()'s spacing -- so this test now
-measures only whether the spacing matters, and a pass is what both apps
-lead one to expect.
+`--compare-reads` asks in both forms and changes nothing.
 
-TWO ACTIONS, and only the second one writes:
+`--reset-part-with-prime-body` sets the counter of ONE part to new. Use it only for a
+part you have just replaced: nobody has tried to write an old value back. When the
+Prime form has no effect, the tool resets the part with the Classic form.
 
-  --compare-reads
-      Mission history with both parameter sets, including one page of
-      paging; favorites with and without app_edition; the part counters
-      as they stand. Sends nothing that changes anything.
-
-  --reset-part-with-prime-body PART_ID
-      Resets ONE part to "new" using the Prime body. ONLY FOR A PART YOU
-      WANT RESET ANYWAY -- one you have just replaced. This is not a
-      reversible probe: a counter is written in percent, and nothing has
-      ever measured whether writing a non-zero value back restores the
-      minute-exact fields. Zero is the only value the integration has
-      ever written, so zero is the only value written here.
-
-      If the Prime body leaves the counter where it was, the script
-      performs the reset with the Classic body instead, so the part you
-      asked to reset is reset either way.
-
-Two gates for the write, as in the other verify scripts:
-  1. --i-understand-this-resets-a-real-part-counter
-  2. An interactive y/N showing the part and the exact request body.
-
-Paste the whole output into the issue -- the lines above the summary
-carry the actual comparison.
-"""
+Please paste the whole output into the issue."""
 
 from __future__ import annotations
 
@@ -161,14 +130,8 @@ def _check_page_size(report: Report, label: str, records: list[Any], asked: int)
 def _check_paging(
     report: Report, label: str, first: list[Any], page: Any, asked: int
 ) -> None:
-    """Whether the second page continues where the first ended.
-
-    EACH FORM PAGES FROM ITS OWN FIRST PAGE. The first version paged both
-    from the Classic page's last record, assuming Classic honoured its
-    page size. On a Roomba 980 it did not: the Classic page held all 33
-    missions, both second pages started below the oldest one, and an
-    empty Prime page could not say whether its paging worked.
-    """
+    """Whether the second page goes on where the first ended. Each form continues from its
+    own first page: a 980 ignored the size of the Classic page and sent all missions."""
     if not isinstance(page, list):
         report.add(label, "FAILED", f"not a list: {type(page).__name__}")
         return
@@ -248,8 +211,7 @@ async def _compare_history(
         ))
         if classic_page is not None:
             print(f"  classic second page: {len(classic_page) if isinstance(classic_page, list) else '?'} record(s)")
-            # Judged against what was ASKED only when the first page
-            # honoured it; a first page that ignored count is "full".
+            # A first page that ignored `count` counts as full.
             _check_paging(
                 report, "History, Classic paging (before)", classic, classic_page,
                 count if len(classic) <= count else len(classic),

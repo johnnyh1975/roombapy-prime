@@ -5,8 +5,12 @@ without a real Prime account -- that's the whole point of the script.
 These tests only ensure that the reporting logic and the best-effort
 helper functions themselves are correct."""
 
+from types import SimpleNamespace
+
 import pytest
 
+from .fake_robot import FakeRobot
+from roombapy_prime_tools import diagnostics
 from roombapy_prime_tools.diagnostics import Report, _extract_first_id, _report_device_info
 
 
@@ -839,3 +843,68 @@ class TestTheDumpRedactsIdentifiersATesterStrippedByHand:
         tell which household a call addressed. Masking it here while
         printing it there would be worse than either."""
         assert "HH-789" in self._redact({"household_id": "HH-789"})
+
+
+def _answering(payload: dict) -> SimpleNamespace:
+    return SimpleNamespace(payload=payload)
+
+
+class TestAWholeRun:
+    """`run()` against a robot that takes only the library's own names and arguments."""
+
+    async def _run(self, monkeypatch, robot, capture=None, allow_writes=False):
+        monkeypatch.setattr(diagnostics, "build_prime_robot", robot)
+        return await diagnostics.run("u", "p", "US", None, allow_writes, capture)
+
+    def _robot(self, bundle_bytes, **answers) -> FakeRobot:
+        robot = FakeRobot(
+            **{
+                "get_state": _answering({"state": {"reported": {"sku": "p25"}}}),
+                "get_active_map_versions": [{"p2map_id": "M1", "active_p2mapv_id": "V1"}],
+                "get_user_households": [{"household_id": "HH"}],
+                "get_map_geojson_link": {"map_url": "https://example.com/map"},
+                "download_map_bundle": bundle_bytes({"rooms": {"features": []}}),
+                **answers,
+            }
+        )
+        robot._irbt_topic_prefix = "v1-irbthbu"
+        robot.deployment = {}
+        robot.svc_deployment_id = "v1"
+        robot.watch_state = _nothing
+        return robot
+
+    async def _login(self, robot):
+        async def build(*_args):
+            if isinstance(robot, Exception):
+                raise robot
+            return robot
+
+        return build
+
+    @pytest.mark.asyncio
+    async def test_it_only_reads_and_every_check_works(self, monkeypatch, bundle_bytes):
+        robot, capture = self._robot(bundle_bytes), {}
+        report = await self._run(monkeypatch, await self._login(robot), capture)
+        assert [r for r in report.results if r.status == "FAILED"] == []
+        assert robot.sent() == ["connect", "download_map_bundle", "disconnect"]
+        assert dict(robot.calls)["get_schedules"] == {"household_id": "HH"}
+        assert capture["Map bundle (filenames only)"] == ["rooms"]
+
+    @pytest.mark.asyncio
+    async def test_a_failed_check_does_not_end_the_run(self, monkeypatch, bundle_bytes):
+        robot = self._robot(bundle_bytes, connect=OSError("no route"), get_favorites=RuntimeError("HTTP 500"))
+        report = await self._run(monkeypatch, await self._login(robot))
+        assert [r.name for r in report.results if r.status == "FAILED"] == [
+            "MQTT connection", "Fetching favorites (get_favorites)",
+        ]
+        assert robot.calls[-1][0] == "disconnect"
+
+    @pytest.mark.asyncio
+    async def test_without_a_login_nothing_else_is_tried(self, monkeypatch):
+        report = await self._run(monkeypatch, await self._login(RuntimeError("wrong password")))
+        assert [(r.name, r.status) for r in report.results] == [("Login", "FAILED")]
+
+
+async def _nothing():
+    for _ in ():
+        yield

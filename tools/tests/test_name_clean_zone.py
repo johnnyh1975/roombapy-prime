@@ -615,8 +615,9 @@ class TestTheDeletedMarkerAppliesToRoomsOnly:
 
     @staticmethod
     def _is_zone(region_type):
-        """The check as the tool performs it."""
-        return str(region_type or "").lower().endswith("zid")
+        from roombapy_prime_tools.verify_region_commands import _is_zone
+
+        return _is_zone(region_type)
 
     def test_a_zone_is_recognised(self):
         from roombapy_prime.models.mission_control import RegionType

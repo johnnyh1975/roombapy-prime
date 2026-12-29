@@ -13,10 +13,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from roombapy_prime.mqtt_client import SubscriptionRejectedError
 from roombapy_prime_tools.diagnostics import Report
 from roombapy_prime_tools.verify_mission_timeline import (
     _add_topic_grouped_views,
     _build_watch_specs,
+    _end_watches,
     confirm,
     _watch_one,
 )
@@ -273,66 +275,73 @@ class TestAddTopicGroupedViews:
         assert len(redacted) == 1
 
 
-class TestTaskExceptionSurfacing:
-    """REAL BUG FOUND AND FIXED (this session): run()'s own
-    asyncio.gather(*tasks, return_exceptions=True) call captured every
-    watch task's exceptions into its return value, but that return
-    value was never inspected or assigned anywhere -- any real failure
-    in a watch task (a subscription rejected by the broker, a dropped
-    connection, anything) vanished with zero visible trace: no print,
-    no report entry. A real failure and a genuinely quiet topic looked
-    completely identical. This test exercises the exact pattern
-    (gather with return_exceptions=True, then check each result) that
-    fixed it, since fully exercising the real run() end-to-end would
-    need mocking its entire robot/connection dependency chain for
-    something this narrow."""
+class TestTheEndOfTheWatches:
+    @pytest.mark.asyncio
+    async def test_a_failed_watch_is_reported_and_a_stopped_one_is_not(self, capsys):
+        async def failing() -> None:
+            raise SubscriptionRejectedError("refused")
+
+        async def listening() -> None:
+            await asyncio.Event().wait()
+
+        tasks = [asyncio.create_task(listening()), asyncio.create_task(failing())]
+        await asyncio.sleep(0)
+        report = Report()
+
+        await _end_watches(tasks, ["good/topic", "bad/topic"], report)
+
+        assert [(r.name, r.status) for r in report.results] == [("Watch bad/topic", "FAILED")]
+        assert "bad/topic" in capsys.readouterr().out
+
+
+class _Connected:
+    """Stands in for connected_robot()."""
+
+    def __init__(self, robot, report):
+        self._pair = (robot, report)
+
+    def __call__(self, *_args, **_kwargs):
+        return self
+
+    async def __aenter__(self):
+        return self._pair
+
+    async def __aexit__(self, *_exc):
+        return None
+
+
+class TestARun:
+    async def _run(self, monkeypatch, start_mission: bool, agreed: bool = True):
+        from roombapy_prime_tools import verify_mission_timeline as tool
+
+        robot, report = _fake_robot(), Report()
+        robot.deployment = {}
+        robot.svc_deployment_id = "v011"
+        robot.send_simple_command = AsyncMock()
+        robot.disconnect = AsyncMock()
+        robot.watch_mission_timeline = lambda: _FakeAsyncGenWrapper([{"phase": "run"}])
+        monkeypatch.setattr(tool, "connected_robot", _Connected(robot, report))
+        monkeypatch.setattr(tool, "confirm", lambda _prompt: agreed)
+        real_sleep = asyncio.sleep
+        monkeypatch.setattr(tool.asyncio, "sleep", lambda _s: real_sleep(0))
+        await tool.run("u", "p", "US", "BLID123", 1.0, False, start_mission, False, 1.0)
+        return [c.args[0] for c in robot.send_simple_command.await_args_list], report
 
     @pytest.mark.asyncio
-    async def test_a_real_exception_in_one_task_is_correctly_identified_alongside_a_success(self):
-        from roombapy_prime.mqtt_client import SubscriptionRejectedError
-
-        async def failing_watch():
-            raise SubscriptionRejectedError("Broker REJECTED subscription for: {'some/topic': [128]}")
-
-        async def succeeding_watch():
-            return None
-
-        watch_specs = [(None, "good/topic"), (None, "bad/topic")]
-        tasks = [asyncio.create_task(succeeding_watch()), asyncio.create_task(failing_watch())]
-
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-
-        failures = [
-            (label, result)
-            for (_factory, label), result in zip(watch_specs, results, strict=True)
-            if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError)
-        ]
-
-        assert len(failures) == 1
-        label, exc = failures[0]
-        assert label == "bad/topic"
-        assert isinstance(exc, SubscriptionRejectedError)
+    async def test_without_start_mission_nothing_is_sent(self, monkeypatch):
+        sent, report = await self._run(monkeypatch, start_mission=False)
+        assert sent == []
+        assert ("Watch mission/timeline/report", "OK") in [(r.name, r.status) for r in report.results]
 
     @pytest.mark.asyncio
-    async def test_cancelled_error_is_not_treated_as_a_failure(self):
-        """CancelledError is the NORMAL way a watch task ends (the
-        duration timeout cancelling it) -- must not be reported as a
-        failure alongside genuine exceptions."""
-        async def cancelled_watch():
-            raise asyncio.CancelledError()
+    async def test_a_mission_ends_with_stop_and_dock(self, monkeypatch):
+        sent, _ = await self._run(monkeypatch, start_mission=True)
+        assert sent == ["start", "stop", "dock"]
 
-        watch_specs = [(None, "some/topic")]
-        tasks = [asyncio.create_task(cancelled_watch())]
-
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-
-        failures = [
-            (label, result)
-            for (_factory, label), result in zip(watch_specs, results, strict=True)
-            if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError)
-        ]
-
-        assert failures == []
+    @pytest.mark.asyncio
+    async def test_a_no_sends_nothing(self, monkeypatch):
+        sent, _ = await self._run(monkeypatch, start_mission=True, agreed=False)
+        assert sent == []
 
 
 class TestRejectedReportIsOptedIn:

@@ -1,17 +1,11 @@
-"""Tests for the testable parts of verify_region_commands.py --
-_is_safe_command_def()'s TID-detection logic and _region_types()'s
-tolerance for both typed Region objects and raw dicts. The actual
-purpose of the script (sending a real region command to a real
-device) is by nature not automatable to test -- that's the whole
-point of the staged-risk approach described in its own module
-docstring."""
+"""Tests for verify_region_commands.py: the messages it builds, its checks and its command line."""
 
 from __future__ import annotations
 
 import inspect
 
 import json
-
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -194,14 +188,6 @@ class TestSummarizeEvents:
     to judge whether region-targeting worked. Reports facts (what
     fields were present), not a verdict -- see its own docstring."""
 
-    def test_empty_list_notes_no_events_and_references_the_known_negative_result(self):
-        from roombapy_prime_tools.verify_region_commands import _summarize_events
-
-        result = _summarize_events([])
-
-        assert "NO events" in result
-        assert "chairstacker" in result
-
     def test_extracts_command_event_fields(self):
         from roombapy_prime_tools.verify_region_commands import _summarize_events
 
@@ -264,6 +250,14 @@ class TestSummarizeEvents:
         result = _summarize_events([event])
 
         assert "ERROR value=17" in result
+
+    def test_an_error_irobot_has_a_text_for_is_named(self):
+        from roombapy_prime_tools.verify_region_commands import _summarize_events
+
+        event = MagicMock(event_type="error", command=None, room=None, zone=None)
+        event.error = MagicMock(value=46)
+
+        assert "ERROR 46: Battery too low to clean" in _summarize_events([event])
 
 
 class TestConfirmShowSendWatchDisconnectAfter:
@@ -950,7 +944,7 @@ class TestRoundtripFidelityCheck:
     def _robot(self, raw_command_def):
         robot = AsyncMock()
         robot.get_favorites_raw.return_value = [
-            {"favorite_id": "fav1", "command_defs": [raw_command_def]}
+            {"favorite_id": "fav1", "commanddefs": [raw_command_def]}
         ]
         return robot
 
@@ -1106,26 +1100,6 @@ class TestStageBuildersAreTheSingleSourceOfTruth:
         assert command.favorite_id == "fav1"
         assert command.to_json()["params"]["suctionLevel"] == 2
         assert original_level is None
-
-    def test_session_runner_and_standalone_scripts_use_the_same_builders(self):
-        """The actual regression guard: if either side ever goes back to
-        composing by hand, this catches it. Both modules must reference
-        the shared builders and nothing else."""
-
-        from roombapy_prime_tools import verify_region_commands, verify_region_commands_session
-
-        session_src = inspect.getsource(verify_region_commands_session)
-        for builder in ("build_stage_one_command", "build_stage_one_b_command",
-                        "build_stage_two_command"):
-            assert builder in session_src, f"session runner no longer uses {builder}"
-
-        for hand_rolled in ("_add_initiator_if_missing", "_add_favorite_id_if_missing",
-                            "_build_modified_command"):
-            assert hand_rolled not in session_src, (
-                f"session runner composes {hand_rolled} by hand again -- that is exactly the "
-                "drift the builders were extracted to prevent"
-            )
-        assert hasattr(verify_region_commands, "build_stage_one_command")
 
 
 class TestShadowFetchesAreBundled:
@@ -1496,68 +1470,98 @@ class TestStageOneAndOneBDifferByExactlyOneField:
         assert differing == {"initiator"}, f"stages differ in more than initiator: {differing}"
 
 
-class TestWatchWindowSurvivesWithoutTheRejectedWatcher:
-    """REGRESSION INTRODUCED IN a25 AND CAUGHT IN THE FIELD ON THE VERY
-    NEXT RUN (DaRealGuGu).
+class TestTheListOfRooms:
+    """What `--list-rooms` prints, from the three places that know a region."""
 
-    Turning rejected/report off left `rejected_task` as None while
-    asyncio.gather() still received it unconditionally. gather() raises
-    TypeError on None immediately, so the watch window died on arrival
-    and every stage printed "NO events observed" -- including a stage
-    whose mission status visibly changed from charge/none to run/clean.
+    @staticmethod
+    def _room(room_id, region_type):
+        return SimpleNamespace(room_id=room_id, region_type=region_type, name=None)
 
-    That is precisely the damage the a25 change was meant to stop: a
-    real success reported as nothing. Fixing one instance of that
-    failure mode while introducing another is the specific mistake
-    these tests exist to prevent."""
+    @staticmethod
+    def _lines(*args):
+        from roombapy_prime_tools.verify_region_commands import _region_lines
 
-    @pytest.mark.asyncio
-    async def test_gather_runs_with_only_the_timeline_watcher(self):
-        """The default configuration since a25 -- one watcher, not two."""
-        import asyncio
+        return _region_lines(*args)
 
-        done = []
+    def test_a_name_says_where_it_comes_from(self):
+        rooms = [SimpleNamespace(room_id="1", region_type="rid", name="Hall"),
+                 self._room("2", "rid"), self._room("100", "zid")]
+        lines = self._lines(rooms, {"100": "Rug"}, {"2": "Bath"}, ["1", "2"])
+        assert ["name='Hall'  [map]" in lines[0], "name='Bath'  [version]" in lines[1],
+                "name='Rug'  [bundle]" in lines[2]] == [True] * 3
 
-        async def _timeline():
-            done.append("timeline")
+    def test_only_a_room_is_marked_as_deleted(self):
+        """The map version lists rooms and no zones."""
+        lines = self._lines([self._room("1", "rid"), self._room("100", "zid")], {}, {}, ["2"])
+        assert "deleted?" in lines[0]
+        assert "deleted?" not in lines[1]
 
-        timeline_task = asyncio.create_task(_timeline())
-        rejected_task = None
+    def test_a_region_the_list_does_not_have_yet_is_added(self):
+        lines = self._lines([self._room("1", "rid")], {"109": "New rug"}, {}, ["1"])
+        assert "room_id='109'" in lines[1] and "zid (from bundle)" in lines[1]
+        assert "not in map metadata" in lines[1]
 
-        watch_tasks = [t for t in (timeline_task, rejected_task) if t is not None]
-        await asyncio.gather(*watch_tasks)
 
-        assert done == ["timeline"]
+class TestTheCommandLine:
+    """Nothing may be sent, and no password asked for, without the flags."""
 
-    @pytest.mark.asyncio
-    async def test_gather_still_runs_both_when_rejected_is_enabled(self):
-        import asyncio
+    BOTH = ("--i-understand-this-will-move-my-robot",
+            "--i-understand-this-is-experimental-and-unconfirmed")
 
-        done = []
+    @pytest.fixture
+    def run(self, monkeypatch):
+        from roombapy_prime_tools import verify_region_commands as tool
 
-        async def _one():
-            done.append("timeline")
+        def _run(*arguments):
+            called: list = []
+            monkeypatch.setattr("sys.argv", ["tool", "--blid", "BLID", *arguments])
+            monkeypatch.setattr(tool, "resolve_credentials", lambda _args: ("u", "p"))
+            monkeypatch.setattr(tool, "run_script", lambda coro: coro.close() or 0)
+            for name in ("list_favorites", "list_rooms", "send_stage_one", "send_stage_one_with_initiator",
+                         "send_stage_one_c", "send_stage_two", "send_stage_three", "send_stage_four"):
+                async def fake(*args):
+                    """Never runs: run_script closes it."""
 
-        async def _two():
-            done.append("rejected")
+                def start(*args, _name=name, _fake=fake):
+                    called.append((_name, args[4:]))
+                    return _fake(*args)
 
-        tasks = [asyncio.create_task(_one()), asyncio.create_task(_two())]
+                monkeypatch.setattr(tool, name, start)
+            with pytest.raises(SystemExit) as stopped:
+                tool.main()
+            return called, stopped.value.code
 
-        watch_tasks = [t for t in tasks if t is not None]
-        await asyncio.gather(*watch_tasks)
+        return _run
 
-        assert sorted(done) == ["rejected", "timeline"]
+    @pytest.mark.parametrize("arguments", [
+        ("--send", "F1"), ("--send-with-initiator", "F1"), ("--send-enveloped", "F1"),
+        ("--send-modified", "F1", "--suction-level", "2"),
+        ("--send-region", "--p2map-id", "M", "--room-id", "1", "--region-type", "rid"),
+        ("--send-adhoc", "--p2map-id", "M", "--furniture-id", "1", "--polygon-points", "1,2 3,4",
+         "--i-acknowledge-this-is-the-highest-risk-tier"),
+    ], ids=lambda a: a[0])
+    def test_every_send_option_needs_both_flags(self, run, arguments):
+        assert run(*arguments) == ([], 1)
+        assert run(*arguments, self.BOTH[0]) == ([], 1)
+        called, code = run(*arguments, *self.BOTH)
+        assert len(called) == 1 and code == 0
 
-    def test_the_source_filters_none_before_gathering(self):
-        """Reads the actual source: the filter has to be there, not just
-        work in an isolated reproduction of it."""
-        from pathlib import Path
+    @pytest.mark.parametrize("arguments", [
+        ("--list-rooms",),
+        ("--send-modified", "F1", *BOTH),
+        ("--send-region", "--p2map-id", "M", *BOTH),
+        ("--send-adhoc", "--p2map-id", "M", "--furniture-id", "1", "--polygon-points", "1,2", *BOTH),
+        ("--send-adhoc", "--p2map-id", "M", "--furniture-id", "1", "--polygon-points", "nonsense",
+         "--i-acknowledge-this-is-the-highest-risk-tier", *BOTH),
+    ], ids=["no map", "no level", "no room", "no third flag", "no points"])
+    def test_a_call_that_lacks_something_stops(self, run, arguments):
+        assert run(*arguments) == ([], 1)
 
-        import roombapy_prime_tools.verify_region_commands as mod
+    def test_the_lists_need_no_flags(self, run):
+        assert run("--list-favorites") == ([("list_favorites", ())], 0)
+        assert run("--list-rooms", "--p2map-id", "M") == ([("list_rooms", ("M",))], 0)
 
-        source = Path(mod.__file__).read_text(encoding="utf-8")
-
-        assert "if t is not None]" in source
-        assert "await asyncio.gather(timeline_task, rejected_task)" not in source, (
-            "the unguarded gather must not come back -- it silently kills the watch window"
-        )
+    def test_the_values_reach_the_right_place(self, run):
+        called, _ = run("--send-modified", "F1", "--command-index", "1", "--suction-level", "3",
+                        "--watch-seconds", "5", *self.BOTH)
+        assert called == [("send_stage_two", ("F1", 1, 3, 5))]

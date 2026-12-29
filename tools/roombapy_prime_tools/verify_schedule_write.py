@@ -1,74 +1,19 @@
-"""Systematic, staged test package for schedule writes
-(create_schedules()/update_schedules()).
+"""Write a schedule back unchanged, or turn one off.
 
-STAGES 1 AND 2 CONFIRMED WORKING LIVE (chairstacker, real device
-test): "seems to all work fine" -- resending a household's schedules
-unchanged, and disabling one specific schedule, both genuinely took
-effect. One real-world observation worth knowing about, NOT a bug in
-this script or the underlying write itself: the real app's own
-Automations screen did not always refresh in real time after the
-write -- the very first test happened to show up almost immediately,
-but later runs needed navigating away from the screen and back (or
-just more patience) before the change appeared. This is the app's own
-UI refresh/caching behavior, not evidence the write didn't work --
-get_schedules() itself (this script's own --list-schedules) reflects
-the change immediately regardless of what the app's own screen shows
-at that moment.
+    roombapy-prime-verify-schedule-write --list-schedules
+    roombapy-prime-verify-schedule-write --update-unchanged HOUSEHOLD_SCHEDULE_ID \\
+        --i-understand-this-changes-a-real-schedule
+    roombapy-prime-verify-schedule-write --disable HOUSEHOLD_SCHEDULE_ID \\
+        --schedule-index 0 --i-understand-this-changes-a-real-schedule
 
-WHY THIS HAS A DIFFERENT RISK PROFILE THAN verify_region_commands.py's
-OWN STAGED APPROACH: a region command's effect is immediate and
-observable -- you're watching the robot when it happens, and "stop"
-always works right away. A schedule write's effect is DELAYED: a
-wrong write might not manifest until some LATER time (whenever the
-schedule next fires), possibly when nobody is around to notice or
-react. This script's own staged approach is built around that
-difference specifically.
+`--list-schedules` only reads. The other two show what they send and ask first. Both
+were tried on a robot and work. Keep the output of `--list-schedules`: it is what you
+need to restore a schedule in the app.
 
-THE STAGED APPROACH:
-
-  Stage 1 (--update-unchanged): resend an EXISTING household's own
-  schedules list, completely unchanged, via update_schedules().
-  CONFIRMED WORKING LIVE. Same philosophy as verify_region_commands.py's
-  own stage 1 -- confirms the write path/schema without introducing
-  any actual change to what the schedule says or when it fires.
-
-  Stage 2 (--disable): the single safest MODIFICATION available --
-  setting one specific schedule's own `enabled` field to False.
-  CONFIRMED WORKING LIVE. Deliberately chosen because it can only
-  PREVENT future unexpected robot activity, never cause it -- the
-  opposite risk direction from almost any other possible schedule
-  change (a changed time/day could cause the robot to start
-  unexpectedly; disabling a schedule cannot).
-
-  create_schedules() (creating a brand-new schedule from scratch) and
-  any schedule TIME/day change are deliberately NOT implemented by
-  this script -- both carry the risk of causing NEW, unexpected future
-  robot activity, which is a fundamentally different (and worse) risk
-  than this script's own two stages.
-
-TWO SEPARATE SAFETY GATES (one fewer than verify_region_commands.py's
-three -- see below for why):
-  1. --i-understand-this-changes-a-real-schedule (this script's own
-     wording -- "will move the robot" doesn't fit a delayed-effect
-     write the same way it does an immediate mission command)
-  2. An interactive y/N confirmation, showing the EXACT JSON payload
-     that will be sent, immediately before sending it.
-
-Why no third, "--i-understand-this-is-experimental-and-unconfirmed"
-flag: schedule reads (get_schedules()) are already confirmed live and
-well-modeled; what's unconfirmed here is specifically the WRITE
-path's acceptance, not the underlying schema the way region commands'
-transport itself was unconfirmed. Judged not to need a distinct
-"experimental hypothesis" flag on top of the change-acknowledgment one
--- reconsider this if a live test surfaces a reason to.
-
-WHAT TO DO IF SOMETHING LOOKS WRONG AFTERWARD: re-run --list-schedules
-to see the schedule's current state, and use --update-unchanged with a
-KNOWN-GOOD household_schedule_id (e.g. from before you ran --disable,
-if you saved that output) to restore it. There is no live, immediate
-"undo" the way "stop" is for a mission command -- this is the direct
-consequence of this write's own delayed-effect nature described above.
-"""
+The tool does not create a schedule and does not change a time: a mistake there
+would start the robot later, when nobody is watching. The app can take a while to
+show a change; `--list-schedules` shows it at once.
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-schedule"""
 
 from __future__ import annotations
 
@@ -85,24 +30,19 @@ from roombapy_prime_tools.diagnostics import Report, _extract_first_id, _try_sil
 
 
 async def _discover_household_id(robot: Any) -> str | None:
-    """Same extraction approach already used in diagnostics.py --
-    get_user_households()'s own response shape was never independently
-    confirmed (see that method's own docstring), so this is a
-    best-effort search for a plausible id key, not a guaranteed read."""
+    """The first id of a household in the answer, whatever its form."""
     households = await _try_silent(robot.get_user_households())
     return _extract_first_id(households, ["household_id", "householdId", "id"])
 
 
 async def list_schedules(username: str, password: str, country_code: str, blid: str) -> None:
-    """Stage 0 -- pure reconnaissance, sends nothing. Auto-discovers
-    household_id, then lists every schedule with enough detail to pick
-    a target for --update-unchanged/--disable."""
+    """Print the schedules and the ids the other actions need. Sends nothing."""
     async with connected_robot(
         username, password, country_code, blid
     ) as (robot, report):
         household_id = await _discover_household_id(robot)
         if not household_id:
-            print("Could not auto-discover household_id (get_user_households()'s response shape is unconfirmed).")
+            print("Could not auto-discover household_id (the answer has no id that the tool knows).")
             return
         print(f"household_id={household_id!r}")
         response = await robot.get_schedules(household_id)
@@ -178,12 +118,8 @@ async def send_update_unchanged(
 
 
 def _build_disabled_schedules(schedules: list, schedule_index: int):
-    """Stage 2's core logic, pulled out of the async I/O so it's
-    directly unit-testable -- same lesson as
-    verify_region_commands.py's own _build_modified_command(): an
-    executing test catches real construction bugs a syntax check
-    can't. Returns (new_schedules_list, was_enabled) -- does not
-    mutate the input list."""
+    """`(schedules with one turned off, whether it was on)`; the list passed in stays as
+    it is."""
     import dataclasses
 
     new_schedules = list(schedules)
@@ -235,9 +171,8 @@ async def send_disable(
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=(
-            "Staged test package for schedule writes (create_schedules()/update_schedules()). "
-            "See this module's own docstring for the full staged-risk explanation before using "
-            "--update-unchanged or --disable."
+            "Writes a schedule back unchanged, or turns one off. "
+            "--list-schedules only reads."
         )
     )
     add_account_arguments(parser)
