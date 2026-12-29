@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
+from roombapy_prime import models
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -180,3 +182,12 @@ def test_the_fields_hold_only_what_they_say(answer: dict[str, Any]) -> None:
         assert number is None or type(number) is int
     assert entry.initiator is None or isinstance(entry.initiator, str)
     assert all(isinstance(m.map_id, str) and isinstance(m.map_version, (str, type(None))) for m in entry.maps)
+
+
+@pytest.mark.parametrize("name", ["PolygonEvent", "SubRoomEvent", "PanoramaEvent"])
+@pytest.mark.parametrize(("map_key", "version_key"), [
+    ("p2mapId", "p2mapvId"), ("pmapId", "pmapvId"), ("mapId", "mapVersion"),
+])
+def test_every_event_reads_its_map_under_each_name(name, map_key, version_key) -> None:
+    event = getattr(models, name).from_json({map_key: "M", version_key: "V"})
+    assert (event.map_id, event.map_version) == ("M", "V")

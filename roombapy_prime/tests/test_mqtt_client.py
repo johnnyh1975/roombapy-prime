@@ -1563,11 +1563,23 @@ class TestTheConnectionIsBuiltAsBefore:
     def test_the_apps_in_flight_window(self) -> None:
         assert self._kwargs()["max_inflight_messages"] == 1000
 
-    def test_mqtt_3_1_1_with_the_header_values_and_certifis_bundle(self) -> None:
+    def test_your_own_root_certificates_win(self, monkeypatch, tmp_path) -> None:
+        """The error for a missing root certificate says to set SSL_CERT_FILE."""
+        import certifi
+
+        own = tmp_path / "roots.pem"
+        own.write_text("", encoding="ascii")
+        monkeypatch.setenv("SSL_CERT_FILE", str(own))
+        assert self._kwargs()["tls_params"].ca_certs == str(own)
+        monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "missing.pem"))
+        assert self._kwargs()["tls_params"].ca_certs == certifi.where()
+
+    def test_mqtt_3_1_1_with_the_header_values_and_certifis_bundle(self, monkeypatch) -> None:
         """AWS IoT speaks MQTT 3.1.1 on this endpoint; the protocol and
         the header values were unpinned (mutmut)."""
         import certifi
 
+        monkeypatch.delenv("SSL_CERT_FILE", raising=False)
         kwargs = self._kwargs()
         assert kwargs["protocol"] is aiomqtt.ProtocolVersion.V311
         assert kwargs["tls_params"].ca_certs == certifi.where()

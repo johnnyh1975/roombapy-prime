@@ -195,7 +195,9 @@ Renewal ahead of expiry needs `auto_refresh=True`.
 
 A REST client that gets HTTP 403 asks the account for a new login and sends
 the request once more. The REST client inside a `PrimeRobot` does so only
-with `auto_refresh=True`.
+with `auto_refresh=True`. When the 403 stays after the new login, the account
+does not log in for another one for 15 minutes, so that a call refused for good
+does not cost a login each time.
 
 ## Errors
 

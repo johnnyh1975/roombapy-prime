@@ -16,6 +16,7 @@ import functools
 import json
 import logging
 import math
+import os
 import ssl
 import time
 from dataclasses import dataclass
@@ -318,7 +319,8 @@ class PrimeMqttClient:
     def _build_client(self, timeout: float) -> aiomqtt.Client:
         try:
             import certifi
-            ca_certs: str | None = certifi.where()
+            own = os.environ.get("SSL_CERT_FILE")
+            ca_certs: str | None = own if own and os.path.isfile(own) else certifi.where()
         except ImportError:  # pragma: no cover - certifi is a dependency
             ca_certs = None
         return aiomqtt.Client(

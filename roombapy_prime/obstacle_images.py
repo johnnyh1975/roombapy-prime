@@ -27,9 +27,10 @@ import aiohttp
 
 from .auth import DEFAULT_REQUEST_TIMEOUT, GigyaSession, LoginResult
 from .errors import CloudError, CloudErrorReason, InvalidArgumentError
+from .models._unpack import unpack
 from .models.obstacle_review import MissionImageReview, ObstacleImage
 from .rest._transport import send
-from .rest.errors import _http_error
+from .rest.errors import RestError, _http_error
 
 if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
@@ -107,7 +108,7 @@ def android_base64(data: bytes) -> str:
 
 
 def _b64decode(value: str | bytes) -> bytes:
-    """Base64 with or without line breaks."""
+    """Base64 with or without line breaks. Raises ValueError for anything else."""
     if isinstance(value, str):
         value = value.encode("ascii")
     return base64.b64decode(b"".join(value.split()), validate=True)
@@ -325,6 +326,8 @@ async def _post_cca(
 ) -> Any:
     async def read(resp: aiohttp.ClientResponse) -> str:
         text = await resp.text()
+        if 300 <= resp.status < 400:
+            raise RestError(f"HTTP {resp.status}, a redirect, from {url.rsplit('/', 1)[-1]}", status=resp.status)
         if resp.status >= 400:
             raise _http_error(
                 resp.status,
@@ -337,6 +340,7 @@ async def _post_cca(
     text = await send(
         session, "POST", url, read, timeout=request_timeout,
         data=json.dumps(body), headers={"Content-Type": "application/json"},
+        allow_redirects=False,
     )
     try:
         return json.loads(text)
@@ -443,7 +447,7 @@ def _read_tar(data: bytes) -> dict[str, bytes]:
     files: dict[str, bytes] = {}
     total = 0
     try:
-        with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as archive:
+        with tarfile.open(fileobj=io.BytesIO(unpack(data, MAX_BUNDLE_BYTES)), mode="r:") as archive:
             for member in archive:
                 if not member.isfile():
                     continue
@@ -456,8 +460,10 @@ def _read_tar(data: bytes) -> dict[str, bytes]:
                 if handle is None:
                     continue
                 files[os.path.basename(member.name)] = handle.read()
-    except tarfile.TarError as exc:
-        raise ImageBundleError(f"The bundle is not a tar archive ({len(data)} bytes)") from exc
+    except ImageBundleError:
+        raise
+    except (tarfile.TarError, ValueError, OSError, EOFError) as exc:
+        raise ImageBundleError(f"The bundle is not a tar archive ({len(data)} bytes): {exc}") from exc
     return files
 
 

@@ -211,7 +211,8 @@ class _Session:
         self.responses = list(responses)
         self.posts: list[tuple[str, dict[str, Any], dict[str, str]]] = []
 
-    def post(self, url: str, data: str, headers: dict[str, str]) -> _Resp:
+    def post(self, url: str, data: str, headers: dict[str, str], allow_redirects: bool = True) -> _Resp:
+        assert not allow_redirects, "the login signature goes to one host only"
         self.posts.append((url, json.loads(data), headers))
         return self.responses.pop(0)
 
@@ -349,6 +350,14 @@ class TestBundle:
         monkeypatch.setattr(oi, "MAX_BUNDLE_BYTES", 1000)
         with pytest.raises(oi.ImageBundleError, match="64 MiB"):
             oi.read_bundle(gzip.compress(bytes(5000)))
+
+    def test_a_second_compression_does_not_get_past_the_limit(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import bz2
+
+        monkeypatch.setattr(oi, "MAX_BUNDLE_BYTES", 1000)
+        for packed in (bz2.compress(bytes(5000)), gzip.compress(gzip.compress(bytes(5000)))):
+            with pytest.raises(oi.ImageBundleError, match="unpacks to more"):
+                oi.read_bundle(packed)
 
     def test_not_a_tar_and_too_large_are_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
         with pytest.raises(oi.ImageBundleError):

@@ -633,8 +633,8 @@ class PanoramaEvent:
             return cls()
         return cls(
             event_id=data.get("eventId"),
-            map_id=data.get("mapId"),
-            map_version=data.get("mapVersion"),
+            map_id=_map_id(data),
+            map_version=_map_version(data),
             panorama_id=data.get("panoramaId"),
             status=data.get("status"),
             waypoint_id=data.get("waypointId"),
@@ -687,8 +687,8 @@ class PolygonEvent:
         return cls(
             area=data.get("area"),
             area_cleaned=data.get("areaCleaned"),
-            map_id=data.get("p2mapId"),
-            map_version=data.get("p2mapvId"),
+            map_id=_map_id(data),
+            map_version=_map_version(data),
             poly=_as_list(data.get("poly")),
             poly_id=data.get("polyid"),
             region_id=data.get("rid"),
@@ -846,8 +846,8 @@ class SubRoomEvent:
             return cls()
         return cls(
             area=data.get("area"),
-            map_id=data.get("mapId"),
-            map_version=data.get("mapVersion"),
+            map_id=_map_id(data),
+            map_version=_map_version(data),
             operating_mode=data.get("operatingMode"),
             pass_area=data.get("passArea"),
             pass_count=data.get("passCount"),
