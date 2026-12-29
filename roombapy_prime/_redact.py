@@ -4,12 +4,14 @@
 - redact_topic(): an MQTT topic with its robot id masked.
 - redact_ids(): a text with every long id in it masked.
 - redact_url(): a URL without its query and with long ids masked.
+- redact_text(): the text of an answer with its secret fields blanked.
 - redact_secrets(): a copy of a JSON value with secret fields blanked.
 
 Applications log the text of errors, and people paste logs into public issues."""
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -72,16 +74,22 @@ def redact_url(url: object) -> str:
     return urlunsplit((parts.scheme, parts.netloc.rsplit("@", 1)[-1], path, query, ""))
 
 
-#: Field names whose value is a secret wherever they occur. Compared
-#: case-insensitively.
+def _plain(key: str) -> str:
+    """A field name without its spelling: `secretKey`, `SecretKey` and `secret_key`."""
+    return key.replace("_", "").replace("-", "").lower()
+
+
+#: Field names whose value is a secret or names the account wherever they occur,
+#: whatever their spelling.
 SECRET_KEYS = frozenset(
-    key.lower()
+    _plain(key)
     for key in (
         "password", "passwordHash", "secretKey", "SecretKey", "sessionToken",
         "SessionToken", "accessKeyId", "AccessKeyId", "iot_token",
         "iot_signature", "user_cert", "cognitoId", "IdentityId", "token",
         "refresh_token", "access_token", "id_token", "UIDSignature",
         "signatureTimestamp", "sessionInfo", "cookieValue", "login_token",
+        "regToken", "email", "loginID", "UID",
     )
 )
 
@@ -95,13 +103,26 @@ def redact_secrets(value: Any, _depth: int = 0) -> Any:
         return {
             key: (
                 REDACTED
-                if isinstance(key, str) and key.lower() in SECRET_KEYS
+                if isinstance(key, str) and _plain(key) in SECRET_KEYS
                 else redact_secrets(item, _depth + 1)
             )
             for key, item in value.items()
         }
-    if isinstance(value, list):
-        return [redact_secrets(item, _depth + 1) for item in value]
+    if isinstance(value, (list, tuple)):
+        return type(value)([redact_secrets(item, _depth + 1) for item in value])
     if isinstance(value, str) and value.startswith(("https://", "http://")) and "?" in value:
         return redact_url(value)
     return value
+
+
+_SIGNED = re.compile(r"(https?://[^\s\"'<>?]+)\?[^\s\"'<>]+")
+
+
+def redact_text(text: str) -> str:
+    """The text of an answer with its secrets blanked. Unchanged when it holds none."""
+    try:
+        value = json.loads(text)
+    except (ValueError, RecursionError):
+        return _SIGNED.sub(rf"\1?{REDACTED}", text)
+    clean = redact_secrets(value)
+    return text if clean == value else json.dumps(clean, ensure_ascii=False)

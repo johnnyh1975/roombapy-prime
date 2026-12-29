@@ -7,13 +7,15 @@ import email.utils
 from collections.abc import Mapping
 
 
+from .._redact import redact_text
 from ..errors import CloudError, CloudErrorReason, reason_for_status
 
 
 class RestError(CloudError):
     """A REST call failed. Raised itself when the answer had another form than expected.
 
-    `status` is the HTTP status and `raw_response` the text of the answer, where there is one."""
+    `status` is the HTTP status. `raw_response` is the text of the answer, where there is
+    one; passwords, tokens and the signatures of addresses are blanked in it."""
 
     reason: CloudErrorReason = CloudErrorReason.RESPONSE_MALFORMED
 
@@ -34,7 +36,7 @@ class RestError(CloudError):
             reason = reason_for_status(status)
         super().__init__(message, reason=reason)
         self.status = status
-        self.raw_response = raw_response
+        self.raw_response = None if raw_response is None else redact_text(raw_response)
 
 
 class RestSSLError(RestError):

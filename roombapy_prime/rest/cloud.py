@@ -218,7 +218,7 @@ class CloudRestClient:
             body=body_str,
         )
 
-        request_kwargs: dict[str, Any] = {"params": query, "headers": headers}
+        request_kwargs: dict[str, Any] = {"params": query, "headers": headers, "allow_redirects": False}
         if body is not None:
             # Exactly the bytes that were signed; json= would write them anew.
             request_kwargs["data"] = body_str.encode()

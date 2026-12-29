@@ -7,13 +7,13 @@ from __future__ import annotations
 
 import json
 import tarfile
-import zlib
 from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
 from io import BytesIO
 from typing import Any
 
 from ._shape import _as_dict, _as_list
+from ._unpack import MAX_UNPACKED_BYTES, unpack
 from .enums_common import FurnitureType, _enum_or_none
 from .geometry import (
     LineString,
@@ -649,22 +649,27 @@ def parse_map_bundle(data: bytes) -> dict[str, Any]:
 
     The name is the file name without its ending. The content is the parsed JSON,
     or text or bytes when it is no JSON. Raises ValueError when the data is no
-    archive. Turn the features into objects with the classes of this module.
+    archive or unpacks to more than 64 MiB. Turn the features into objects with the classes of this module.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#read-the-floor-plan"""
     try:
         return _read_bundle(data)
-    # What tarfile and gzip raise for data that is no archive or was cut short.
-    except (tarfile.TarError, EOFError, OSError, zlib.error) as exc:
+    except (tarfile.TarError, EOFError, OSError, ValueError) as exc:
         msg = f"map bundle is no readable tar archive: {exc}"
         raise ValueError(msg) from exc
 
 
 def _read_bundle(data: bytes) -> dict[str, Any]:
     result: dict[str, Any] = {}
-    with tarfile.open(fileobj=BytesIO(data), mode="r:*") as tar:
+    total = 0
+    with tarfile.open(fileobj=BytesIO(unpack(data)), mode="r:") as tar:
         for member in tar.getmembers():
             if not member.isfile():
                 continue
+            # A sparse file says it is larger than the archive.
+            total += member.size
+            if total > MAX_UNPACKED_BYTES:
+                msg = "its files are larger than 64 MiB"
+                raise ValueError(msg)
             extracted = tar.extractfile(member)
             if extracted is None:
                 continue
@@ -675,7 +680,7 @@ def _read_bundle(data: bytes) -> dict[str, Any]:
                 key = key.rsplit(".", 1)[0]
             try:
                 result[key] = json.loads(raw)
-            except (json.JSONDecodeError, UnicodeDecodeError):
+            except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
                 try:
                     result[key] = raw.decode("utf-8")
                 except UnicodeDecodeError:

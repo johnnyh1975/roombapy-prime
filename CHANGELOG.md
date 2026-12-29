@@ -51,6 +51,18 @@ What changed for a user of the library. What robots and the cloud send is in
   debug lines of paho mask the robot id.
 - **`get_firmware()` sends no login.** The catalogue is public and on another
   host than the account.
+- **A call that is refused for good costs one login, not one each.** When HTTP 403
+  stays after a new login, REST calls wait 15 minutes before they cause another.
+- **`ensure_mqtt_token()` raises `UnknownRobotError`** for an id that is not on the
+  account. It returned a login without a token for it.
+- **A login answer of the wrong kind raises `AuthError`** and not TypeError or IndexError.
+- **The login and signed requests follow no redirect**, and an id of `.` or `..` is
+  refused. Map and photo files are unpacked up to 64 MiB.
+- **`RestError.raw_response` has its secrets blanked**, as the login's errors do.
+- **MQTT uses the root certificates of `SSL_CERT_FILE`** when it is set. The error
+  for a missing certificate says to set it, but only login and REST read it.
+- **`PolygonEvent`, `SubRoomEvent` and `PanoramaEvent`** read their map under each of
+  its three names, like the other events.
 - **The tools:**
   - `verify-virtual-wall-write` sends nothing when `--p2mapv-id` is not the
     current version of the map. Its older list would have deleted every zone

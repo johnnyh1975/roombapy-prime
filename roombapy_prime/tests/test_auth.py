@@ -2571,3 +2571,54 @@ def test_credentials_keep_each_of_their_four_parts() -> None:
     assert (creds.access_key_id, creds.secret_key, creds.session_token, creds.cognito_id) == (
         "a", "s", "t", "c",
     )
+
+
+def _login_with(**changes: Any) -> _RecordingSession:
+    answer = {**_IROBOT_LOGIN_RESPONSE, **changes}
+    return _RecordingSession([
+        _FakeResp(200, json_body=_DISCOVERY_RESPONSE),
+        _FakeResp(200, text_body=json.dumps(_GIGYA_RESPONSE)),
+        _FakeResp(200, text_body=json.dumps(answer)),
+    ])
+
+
+_TOKEN = {"client_id": "c", "iot_token": "t", "iot_signature": "s", "iot_authorizer_name": "a"}
+
+
+@pytest.mark.parametrize("changes", [
+    {"credentials": {"CognitoId": 5, "AccessKeyId": "a", "SecretKey": "s", "SessionToken": "t"}},
+    {"connection_tokens": [{**_TOKEN, "client_id": None}]},
+], ids=["cognito id", "client id"])
+@pytest.mark.asyncio
+async def test_a_login_answer_of_the_wrong_kind_is_an_auth_error(changes) -> None:
+    with pytest.raises(AuthError, match="is not a text"):
+        await login(_login_with(**changes), "user@example.com", "pw", "US")
+
+
+@pytest.mark.parametrize("expires", ["soon", True, [1], float("inf")])
+@pytest.mark.asyncio
+async def test_an_unreadable_expiry_is_unknown(expires) -> None:
+    result = await login(
+        _login_with(connection_tokens=[{**_TOKEN, "expires": expires, "devices": 5}]),
+        "user@example.com", "pw", "US",
+    )
+    token = result.connection_tokens[0]
+    assert token.seconds_until_expiry() is None and token.devices == []
+
+
+@pytest.mark.asyncio
+async def test_the_password_does_not_follow_a_redirect() -> None:
+    session = _login_with()
+    await login(session, "user@example.com", "pw", "US")
+    assert [sent["allow_redirects"] for sent in session.posted] == [False, False]
+
+
+def test_openssl_3_spells_self_signed_with_a_hyphen() -> None:
+    import ssl
+
+    from roombapy_prime.auth import _ssl_diagnosis
+
+    error = ssl.SSLCertVerificationError(1, "certificate verify failed")
+    error.verify_message = "self-signed certificate in certificate chain"
+    reason, _ = _ssl_diagnosis(error)
+    assert reason is CloudErrorReason.SSL_LOCAL_TRUST_STORE

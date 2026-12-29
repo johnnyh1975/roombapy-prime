@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import sys
 import time
 import urllib.parse
@@ -169,7 +170,7 @@ def _ssl_diagnosis(exc: BaseException) -> tuple[CloudErrorReason, str]:
         "\n\nOpenSSL reported: " + reason if reason else ""
     )
 
-    if reason and ("local issuer" in reason or "self signed" in reason or "unable to get" in reason):
+    if reason and ("local issuer" in reason or "self signed" in reason or "self-signed" in reason or "unable to get" in reason):
         return CloudErrorReason.SSL_LOCAL_TRUST_STORE, (
             "Could not verify iRobot's cloud server certificate, because this machine "
             "has no trusted root certificate to check it against. This is a LOCAL setup "
@@ -305,13 +306,17 @@ class ConnectionToken:
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> ConnectionToken:
+        expires, devices = data.get("expires"), data.get("devices")
+        # The login is still good without them, so a strange value is unknown.
+        if isinstance(expires, bool) or not isinstance(expires, (int, float)) or not math.isfinite(expires):
+            expires = None
         return cls(
             client_id=data["client_id"],
             iot_token=data["iot_token"],
             iot_signature=data["iot_signature"],
             iot_authorizer_name=data["iot_authorizer_name"],
-            expires=data.get("expires"),
-            devices=list(data.get("devices") or []),
+            expires=None if expires is None else int(expires),
+            devices=[d for d in devices if isinstance(d, str)] if isinstance(devices, list) else [],
         )
 
     def seconds_until_expiry(self, now: float | None = None) -> float | None:
@@ -800,7 +805,7 @@ def _read_endpoints(disc: dict[str, Any]) -> _Endpoints:
     try:
         deployment = disc["deployments"][disc["current_deployment"]]
         gigya_cfg = disc["gigya"]
-    except (KeyError, TypeError) as exc:
+    except (KeyError, IndexError, TypeError) as exc:
         raise AuthError(f"Unexpected discovery response shape, missing {exc}", disc) from exc
     if not isinstance(deployment, dict) or not isinstance(gigya_cfg, dict):
         raise AuthError("Unexpected discovery response shape: deployment or gigya is not an object", disc)
@@ -829,6 +834,8 @@ def _read_tokens(login_result: dict[str, Any]) -> list[ConnectionToken]:
         for key in ("client_id", "iot_token", "iot_signature", "iot_authorizer_name"):
             if key not in token:
                 raise AuthError(f"Missing '{key}' in an iRobot connection token", login_result)
+            if not isinstance(token[key], str):
+                raise AuthError(f"'{key}' in an iRobot connection token is not a text", login_result)
     return [ConnectionToken.from_json(t) for t in tokens_raw]
 
 
@@ -841,6 +848,8 @@ def _read_credentials(login_result: dict[str, Any]) -> CloudCredentials:
     for key in ("CognitoId", "AccessKeyId", "SecretKey", "SessionToken"):
         if key not in creds_raw:
             raise AuthError(f"Missing '{key}' in iRobot credentials response", login_result)
+        if not isinstance(creds_raw[key], str):
+            raise AuthError(f"'{key}' in iRobot credentials response is not a text", login_result)
     return CloudCredentials.from_json(creds_raw)
 
 
@@ -957,7 +966,9 @@ async def _login_gigya(
     try:
         async with asyncio.timeout(request_timeout):
             async with session.post(
-                f"{base}login", headers=headers, data=urllib.parse.urlencode(payload)
+                f"{base}login", headers=headers, data=urllib.parse.urlencode(payload),
+                # The password goes to this host and to no other.
+                allow_redirects=False,
             ) as resp:
                 text = await resp.text()
     except (aiohttp.ClientError, TimeoutError) as exc:
@@ -965,7 +976,7 @@ async def _login_gigya(
 
     try:
         result = json.loads(text)
-    except JSONDecodeError as exc:
+    except (JSONDecodeError, RecursionError) as exc:
         raise AuthError(f"Invalid Gigya response (not JSON, {len(text)} characters)") from exc
     if not isinstance(result, dict):
         raise AuthError(f"Invalid Gigya response (a {type(result).__name__}, not an object)")
@@ -1046,6 +1057,7 @@ async def _login_irobot(
                 f"{http_base}/v2/login",
                 headers={"Content-Type": "application/json"},
                 json=payload,
+                allow_redirects=False,
             ) as resp:
                 text = await resp.text()
     except (aiohttp.ClientError, TimeoutError) as exc:
@@ -1053,7 +1065,7 @@ async def _login_irobot(
 
     try:
         result = json.loads(text)
-    except JSONDecodeError as exc:
+    except (JSONDecodeError, RecursionError) as exc:
         raise AuthError(f"Invalid iRobot login response (not JSON, {len(text)} characters)") from exc
     if not isinstance(result, dict):
         raise AuthError(f"Invalid iRobot login response (a {type(result).__name__}, not an object)")

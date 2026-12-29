@@ -18,7 +18,7 @@ from roombapy_prime.auth import (
     LoginResult,
     RobotLoginEntry,
 )
-from roombapy_prime.rest_client import ClassicRestClient, PrimeRestClient
+from roombapy_prime.rest_client import ClassicRestClient, PrimeRestClient, RestClientError
 
 _CLASSIC_BLID = "CLASSIC1"
 _PRIME_BLID = "PRIME1"
@@ -76,7 +76,7 @@ class _Session:
         self.expired = expired
         self.tokens_seen: list[str] = []
 
-    def get(self, url, params=None, headers=None, data=None) -> _Response:
+    def get(self, url, params=None, headers=None, data=None, allow_redirects=True) -> _Response:
         token = headers["x-amz-security-token"]
         self.tokens_seen.append(token)
         if token in self.expired:
@@ -190,6 +190,32 @@ async def test_a_client_with_replaced_credentials_takes_the_new_ones_without_a_l
 
     assert fake_login.await_count == 1
     assert session.tokens_seen == ["t1", "t2", "t1", "t2"]
+
+
+@pytest.mark.asyncio
+async def test_a_403_that_stays_costs_one_login_and_not_one_per_call(monkeypatch) -> None:
+    now = [1000.0]
+    monkeypatch.setattr(account_module.time, "monotonic", lambda: now[0])
+    account = _account(session=_Session(expired={"t1", "t2", "t3"}))
+    client = account.classic_rest()
+    logins = iter([_login_result("t2"), _login_result("t3")])
+    fake_login = AsyncMock(side_effect=lambda *_a, **_k: next(logins))
+    with patch.object(account_module, "login", fake_login):
+        for _ in range(3):
+            with pytest.raises(RestClientError):
+                await client.get_robot_parts_raw(_CLASSIC_BLID)
+        assert fake_login.await_count == 1
+        now[0] += account.REFUSAL_REUSE_SECONDS
+        with pytest.raises(RestClientError):
+            await client.get_robot_parts_raw(_CLASSIC_BLID)
+    assert fake_login.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_a_token_for_a_robot_of_another_account_is_refused() -> None:
+    """It would be the first token, which does not cover the robot."""
+    with pytest.raises(UnknownRobotError):
+        await _account().ensure_mqtt_token("NOT-ON-THIS-ACCOUNT")
 
 
 @pytest.mark.asyncio

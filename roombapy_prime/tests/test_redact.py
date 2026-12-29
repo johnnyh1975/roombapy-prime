@@ -146,3 +146,14 @@ def test_a_signed_url_deep_in_a_list_is_redacted() -> None:
 def test_an_id_of_five_characters_shows_its_last_four() -> None:
     assert mask_id("ABCDE") == "…BCDE"
     assert mask_id("ABCD") == "…"
+
+
+@pytest.mark.parametrize("key", [
+    "regToken", "secret_key", "session_token", "access_key_id", "identity_id", "email", "UID", "loginID",
+])
+def test_a_secret_is_known_in_every_spelling(key) -> None:
+    assert redact_secrets({key: "x", "name": "y"}) == {key: "<redacted>", "name": "y"}
+
+
+def test_a_tuple_is_read_like_a_list() -> None:
+    assert redact_secrets(({"password": "x"},)) == ({"password": "<redacted>"},)

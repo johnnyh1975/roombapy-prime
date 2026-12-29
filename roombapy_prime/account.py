@@ -70,6 +70,8 @@ class CloudAccount:
         #: The last failed login and when, on the monotonic clock.
         self._failure: tuple[float, Exception] | None = None
         self._login_at = time.monotonic()
+        #: When a client last had the login renewed after an HTTP 403.
+        self._login_for_403_at: float | None = None
         #: One per client id; robots of a token share one.
         self._connections: list[PrimeMqttClient] = []
         # Told after each login, so that they notice a new topic prefix.
@@ -268,7 +270,9 @@ class CloudAccount:
 
         For an application that hands a token to a robot itself. A robot with
         `auto_refresh` does not need it. A token without an expiry is judged by
-        the age of the login. Raises AuthError."""
+        the age of the login. Raises AuthError, and UnknownRobotError for a robot
+        of another account."""
+        self.generation(blid)
         async with self._relogin_lock:
             remaining = self._login_result.token_for_blid(blid).seconds_until_expiry()
             if remaining is None:
@@ -299,11 +303,19 @@ class CloudAccount:
 
     async def _refresh(self, stale: CloudCredentials) -> LoginResult:
         """The current login if it is newer than the caller's credentials, else a
-        new one. Clients that ask together share it."""
+        new one. Clients that ask together share it.
+
+        A 403 that a new login does not cure is not worth one per call."""
         async with self._relogin_lock:
             if self._login_result.credentials is not stale:
                 return self._login_result
+            now = time.monotonic()
+            if (self._login_for_403_at is not None
+                    and now - self._login_for_403_at < self.REFUSAL_REUSE_SECONDS):
+                # The last login did not help, so the call itself is refused.
+                return self._login_result
             await self._login()
+            self._login_for_403_at = now
             return self._login_result
 
     async def _login(self, *, asked_by_caller: bool = False) -> LoginResult:

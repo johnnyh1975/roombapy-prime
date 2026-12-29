@@ -13,7 +13,7 @@ import aiohttp
 
 from ..auth import _ssl_diagnosis
 from .._redact import redact_url
-from ..errors import CloudErrorReason
+from ..errors import CloudErrorReason, InvalidArgumentError
 
 from .errors import (
     RestConnectionError,
@@ -29,8 +29,10 @@ _LOGGER = logging.getLogger("roombapy_prime.rest_client")
 
 
 def _path_segment(value: str) -> str:
-    """An id as part of an address. Encoded, so that one with "/" or ".." cannot lead
-    the request somewhere else."""
+    """An id as part of an address. Encoded, so that one with "/" cannot lead the request
+    somewhere else. "." and ".." cannot be encoded and raise InvalidArgumentError."""
+    if str(value) in (".", ".."):
+        raise InvalidArgumentError(f"{str(value)!r} is not an id")
     return urllib.parse.quote(str(value), safe="")
 
 
@@ -94,11 +96,14 @@ async def _parse_response(resp: aiohttp.ClientResponse) -> Any:
             # Test doubles may have none.
             getattr(resp, "headers", None),
         )
+    if resp.status >= 300:
+        # Not followed: a signed request belongs to one host.
+        raise RestError(f"HTTP {resp.status}, a redirect, from {redact_url(resp.url)}", status=resp.status)
     if not text:
         return {}
     try:
         return json.loads(text)
-    except JSONDecodeError as exc:
+    except (JSONDecodeError, RecursionError) as exc:
         raise RestError(
             f"Non-JSON response from {redact_url(resp.url)} ({len(text)} characters, see raw_response)",
             status=resp.status, raw_response=text,

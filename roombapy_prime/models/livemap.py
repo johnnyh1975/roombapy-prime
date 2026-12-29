@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, UTC
 from typing import Any
 
+from ._unpack import inflate
 from .geometry import Position
 
 _LOGGER = logging.getLogger(__name__)
@@ -263,7 +264,7 @@ def _maybe_decompress(rawmap_bytes: bytes) -> bytes:
     if not rawmap_bytes[:1] == b"\x78":
         return rawmap_bytes
     try:
-        return zlib.decompress(rawmap_bytes)
+        return inflate(rawmap_bytes)
     except zlib.error as exc:
         msg = (
             f"live map payload starts with a zlib header "

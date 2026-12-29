@@ -95,6 +95,7 @@ class _FakeSession:
 
     def __init__(self) -> None:
         self.calls: list[_RecordedCall] = []
+        self.redirects: list[bool] = []
         self._responses: list[_FakeResponse] = []
 
     def queue_response(
@@ -106,21 +107,59 @@ class _FakeSession:
             _FakeResponse(status=status, body=body, url="", raw_bytes=raw_bytes, headers=headers)
         )
 
-    def get(self, url: str, params: dict | None = None, headers: dict | None = None, data: bytes | None = None) -> _FakeResponse:
+    def get(self, url: str, params: dict | None = None, headers: dict | None = None, data: bytes | None = None, allow_redirects: bool = True) -> _FakeResponse:
+        self.redirects.append(allow_redirects)
         self.calls.append(_RecordedCall("GET", url, params, data, headers))
         return self._responses.pop(0)
 
-    def post(self, url: str, params: dict | None = None, headers: dict | None = None, data: bytes | None = None) -> _FakeResponse:
+    def post(self, url: str, params: dict | None = None, headers: dict | None = None, data: bytes | None = None, allow_redirects: bool = True) -> _FakeResponse:
+        self.redirects.append(allow_redirects)
         self.calls.append(_RecordedCall("POST", url, params, data, headers))
         return self._responses.pop(0)
 
-    def put(self, url: str, params: dict | None = None, headers: dict | None = None, data: bytes | None = None) -> _FakeResponse:
+    def put(self, url: str, params: dict | None = None, headers: dict | None = None, data: bytes | None = None, allow_redirects: bool = True) -> _FakeResponse:
+        self.redirects.append(allow_redirects)
         self.calls.append(_RecordedCall("PUT", url, params, data, headers))
         return self._responses.pop(0)
 
-    def delete(self, url: str, params: dict | None = None, headers: dict | None = None, data: bytes | None = None) -> _FakeResponse:
+    def delete(self, url: str, params: dict | None = None, headers: dict | None = None, data: bytes | None = None, allow_redirects: bool = True) -> _FakeResponse:
+        self.redirects.append(allow_redirects)
         self.calls.append(_RecordedCall("DELETE", url, params, data, headers))
         return self._responses.pop(0)
+
+
+@pytest.mark.parametrize("value", [".", ".."])
+def test_a_dot_segment_is_no_id(value) -> None:
+    """Quoting leaves it as it is, and it would shorten the address."""
+    from roombapy_prime import InvalidArgumentError
+    from roombapy_prime.rest_client import _path_segment
+
+    with pytest.raises(InvalidArgumentError):
+        _path_segment(value)
+
+
+@pytest.mark.asyncio
+async def test_a_signed_request_does_not_follow_a_redirect() -> None:
+    """The session token in its headers would go to the other host."""
+    session = _FakeSession()
+    session.queue_response(status=302, raw_body="", headers={"Location": "https://example.com/"})
+    with pytest.raises(RestError, match="HTTP 302") as caught:
+        await PrimeRestClient(session, "https://api.example.com", _dummy_credentials()).get_favorites_raw()
+    assert caught.value.status == 302
+    assert session.redirects == [False]
+
+
+def test_an_error_keeps_the_answer_without_its_secrets() -> None:
+    signed = "https://example.com/a?X-Amz-Signature=5EC2E7"
+    answer = RestError("x", raw_response=json.dumps(
+        {"message": "no", "session_token": "5EC2E7", "email": "5EC2E7", "url": signed}
+    )).raw_response
+    assert answer is not None and "5EC2E7" not in answer
+    assert json.loads(answer)["message"] == "no"
+    assert RestError("x", raw_response=f"<a>{signed}</a>").raw_response == (
+        "<a>https://example.com/a?<redacted></a>"
+    )
+    assert RestError("x", raw_response='{"a":1}').raw_response == '{"a":1}'
 
 
 def test_path_segment_encodes_traversal_and_slash_characters() -> None:
