@@ -2,26 +2,24 @@
 
 Prime robots (Roomba Max, Combo 10 Max, 105/205/405/505 ...) over cloud
 MQTT and REST; Classic robots (900, i, s, j series, Braava) over the
-cloud REST endpoints they share (mission history, maps, part counters).
-Status per feature: README.md, "Confidence & known gaps".
+REST calls of their cloud (missions, maps, parts). Which part is for which:
+https://github.com/johnnyh1975/roombapy-prime#what-it-can-do
 
-THE PUBLIC API (1.0) is:
+Start with `CloudAccount.login()`, then `account.prime_robot(blid)` for a
+Prime robot and `account.rest(blid)` for the REST calls of either kind.
 
-- the names in `roombapy_prime.__all__` below,
+The public API is:
+
+- the names in `roombapy_prime.__all__`,
 - `roombapy_prime.models.__all__`: the models and parsers,
 - `roombapy_prime.content`: the catalogues that need no login,
 - `roombapy_prime.vendor_errors` and `roombapy_prime.vendor_errors_classic`:
   iRobot's error texts by code.
 
-From 1.0 these follow semantic versioning: a minor release adds, only a
-major release removes or changes, and what goes is deprecated with a
-DeprecationWarning at least one minor release before. Everything else
--- the submodules' other names, anything starting with an underscore,
-the location of a name inside the package -- may change in any release.
-
-Entry point: `CloudAccount.login()`, then `account.prime_robot(blid)`
-for a Prime robot and `account.rest(blid)` for the REST calls of
-either generation.
+It follows semantic versioning: a minor release adds, only a major release
+removes or changes, and what goes warns with a DeprecationWarning at least one
+minor release before. Everything else, such as the other names in the
+submodules or where a name lives in the package, may change in any release.
 """
 
 from .auth import (

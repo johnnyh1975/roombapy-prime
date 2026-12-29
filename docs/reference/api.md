@@ -244,25 +244,25 @@ Catalogues that need no login.
 
 | Call | What it does |
 |---|---|
-| `await get_help_catalog_raw(session: aiohttp.ClientSession, sku: str, language: str='en-US', country: str='US', *, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT) -> Any` | The help catalogue for a model (error and readiness articles), unparsed, without a login (1.0): GET ... |
-| `await get_parts_catalog(session: aiohttp.ClientSession, sku: str, language: str='en-US', country: str='US', *, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT) -> PartsCatalog` | The parts catalogue for a model, parsed. |
-| `await get_parts_catalog_raw(session: aiohttp.ClientSession, sku: str, language: str='en-US', country: str='US', *, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT) -> Any` | The parts catalogue for a model, unparsed, WITHOUT A LOGIN (1.0). |
+| `await get_help_catalog_raw(session: aiohttp.ClientSession, sku: str, language: str='en-US', country: str='US', *, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT) -> Any` | iRobot's help pages for a model as they were sent, without a login. |
+| `await get_parts_catalog(session: aiohttp.ClientSession, sku: str, language: str='en-US', country: str='US', *, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT) -> PartsCatalog` | The parts of a model: names, care guides and where to buy them. |
+| `await get_parts_catalog_raw(session: aiohttp.ClientSession, sku: str, language: str='en-US', country: str='US', *, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT) -> Any` | The parts catalogue of a model as it was sent, without a login. |
 
 ## `roombapy_prime.vendor_errors`
 
 | Call | What it does |
 |---|---|
-| `prime_help_id(code: Any) -> str \| None` | The key iRobot's help catalogue files a Prime error under (0.8.0). |
-| `vendor_error(code: Any, language: str='en', *, as_shipped: bool=False) -> dict[str, str] \| None` | iRobot's own title and explanation for a code, or None. |
+| `prime_help_id(code: Any) -> str \| None` | The `id` of a Prime robot's error in iRobot's help catalogue. |
+| `vendor_error(code: Any, language: str='en', *, as_shipped: bool=False) -> dict[str, str] \| None` | The title and explanation of an error code, or None. |
 
 ## `roombapy_prime.vendor_errors_classic`
 
 | Call | What it does |
 |---|---|
-| `classic_dock_text(code: Any, language: str='en', *, as_shipped: bool=False) -> dict[str, str] \| None` | The Classic app's text for a dock state or dock error code. |
-| `classic_help_id(code: Any=None, *, not_ready: Any=None) -> str \| None` | The key iRobot's help catalogue files a Classic error under. |
-| `classic_not_ready_text(number: Any, language: str='en', *, sku: str \| None=None, as_shipped: bool=False) -> dict[str, str] \| None` | The Classic app's start refusal for `cleanMissionStatus.notReady`. |
-| `classic_vendor_error(code: Any, language: str='en', *, sku: str \| None=None, clean_base: bool=False, imperial: bool=False, as_shipped: bool=False) -> dict[str, str] \| None` | The Classic app's texts for a robot error code, or None. |
+| `classic_dock_text(code: Any, language: str='en', *, as_shipped: bool=False) -> dict[str, str] \| None` | The text for a state or an error of a Classic robot's dock, or None. |
+| `classic_help_id(code: Any=None, *, not_ready: Any=None) -> str \| None` | The `id` of a Classic robot's error in iRobot's help catalogue. |
+| `classic_not_ready_text(number: Any, language: str='en', *, sku: str \| None=None, as_shipped: bool=False) -> dict[str, str] \| None` | Why a Classic robot does not start, or None. |
+| `classic_vendor_error(code: Any, language: str='en', *, sku: str \| None=None, clean_base: bool=False, imperial: bool=False, as_shipped: bool=False) -> dict[str, str] \| None` | The texts for an error code of a Classic robot, or None. |
 
 ## `roombapy_prime.models`
 

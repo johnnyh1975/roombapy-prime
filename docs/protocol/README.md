@@ -15,6 +15,7 @@ rest.
 | [`favorites.md`](favorites.md) | favorites, suggestions, cleaning times | Prime; reading favorites: both |
 | [`parts.md`](parts.md) | parts, their counters and names, serial number | both |
 | [`obstacle-images.md`](obstacle-images.md) | photos of obstacles | Classic with a camera |
+| [`error-texts.md`](error-texts.md) | what the error numbers mean, in eight languages | both, with different tables |
 | [`settings.md`](settings.md) | settings, capabilities, schedules, quiet times | Prime; automations: both |
 
 The local connection of Classic robots is not described here; it belongs to

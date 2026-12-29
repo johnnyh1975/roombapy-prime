@@ -756,3 +756,36 @@ async def test_list_the_photos_of_a_mission(capsys: pytest.CaptureFixture[str]) 
     )
     rest.get_mission_image_review.assert_awaited_once_with(_BLID, 7)
     assert capsys.readouterr().out.splitlines() == ["completed until None", "socks 0.9"]
+
+
+@pytest.mark.asyncio
+async def test_name_an_error_of_a_prime_robot_puts_the_name_in() -> None:
+    scope, _ = await _run("Name an error of a Prime robot", "error-texts.md")
+    assert scope["message"].startswith("Akku")
+    assert "Rosie" in scope["message"]
+    assert "@val" not in scope["message"]
+
+
+@pytest.mark.asyncio
+async def test_name_an_error_of_a_classic_robot_goes_by_the_model(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    await _run("Name an error of a Classic robot", "error-texts.md")
+    assert capsys.readouterr().out == "Main Brushes stuck\n"
+
+
+@pytest.mark.asyncio
+async def test_say_why_it_does_not_start(capsys: pytest.CaptureFixture[str]) -> None:
+    await _run("Say why it does not start", "error-texts.md")
+    assert capsys.readouterr().out == "Low battery\n"
+
+
+@pytest.mark.asyncio
+async def test_find_the_help_page_needs_no_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    from roombapy_prime import content
+
+    ask = AsyncMock(return_value=[{"id": "Error 2"}])
+    monkeypatch.setattr(content, "get_help_catalog_raw", ask)
+    scope, _ = await _run("Find the help page", "error-texts.md", session=None)
+    ask.assert_awaited_once_with(None, "G185020", "de-DE", "DE")
+    assert scope["help_id"] == "Error 2"

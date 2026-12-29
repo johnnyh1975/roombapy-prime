@@ -166,7 +166,7 @@ connection per client id: a second one throws out the first. Therefore:
 | the connection drops every few seconds | another program uses the same client id | [Several robots, several programs](#several-robots-several-programs) |
 | it drops at once after subscribing to a topic of your own | the cloud closes the connection over a topic it does not allow | leave out `#` below `$aws`; `+` for a shadow name is fine |
 | state works, but commands, live map and mission timeline raise `RobotNotReadyError` | the login gave no topic prefix | log in again |
-| commands are confirmed and nothing happens | the robot moved to another part of iRobot's cloud and has another topic prefix now | build the robot again; `robot.topic_prefix_changed` tells after a new login |
+| commands are confirmed and nothing happens | the robot moved to another part of iRobot's cloud and has another topic prefix now | build the robot again. `robot.topic_prefix_changed` tells after a new login; `robot.set_topic_prefix_changed_callback()` calls you |
 | "the new token is due for refresh at once" in the log | the clock of this computer is wrong | set it |
 | "no SUBACK within 3.0s" in the log | the cloud did not confirm a subscription in time; some sessions never do and still deliver | nothing, unless the watch stays silent |
 
@@ -179,14 +179,26 @@ connection per client id: a second one throws out the first. Therefore:
 
 Everything the cloud can do wrong is a `CloudError` with a `reason`.
 
-| Class | Raised by |
-|---|---|
-| `AuthError` and its subclasses | the login, and every renewal of it |
-| `RestError` and its subclasses | the REST clients |
-| `ShadowError` and its subclasses | `connect()`, reading and writing shadows |
-| `SubscriptionRejectedError` | the `watch_*()` calls |
-| `RobotNotReadyError` | calls that need the topic prefix |
-| `InvalidArgumentError` | calls with an argument that cannot be sent |
+| Class | Means | Try again? |
+|---|---|---|
+| `AuthCredentialsError` | the login was refused, or the account is locked | no |
+| `AuthRateLimitedError` | too many programs use the account | later |
+| `AuthTimeoutError`, `AuthConnectionError` | no answer from the login, or no connection | yes, with a growing pause |
+| `RestTimeoutError`, `RestConnectionError` | the same for a REST call | yes, with a growing pause |
+| `ShadowConnectionError` | the same for MQTT | yes, with a growing pause |
+| `AuthSSLError`, `RestSSLError`, `ShadowSSLError` | iRobot's certificate could not be checked | see the reason |
+| `RestClientError` | the request was refused; `status` says how. A 403 comes only after a new login did not help | not unchanged |
+| `RestRateLimitedError` | too many requests | after `retry_after` seconds, if it is given |
+| `RestServerError` | a fault on iRobot's side | later |
+| `RestError` itself | the answer had another form than expected | later |
+| `ShadowError` | reading or writing a shadow, or sending, failed | see the reason |
+| `SubscriptionRejectedError` | a `watch_*()` call may not listen there | no |
+| `RobotNotReadyError` | the login gave no topic prefix | after a new login |
+| `UnknownRobotError` | the account has no robot with this id | no |
+| `InvalidArgumentError` | an argument cannot be sent | no |
+
+`AuthError`, `RestError` and `ShadowError` are the bases of their groups. When
+you catch several, put the base last.
 
 The reasons are described at
 [`CloudErrorReason`](../../roombapy_prime/errors.py).
@@ -238,6 +250,9 @@ sold differ from the ones the apps list.
 The tables are `PRIME_SKU_PREFIXES` and `CLASSIC_SKU_PREFIXES`.
 `sku_generation(sku)` returns `"prime"`, `"classic"`, `"dock"` or `"unknown"`.
 `is_prime_sku()` returning False does not mean Classic.
+
+`auth.prime_product_mode(sku)` names a Prime model as the app does, for example
+`Roomba® ProClean Max 725`.
 
 The Vac Essential (`Q0…`) and Combo Essential (`Y0…`) are Classic, although
 their names sound like Prime.
@@ -326,9 +341,16 @@ subscribes to a topic both directly and with `+` gets it twice.
 - **Dock topics:** the list of subscriptions in firmware 3.8.126 has these four
   and no others, so there is none for charging. The app 3.0.0 uses none of
   them.
-- **Local connection of a Prime robot:** firmware p25-705+9.3.6 still opens one
-  while Wi-Fi is being set up over Bluetooth (reported by the author of
-  irobot-explore). It needs the password from the cloud login. The apps since
-  3.0.0 do not use it, nor does this library.
+- **Local connection of a Prime robot:** the robots still have one, although the apps
+  since 3.0.0 do not use it, nor does this library. It opens while Wi-Fi is being
+  set up over Bluetooth and closes with a restart. On firmware
+  p25-705+9.3.6 (SKU W155020) the search and port 8883 answered, and the
+  TLS handshake failed: the robot's signature does not fit its own certificate,
+  with TLS 1.2 and 1.3. The author of
+  [irobot-explore](https://github.com/samm-git/irobot-explore) connects with a
+  changed TLS library. It needs the password from the cloud login. Not tried: a
+  cipher without a signature of the server.
+  `roombapy-prime-verify-local-channel` from the [tools](../../tools/README.md)
+  repeats this test; it only looks.
 - **Open:** whether the 900 series answers named shadows; it did not on
   the one tried. Whether `na-irbtfeatures` exists. Whether a robot's prefix can change during a session.

@@ -1,5 +1,4 @@
-"""The content host (`ContentStackHost` in the app): the parts and help
-catalogues, unauthenticated. Public as roombapy_prime.content."""
+"""Requests to iRobot's public catalogues. Public as `roombapy_prime.content`."""
 from __future__ import annotations
 
 from typing import Any
@@ -11,9 +10,7 @@ from ..auth import DEFAULT_REQUEST_TIMEOUT
 from ._transport import _parse_response, _path_segment, send
 
 
-#: The content host, `ContentStackHost` in the app: unauthenticated, and
-#: the same `content-{env}` pattern get_firmware_raw() documents. No
-#: discovery field carries it, so production is written down here.
+#: The discovery answer does not name this host, so it is written down here.
 _CONTENT_HOST = "https://content-prod.iot.irobotapi.com"
 
 
@@ -35,12 +32,7 @@ async def fetch_parts_catalog_raw(
     *,
     request_timeout: float | None = DEFAULT_REQUEST_TIMEOUT,
 ) -> Any:
-    """The parts catalogue for a model, unparsed, WITHOUT A LOGIN (1.0).
-
-    The catalogue host is unauthenticated (see
-    CloudRestClient.get_parts_catalog_raw()); until 1.0 the only way to
-    it was through a REST client, which needs login credentials.
-    Public as roombapy_prime.content.get_parts_catalog_raw()."""
+    """The parts catalogue of a model as it was sent, without a login."""
     url = (
         f"{_CONTENT_HOST}/v2/{_path_segment(language)}/{_path_segment(country)}"
         f"/{_path_segment(sku)}/parts"
@@ -56,12 +48,13 @@ async def fetch_help_catalog_raw(
     *,
     request_timeout: float | None = DEFAULT_REQUEST_TIMEOUT,
 ) -> Any:
-    """The help catalogue for a model (error and readiness articles),
-    unparsed, without a login (1.0): GET
-    content-prod.iot.irobotapi.com/v2/help/{language}/{country}/{sku}.
-    Roomba+ fetched it with its own HTTP until 1.0. Returned raw:
-    the library has no model for it. Public as
-    roombapy_prime.content.get_help_catalog_raw()."""
+    """iRobot's help pages for a model as they were sent, without a login.
+
+    The entry for an error has the `id` that `prime_help_id()` or
+    `classic_help_id()` returns.
+
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/error-texts.md#find-the-help-page
+    """
     url = (
         f"{_CONTENT_HOST}/v2/help/{_path_segment(language)}/{_path_segment(country)}"
         f"/{_path_segment(sku)}"
