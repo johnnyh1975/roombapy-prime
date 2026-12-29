@@ -97,6 +97,21 @@ def field(obj, name: str, default=None):
     return getattr(obj, name, default)
 
 
+#: What Ctrl+C becomes: the first inside a request, the second at a question.
+INTERRUPTS = (KeyboardInterrupt, EOFError, asyncio.CancelledError)
+
+
+async def finish(work, note: str):
+    """The result of `work`, waited for also after a Ctrl+C, which prints `note`."""
+    task = asyncio.ensure_future(work)
+    while not task.done():
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError:
+            print(f"\nInterrupted. {note}")
+    return task.result()
+
+
 def run_script(coro):
     """Runs a tool and returns its exit code. After an error it says first that what
     was printed above still counts, then shows the traceback."""

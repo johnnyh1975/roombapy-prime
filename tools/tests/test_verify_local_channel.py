@@ -45,17 +45,27 @@ class TestTheSteps:
         assert "sku      W155020" in out and "firmware p25-705" in out
         assert "[2/4]" in out and "[3/4]" not in out
 
+    def test_the_output_can_go_into_an_issue(self, run):
+        out, _ = run(answers=[{
+            "_from": _HOST, "ip": _HOST, "mac": "aa:bb:cc:dd:ee:ff", "robotname": "Attic",
+            "hostname": "iRobot-0123456789ABCDEF", "robotid": "0123456789ABCDEF",
+            "sku": "W155020", "sw": "p25-705",
+        }, {"_from": _HOST, "raw": f"0123456789ABCDEF AA:BB:CC:DD:EE:FF {_HOST}"}])
+        for private in (_HOST, "0123456789ABCDEF", "aa:bb:cc", "AA:BB:CC", "Attic"):
+            assert private not in out
+        assert "…CDEF" in out and "W155020" in out
+
     def test_silence_ends_the_run(self, run):
         out, _ = run()
         assert "no answer" in out and "--ip" in out and "[2/4]" not in out
 
     def test_an_address_skips_the_discovery(self, run):
         out, _ = run(ip=_HOST)
-        assert "[1/4]" not in out and f"TCP connect to {_HOST}" in out
+        assert "[1/4]" not in out and "TCP connect to …" in out and _HOST not in out
 
     def test_the_second_port_is_tried(self, run):
         out, _ = run(ip=_HOST, ports=(8884,), tls=[(True, "completed")])
-        assert f"TLS handshake with {_HOST}:8884" in out
+        assert ":8884 ..." in out
 
     def test_a_completed_handshake_is_not_followed_by_a_login(self, run):
         out, tried = run(ip=_HOST, ports=(8883,), tls=[(True, "completed, TLSv1.3")])

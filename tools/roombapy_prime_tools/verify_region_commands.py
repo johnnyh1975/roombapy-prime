@@ -10,7 +10,8 @@ The two lists send nothing. EVERYTHING ELSE MOVES THE ROBOT: it needs both flags
 the message and asks before it sends. Use the steps in this order, each only when the one
 before worked:
 
-1. `--send`: a stored favorite as it is. `--send-with-initiator` adds who started it.
+1. `--send`: a stored favorite as the library reads it, which gives a command without an
+   initiator "localApp". So `--send-with-initiator` has nothing to add any more.
 2. `--send-modified`: the same favorite with another suction level.
 3. `--send-region`: one room from `--list-rooms`, without a favorite.
 4. `--send-adhoc`: a zone drawn by hand. Nobody has seen this work; it needs a third flag.
@@ -848,10 +849,10 @@ async def send_stage_one(
     favorite_id: str, command_index: int, watch_seconds: int,
     any_robot: bool = False,
 ) -> None:
-    """Stage 1: a stored favorite as it is, with its own id."""
+    """Stage 1: a stored favorite as the library reads it, with its own id."""
     await _send_favorite(
         username, password, country_code, blid, favorite_id, command_index, watch_seconds,
-        lambda original: (build_stage_one_command(original, favorite_id), "as stored, with its favorite_id"),
+        lambda original: (build_stage_one_command(original, favorite_id), "as the library reads it, with its favorite_id"),
         any_robot,
     )
 
@@ -861,8 +862,8 @@ async def send_stage_one_with_initiator(
     favorite_id: str, command_index: int, watch_seconds: int,
     any_robot: bool = False,
 ) -> None:
-    """Stage 1b: stage 1 with an initiator, and nothing else changed. A favorite is stored
-    without one, and the first robot to try both reacted only to this form."""
+    """Stage 1b: stage 1 with an initiator, and nothing else changed. The library fills in
+    "localApp" when it reads a favorite, so `--send` has one already."""
     def build(original: Any) -> tuple[Any, str]:
         command = build_stage_one_b_command(original, favorite_id)
         if command is None:
@@ -1014,11 +1015,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--send", metavar="FAVORITE_ID", default=None,
-        help="Stage 1: send this favorite as it is stored.",
+        help="Stage 1: send this favorite as the library reads it.",
     )
     parser.add_argument(
         "--send-with-initiator", metavar="FAVORITE_ID", default=None,
-        help=f'Stage 1b: the same with initiator="{_INITIATOR}", if the favorite has none.',
+        help=f'Stage 1b: the same with initiator="{_INITIATOR}". Not needed: --send has one already.',
     )
     parser.add_argument(
         "--send-enveloped", metavar="FAVORITE_ID", default=None,
