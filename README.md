@@ -37,9 +37,8 @@ One login per account serves every robot on it (`CloudAccount`).
 > separates "accepted" from "stored". The HTTP 500 this section used to
 > describe was solved: `virwall` starts with a COUNT of the walls.
 >
-> One thing has still never been tried: a write carrying a **modified**
-> list. Every confirmed write resent zones unchanged. See
-> [Confidence & known gaps](#confidence--known-gaps).
+> Moving a zone and leaving one out are confirmed as well. How to change
+> zones safely: [`maps.md`](docs/protocol/maps.md#change-keep-out-zones).
 >
 > **One account, both generations (0.4.0).** `CloudAccount` logs in once
 > per account and hands out the right client per robot. `ClassicRestClient`
@@ -273,13 +272,9 @@ a description of the symptom.
 
 The most useful things right now:
 
-- **Virtual wall writes with a CHANGED list** — never attempted. Writes
-  themselves are confirmed on two accounts (@chairstacker resent four
-  zones of two types; @jayjay13011 wrote, re-read the new map version
-  and wrote again), but every one of them resent the existing zones
-  unchanged. Adding, moving or removing a zone is untested, and
-  `set_virtual_wall` **replaces the whole shared list** — a partial list
-  deletes everything omitted.
+- **Adding a new zone, or sending an empty list of zones** — untested.
+  Moving a zone and leaving one out are confirmed. `set_virtual_wall`
+  **replaces the whole shared list**: what is left out is deleted.
 - **Robot settings other than child lock** — they write and read back
   cleanly; whether they change anything is untested.
 - **Anything at all on hardware not listed above.** The capability set
@@ -330,7 +325,7 @@ below. Three independent accounts have exercised this, on a Roomba Plus
 | **Region cleaning built from scratch** | robot travelled to room 12 and cleaned it |
 | Schedule writes — unchanged resend and a real disable | change took effect |
 | **Map editing (`edit_map`, room rename)** | renamed and reverted, both confirmed in the app |
-| Zone names in the map bundle | **not established.** The reading code had a typo that made it return nothing on every bundle, so the earlier "confirmed" here rested on a search that never ran. Fixed in b15 and now genuinely untested. |
+| Zone names in the map bundle | nine names read from the layer `cleanZones` on a G185020; not every map has that layer |
 | Map editing — room rename, with revert | twice, name changed in the app |
 | Favorite writes — resend, colour change, delete | change visible in the app |
 | Robot settings — child lock | appeared in the app, robot announced it audibly |
@@ -386,15 +381,9 @@ regardless.
   tested. **If a robot of yours has had a previous owner, keep this in
   mind before running the tools.**
 
-- **A virtual wall write carrying a CHANGED list** — never attempted.
-  The HTTP 500 that used to sit here was solved: `virwall` starts with a
-  COUNT of the walls. Writes are confirmed on two accounts, including
-  the write / re-read / write round trip that separates "accepted" from
-  "stored" (#28, closed 30 July).
-  But every confirmed write **resent the existing zones unchanged**.
-  Adding, moving or removing one is untested, and `set_virtual_wall`
-  replaces the whole shared list — a partial list deletes everything
-  omitted. That hazard is guarded by a test, not by the server.
+- **A new zone, or an empty list of zones** — untested. Moving a zone and
+  leaving one out are confirmed. `set_virtual_wall` replaces the whole
+  shared list: what is left out is deleted.
 
 - **`schedHold`** writes succeed and read back correctly, and the
   schedule stays active in the app. Writing it to `rw-settings` is

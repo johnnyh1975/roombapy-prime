@@ -129,7 +129,7 @@ A Prime robot over the cloud.
 | `await .watch_raw_topic(topic: str, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields the messages on any topic. |
 | `await .watch_named_shadows_updates(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields every update of every named shadow, as the robot reports it. |
 | `.reconnect_log -> tuple[dict[str, Any], ...]` (property) | The last 20 reconnects, newest last: when, why, and the seconds each step took. |
-| `await .watch_live_map(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, keep_alive_interval: float=10.0) -> AsyncIterator[PositionUpdateMessage \| MapUpdateMessage]` | Yields the robot's live position and map updates while it cleans, until the caller stops iterating. |
+| `await .watch_live_map(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, keep_alive_interval: float=10.0) -> AsyncIterator[PositionUpdateMessage \| MapUpdateMessage]` | Positions and new floor plans while the robot drives, until the caller stops. |
 
 ### `CloudRestClient`
 
@@ -153,22 +153,22 @@ Inherits: `CloudRestClient`.
 
 | Call | What it does |
 |---|---|
-| `await .get_map_metadata(p2map_id: str) -> P2MapData` | GET /v1/p2maps/{p2mapId}. |
-| `await .get_active_map_versions(blid: str) -> list[dict[str, Any]]` | GET /v1/p2maps?robotId={blid}&visible=true -- confirmed from P2MapAPIFetching$fetchActiveVersions$2 (this inner coroutine class decompiled cleanly, unlike ... |
-| `await .get_map_version(map_id: str, map_version: str) -> dict[str, Any]` | The map version document, which carries region names inline. |
-| `await .get_map_region_names(map_id: str, map_version: str) -> dict[str, str]` | Region id -> name for rooms and zones of one map version, read from get_map_version()'s `geojson_details.regions` (1.0: here, formerly only on PrimeRobot). |
-| `await .get_map_region_ids(map_id: str, map_version: str) -> list[str]` | The region ids of one map version, in the document's order (1.0: here, formerly only on PrimeRobot). |
-| `await .get_map_geojson_link(map_id: str, map_version: str) -> dict[str, Any]` | The presigned download link of a map version's tar.gz bundle, as the server sent it; `get_map_link()` returns it parsed. |
-| `await .get_map_link(map_id: str, map_version: str) -> MapLink` | get_map_geojson_link(), parsed (1.0): the bundle's download URL as a SignedUrl, which prints without its signature. |
-| `await .list_maps(blid: str) -> list[P2MapVersion]` | get_active_map_versions(), parsed (1.0). |
-| `await .get_map_raw_link(map_id: str, map_version: str, response_type: str \| None='link') -> dict[str, Any]` | The same map version in the vendor's RAW format rather than GeoJSON. |
-| `await .download_map_bundle(url: str \| SignedUrl) -> bytes` | Downloads the raw tar.gz map bundle from a PRESIGNED URL (see get_map_geojson_link()). |
-| `await .set_map_name(p2map_id: str, name: str) -> dict[str, Any]` | POST /v1/p2maps/{p2mapId}/settings, body {"name": ...}. |
-| `await .set_map_orientation(p2map_id: str, orientation_rad: float) -> dict[str, Any]` | POST /v1/p2maps/{p2mapId}/settings, body {"user_orientation_rad": ...}. |
-| `await .delete_map(p2map_id: str) -> dict[str, Any]` | Confirmed from DeleteMapRequest.java: despite the name, NOT an HTTP DELETE, but a "soft delete" via the same settings endpoint as ... |
-| `await .edit_map(p2map_id: str, command: MapEditCommandV1, response_type: str \| None='link') -> dict[str, Any]` | POST /v1/p2maps/{p2mapId}/versions -- the ACTUALLY ACTIVE edit path (see models/map_editing.py's V1 section and PRIME_APP_GAP_ANALYSIS): every single edit ... |
-| `await .edit_map_checked(p2map_id: str, command: MapEditCommandV1, response_type: str \| None='link') -> MapEditResult` | edit_map(), its answer read as a MapEditResult (1.0: here, formerly only on PrimeRobot). |
-| `await .get_live_map_stream(blid: str) -> LiveMapStreamInit` | GET /v1/p2maps/livemap?robotId={blid} -> the MQTT topic to subscribe on the already-open AWS IoT connection (see mqtt_client.py's docstring and FINDINGS ... |
+| `await .get_map_metadata(p2map_id: str) -> P2MapData` | One map with its rooms. |
+| `await .get_active_map_versions(blid: str) -> list[dict[str, Any]]` | The maps of a robot as they were sent; `list_maps()` has them as objects. |
+| `await .get_map_version(map_id: str, map_version: str) -> dict[str, Any]` | The document of a map version as it was sent, with the names of rooms and zones; `get_map_region_names()` reads them. |
+| `await .get_map_region_names(map_id: str, map_version: str) -> dict[str, str]` | {id: name} of the rooms and zones of a map version. |
+| `await .get_map_region_ids(map_id: str, map_version: str) -> list[str]` | The id of every room and zone of a map version, named or not. |
+| `await .get_map_geojson_link(map_id: str, map_version: str) -> dict[str, Any]` | The link to the floor plan as it was sent, under `map_url`; `get_map_link()` has it as an object. |
+| `await .get_map_link(map_id: str, map_version: str) -> MapLink` | The link to the floor plan, for `download_map_bundle()`. |
+| `await .list_maps(blid: str) -> list[P2MapVersion]` | The maps of a robot. |
+| `await .get_map_raw_link(map_id: str, map_version: str, response_type: str \| None='link') -> dict[str, Any]` | The link to a map version in iRobot's own format. |
+| `await .download_map_bundle(url: str \| SignedUrl) -> bytes` | The floor plan behind a link, as bytes for `parse_map_bundle()`. |
+| `await .set_map_name(p2map_id: str, name: str) -> dict[str, Any]` | Renames a map. |
+| `await .set_map_orientation(p2map_id: str, orientation_rad: float) -> dict[str, Any]` | Turns a map in the app. |
+| `await .delete_map(p2map_id: str) -> dict[str, Any]` | Hides a map: it sets `visible` to false, as the app does to delete one. |
+| `await .edit_map(p2map_id: str, command: MapEditCommandV1, response_type: str \| None='link') -> dict[str, Any]` | Changes a map and returns the answer as it was sent; `edit_map_checked()` reads it. |
+| `await .edit_map_checked(p2map_id: str, command: MapEditCommandV1, response_type: str \| None='link') -> MapEditResult` | Changes a map. |
+| `await .get_live_map_stream(blid: str) -> LiveMapStreamInit` | Asks the robot to send its live map for about another minute. |
 | `await .get_favorites(app_edition: str \| None='1') -> list[FavoriteV1]` | GET /v1/user/favorites?app_edition=1 -- CONFIRMED (FetchFavoriteRequest, httpMethod = "GET"). |
 | `await .create_favorite(favorite: FavoriteV1) -> dict[str, Any]` | POST /v1/user/favorites?app_edition=1 -- CONFIRMED (CreateFavoriteRequest.<init> sets httpMethod = "POST" directly, androguard bytecode inspection -- ... |
 | `await .update_favorite(favorite_id: str, favorite: FavoriteV1) -> dict[str, Any]` | PUT /v1/user/favorites/{favoriteId}?app_edition=1 -- CONFIRMED (UpdateFavoriteRequest.<init> sets httpMethod = "PUT" directly -- previously only assumed). |
@@ -192,7 +192,7 @@ Inherits: `CloudRestClient`.
 | `await .get_serial_number_data(blid: str) -> RobotSerialInfo` | GET /v1/robots?robot_id={blid} -- CONFIRMED from the same configuration file (commandId "GetSerialNumberData", httpMethod=GET, ... |
 | `await .poll_echo_value(blid: str) -> dict[str, Any]` | POST /v1/robots/{blid}/echo -- CONFIRMED from base_roomba_config.json (commandId "PollEchoValueCommand,Set", httpMethod=POST, urlPath="/v1/robots/%s/echo"). |
 | `await .get_time_estimates(blid: str, smart_map_id: str \| None=None, region_id: str \| None=None, zone_id: str \| None=None) -> dict[str, Any]` | POST /v1/time-estimates -- CONFIRMED from base_roomba_config.json (commandId "GetTimeEstimates", httpMethod=POST despite "read": true -- presumably POST ... |
-| `await .get_clean_score_raw(p2map_id: str) -> Any` | POST /v1/p2maps/clean-score -- a per-ROOM cleanliness value. |
+| `await .get_clean_score_raw(p2map_id: str) -> Any` | How dirty each room of a map is, as it was sent; `CleanScoreResponse.from_json()` reads it. |
 | `await .reset_robot(blid: str, robot_password: str \| None=None, synchronous: bool \| None=None, send_wipe: bool \| None=None) -> dict[str, Any]` | POST /v1/{blid}/reset -- CONFIRMED from base_roomba_config.json (commandId "ResetRobotCommand", httpMethod=POST, networkList contains both awsApiGateway and ... |
 | `await .get_notifications(blid: str, app_version: str='2.2.4') -> dict[str, Any]` | GET /v1/robots/{blid}/timeline. |
 
@@ -213,8 +213,8 @@ Inherits: `CloudRestClient`.
 | `await .get_favorites_raw(app_edition: str \| None=None) -> list[dict[str, Any]]` | The Classic request: no `app_edition`. |
 | `await .get_favorites() -> list[dict[str, Any]]` | The favourites as a list, and ONLY favourites: an answer with no list in it is no favourites, not one favourite made of the whole answer. |
 | `await .get_automations() -> dict[str, Any]` | GET /v1/user/automations as an object; anything else comes back as `{}`, as it did in ha_roomba_plus. |
-| `await .get_pmaps(blid: str) -> list[dict[str, Any]]` | GET /v1/{blid}/pmaps?visible=true&activeDetails=2 -- the Classic persistent-map list. |
-| `await .get_pmap_umf(blid: str, pmap_id: str, version_id: str) -> dict[str, Any]` | GET /v1/{blid}/pmaps/{pmap_id}/versions/{version_id}/umf ?activeDetails=2 -- one Classic map version in Unified Map Format, with room polygons (get_pmaps() ... |
+| `await .get_pmaps(blid: str) -> list[dict[str, Any]]` | The maps of a Classic robot as they were sent, with the names of rooms and zones in `active_pmapv_details`. |
+| `await .get_pmap_umf(blid: str, pmap_id: str, version_id: str) -> dict[str, Any]` | A map version of a Classic robot with the shapes of its rooms. |
 | `await .set_robot_part_counter(blid: str, part_id: str, counter: int) -> dict[str, Any]` | POST /v1/robots/{blid}/parts with the body Classic robots accept: `{"parts": [{"part_id": ..., "counter": ...}]}`, sent compact, byte for byte what the ... |
 
 ### `LoginResult`

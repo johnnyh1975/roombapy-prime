@@ -99,7 +99,7 @@ command tells you what is missing without making you type credentials first.
 | `…-verify-local-channel` | Does the robot still answer on the local API app 3.0.0 dropped? Read-only. |
 | `…-verify-favorite-write` | Create/update/delete saved routines. |
 | `…-verify-schedule-write` | Resend and disable schedules. |
-| `…-verify-virtual-wall-write` | Keep-out zones and virtual walls. **Writes work** — the HTTP 500 was solved before 0.2.0b1. Untested: a write carrying a *changed* list. |
+| `…-verify-virtual-wall-write` | Keep-out zones and virtual walls. **Writes work**, moving a zone and leaving one out included. Untested: a new zone, an empty list. |
 | `…-name-clean-zone` | Names a clean zone. **Full-list rewrite** — anything omitted is deleted. Dry run by default. |
 | `…-verify-settings-write` | Child lock, eco charge, schedule hold, … Writes confirmed; most effects untested. |
 | `…-capture-obstacle-review` | **Robots with a camera.** Records the obstacle image review for the newest missions (or chosen ones) the way the Classic app asks for it: their `odoaFeats`, and the shape and a summary of the review's metadata (file types, categories, state, age), a refusal with the server's message. Read-only; downloads no image, approves nothing, prints no URL, id or name. |
@@ -151,9 +151,9 @@ was solved before 0.2.0b1 — `virwall` starts with a COUNT of the walls —
 and confirmed on two accounts, including the write / re-read / write
 round trip that separates "accepted" from "stored".
 
-**What is still untested: a write carrying a CHANGED list.** Every
-confirmed write resent its zones unchanged, and `set_virtual_wall`
-replaces the whole shared list — anything omitted is deleted.
+Moving a zone and leaving one out are confirmed too. `set_virtual_wall`
+replaces the whole shared list: anything omitted is deleted. A new zone and
+an empty list are untested.
 
 ## Developing from an unreleased checkout
 

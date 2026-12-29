@@ -253,11 +253,9 @@ class ClassicRestClient(CloudRestClient):
         return data if isinstance(data, dict) else {}
 
     async def get_pmaps(self, blid: str) -> list[dict[str, Any]]:
-        """GET /v1/{blid}/pmaps?visible=true&activeDetails=2 -- the
-        Classic persistent-map list. Each entry carries `pmap_id`,
-        `active_pmapv_id` and `active_pmapv_details` (regions, zones,
-        the UMF header). Anything other than a list comes back empty,
-        as it did in the integration."""
+        """The maps of a Classic robot as they were sent, with the names of rooms and
+        zones in `active_pmapv_details`. An empty list when the answer is no list.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#read-the-maps-of-a-classic-robot"""
         url = f"{self._http_base_auth}/v1/{_path_segment(blid)}/pmaps"
         data = await self._request(
             "GET", url, query={"visible": "true", "activeDetails": "2"}
@@ -267,17 +265,10 @@ class ClassicRestClient(CloudRestClient):
     async def get_pmap_umf(
         self, blid: str, pmap_id: str, version_id: str
     ) -> dict[str, Any]:
-        """GET /v1/{blid}/pmaps/{pmap_id}/versions/{version_id}/umf
-        ?activeDetails=2 -- one Classic map version in Unified Map
-        Format, with room polygons (get_pmaps() regions carry metadata
-        only).
+        """A map version of a Classic robot with the shapes of its rooms.
 
-        AN ANSWER THAT IS NOT A NON-EMPTY OBJECT RAISES RestError --
-        including an empty body, which the request layer turns into `{}`.
-        An empty dict would be read as a map with nothing on it:
-        ha_roomba_plus shows a mission map from this, and a server
-        answering oddly would then draw a blank map instead of saying
-        the map is unavailable, which is what it said until 4.2.12."""
+        Raises RestError for an empty answer too: it would be drawn as an empty map.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#read-the-maps-of-a-classic-robot"""
         url = (
             f"{self._http_base_auth}/v1/{_path_segment(blid)}"
             f"/pmaps/{_path_segment(pmap_id)}"

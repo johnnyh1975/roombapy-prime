@@ -58,7 +58,6 @@ per-write-path testing status, see
 - [Teaming (multi-robot) — documented, not implemented](#teaming-multi-robot--documented-not-implemented)
 - [Account & app-UX surface — documented, not implemented](#account--app-ux-surface--documented-not-implemented)
 - [Which model a SKU is (0.6.0)](#which-model-a-sku-is-060)
-- [Doorway thresholds (0.6.0)](#doorway-thresholds-060)
 - [Model index](#model-index)
 - [Settings vocabulary](#settings-vocabulary)
 
@@ -203,42 +202,20 @@ paired-`CommandPolygon` requirements — see [commands.md](protocol/commands.md#
 
 ## Maps
 
-| Method | Confidence | Notes |
+What each call is for, with examples, is in [`protocol/maps.md`](protocol/maps.md);
+all signatures are in [`reference/api.md`](reference/api.md).
+
+**Applies to:** Prime robots. For Classic robots, `account.classic_rest()`
+[reads the maps](protocol/maps.md#read-the-maps-of-a-classic-robot).
+
+| Task | Calls | More |
 |---|---|---|
-| `rest.get_active_map_versions(blid) -> list[dict]` | 🟢 | Confirmed field names from a real response (26th session): `p2map_id`, `active_p2mapv_id` (the map version), `name`, `state`, `visible`, `rooms_metadata`. For a typed result use `models.parse_active_map_versions()` — includes per-room `operating_mode_defaults`, which reuse `CommandParams` directly. |
-| `rest.get_map_metadata(p2map_id) -> P2MapData` | 🟢 | Now returns a parsed `P2MapData` (`p2map_id`, `active_p2mapv_id`, `name`, `visible`, `user_orientation_rad`, etc.), confirmed via bytecode — previously raw JSON. |
-| `rest.delete_map(p2map_id) -> dict` | 🟢 | Despite the name, NOT an HTTP DELETE — confirmed from `DeleteMapRequest.java` to be a "soft delete" via the same settings endpoint as `set_map_name()`/`set_map_orientation()`: `POST /v1/p2maps/{p2mapId}/settings`, body `{"visible": false}`. |
-| `rest.download_map_bundle(url) -> bytes` | 🟢 | Downloads the raw `tar.gz` map bundle from a presigned URL (see `get_map_geojson_link()` below). Deliberately sent **without** SigV4 signing — confirmed from `P2MapAPI.MapUnpacker`, since presigned URLs carry their own auth in the query string. For parsing, see `models/map_bundle.py::parse_map_bundle()`. |
-| `rest.set_map_name(p2map_id, name) -> dict` | 🟢 | Body `{"name": ...}` — CORRECTED (session 51): was sending `{"type": name}`, a genuine bug, confirmed and fixed via bytecode (`EditMapSettingsRequest.Command.SetName`). |
-| `rest.set_map_orientation(p2map_id, orientation_rad) -> dict` | 🟢 | Clamped to (-π, π]. Body `{"user_orientation_rad": ...}`, confirmed via bytecode. |
-| `rest.edit_map(p2map_id, command: MapEditCommandV1) -> dict` | 🟢 **CONFIRMED LIVE** (chairstacker, August 2026): a room rename and its revert, both verified in the app, 7 checks OK. Until then this path had never once been exercised against a robot -- the changelog said *confirmed via bytecode, not yet wired into* anything. It was never broken, just never run. Note app 3.0.0 has moved map editing to MQTT (`editv3_req`/`editv3_resp`, nine operations, documented in `models/map_editing.py`); this REST path is a second way that still works, not a dead one. | **The actually-used path** (V1) — every room/zone/furniture/wall edit in the app goes through this. The outer envelope (`{"edit_cmd": {...}, "response_type": ...}`) and 8 of 9 commands' field names are now bytecode-confirmed (session 48) — several were wrong camelCase guesses, now corrected. `SetRoomMetadata`/the `VirtualWall` Linear/Rectangle/NoMopZone discriminator use hand-written custom serializers and remain unconfirmed. The discriminator value inside `edit_cmd` itself (`"type": "<CommandName>"`) is a plausible default assumption, not independently confirmed. |
-| `rest.edit_map_checked(...) -> MapEditResult` | 🟡 | Same request, parsed answer. Both edit paths returned raw JSON on the grounds that the response was "not modellable" — that was true of V3's opaque `data.value` and applied to V1/V2 by mistake. Four response shapes are in the serialiser extract, and `MapEditResult` discriminates between them. **`is_partial` is the reason to use it**: a new map version with no URL means the edit applied and the rendered map did not follow — indistinguishable from success in raw JSON. `error` resolves `code` against `MapEditingError`'s thirteen names. `edit_map()` itself is unchanged, so a first real response can still be inspected whole via `.raw`. |
-| `rest.get_map_region_names(map_id, map_version) -> dict[str, str]` | 🟢 | `{region_id: name}` for named rooms on a map, from `geojson_details.regions` on `GET /v1/p2maps/{id}/versions/{vid}`. **Confirmed live August 2026**: returns room names on current firmware. This library previously marked the endpoint as appearing in no app version checked — it lives in ARM64 native blocks, which a DEX-and-Dart search cannot reach, so that was a limit of the search rather than of the protocol. The confirmed output is **rooms**; whether the same document carries **zones** is untested, and where zone names have been chased down they came from the command's `region_name` field, not from the map at all. The bundle's `cleanZones` layer was long cited as the source; the code reading it had a typo that returned nothing on every bundle, so that citation rested on a search that never ran (fixed in b15). |
-| `rest.get_map_raw_link(map_id, map_version, response_type="link") -> dict` | 🟡 | The same map version in the vendor's raw format rather than GeoJSON — `get_map_geojson_link()`'s sibling, identical URL with `/raw`. Found by diffing the app's `_MapFetcherServiceChannel` against this client: it lists `fetchMapRawData` beside `fetchMapGeoJson` and only one was implemented. Nobody has fetched one, so the contents are unmodelled. Worth knowing if a field turns out to be missing from the GeoJSON bundle — the SDK's own map model carries several the bundle does not. |
-| `rest.get_live_map_stream(blid) -> LiveMapStreamInit` | 🟢 | REST call that's actually a keep-alive ping, not a topic fetch — see `watch_live_map()`. |
-| `robot.watch_live_map(*, queue_maxsize=100, keep_alive_interval=10.0) -> AsyncIterator[...]` | 🟢 (topic pattern), 🟡 (concatenation order) | Subscribes to the fixed livemap topic directly; the REST call above just keeps the stream alive in the background. |
-| `rest.get_map_geojson_link(map_id, map_version) -> dict` | 🟢 | Fetches the presigned download URL for the map bundle below. Response key confirmed via bytecode (session 48): `map_url` — read directly from the native Kotlin `P2MapURL` class's serializer (not a Python model in this library, just the evidence source — a single field wasn't worth its own dataclass; use `result["map_url"]` directly). Previously entirely unconfirmed. |
-| `rest.download_map_bundle(url) -> bytes` + `models.parse_map_bundle(data) -> dict` | 🟢 (mechanism + content structure, session 47), 🟡 (manifest's own filename in the archive) | Deliberately unsigned GET — the app opens the pre-signed URL directly, no auth headers. Every content type (rooms, borders, hazards, etc.) is a confirmed GeoJSON Feature — see the map read-models table below. The bundle's own `BundleManifest` names the real filepath for every OTHER content type; only the manifest's own filename within the archive is still unconfirmed. |
-
-`edit_map()` takes one of 9 V1 command dataclasses: `RenameRoomV1`,
-`SplitRoomV1`, `MergeRoomsV1`, `SetRoomTypeV1`, `SetRoomMetadataV1`,
-`SetPermanentAreasV1`, `DeletePermanentAreasV1`, `SetVirtualWallsV1`,
-`AdjustFurnitureV1`.
-
-**Not all nine behave the same.** `RenameRoomV1` is confirmed live
-(twice, with a revert). `SetVirtualWallsV1` **works** on two independent
-accounts, including the write / re-read / write round trip; both zone
-types are confirmed against real data (`1 = KeepOutZone`,
-`6 = NoMopZone`). The HTTP 500 it used to return was solved: `virwall`
-starts with a count of the walls (see README). What follows is how that
-500 was narrowed down, kept for the record. Two candidates have been ruled out by field
-testing — a duplicated closing coordinate in the polygon, and the
-request envelope's `response_type`. That it returns 500 rather than 400
-suggests a body that parses and then fails downstream. The remaining
-suspect is the discriminator inside `edit_cmd`, which this project has
-flagged as unverified since it was written.
-
-The other seven commands have never been sent by anyone.
+| list maps and rooms | `rest.list_maps()`, `rest.get_map_metadata()`, `rest.get_map_region_names()` | [List maps and rooms](protocol/maps.md#list-maps-and-rooms) |
+| read the floor plan | `rest.get_map_link()`, `rest.download_map_bundle()`, `models.parse_map_bundle()` | [Read the floor plan](protocol/maps.md#read-the-floor-plan) |
+| follow the robot | `robot.watch_live_map()` | [Follow the robot](protocol/maps.md#follow-the-robot) |
+| find dirty rooms | `rest.get_clean_score_raw()`, `models.CleanScoreResponse` | [Find dirty rooms](protocol/maps.md#find-dirty-rooms) |
+| change rooms, zones or furniture | `rest.edit_map_checked()` with a command ending in `V1` | [Edit commands](protocol/maps.md#edit-commands) |
+| rename, turn or hide a map | `rest.set_map_name()`, `rest.set_map_orientation()`, `rest.delete_map()` | [Edit commands](protocol/maps.md#edit-commands) |
 
 ---
 
@@ -828,15 +805,6 @@ The 600 series since 0.8.3: `R6` (a Roomba 694, `R694020`, and a
 the account as Prime robots; a 600 has only the Classic-format shadow,
 so its state never changed there. No Prime SKU starts with `R6`.
 
-## Doorway thresholds (0.6.0)
-
-`PolicyZoneFeatureProperties.threshold_status -> ThresholdStatus | None`
-reads a threshold zone's `threshold_type` (back in app 3.2.0's bundle
-model) the way the app does: nine wire values onto five statuses —
-`DETECTED`, `DETECTED_VIEWED`, `DETECTED_ACCEPTED`, `DETECTED_DELETED`,
-`USER_CREATED` — and `DETECTED` for anything unknown or missing. `None`
-when the zone is not a threshold.
-
 ## Model index
 
 Everything above covers the models you're likely to construct or read
@@ -855,7 +823,7 @@ breaks down as:
 | Category | Examples | Where to look |
 |---|---|---|
 | V1 map-edit commands | `RenameRoomV1`, `SplitRoomV1`, `SetVirtualWallsV1`, ... | "Maps" above |
-| V2 map-edit commands (dead code, kept for completeness) | `SetRoomMetadata`, `MergeRooms`, `SetFurniture`, ... | `edit_map_v2()`'s docstring |
+| Map-edit commands without `V1` (never sent) | `SetRoomMetadata`, `MergeRooms`, `SetFurniture`, ... | [`protocol/maps.md`](protocol/maps.md#where-this-comes-from) |
 | Map bundle read-models (what's *in* a downloaded map bundle) — REBUILT session 47, renamed | `RoomFeature`, `BorderFeature`, `HazardFeature`, `FurnitureFeature`, `TrajectoryFeature`, `CoverageFeature`, `PolicyZoneFeature`, `CleanZoneFeature`, `AdHocCleanZoneFeature`, `FloorPlanFeature`, `FloorTypeFeature`, `BundleManifest` | `parse_map_bundle()` in "Maps" above |
 | Geometry primitives | `Point`, `Polygon`, `MultiPolygon`, `LineString` | used throughout |
 | Live map streaming | `PositionUpdateMessage`, `MapUpdateMessage`, `LiveMapStreamInit` | "Maps" above |

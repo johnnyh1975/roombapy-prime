@@ -41,6 +41,8 @@ class NamedShadow(StrEnum):
 
 
 class RoomType(IntEnum):
+    """The kind of a room as `SetRoomTypeV1` sends it.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#kinds-of-rooms"""
     NOT_RECOGNIZED = 2100
     BEDROOM = 2101
     DINING_ROOM = 2102
@@ -53,25 +55,9 @@ class RoomType(IntEnum):
 
 
 class RoomCategory(StrEnum):
-    """CONFIRMED (live APK decompilation, via
-    P2MapRoomMetadata$Serializer.serialize()): the room-category value
-    written into SetRoomMetadataV1's room_metadata.type -- a
-    COMPLETELY SEPARATE enum from RoomType above, despite both being
-    "what kind of room is this". RoomType (2100-2120 int codes) belongs
-    to the app-deprecated SetRoomTypeV1/RenameRoomV1 command family.
-    This one belongs to SetRoomMetadataV1, the app's current path, and
-    has its own distinct wire representation.
-
-    THE ACTUAL TRAP THIS CLASS EXISTS TO DOCUMENT: the underlying
-    Kotlin enum (P2MapRoomInfo.RoomType.Value) has its own `raw` field
-    with camelCase values ("diningRoom", "livingRoom") -- the
-    NATURAL-LOOKING thing to assume the serializer uses. It does NOT.
-    The serializer calls `type.name().toLowerCase()` -- the Kotlin enum
-    CONSTANT NAME itself, lowercased -- which gives snake_case
-    ("dining_room", "living_room"), not the raw field's camelCase. Two
-    of nine values would have been wrong (missing their underscore) had
-    the more-plausible-looking `raw` field been assumed instead of
-    checking the actual serializer call."""
+    """The kind of a room as `SetRoomMetadataV1` sends it: with an underscore, not
+    as `diningRoom`.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#kinds-of-rooms"""
 
     UNKNOWN = "unknown"
     BEDROOM = "bedroom"
@@ -118,23 +104,9 @@ def _enum_or_none(enum_cls: type, value: Any) -> Any:
         return value
 
 class RoomTypeValue(IntEnum):
-    """Room type as the SDK's map data model numbers it (app 3.0.0,
-    `IrobotP2MapRoomTypeValue`).
-
-    A THIRD NUMBERING FOR THE SAME NINE CATEGORIES. `RoomType` carries
-    2100-2120, which is what `SetRoomType` writes; the GeoJSON bundle
-    carries strings, which is what `RoomCategory` models; this is what
-    `p2_map_room_info.value` uses.
-
-    They correspond exactly -- 2101, 1 and "bedroom" are one room --
-    and confusing them is silent in both directions. A `1` looked up in
-    `RoomType` finds nothing, and an edit built from this space would
-    write 1 where 2101 was meant.
-
-    Not wired into a parser: no payload this project holds carries
-    `p2_map_room_info`. Named so that a small integer in a room-type
-    field is recognisable rather than mistaken for a truncated edit
-    code."""
+    """The kind of a room as the app numbers it inside. No robot has sent it; it is
+    not a `RoomType`.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#kinds-of-rooms"""
 
     UNKNOWN = 0
     BEDROOM = 1

@@ -1,8 +1,7 @@
-"""Geometry primitives (GeoJSON: Position/Point/LineString/Polygon/MultiPolygon).
+"""GeoJSON shapes: position, point, line, polygon, several polygons.
 
-Part of roombapy_prime.models. See roombapy_prime/models/__init__.py for the full
-picture and docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md for the
-evidence trail behind any individual field."""
+Map coordinates are in metres, x to the right and y upwards.
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#read-the-floor-plan"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -18,6 +17,7 @@ __all__ = [
 ]
 
 
+#: (x, y).
 Position = tuple[float, float]  # (x, y) -- z isn't used anywhere so far
 
 
@@ -46,10 +46,7 @@ class LineString:
 
 @dataclass(frozen=True)
 class Polygon:
-    """coordinates: list of rings, each ring a list of Position.
-    First ring = outer boundary, further ones = holes (standard
-    GeoJSON, never observed here in the wild with more than one
-    ring)."""
+    """A list of rings. The first is the outline, further ones are holes."""
 
     coordinates: list[list[Position]]
 
@@ -62,10 +59,7 @@ class Polygon:
 
 @dataclass(frozen=True)
 class MultiPolygon:
-    """coordinates: list of Polygon -- confirmed in
-    MultiPolygon.java (extends Geometry, type="MultiPolygon",
-    coordinates: List<Polygon>). Only needed for read models
-    (BorderInfo, CoverageInfo) -- no edit command uses this so far."""
+    """Several polygons, as in borders and coverage."""
 
     coordinates: list[Polygon]
 
@@ -74,15 +68,12 @@ class MultiPolygon:
 
 
 def _coordinates(data: Any) -> list[Any]:
-    """The `coordinates` of a GeoJSON geometry, or none for a geometry
-    that is no object or carries no list there."""
+    """The `coordinates` of a geometry; an empty list for anything else."""
     return _as_list(data.get("coordinates")) if isinstance(data, dict) else []
 
 
 def _position(value: Any) -> tuple[Any, ...] | None:
-    """A GeoJSON position: a list of numbers. Anything else is no
-    position -- tuple() of a number raised TypeError, and of text made
-    one coordinate per character."""
+    """A list of numbers as a position; None for anything else."""
     if isinstance(value, list) and all(
         isinstance(v, (int, float)) and not isinstance(v, bool) for v in value
     ):
@@ -111,5 +102,3 @@ def _multipolygon_from_geojson(data: dict[str, Any]) -> MultiPolygon:
     return MultiPolygon(coordinates=[
         Polygon(coordinates=[_ring(ring) for ring in _as_list(poly)]) for poly in _coordinates(data)
     ])
-
-

@@ -10,7 +10,7 @@ rest.
 | [`connection.md`](connection.md) | login, choice of the robot, MQTT, topics, shadows | login: both; the rest: Prime |
 | [`commands.md`](commands.md) | commands, rooms and zones, cleaning parameters | Prime |
 | [`missions.md`](missions.md) | mission history, timeline, result and status values | both, with their differences |
-| `maps.md` | maps, the live map, map editing | both; Classic only reads its maps (`pmaps`) |
+| [`maps.md`](maps.md) | maps, the live map, map editing | both; Classic only reads its maps (`pmaps`) |
 | `settings.md` | settings, schedules, do not disturb | Prime; Classic only reads its automations |
 
 The local connection of Classic robots is not described here; it belongs to
