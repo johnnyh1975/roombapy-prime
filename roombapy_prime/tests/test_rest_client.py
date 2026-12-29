@@ -3398,6 +3398,23 @@ async def test_get_missions_is_the_same_call_for_both_kinds(client_class) -> Non
     assert (call.method, call.url) == ("GET", f"{HTTP_BASE_AUTH}/v1/BLID1/missionhistory")
     assert call.params["maxReports"] == "3"
     assert call.params["exclusiveStartTimestamp"] == "1780000000"
+    # The app's request: both kinds leave out the same missions.
+    assert call.params["filterType"] == "omit_quickly_canceled_not_scheduled"
+    assert call.params["supportedDoneCodes"] == "dndEnd,returnHomeEnd"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_class", [PrimeRestClient, ClassicRestClient])
+@pytest.mark.parametrize("limit", [None, 3])
+async def test_get_missions_can_include_the_cancelled_ones(client_class, limit) -> None:
+    session = _FakeSession()
+    session.queue_response(raw_body="[]")
+    client = client_class(session, HTTP_BASE_AUTH, _dummy_credentials())
+
+    await client.get_missions("BLID1", limit=limit, include_canceled=True)
+
+    assert "filterType" not in session.calls[0].params
+    assert session.calls[0].params["supportedDoneCodes"] == "dndEnd,returnHomeEnd"
 
 
 @pytest.mark.asyncio
@@ -3438,10 +3455,42 @@ async def test_classic_list_maps_reads_the_recorded_answer() -> None:
     assert found.raw == recorded[0]
 
 
+_USER, _ROBOT = "260913T175356", "260926T064058"
+
+
+@pytest.mark.parametrize(("active", "creator", "root", "expected"), [
+    # The robot saved after a mission, and the cloud made that active (j7+, S9+).
+    (_ROBOT, "robot", {"user_pmapv_id": _USER, "robot_pmapv_id": _ROBOT}, _USER),
+    # The cloud's processing of the robot's upload (i7+).
+    (_ROBOT, "cloud", {"user_pmapv_id": _USER, "robot_pmapv_id": _ROBOT}, _USER),
+    ("260927T000000", "cloud", {"user_pmapv_id": _USER, "robot_pmapv_id": _ROBOT}, "260927T000000"),
+    (_USER, "user", {"user_pmapv_id": "250101T000000", "robot_pmapv_id": _ROBOT}, _USER),
+    # Nothing else is known.
+    (_ROBOT, "robot", {}, _ROBOT),
+])
+def test_a_classic_map_version_is_not_one_the_robot_made(active, creator, root, expected) -> None:
+    """SYNTHETIC, in the form of the recorded map. A command for rooms with the
+    robot's own version ends with error 224."""
+    found = ClassicMap.from_json({
+        **root, "active_pmapv_id": active,
+        "active_pmapv_details": {"active_pmapv": {"pmapv_id": active, "creator": creator}},
+    })
+    assert found.map_version == expected
+    assert found.active_map_version == active
+    assert found.user_map_version == root.get("user_pmapv_id")
+    assert found.robot_map_version == root.get("robot_pmapv_id")
+
+
+def test_a_classic_map_takes_the_last_user_version_from_the_details() -> None:
+    found = ClassicMap.from_json({"active_pmapv_id": _ROBOT, "active_pmapv_details": {
+        "active_pmapv": {"creator": "robot", "last_user_pmapv_id": _USER}}})
+    assert (found.map_version, found.active_map_version) == (_USER, _ROBOT)
+
+
 def test_a_classic_map_has_its_zones() -> None:
     """SYNTHETIC: the recorded map has no zone. The second has no id."""
     found = ClassicMap.from_json({"active_pmapv_details": {"zones": [{"id": 7, "name": "Sofa"}, {}]}})
-    assert [(zone.region_id, zone.name) for zone in found.zones] == [("7", "Sofa"), ("", None)]
+    assert [(zone.region_id, zone.name) for zone in found.zones] == [("7", "Sofa"), (None, None)]
 
 
 @pytest.mark.asyncio
@@ -3459,7 +3508,7 @@ async def test_get_households_reads_one_household_and_a_list(as_list: bool) -> N
 
 
 @pytest.mark.asyncio
-async def test_get_clean_scores_and_room_times_are_objects() -> None:
+async def test_get_clean_score_and_room_times_are_objects() -> None:
     """SYNTHETIC answers in the form of recorded ones."""
     session = _FakeSession()
     session.queue_response(payload={"clean_scores": [
@@ -3471,7 +3520,7 @@ async def test_get_clean_scores_and_room_times_are_objects() -> None:
     }]}]})
     client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
 
-    scores = await client.get_clean_scores("MAP1")
+    scores = await client.get_clean_score("MAP1")
     times = await client.get_room_times("BLID1")
 
     assert scores.clean_scores[0].regions[0].clean_score == 0.0

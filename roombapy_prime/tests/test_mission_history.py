@@ -65,8 +65,8 @@ def _entry(**fields: Any) -> MissionHistoryEntry:
 
 def test_the_recorded_i3_missions_fill_the_fields() -> None:
     newest, _, oldest = parse_mission_history(json.loads(_I3.read_text(encoding="utf-8")))
-    assert (newest.pause_id, newest.number_of_recharges, newest.initiator) == (0, 0, "localApp")
-    assert (newest.wifi_bars, newest.wifi_channel) == ([0, 0, 75, 25, 0], 11)
+    assert (newest.end_error_code, newest.number_of_recharges, newest.initiator) == (0, 0, "localApp")
+    assert (newest.wifi_bars_percent, newest.wifi_channel) == ({4: 0, 3: 0, 2: 75, 1: 25, 0: 0}, 11)
     assert oldest.maps == [MissionMap("L1M_o6TbQ1m9WOaxG7n2vQ", "260824T071948")]
 
 
@@ -125,14 +125,25 @@ def test_a_map_version_that_is_no_text_is_none() -> None:
 def test_the_error_of_the_mission_is_not_its_error_code() -> None:
     """`pauseId` is 0 on normal missions; a caller that takes `error_code`
     for a found error would store 0 instead of the error of the timeline."""
-    assert (_entry(pauseId=42).pause_id, _entry(pauseId=42).error_code) == (42, None)
-    assert _entry(pauseId=0).pause_id == 0
+    assert (_entry(pauseId=42).end_error_code, _entry(pauseId=42).error_code) == (42, None)
+    assert _entry(pauseId=0).end_error_code == 0
 
 
 def test_what_was_not_sent_is_none_and_not_zero() -> None:
     entry = _entry(done="ok")
-    assert (entry.pause_id, entry.number_of_recharges, entry.initiator) == (None, None, None)
-    assert (entry.wifi_bars, entry.wifi_channel, entry.maps) == (None, None, [])
+    assert (entry.end_error_code, entry.number_of_recharges, entry.initiator) == (None, None, None)
+    assert (entry.wifi_bars_percent, entry.wifi_channel, entry.maps) == (None, None, [])
+
+
+def test_what_a_robot_writes_for_not_known_is_none() -> None:
+    entry = _entry(initiator="none", wifiChannel=0)
+    assert (entry.initiator, entry.wifi_channel) == (None, None)
+    assert (entry.raw["initiator"], entry.raw["wifiChannel"]) == ("none", 0)
+
+
+def test_wifi_bars_of_another_form_are_not_guessed() -> None:
+    assert _entry(wlBars=[60, 40]).wifi_bars_percent is None
+    assert _entry(wlBars=[1, 2, "3", 4, 5]).wifi_bars_percent is None
 
 
 def test_an_amount_or_state_of_zero_is_not_missing() -> None:
@@ -160,7 +171,7 @@ _FIELDS = ("pauseId", "chrgs", "initiator", "wlBars", "wifiChannel", "pmaps", "p
 @given(st.fixed_dictionaries({}, optional=dict.fromkeys(_FIELDS, _ODD)))
 def test_the_fields_hold_only_what_they_say(answer: dict[str, Any]) -> None:
     entry = MissionHistoryEntry.from_json(answer)
-    for number in (entry.pause_id, entry.number_of_recharges, entry.wifi_channel, *(entry.wifi_bars or [])):
+    for number in (entry.end_error_code, entry.number_of_recharges, entry.wifi_channel, *(entry.wifi_bars_percent or {}).values()):
         assert number is None or type(number) is int
     assert entry.initiator is None or isinstance(entry.initiator, str)
     assert all(isinstance(m.map_id, str) and isinstance(m.map_version, (str, type(None))) for m in entry.maps)

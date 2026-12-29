@@ -33,7 +33,9 @@ for mission in missions:
 ```
 
 Times are seconds since 1970, in UTC. With `before=missions[-1].start_time` you
-get older ones. The list as iRobot sends it is `get_mission_history()`;
+get older ones. Missions cancelled right after the start are left out, as in
+the app, unless a schedule started them; `include_canceled=True` asks for them
+too. The list as iRobot sends it is `get_mission_history()`;
 `parse_mission_history()` turns it into the same objects.
 
 ## Read the history of a Classic robot
@@ -44,7 +46,7 @@ missions = await classic.get_missions(blid, limit=10)
 older = await classic.get_missions(blid, limit=10, before=missions[-1].start_time)
 ```
 
-The call and the objects are the same as for Prime. Without `limit` you get all
+The call, its arguments and the objects are the same as for Prime. Without `limit` you get all
 recent missions. Of the untyped calls, `get_mission_history_page()` goes back in
 time; in `get_mission_history()` the server ignores `count` and `before`. Treat an error on a later page as "no more missions".
 
@@ -60,7 +62,7 @@ errors = [event.error.value for event in mission.timeline if event.error]
 ```
 
 `done_code` says how it ended, `done_raw` more exactly. The errors are in the
-timeline. `pause_id` is the error that ended the mission; it is 0 when there was
+timeline. `end_error_code` is the error that ended the mission; it is 0 when there was
 none, and was 0 on some missions that got stuck too. `error_code` is left out by
 the robots. All values:
 [below](#how-a-mission-ended).
@@ -117,7 +119,7 @@ For the state at one moment read `ro-currentstate`, as in
 | `number_of_dirt_detects` is None | Prime robots do not send it; Classic robots do | show "unknown", not 0 |
 | a room has no `total_area` on a Classic robot | it sends `pass_area` instead | add up `pass_area` of the room's visits |
 | the same room id means two rooms | ids only count within one map | compare `room.map_id`, or `mission.maps` |
-| the history is empty | the filter left them out, or no mission is recent enough | ask without `filter_type` |
+| a mission is missing, or the history is empty | it was cancelled right after the start, or no mission is recent enough | `get_missions(blid, include_canceled=True)` |
 
 ## Reference
 
@@ -140,11 +142,11 @@ from iRobot's app and not seen on a robot.
 | `docked_at_start`, `ended_on_dock` | `dockedAtStart`, `eDock` | on the dock at the start (yes/no) and at the end (0 or 1) | seen |
 | `command` | `cmd` | the command it was started with | seen |
 | `timeline` | `timeline.finEvents` | [events](#timeline-events) | seen |
-| `pause_id` | `pauseId` | number of the error that ended the mission, 0 for none | 0 seen on both; errors on Classic |
+| `end_error_code` | `pauseId` | number of the error that ended the mission, 0 for none | 0 seen on both; errors on Classic |
 | `number_of_recharges` | `chrgs` | how often it charged and went on | seen |
-| `initiator` | `initiator` | [who started it](#who-started-it); `none` when the robot did not say | seen |
-| `wifi_bars` | `wlBars` | share of time with 4, 3, 2, 1 and 0 bars, strongest first; in percent, on very short missions they do not add up to 100 | seen |
-| `wifi_channel` | `wifiChannel` | Wi-Fi channel; always 0 on Prime | seen |
+| `initiator` | `initiator` | [who started it](#who-started-it); None when the robot did not say (it sends `none`) | seen |
+| `wifi_bars_percent` | `wlBars` | share of time for each number of bars, 4 to 0, in percent; on very short missions they do not add up to 100. Sent as a list, strongest first | seen |
+| `wifi_channel` | `wifiChannel` | Wi-Fi channel; None for the 0 that Prime robots always send | seen |
 | `maps` | `p2maps`; on Classic `pmaps_info`, `pmaps` | the maps it ran on, each with its version; often empty on Prime | seen |
 | `odoa_features` | `odoaFeats` | objects seen by a Classic camera robot | app |
 | `coverage_strategy`, `rank_overlap`, `pad_category` | `covStrat`, `rankOverlap`, `padCategory` | no meaning known; Classic sends `rankOverlap` as a number | app |
@@ -244,7 +246,7 @@ app (`TravelStatus`).
 `pad_wash.pad_wash_state` and `evac.state` are numbers of `DockState`: 601 is
 "washed", 600 and 300 are "unknown" and still come from normal runs.
 `pad_wash.reason` was always 0, although the app knows three reasons
-(`PadWashReason`). The amount of water was always 0 and arrives as None.
+(`PadWashReason`). The amount of water was always 0.
 
 ### Status now
 

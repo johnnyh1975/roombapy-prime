@@ -31,6 +31,10 @@ from .errors import _http_error
 #: again for, so the login runs after the timeout block.
 _RELOGIN = object()
 
+#: What the apps ask the mission history for.
+MISSION_HISTORY_FILTER = "omit_quickly_canceled_not_scheduled"
+MISSION_HISTORY_DONE_CODES = ("dndEnd", "returnHomeEnd")
+
 Relogin = Callable[[], Awaitable[LoginResult]]
 
 
