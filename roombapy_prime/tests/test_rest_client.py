@@ -3201,6 +3201,18 @@ async def test_a_classic_client_relogs_in_after_a_403() -> None:
     await client.set_robot_part_counter("BLID1", "p1", 10)
     assert calls == [1]
     assert session.calls[1].headers["Authorization"].startswith("AWS4-HMAC-SHA256 Credential=NEW_KEY/")
+    # A wrong counter cannot be undone.
+    assert json.loads(session.calls[1].data) == {"parts": [{"part_id": "p1", "counter": 10}]}
+
+
+@pytest.mark.asyncio
+async def test_a_request_is_signed_for_the_region_of_the_account() -> None:
+    session = _FakeSession()
+    session.queue_response(payload={})
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, CloudCredentials(
+        access_key_id="A", secret_key="s", session_token="t", cognito_id="eu-west-1:0"))
+    await client.get_map_metadata("M1")
+    assert "/eu-west-1/execute-api/aws4_request" in session.calls[0].headers["Authorization"]
 
 
 @pytest.mark.asyncio

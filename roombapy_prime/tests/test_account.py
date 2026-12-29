@@ -612,6 +612,17 @@ async def test_closing_the_account_closes_its_robots_and_connections() -> None:
     await account.close()  # again: nothing left to close
 
 
+@pytest.mark.asyncio
+async def test_closing_the_account_ends_the_renewal_of_its_robots() -> None:
+    """It would go on logging in every hour."""
+    account = _account()
+    robot = await account.prime_robot(_PRIME_BLID, auto_refresh=True)
+    renewal = asyncio.ensure_future(asyncio.sleep(3600))
+    robot._refresh_task = renewal
+    await account.close()
+    assert renewal.cancelled()
+
+
 class TestEnsureMqttToken:
     """1.0: Roomba+ kept its own copy of this check, with its own
     failure reuse, beside the library's."""

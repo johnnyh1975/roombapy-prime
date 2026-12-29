@@ -462,6 +462,9 @@ async def test_change_keep_out_zones_sends_all_that_remain(monkeypatch: pytest.M
 
 def _settings_robot(reported: dict[str, Any]) -> tuple[PrimeRobot, AsyncMock]:
     """A robot whose shadows report this and keep what is written."""
+    # A copy: a parametrized value is shared, and a second run in one process would
+    # start with what the first one wrote.
+    reported = dict(reported)
     mqtt = MagicMock(spec=PrimeMqttClient)
 
     async def read(*args: Any) -> ShadowResponse:

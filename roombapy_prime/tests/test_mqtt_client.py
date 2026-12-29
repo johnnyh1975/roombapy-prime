@@ -844,9 +844,11 @@ class TestSubscribeAndWaitOutcomes:
         )
 
         with pytest.raises(SubscriptionRejectedError, match="never sent") as excinfo:
-            await client._subscribe_and_wait(["some/topic"], timeout=0.2)
+            await client._subscribe_and_wait(["p/things/0123456789ABCDEF/cmd"], timeout=0.2)
 
         assert excinfo.value.reason is CloudErrorReason.SUBSCRIPTION_NOT_SENT
+        assert "p/things/…CDEF/cmd" in str(excinfo.value)
+        assert "0123456789ABCDEF" not in str(excinfo.value)
 
     @pytest.mark.asyncio
     async def test_no_suback_is_warned_about_not_raised(self, caplog: pytest.LogCaptureFixture) -> None:
@@ -1022,7 +1024,8 @@ async def test_publish_cmd_sends_expected_payload_shape() -> None:
     assert topic == "irbt-prefix/things/BLID1/cmd"
     body = json.loads(payload)
     assert body["command"] == "start" and body["initiator"] == "localApp"
-    assert isinstance(body["time"], int)
+    # Seconds, not milliseconds.
+    assert isinstance(body["time"], int) and abs(body["time"] - time.time()) < 60
 
 
 @pytest.mark.asyncio
