@@ -14,10 +14,10 @@ WHAT REMAINS UNCONFIRMED IS NAMED PER METHOD, not here. The pattern is
 deliberate: a blanket disclaimer at the top invites either ignoring the
 whole file or distrusting all of it, and neither helps someone deciding
 whether one specific call is safe. `send_routine_command_via_cmd_topic`
-carries the sharpest of them -- `clean_all` is still untested, and a
-wrong guess there cleans the whole house.
+carries the sharpest of them: a command that names no region cleans the
+whole house.
 
-Also part of this draft (see watch_state()/watch_live_map() below):
+Also here (see watch_state()/watch_live_map() below):
 continuous dispatch loops for shadow deltas and live-map/-position
 messages -- previously deliberately left out (see
 docs/internal/ROOMBAPY_COMPARISON.md section 3). One asyncio.Queue PER
@@ -43,8 +43,8 @@ before. Anyone who doesn't want this can omit relogin and accept the
 
 Connection drops (since 0.5.0b1): every watcher remembers the connection
 generation it watches, so a drop it was not waiting for is still seen.
-One watcher at a time rebuilds the connection, under this robot's lock;
-the others adopt the new connection. disconnect() closes the client for
+One watcher at a time rebuilds the connection, under the connection's
+lock; the others adopt the new connection. disconnect() closes the client for
 good: watchers then wait, and nothing reconnects until connect(). See
 _resume_after_end().
 
@@ -842,8 +842,7 @@ class PrimeRobot:
         user-observed), `pause`, and `dock` from Home Assistant. Plain
         shape, `initiator: "localApp"`, no map id, no regions.
 
-        THE PATH ITSELF: the corrected mission-control route, replacing
-        send_mission_command() for basic commands. See mqtt_client.py's
+        THE PATH ITSELF is the `cmd` topic. See mqtt_client.py's
         cmd_topic()/publish_cmd() docstrings for the full evidence trail
         -- this library's own native disassembly of libcorebase.so,
         independently corroborated by a third-party, unaffiliated GitHub
