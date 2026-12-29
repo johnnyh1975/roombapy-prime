@@ -8,6 +8,8 @@ This file only tracks what changed from a user's point of view.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-29
+
 ### Added
 
 - **More of a mission is read**, from Prime and Classic robots:

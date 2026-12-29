@@ -115,6 +115,11 @@ def test_each_way_to_name_the_map_is_read(answer: dict[str, Any]) -> None:
     assert _entry(**answer).maps == [MissionMap("A", "1")]
 
 
+def test_a_map_version_that_is_no_text_is_none() -> None:
+    """Callers hand the version on as part of an address."""
+    assert _entry(pmaps=[{"A": 5}]).maps == [MissionMap("A", None)]
+
+
 def test_the_error_of_the_mission_is_not_its_error_code() -> None:
     """`pauseId` is 0 on normal missions; a caller that takes `error_code`
     for a found error would store 0 instead of the error of the timeline."""
