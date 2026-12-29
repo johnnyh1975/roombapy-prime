@@ -14,11 +14,11 @@ from .obstacle_review import OdoaFeatures
 
 class DoneCode(StrEnum):
     """How a mission ended (`done` in the mission history). A value that is
-    not listed here, such as `inc`, stays the text that was sent.
+    not listed here stays the text that was sent.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#how-a-mission-ended"""
 
     #: Success and cancelled as the app sorts them. Seen on robots: `ok`,
-    #: `cncl`, `stuck`, `full`; `usrEnd` in `done_raw`.
+    #: `cncl`, `stuck`, `full`, `inc`, `bat`, `schErr`; `usrEnd` in `done_raw`.
     OK = "ok"
     BUSY = "busy"
     DND_END = "dndEnd"
@@ -31,6 +31,12 @@ class DoneCode(StrEnum):
     USER_END = "usrEnd"
     USER_SPOT = "usrSpt"
     BATTERY_CANCEL = "batcncl"
+
+    #: Neither: stopped before it was finished, battery empty, could not start
+    #: as scheduled.
+    STOPPED_EARLY = "inc"
+    BATTERY_EMPTY = "bat"
+    SCHEDULE_FAILED = "schErr"
 
     #: `STUCK` and `FULL` are sent by robots. The other names below come from
     #: an old app and were never seen; they stay because the public API does
@@ -47,7 +53,7 @@ class DoneCode(StrEnum):
 
 from .mission_control import CommandParams, PadCategory, Region
 
-from ._shape import _as_dict, _as_list
+from ._shape import _as_dict, _as_list, _first
 __all__ = [
     "CommandEvent",
     "CoverageStrategy",
@@ -597,8 +603,8 @@ class PadWashEvent:
             return cls()
         return cls(
             error=data.get("error"),
-            fluid_amount=data.get("flAmt") or data.get("fluidAmount"),
-            pad_wash_state=data.get("pwState") or data.get("padWashState"),
+            fluid_amount=_first(data, "flAmt", "fluidAmount"),
+            pad_wash_state=_first(data, "pwState", "padWashState"),
             reason=data.get("reason"),
         )
 
@@ -1041,8 +1047,8 @@ class MissionTimelineEvent:
             return parser(raw) if raw is not None else None
 
         return cls(
-            start_time=data.get("ts") or data.get("startTime"),
-            end_time=data.get("ets") or data.get("endTime"),
+            start_time=_first(data, "ts", "startTime"),
+            end_time=_first(data, "ets", "endTime"),
             event_type=data.get("type"),
             command=_sub("cmd", CommandEvent.from_json) or _sub("command", CommandEvent.from_json),
             discovery=_sub("disc", DiscoveryEvent.from_json) or _sub("discovery", DiscoveryEvent.from_json),

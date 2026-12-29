@@ -11,8 +11,10 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from roombapy_prime.models import (
+    DoneCode,
     MissionHistoryEntry,
     MissionMap,
+    PadWashEvent,
     RoomStatus,
     TravelDestination,
     parse_mission_history,
@@ -115,6 +117,11 @@ def test_each_way_to_name_the_map_is_read(answer: dict[str, Any]) -> None:
     assert _entry(**answer).maps == [MissionMap("A", "1")]
 
 
+def test_a_map_version_that_is_no_text_is_none() -> None:
+    """Callers hand the version on as part of an address."""
+    assert _entry(pmaps=[{"A": 5}]).maps == [MissionMap("A", None)]
+
+
 def test_the_error_of_the_mission_is_not_its_error_code() -> None:
     """`pauseId` is 0 on normal missions; a caller that takes `error_code`
     for a found error would store 0 instead of the error of the timeline."""
@@ -126,6 +133,19 @@ def test_what_was_not_sent_is_none_and_not_zero() -> None:
     entry = _entry(done="ok")
     assert (entry.pause_id, entry.number_of_recharges, entry.initiator) == (None, None, None)
     assert (entry.wifi_bars, entry.wifi_channel, entry.maps) == (None, None, [])
+
+
+def test_an_amount_or_state_of_zero_is_not_missing() -> None:
+    wash = PadWashEvent.from_json({"flAmt": 0, "pwState": 0})
+    assert (wash.fluid_amount, wash.pad_wash_state) == (0, 0)
+    assert PadWashEvent.from_json({"flAmt": None, "fluidAmount": 7}).fluid_amount == 7
+
+
+@pytest.mark.parametrize(("sent", "code"), [
+    ("inc", DoneCode.STOPPED_EARLY), ("bat", DoneCode.BATTERY_EMPTY), ("schErr", DoneCode.SCHEDULE_FAILED),
+])
+def test_the_endings_robots_send_have_a_name(sent: str, code: DoneCode) -> None:
+    assert _entry(done=sent).done_code is code
 
 
 _ODD = st.recursive(

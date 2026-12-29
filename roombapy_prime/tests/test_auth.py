@@ -1119,12 +1119,12 @@ class TestPrimaryBlidRefusesToGuess:
         from roombapy_prime.auth import AuthError
 
         with pytest.raises(AuthError) as exc:
-            self._result(FIRST="Roomba 505", SECOND="Roomba 980").primary_blid()
+            self._result(ID_FIRST="Roomba 505", ID_SECOND="Roomba 980").primary_blid()
 
         assert exc.value.reason is CloudErrorReason.ROBOT_AMBIGUOUS
         message = str(exc.value)
         assert "2 robots" in message
-        assert "FIRST" in message and "SECOND" in message
+        assert "Roomba 505" in message and "Roomba 980" in message
 
     def test_the_error_tells_the_user_exactly_what_to_pass(self):
         """A tester hitting this must not have to work out the fix."""
@@ -2068,13 +2068,15 @@ def test_primary_token_is_the_first() -> None:
 
 
 def test_primary_blid_lists_every_robot_with_name_and_sku() -> None:
+    """The ids are masked: applications log this error."""
     result = _login_result({"0123456789ABCDEF": {"name": "Kitchen", "sku": "V185"},
                             "FEDCBA9876543210": {}})
     with pytest.raises(AuthError) as caught:
         result.primary_blid()
     text = str(caught.value)
-    assert "--blid 0123456789ABCDEF   Kitchen  (sku V185)" in text
-    assert "--blid FEDCBA9876543210" in text
+    assert "…CDEF   Kitchen  (sku V185)" in text
+    assert "…3210" in text
+    assert "0123456789ABCDEF" not in text and "FEDCBA9876543210" not in text
     assert "ROOMBAPY_PRIME_BLID" in text
     assert caught.value.raw_response == {"answer": 1}
 

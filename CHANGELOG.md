@@ -17,6 +17,17 @@ This file only tracks what changed from a user's point of view.
 - **Missions of Classic robots name their map.** The events of the timeline,
   the plan, the position and the command have `map_id` and `map_version`
   there too; before, only rooms had them.
+- **`UnknownRobotError`**, with the reason `robot_unknown`, for an id that is
+  not on the account. It is also a `KeyError`, which it was before.
+- **Names for three endings of a mission** that robots send: `inc`, `bat` and
+  `schErr` are `DoneCode.STOPPED_EARLY`, `BATTERY_EMPTY` and `SCHEDULE_FAILED`.
+  They compare equal to the text as before.
+
+### Fixed
+
+- **A pad wash with 0 as amount or state reads 0**, not None.
+- **The error of `primary_blid()` for several robots masks their ids**, as
+  every other error and log line does. The full ids are the keys of `robots`.
 
 ## [1.1.1] - 2026-12-19
 

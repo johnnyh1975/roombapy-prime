@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from roombapy_prime import CloudErrorReason, UnknownRobotError
 from roombapy_prime import account as account_module
 from roombapy_prime.account import CLASSIC, PRIME, CloudAccount
 from roombapy_prime.auth import CloudCredentials, ConnectionToken, LoginResult, RobotLoginEntry
@@ -96,8 +97,10 @@ def test_generation_has_three_answers_and_refuses_a_foreign_blid() -> None:
     assert account.generation(_CLASSIC_BLID) == CLASSIC
     assert account.generation(_PRIME_BLID) == PRIME
     assert account.generation(_UNKNOWN_BLID) is None
-    with pytest.raises(KeyError):
+    with pytest.raises(UnknownRobotError) as caught:
         account.generation("NOT-ON-THIS-ACCOUNT")
+    assert caught.value.reason is CloudErrorReason.ROBOT_UNKNOWN
+    assert str(caught.value) == "…OUNT is not a robot on this account"
 
 
 def test_rest_hands_out_the_generations_client_and_never_guesses() -> None:

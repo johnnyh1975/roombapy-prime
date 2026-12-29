@@ -57,6 +57,7 @@ docstring and the README; the guide with examples is
 | `ShadowSSLError` | exception | iRobot's certificate could not be checked. |
 | `sku_generation` | function | "prime", "classic", "dock" or "unknown". |
 | `SubscriptionRejectedError` | exception | A subscription failed. |
+| `UnknownRobotError` | exception | The account has no robot with this id. |
 
 ## Clients
 

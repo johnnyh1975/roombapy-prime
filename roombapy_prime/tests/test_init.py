@@ -80,6 +80,7 @@ def test_all_matches_actual_exports() -> None:
         "RestSSLError",
         "RestTimeoutError",
         "RobotNotReadyError",
+        "UnknownRobotError",
         "SubscriptionRejectedError",
         "RobotLoginEntry",
         "count_associated_robots",
