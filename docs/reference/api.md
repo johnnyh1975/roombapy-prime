@@ -38,9 +38,9 @@ docstring and the README; the guide with examples is
 | `LoginResult` | dataclass | What a login returned: the robots, their MQTT tokens, the keys for REST and the addresses. |
 | `normalise_id` | function | Uppercase an ID for comparison. |
 | `PRIME_SKU_PREFIXES` | constant |  |
-| `PrimeFactory` | class | DEPRECATED (1.0): use CloudAccount.login() and account.prime_robot(). |
+| `PrimeFactory` | class | Deprecated: use `CloudAccount.login()` and `account.prime_robot()`. |
 | `PrimeRestClient` | class | The Prime/V4 robots' REST surface: p2maps, favorites with their command definitions, mission history as the Prime app asks for it, households, schedules, ... |
-| `PrimeRobot` | class | A robot, identified by blid. |
+| `PrimeRobot` | class | A Prime robot over the cloud. |
 | `RestClientError` | exception | 4xx other than 429: the request itself was refused -- not found, not allowed, malformed. |
 | `RestConnectionError` | exception | Could not establish a connection at all (DNS failure, connection refused, network unreachable). |
 | `RestError` | exception | Raised for any non-2xx response or unparseable body, with the raw response text attached where available. |
@@ -51,12 +51,12 @@ docstring and the README; the guide with examples is
 | `RestTimeoutError` | exception | Request was sent but no response came back in time. |
 | `RobotLoginEntry` | dataclass | One robot of the account, from `LoginResult.robots`. |
 | `RobotNotReadyError` | exception | The login did not give what this call needs, usually the topic prefix. |
-| `ShadowConnectionError` | exception | Could not establish the connection at all -- DNS failure, connection refused, or a socket-level timeout (paho-mqtt's connect() raises all of these as plain ... |
-| `ShadowError` | exception | Raised when a shadow operation is rejected or times out. |
-| `ShadowResponse` | dataclass |  |
-| `ShadowSSLError` | exception | TLS/certificate verification failure. |
+| `ShadowConnectionError` | exception | No connection could be made. |
+| `ShadowError` | exception | A connection, a shadow read or write, or a publish failed. |
+| `ShadowResponse` | dataclass | A message: the topic it came on, and its content as an object, or as text when it is not a JSON object. |
+| `ShadowSSLError` | exception | iRobot's certificate could not be checked. |
 | `sku_generation` | function | "prime", "classic", "dock" or "unknown". |
-| `SubscriptionRejectedError` | exception | Raised when the broker's own SUBACK reason code says a subscribe() call was REJECTED (MQTT's 0x80 failure code, typically an IoT-policy/ACL denial in AWS ... |
+| `SubscriptionRejectedError` | exception | A subscription failed. |
 
 ## Clients
 
@@ -81,20 +81,20 @@ An iRobot account after login, for Prime and Classic robots.
 
 ### `PrimeRobot`
 
-A robot, identified by blid.
+A Prime robot over the cloud.
 
 | Call | What it does |
 |---|---|
-| `.irbt_topic_prefix -> str \| None` (property) | The topic prefix commands and watchers are sent under, from the login (1.0). |
-| `.token_expires_at -> float \| None` (property) | When this robot's MQTT token expires, as epoch seconds, or None when the login gave no lifetime (1.0). |
-| `.token_seconds_remaining(now: float \| None=None) -> float \| None` | Seconds until the MQTT token expires, or None (1.0). |
-| `.topic_prefix_changed -> bool` (property) | A renewed login resolved a different known robot prefix. |
-| `.set_topic_prefix_changed_callback(callback: Callable[[], None] \| None) -> None` | Set one synchronous, nonblocking observer; None detaches it. |
-| `await .connect(timeout: float=10.0) -> None` | Opens the MQTT connection (aiomqtt since 0.5.0; a paho worker thread before). |
-| `await .disconnect() -> None` | Stops the token refresh and closes the connection. |
-| `await .get_state(timeout: float=8.0) -> ShadowResponse` | Classic/unnamed shadow -- identity, capabilities, current mission status. |
-| `await .get_settings(timeout: float=8.0) -> ShadowResponse` | Named "rw-settings" shadow. |
-| `await .get_named_shadow(name: str, timeout: float=8.0) -> ShadowResponse` | Fetches an arbitrary named shadow. |
+| `.irbt_topic_prefix -> str \| None` (property) | The start of this robot's topics, from the login. |
+| `.token_expires_at -> float \| None` (property) | When the MQTT token expires, in epoch seconds. |
+| `.token_seconds_remaining(now: float \| None=None) -> float \| None` | Seconds until the MQTT token expires. |
+| `.topic_prefix_changed -> bool` (property) | Whether a newer login gave this robot another topic prefix. |
+| `.set_topic_prefix_changed_callback(callback: Callable[[], None] \| None) -> None` | Call `callback` when `topic_prefix_changed` becomes True, at once if it is already. |
+| `await .connect(timeout: float=10.0) -> None` | Open the connection and, with automatic renewal, keep its token fresh. |
+| `await .disconnect() -> None` | Close the connection of this robot. |
+| `await .get_state(timeout: float=8.0) -> ShadowResponse` | Read the unnamed shadow: identity and capabilities of the robot. |
+| `await .get_settings(timeout: float=8.0) -> ShadowResponse` | Read the settings, the shadow `rw-settings`. |
+| `await .get_named_shadow(name: str, timeout: float=8.0) -> ShadowResponse` | Read a shadow by name, see `NamedShadow`. |
 | `await .set_setting(key: str, value: object, timeout: float=8.0) -> ShadowResponse` | Writes to the "rw-settings" shadow. |
 | `await .trigger_echo_via_shadow(value: object=True, timeout: float=8.0) -> ShadowResponse` | DISPROVEN (chairstacker, real device test) -- writing to "rw-constatus"'s "echo" field does NOT trigger the "find my robot" chime. |
 | `await .send_simple_command(command: str, initiator: str='localApp') -> bool` | Publishes a simple mission command: `start`, `stop`, `pause`, `resume`, `dock`, `find` or another `MissionCommandType` value. |
@@ -121,14 +121,14 @@ A robot, identified by blid.
 | `await .reset_robot_parts(part_ids: Sequence[str], counters: Mapping[str, int] \| None=None) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().reset_robot_parts(blid, part_ids). |
 | `await .get_serial_number_data() -> RobotSerialInfo` | **Deprecated:** use account.prime_rest().get_serial_number_data(blid). |
 | `await .get_time_estimates(smart_map_id: str \| None=None, region_id: str \| None=None, zone_id: str \| None=None) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().get_time_estimates(blid, ...). |
-| `await .watch_state(named: str \| None=None, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Delivers every shadow delta as soon as it arrives -- until the caller breaks the iteration (break/return from an `async for`, or .aclose()). |
+| `await .watch_state(named: str \| None=None, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what differs between the wanted and the reported state of one shadow; `named=None` is the unnamed one. |
 | `await .request_mission_timeline() -> int` | Asks the robot for a mission report now and returns the number of the request. |
 | `await .watch_mission_timeline(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what this robot reports about its mission while it runs. |
 | `await .watch_dock_reports(report_type: str \| None=None, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Watch the `dock/{reportType}/report` family. |
 | `await .watch_rejected_commands(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what a robot reports about commands it rejects. |
-| `await .watch_raw_topic(topic: str, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | A thin, public wrapper around _watch_topic() for ad-hoc diagnostic subscriptions to a topic this library has no dedicated method for yet. |
-| `await .watch_named_shadows_updates(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Watches update/accepted across ALL named shadows at once via a single-level ("+") wildcard subscription -- CONFIRMED SAFE, distinct from the ... |
-| `.reconnect_log -> tuple[dict[str, Any], ...]` (property) | The last reconnects after a drop, newest last (0.8.2): when, the broker's reason, and how long each stage took, in seconds. |
+| `await .watch_raw_topic(topic: str, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields the messages on any topic. |
+| `await .watch_named_shadows_updates(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields every update of every named shadow, as the robot reports it. |
+| `.reconnect_log -> tuple[dict[str, Any], ...]` (property) | The last 20 reconnects, newest last: when, why, and the seconds each step took. |
 | `await .watch_live_map(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, keep_alive_interval: float=10.0) -> AsyncIterator[PositionUpdateMessage \| MapUpdateMessage]` | Yields the robot's live position and map updates while it cleans, until the caller stops iterating. |
 
 ### `CloudRestClient`
@@ -231,7 +231,7 @@ What a login returned: the robots, their MQTT tokens, the keys for REST and the 
 
 ### `PrimeFactory`
 
-DEPRECATED (1.0): use CloudAccount.login() and account.prime_robot().
+Deprecated: use `CloudAccount.login()` and `account.prime_robot()`.
 
 | Call | What it does |
 |---|---|

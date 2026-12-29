@@ -1,40 +1,12 @@
-"""
-roombapy_prime.mqtt_client — AWS IoT Custom Authorizer connection over
-MQTT-over-WebSocket.
+"""The MQTT connection to iRobot's cloud, for Prime robots.
 
-Extracted and cleaned up from validated, live-tested standalone scripts
-(stage2/3/4/7). Confirmed working: connect, read (named + classic shadow),
-write (confirmed to actually reach the robot, not just the shadow
-document: the robot's local MQTT log showed the change at the
-moment of the write).
+`PrimeRobot` is what applications use. This module opens the connection, reads
+and writes shadows, publishes commands and hands out messages. It uses
+aiomqtt, on the event loop.
 
-Key corrections baked in here that were NOT obvious from the start:
-  - This is WebSocket (wss://{host}:443/mqtt), not raw MQTT-over-TLS on
-    port 8883. The three auth values go in as custom WebSocket headers,
-    not as MQTT username/password.
-  - client_id MUST be the server-issued connection_tokens[0].client_id
-    (see auth.py's ConnectionToken) — a locally-generated one will not
-    match what's embedded inside iot_token and the connection will fail.
-  - Never subscribe to a wildcard (shadow/#) or to any topic not
-    confirmed via APK/native analysis — both have caused immediate
-    "Unspecified error" disconnects in testing. Only use the specific
-    get/update/delta topics this module already constructs.
-  - Never let the MQTT client reconnect on its own (aiomqtt does not;
-    paho's _reconnect_on_failure was switched off in 0.4.x) -- setup
-    logic re-running on every reconnect became an effectively infinite
-    reconnect loop.
-
-Transport: aiomqtt since 0.5.0, on the event loop; paho-mqtt's own
-network thread up to 0.4.x. See PrimeMqttClient's docstring.
-
-Confirmed on EPHEMERAL (900-series), SMART-tier (i7-series) AND
-Prime/V4 robots — the last of those by a dozen testers running region
-cleans, schedule writes and map edits through this client. The native
-strings that suggested the same shadow topic conventions apply
-(ClassicThingShadowTopicFactory / NamedThingShadowTopicFactory in the
-shared core) turned out to be right, which is worth recording: the
-inference held, and the note claiming it was unverified outlived its
-own confirmation.
+The client id has to be the one from the login. A wildcard such as `shadow/#`
+makes the cloud close the connection.
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md
 """
 from __future__ import annotations
 
@@ -65,49 +37,18 @@ from .auth import ConnectionToken, _ssl_diagnosis
 
 _LOGGER = logging.getLogger(__name__)
 
-#: Seconds between pings on an idle connection: the iRobot app's value.
-#: iRobot's cloud closes a connection idle for about this long.
+#: Seconds between pings, as in the iRobot app. iRobot's cloud closes a
+#: connection that has been idle for CLOUD_IDLE_LIMIT_SEC.
 KEEPALIVE_SEC = 20
-#: How long iRobot's cloud lets a connection sit idle before closing it,
-#: as measured in Roomba+ #297.
+#: Measured in Roomba+ issue 297.
 CLOUD_IDLE_LIMIT_SEC = 60
 
 
-# HISTORICAL NOTE -- do not re-add a User-Agent header without new
-# evidence. One was added here in a22, on a third-party project's
-# documented (but untested) claim that AWS IoT's custom authorizer
-# inspects it and grants a more restricted policy when absent.
-#
-# The parallel APK research then examined the real app's own connection
-# code and found it sends exactly three headers: the two authorizer
-# fields and x-irobot-auth. No fourth. The hypothesis is disproven.
-#
-# It was removed in a23 -- not because it was proven harmful, but
-# because it shipped to every consumer of this library, Home Assistant
-# included, in the same release that broke Prime setup there. An
-# unvalidated experiment does not belong in that path.
-
 def _suback_is_failure(reason_code: Any) -> bool:
-    """True if a SUBACK reason code means the broker REFUSED the
-    subscription.
+    """Whether the broker refused the subscription (0x80 and above).
 
-    REAL CRASH FOUND IN THE FIELD (DaRealGuGu, v0.1.11a22): the first
-    version of this check did `int(rc) >= 0x80`. With paho-mqtt 2.x the
-    callback receives `ReasonCode` OBJECTS, not ints, and `int()` on one
-    raises TypeError -- inside paho's own network thread, which killed
-    the client, triggered an endless reconnect loop, and made every
-    subsequent shadow read and PUBACK time out.
-
-    The damage was worse than a crash: the resulting "broker did NOT
-    confirm receipt (no PUBACK)" was reported to the tester as evidence
-    of a policy-level block. It was our own bug. Three stages of their
-    test run produced a confident, wrong diagnosis.
-
-    Hence: no int() coercion, no assumption about the type. Prefer
-    paho's own `is_failure`, fall back to `.value`, fall back to a bare
-    int, and if none of that works treat it as NOT a failure -- a
-    missed rejection is a far smaller harm than crashing the MQTT
-    thread again."""
+    paho passes objects, not numbers. An unknown type counts as no failure: a
+    missed refusal does less harm than an exception here."""
     is_failure = getattr(reason_code, "is_failure", None)
     if isinstance(is_failure, bool):
         return is_failure
@@ -120,92 +61,42 @@ def _suback_is_failure(reason_code: Any) -> bool:
 
 
 class ShadowError(CloudError):
-    """Raised when a shadow operation is rejected or times out.
-
-    Subclassed below (ha_roomba_plus translation-key
-    prep) -- see auth.py's AuthError docstring for the same reasoning:
-    callers that only care about "something failed" keep catching
-    ShadowError itself, callers that need to distinguish categories
-    for translation-key mapping catch the specific subclass.
-
-    NO REASON OF ITS OWN. A plain ShadowError covers a refused publish,
-    a missing connection, a timeout and a rejected shadow write alike,
-    so every raise names its `reason` -- a test holds the library to
-    that."""
+    """A connection, a shadow read or write, or a publish failed. `reason`
+    says why; every raise names one."""
 
 
 class SubscriptionRejectedError(CloudError):
-    """Raised when the broker's own SUBACK
-    reason code says a subscribe() call was REJECTED (MQTT's 0x80
-    failure code, typically an IoT-policy/ACL denial in AWS IoT's
-    case), as opposed to genuinely subscribing successfully and simply
-    seeing no traffic afterward. Deliberately a SEPARATE exception type
-    from ShadowError (this isn't about a shadow operation specifically,
-    and every existing subscribe() caller across this whole library --
-    watch_state(), watch_mission_timeline(), watch_rejected_commands(),
-    watch_raw_topic(), and anything built on top of them -- gets this
-    new distinction for free, without deliberately catching a
-    shadow-specific exception type for a subscribe-level problem).
+    """A subscription failed. `reason` is SUBSCRIPTION_REJECTED when the
+    cloud refused the topic, SUBSCRIPTION_NOT_SENT when the request never left.
 
-    `reason` is SUBSCRIPTION_REJECTED when the broker refused, and
-    SUBSCRIPTION_NOT_SENT when the request never reached it."""
+    Not a ShadowError: every `watch_*()` call can raise it."""
 
     reason: CloudErrorReason = CloudErrorReason.SUBSCRIPTION_REJECTED
 
 
 class ShadowSSLError(ShadowError):
-    """TLS/certificate verification failure -- see
-    _raise_clear_ssl_error(). `reason` says which of three causes."""
+    """iRobot's certificate could not be checked. `reason` tells a problem of
+    this computer from an expired certificate."""
 
     reason: CloudErrorReason = CloudErrorReason.SSL_UNVERIFIED
 
 
 class ShadowConnectionError(ShadowError):
-    """Could not establish the connection at all -- DNS failure,
-    connection refused, or a socket-level timeout (paho-mqtt's connect()
-    raises all of these as plain OSError subclasses, indistinguishable
-    from each other in a way that would justify a more specific message).
-    A CONNACK that never arrives is a separate case since 0.5.0: a
-    ShadowError with reason TIMEOUT. Deliberately does NOT claim to know whether this is
-    iRobot's fault or the caller's own network, same as
-    AuthConnectionError/RestConnectionError."""
+    """No connection could be made. The cause may be iRobot's side or the
+    local network. A broker that does not answer is a ShadowError with the
+    reason TIMEOUT."""
 
     reason: CloudErrorReason = CloudErrorReason.CONNECTION_FAILED
 
 
 def _raise_clear_ssl_error(exc: ssl.SSLError) -> NoReturn:
-    """Re-raise a TLS/certificate failure as a clear ShadowSSLError
-    instead of letting the raw ssl module exception bubble up as an
-    opaque error.
-
-    The same fix as in auth.py and rest/, by a different mechanism.
-    The TLS handshake happens inside paho-mqtt's connect(), not in
-    aiohttp, so a failure here never surfaces as aiohttp.ClientSSLError:
-    connect() raises ssl.SSLError (or a subclass, e.g.
-    SSLCertVerificationError) before any CONNACK. Since 0.5.0 aiomqtt
-    runs that connect() and wraps the error; _raise_connect_error()
-    unwraps it and hands it here.
-    UNLIKE the aiohttp fix, this one is NOT based on a real captured
-    failure in this project -- it's based on paho-mqtt's documented,
-    stable connect() behavior, not a reverse-engineered assumption.
-    Treat this path itself as reasoned-through, not live-confirmed,
-    until an actual iRobot cert incident is caught here.
-
-    SINCE 0.4.0 THE SAME DIAGNOSIS AS LOGIN AND REST
-    (auth._ssl_diagnosis), replacing a fixed "almost always temporary,
-    not your setup" that was wrong for a machine without a usable trust
-    store. ssl.SSLCertVerificationError carries the same
-    verify_message the diagnosis reads."""
+    """Raise the ShadowSSLError for a certificate failure."""
     reason, message = _ssl_diagnosis(exc)
     raise ShadowSSLError(message, reason=reason) from exc
 
 
 def _raise_clear_connection_error(exc: OSError) -> NoReturn:
-    """Re-raise a connection-establishment failure (DNS, connection
-    refused, connect-level timeout) as a clear ShadowConnectionError.
-    Same reasoning as auth.py's/rest_client.py's equivalents -- see
-    ShadowConnectionError's docstring for why this covers what would be
-    three separate cases on the aiohttp side."""
+    """Raise the ShadowConnectionError for a connection that was not made."""
     raise ShadowConnectionError(
         "Could not connect to iRobot's cloud servers. This could be a "
         "temporary problem with iRobot's servers, or with your own "
@@ -216,35 +107,29 @@ def _raise_clear_connection_error(exc: OSError) -> NoReturn:
 
 @dataclass
 class ShadowResponse:
+    """A message: the topic it came on, and its content as an object, or as
+    text when it is not a JSON object."""
+
     topic: str
     payload: dict[str, Any] | str
 
 
 def _shadow_base(blid: str, named: str | None) -> str:
-    """named=None -> classic/unnamed shadow. named='rw-settings' (or
-    whatever a future named shadow turns out to be called) -> named
-    shadow. Confirmed tier-dependent: EPHEMERAL robots only answer the
-    classic shadow; SMART-tier robots answer both."""
+    """The start of a shadow's topics; `named=None` is the unnamed shadow."""
     if named:
         return f"$aws/things/{blid}/shadow/name/{named}"
     return f"$aws/things/{blid}/shadow"
 
 
 def _abandon(client: aiomqtt.Client) -> None:
-    """Closes what a failed connect may have left open.
+    """Close what a failed connect may have left open, as well as possible.
 
-    A CONNACK that arrives after aiomqtt stopped waiting still completes
-    the connection -- and then nobody owns it, pinging the broker under
-    the robot's client id (0.4.x had it too). Aiomqtt
-    offers no close for a client whose __aenter__ failed, so this asks
-    the paho client underneath directly. Best effort: it must not turn
-    one failure into another."""
-    # A CONNACK wait cancelled with its caller leaves aiomqtt's
-    # `_connected` future cancelled, and paho's disconnect callback then
-    # asks it for its exception -- raising CancelledError inside paho,
-    # before the socket is closed. A fresh future makes
-    # that callback return early, as it does for any connect that never
-    # completed.
+    A late CONNACK still completes the connection, and nobody would own it.
+    aiomqtt cannot close a client that failed to enter, so paho is asked
+    directly."""
+    # A cancelled wait leaves aiomqtt's future cancelled, and paho's disconnect
+    # callback would raise before it closes the socket. A fresh future
+    # avoids that.
     connected = getattr(client, "_connected", None)
     if isinstance(connected, asyncio.Future) and connected.cancelled():
         with contextlib.suppress(RuntimeError):
@@ -259,18 +144,13 @@ def _abandon(client: aiomqtt.Client) -> None:
 
 
 def _raise_connect_error(exc: MqttError, timeout: float) -> NoReturn:
-    """A failed connect, as the ShadowError it has always been.
+    """Raise the ShadowError for a failed connect.
 
-    aiomqtt wraps every connect failure in MqttError. For a socket-level
-    failure it does so `from None`, which hides the original exception
-    from the traceback but keeps it as `__context__` -- and the original
-    is what says whether this was a certificate problem, and which one.
-    """
+    aiomqtt wraps each cause in MqttError and hides it from the traceback;
+    `__context__` still has it."""
     original = exc.__cause__ or exc.__context__
-    # FIRST: no CONNACK in time. aiomqtt raises it `from None` inside its
-    # `except asyncio.TimeoutError`, so the context is a TimeoutError --
-    # an OSError subclass, which the connection branch below would take
-    #. A socket-level timeout carries its own text.
+    # First, because its context is a TimeoutError, which is an OSError. A
+    # timeout of the socket has another text.
     if str(exc) == "Operation timed out":
         raise ShadowError(
             f"Connect timed out after {timeout}s", reason=CloudErrorReason.TIMEOUT
@@ -289,24 +169,17 @@ def _raise_connect_error(exc: MqttError, timeout: float) -> NoReturn:
 
 
 def _describe_disconnect(exc: BaseException | None) -> str | None:
-    """The broker's or the socket's reason for a dropped connection, as
-    text -- what `_disconnect_reason` has always carried."""
+    """The reason for a drop as text, None without one."""
     if exc is None:
         return None
     return str(exc) or type(exc).__name__
 
 
 class _DebugOnlyLogger(logging.Logger):
-    """Hands everything paho and aiomqtt log to `target`, at DEBUG.
+    """Passes on what paho and aiomqtt log, at DEBUG.
 
-    aiomqtt always switches paho's logging on, and gives it the logger
-    it is handed. Paho then logs "failed to receive on
-    socket" at ERROR on every connection reset, and a line per packet at
-    DEBUG; aiomqtt adds "Unexpected message ID" with a traceback for a
-    SUBACK nobody waits for any more. 0.4.0 never enabled paho's logger,
-    and this library reports drops itself, with the broker's reason. So
-    all of it goes to DEBUG: silent by default, and there for anyone who
-    turns `roombapy_prime` up to debug."""
+    They log each reset of a connection as an error. This library reports drops
+    itself, with the broker's reason."""
 
     def __init__(self, target: logging.Logger) -> None:
         super().__init__(target.name)
@@ -332,7 +205,7 @@ class _DebugOnlyLogger(logging.Logger):
             )
 
 
-#: Clean-up tasks nobody awaits, kept referenced until they finish.
+#: Clean-up tasks nobody awaits, referenced until they finish.
 _BACKGROUND: set[asyncio.Task[Any]] = set()
 
 
@@ -346,15 +219,10 @@ async def _close_quietly(client: aiomqtt.Client) -> None:
 def _discard_late_connection(
     client: aiomqtt.Client, enter: asyncio.Future[Any], closings: list[asyncio.Task[Any]]
 ) -> None:
-    """A connect whose caller was cancelled, once it has finished anyway.
+    """Close a connection whose connect() was cancelled.
 
-    aiomqtt runs paho's blocking connect in a worker thread, and a
-    cancelled await does not stop that thread: the socket, TLS and
-    WebSocket handshake complete, and the connection comes up with
-    nobody holding it -- pinging the broker under the robot's client id
-    (`asyncio.to_thread` used to let a
-    connect finish instead). So the connect is shielded, and whatever it
-    produced is closed here."""
+    aiomqtt connects in a worker thread that a cancelled await does not stop, so
+    the connection comes up with nobody holding it."""
     if enter.cancelled():
         _abandon(client)
         return
@@ -368,164 +236,76 @@ def _discard_late_connection(
 
 
 class ConnectionShare:
-    """What the robots on one connection share (0.9.0): the lock their
-    watchers rebuild it under, and the record of its drops.
-
-    ONE CONNECTION, ONE COORDINATOR. Each robot used to have its own lock
-    and drop record. On a shared connection two robots would then each
-    rebuild it after the same drop, back off on their own clocks and log
-    the drop twice -- the ping-pong `_resume_after_end()` exists to
-    prevent, one level up. A robot on a connection of its own gets one of
-    these as well, so the code is the same either way."""
+    """What the robots on one connection share: the lock for repairing it and
+    the record of its drops. So a drop is repaired and logged once."""
 
     def __init__(self) -> None:
-        #: Held by the watcher that rebuilds the connection, and by the
-        #: token refresh, so a robot whose turn comes second finds the
-        #: work done.
+        #: For repairing the connection and for renewing its token.
         self.lock = asyncio.Lock()
         #: The last connection whose drop was logged.
         self.drop_reported_generation = 0
-        #: When recent drops happened, for the eviction warning.
+        #: When recent drops happened, for the warning about too many.
         self.recent_drops: list[float] = []
 
 
 class PrimeMqttClient:
-    """One connection, for one robot or several (0.9.0).
+    """One MQTT connection, for one robot or several.
 
-    SEVERAL ROBOTS SINCE 0.9.0 (#91, @Baby-scarf). One login gives every
-    robot of an account one connection token with one client id, and
-    AWS IoT drops the older of two connections that use the same id.
-    With a connection per robot, two Prime robots on one account knocked
-    each other off every few seconds, for as long as both ran. A
-    connection carries any robot its token covers: every method that
-    names a robot takes `blid`, defaulting to the one it was built for,
-    and `channel()` hands each robot a view of it (RobotChannel) that
-    fills it in. @Baby-scarf's account carried two robots on one
-    connection for 75 minutes, across a token refresh, without a drop
-    (`roombapy-prime-verify-shared-connection`).
+    The cloud keeps one connection per client id, and one login gives all its
+    robots the same id. So they share a connection: methods about a robot take
+    `blid`, and `channel()` returns a view that fills it in.
 
-    ON AIOMQTT SINCE 0.5.0. Up to 0.4.x this class drove paho-mqtt's own
-    network thread, and every public method was synchronous -- PrimeRobot
-    called each one through `asyncio.to_thread`. The consequences are
-    the long comments further down: a `threading.Lock` around the
-    client, `call_soon_threadsafe` bridges for every event that had to
-    reach the event loop, and callbacks that must never raise because an
-    exception inside paho's thread took the whole connection down with
-    it (`_suback_is_failure`'s docstring has the field report).
-
-    aiomqtt runs the same paho client on the event loop instead: no
-    thread, awaited SUBACKs and PUBACKs, and one task here that reads
-    incoming messages and dispatches them. What goes over the wire is
-    unchanged -- the WebSocket path, the three authorizer headers, TLS,
-    MQTT 3.1.1, the keepalive, the in-flight window of 1000 -- because
-    aiomqtt hands all of it to the same paho code as before.
-
-    Every method that talks to the broker is a coroutine now. The topic
-    builders and the token timing stay plain methods.
-
-    Disconnect detection: `wait_for_disconnect()` resolves when the
-    message task ends, with the broker's reason. The reconnect-with-
-    backoff loop lives one level up, in prime_robot.py's watch_state()
-    -- this class detects and reports a drop, it does not retry on its
-    own."""
+    It notices a drop and reports it through `wait_for_disconnect()`.
+    Repairing it is up to the watchers in prime_robot.py.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#the-mqtt-connection"""
 
     def __init__(self, token: ConnectionToken, endpoint: str, blid: str) -> None:
         self._token = token
         self._endpoint = endpoint
         self._blid = blid
-        #: Shared by every robot on this connection -- see ConnectionShare.
         self.share = ConnectionShare()
-        #: The robots' views of this connection (channel()).
         self._channels: list[RobotChannel] = []
         self._client: aiomqtt.Client | None = None
         self._connected = False
-        #: Reads incoming messages and dispatches them; its end is the
-        #: disconnect signal.
+        #: Hands out messages; its end means that the connection has ended.
         self._pump_task: asyncio.Task[None] | None = None
-        #: One-shot waiters (get_shadow/update_shadow), popped by the
-        #: first message on their topic.
+        #: Waiters for one answer, removed by the first message on their topic.
         self._pending: dict[str, list[Callable[[ShadowResponse], None]]] = {}
-        # Separate from _pending: _pending is one-shot (popped on first
-        # matching message, used by get_shadow/update_shadow). _persistent
-        # is for continuous dispatch (see subscribe()/unsubscribe() below)
-        # -- callbacks stay registered until explicitly removed, and
-        # multiple callbacks per topic can coexist (reference-counted at
-        # the broker-subscribe level, see unsubscribe()).
+        #: Callbacks of the watchers, until unsubscribe().
         self._persistent: dict[str, list[Callable[[ShadowResponse], None]]] = {}
-        #: GET answer topics this client has subscribed to and not
-        #: released, so a repeat read does not re-subscribe to what the
-        #: broker already granted. Oldest first: at most
-        #: GET_SUBSCRIPTION_CACHE are kept, see _release_oldest_answers().
-        #: Cleared on disconnect, because a new session starts with none
-        #: of them.
+        #: Answer topics that are subscribed, longest unused first. Subscribing one
+        #: again can leave the next read without an answer.
         self._subscribed_topics: dict[str, None] = {}
-        #: SUBSCRIBEs still waiting for their SUBACK, by topic. A SUBACK
-        #: arriving after `_subscribe_and_wait()` stopped waiting still
-        #: counts -- see resubscribe_still_unconfirmed(). Cancelled on
-        #: disconnect: a new session answers none of them.
+        #: Subscriptions by topic; those still running have no SUBACK yet.
         self._subscribe_tasks: dict[str, asyncio.Task[Any]] = {}
-        #: Topics of the last subscribe that had no SUBACK when the wait
-        #: ended, and a running count across the session.
+        #: Topics of the last subscribe without a SUBACK in time.
         self.last_subscribe_unconfirmed: list[str] = []
         self.subscribe_unconfirmed_count = 0
-        # A shadow read or write registers waiters, subscribes, publishes
-        # and waits, and a token swap tears the connection down and
-        # builds a new one. Neither may run in the middle of the other.
-        # An asyncio.Lock since 0.5.0: everything here runs on the event
-        # loop now, where 0.4.x needed a threading.Lock for callers in
-        # to_thread workers.
+        #: Keeps shadow requests and token swaps out of each other's way.
         self._lock = asyncio.Lock()
-        #: One event per wait_for_disconnect() call, all set when the
-        #: connection ends. 0.4.x kept ONE event, replaced by every call,
-        #: so with several watchers only the last one armed ever heard
-        #: of a drop.
+        #: One event for each waiting wait_for_disconnect().
         self._disconnect_waiters: list[asyncio.Event] = []
-        #: Serialises reconnects: a lazy reconnect inside subscribe()
-        #: and a token swap must not build two connections with the same
-        #: client id -- AWS IoT then evicts one of them.
+        #: One connect, reconnect or close at a time.
         self._reconnect_lock = asyncio.Lock()
-        #: Counts successful connects. A watcher remembers the generation
-        #: it watches, so a drop it did not see happen is still a drop
-        #: (see wait_for_disconnect()), and a reconnect that waited for
-        #: another can tell it already happened.
+        #: Counts successful connects.
         self._generation = 0
-        #: How each recent connection ended: (reason, deliberate), by
-        #: generation.
+        #: How recent connections ended: (reason, deliberate) by generation.
         self._ends: dict[int, tuple[str, bool]] = {}
-        #: Set by disconnect(), cleared by connect(). A closed client does
-        #: not reconnect on its own: robot.disconnect() used to be undone
-        #: at once by watch_live_map()'s re-subscribe, leaving a
-        #: connection nobody owned under the robot's client id.
+        #: Set by disconnect(). A closed client does not reconnect on its own.
         self._closed = False
-        #: Counts disconnect() calls: a connect() reopens the client only
-        #: if none came after it.
+        #: Counts disconnect() calls: a connect() opens only if none came after it.
         self._close_requests = 0
         self._reopened = asyncio.Event()
-        #: Replaced and set whenever the connection comes up or the
-        #: client is closed -- see wait_for_state_change().
+        #: Replaced and set when the connection comes up or is closed.
         self._state_changed = asyncio.Event()
-        #: A connect whose caller was cancelled and whose handshake may
-        #: still be running, with the close scheduled for it. The next
-        #: connect or close waits for it: two handshakes with one client
-        #: id in flight at once end with AWS evicting one of them
-        #:.
+        #: A cancelled connect that may still finish. The next one waits for it, or
+        #: two connections would use one client id.
         self._late: tuple[asyncio.Future[Any], list[asyncio.Task[Any]], float] | None = None
-        #: Every SUBSCRIBE of this connection still waiting for its
-        #: SUBACK. Cancelled when the connection ends and never before:
-        #: aiomqtt forgets a cancelled one, and its SUBACK arriving later
-        #: is then logged as an error with a traceback.
+        #: Subscriptions without a SUBACK. Cancelled only when the connection ends:
+        #: aiomqtt logs the SUBACK of a cancelled one as an error.
         self._inflight: set[asyncio.Task[Any]] = set()
 
-        #: Set while WE are taking the connection down on purpose.
-        #:
-        #: @ratpic83 (2026-08-16) logged 26 disconnects in one day, each
-        #: exactly 55 minutes after the last, and the ordering shows the
-        #: cause: authenticate, reconnect, THEN the drop is reported.
-        #: That drop was ours, from reconnect()'s own disconnect().
-        #:
-        #: Without this flag the watcher in prime_robot.py sees a
-        #: planned disconnect as an unexplained drop, warns about it,
-        #: and starts a SECOND reconnect racing the one already running.
+        #: Set while this library closes the connection itself.
         self._deliberate_disconnect = False
         self._was_deliberate = False
         self._disconnect_reason: str | None = None
@@ -547,87 +327,51 @@ class PrimeMqttClient:
                 "x-amz-customauthorizer-name": self._token.iot_authorizer_name,
                 "x-amz-customauthorizer-signature": self._token.iot_signature,
                 "x-irobot-auth": self._token.iot_token,
-                # NO User-Agent, deliberately. One was added in a22 as an
-                # experiment, on a third-party project's claim that AWS
-                # IoT's authorizer inspects it. The parallel APK research
-                # then DISPROVED that: the real app sends exactly the three
-                # headers above and no fourth.
             },
-            # Applied by aiomqtt inside its connect executor, so loading
-            # the certificate bundle never blocks the event loop.
+            # Loaded in aiomqtt's executor, so that it does not block the event loop.
             tls_params=aiomqtt.TLSParameters(
                 ca_certs=ca_certs, tls_version=ssl.PROTOCOL_TLS_CLIENT
             ),
-            # keepalive=20, THE iROBOT APP'S (1.1.1). iRobot's cloud closes
-            # a connection that has sent nothing for about 60 s; at 60 the
-            # ping only sometimes came first, and an idle connection
-            # dropped every two minutes with code 128. @draculabus69
-            # measured it (Roomba+ #297): drops at multiples of 60 s, at
-            # 300 every 59 s, at 30 none. The app connects with 20 (app
-            # 3.2.0 and 3.4.1). AWS IoT holds the client to 30 for its own
-            # timeout, but takes the pings. Too long a keepalive also hides
-            # a broken connection: dead only after 1.5 times it.
             keepalive=KEEPALIVE_SEC,
-            # The iRobot app's in-flight window; paho's default is 20. A
-            # restore carrying more than twenty topics would otherwise
-            # queue behind the window. Found in samm-git/irobot-explore's
-            # reconstruction of the app's connection parameters.
+            # As in the iRobot app. With paho's 20, restoring many subscriptions would
+            # queue.
             max_inflight_messages=1000,
-            # How long the CONNACK may take. Every other call passes its
-            # own limit.
             timeout=timeout,
             logger=_DebugOnlyLogger(_LOGGER.getChild("paho")),
         )
 
     async def connect(self, timeout: float = 10.0) -> None:
-        """Opens the connection. On a client that disconnect() closed,
-        this opens it again and restores the running watchers'
-        subscriptions. On a client that is already connected it does
-        nothing: a second connection with the same client id would
-        evict the first."""
-        # THE LATER CALL DECIDES. A disconnect() that comes while this
-        # connect is running or queued must not be undone by it.
+        """Open the connection and restore the subscriptions of running
+        watchers. Does nothing when it is open: a second connection with the same
+        client id would throw out the first.
+
+        Raises ShadowError or a subclass."""
+        # A disconnect() that comes while this runs must win.
         close_requests = self._close_requests
         async with self._reconnect_lock:
             if self._connected:
-                # NEVER A SECOND CONNECTION OVER A LIVE ONE. A connect()
-                # queued behind a rebuild, with a disconnect() queued
-                # behind it, used to open a new connection over the live
-                # one and leave the old one running.
                 _LOGGER.debug("roombapy-prime: connect() on a connected client -- nothing to do")
                 if self._close_requests == close_requests:
                     self._set_closed(False)
                 return
             await self._open(timeout)
-            # Open only once it IS open: a connect that fails leaves a
-            # closed client closed, and its watchers waiting.
+            # Only now: a failed connect leaves a closed client closed.
             if self._close_requests == close_requests:
                 self._set_closed(False)
             if self._persistent:
                 await self._subscribe_and_wait(list(self._persistent), revive=False)
 
     async def _open(self, timeout: float) -> None:
-        # Logged because a same-client_id collision is invisible
-        # otherwise, and its symptoms look like anything but what they
-        # are: AWS IoT disconnects the OLDER connection when a second
-        # one arrives using the same client_id. Two consumers of one
-        # robot -- Home Assistant and a diagnostic script, say -- then
-        # take turns evicting each other, and each side sees an
-        # unexplained drop. Run a check with the phone app closed and
-        # Home Assistant stopped to rule it out.
         _LOGGER.debug(
             "roombapy-prime: connecting blid=%s with client_id=%s",
             mask_id(self._blid), mask_id(self._token.client_id),
         )
         await self._settle_late_connection()
         client = self._build_client(timeout)
-        # A NEW SESSION GRANTS NOTHING -- whatever a request recorded
-        # while the last connection was dying (a read
-        # that lost its connection mid-SUBACK recorded its topics as
-        # subscribed, and every later read of that shadow timed out).
+        # A new session has no subscriptions.
         self._subscribed_topics.clear()
-        # SHIELDED, so a cancelled caller cannot abandon a handshake
-        # halfway -- see _discard_late_connection().
+        # Shielded: a cancelled caller must not leave a handshake behind that
+        # nobody owns.
         enter = asyncio.ensure_future(client.__aenter__())
         try:
             await asyncio.shield(enter)
@@ -654,15 +398,15 @@ class PrimeMqttClient:
         self._signal_state_change()
 
     async def _settle_late_connection(self) -> None:
-        """Waits for a cancelled connect's handshake, and for the close
-        of whatever it produced -- bounded by that connect's own
-        timeout."""
+        """Wait until a cancelled connect and the close of its connection are
+        done."""
         late, self._late = self._late, None
         if late is None:
             return
         enter, closings, timeout = late
         if not enter.done():
             await asyncio.wait({enter}, timeout=timeout + 5.0)
+        # The callback of the connect schedules the close.
         await asyncio.sleep(0)  # the done-callback schedules the close
         if closings:
             await asyncio.wait(closings, timeout=5.0)
@@ -680,30 +424,23 @@ class PrimeMqttClient:
         event.set()
 
     async def _pump(self, client: aiomqtt.Client) -> None:
-        """Dispatches every incoming message until the connection ends,
-        then reports the end. The only reader of `client.messages`."""
+        """Hand out each message until the connection ends, then report the end.
+        The only reader of `client.messages`."""
         reason: str | None = None
         try:
             async for message in client.messages:
                 self._dispatch(str(message.topic), message.payload)
         except MqttError as exc:
-            # aiomqtt raises "Disconnected during message iteration" FROM
-            # the cause: the broker's reason code, or the socket error.
-            # A clean close of our own has no cause.
+            # The cause holds the broker's reason. Our own close has none.
             reason = _describe_disconnect(exc.__cause__)
         finally:
-            # Only the current connection reports, and only once: a
-            # disconnect() that gave up waiting has reported already.
+            # Only the current connection reports, and only once.
             if client is self._client and self._connected:
                 self._connection_lost(reason)
 
     def _connection_lost(self, reason: str | None) -> None:
         self._connected = False
-        # A NEW SESSION GRANTS NOTHING. Keeping the set across a
-        # disconnect would make the next read skip a subscription it no
-        # longer has -- the exact silence this set exists to avoid.
         self._subscribed_topics.clear()
-        # Nothing on a dead connection answers these any more.
         inflight, self._inflight = self._inflight, set()
         for task in inflight:
             task.cancel()
@@ -726,34 +463,23 @@ class PrimeMqttClient:
             event.set()
 
     async def disconnect(self, deliberate: bool = True) -> None:
-        """Closes the connection for good: nothing reconnects it until
-        connect() is called again. A reconnect in progress finishes
-        first and is then closed, so no connection outlives this call.
+        """Close the connection for good: nothing reopens it until connect().
 
-        Watchers see the close, and wait -- they neither report it as a
-        drop nor reconnect. Anything that needs the connection raises
-        NOT_CONNECTED.
-
-        `deliberate=False` is kept for callers that want the close
-        reported as a drop; it is not used by this library."""
+        Watchers wait; they do not report it as a drop. A reconnect in progress
+        finishes first and is then closed. `deliberate=False` reports the close as a
+        drop."""
         self._close_requests += 1
         self._set_closed(True)
         async with self._reconnect_lock:
-            # AGAIN, under the lock: a connect() that was queued ahead of
-            # this one has cleared it meanwhile.
             self._set_closed(True)
             await self._close(deliberate)
             await self._settle_late_connection()
 
     async def _close(self, deliberate: bool) -> None:
-        """`deliberate` marks this as our own close, so the watcher does
-        not report it as a drop and does not start a competing
-        reconnect."""
+        """Close the connection. `deliberate` keeps the watchers from reporting a
+        drop and from reconnecting."""
         client, pump = self._client, self._pump_task
         if client is None or not self._connected:
-            # Nothing is open, so nothing will report a drop: the flag
-            # must not be set (it survived into the
-            # first real connection).
             return
         self._deliberate_disconnect = deliberate
         try:
@@ -762,53 +488,41 @@ class PrimeMqttClient:
             except MqttError as exc:
                 _LOGGER.debug("roombapy-prime: disconnect of a dead connection -- %s", exc)
             if pump is not None and not pump.done():
-                # The message task ends on its own once aiomqtt reports
-                # the disconnect; waiting for it means the drop is
-                # recorded -- as deliberate -- before anything
-                # reconnects. asyncio.wait, not wait_for: the task can
-                # end cancelled when aiomqtt gave up on its own DISCONNECT,
-                # and wait_for would raise that here as if WE were
-                # cancelled.
+                # Its end records the drop as ours before anything reconnects. wait(),
+                # because wait_for() would pass on the task's own cancellation.
                 await asyncio.wait({pump}, timeout=5.0)
                 if not pump.done():
                     pump.cancel()
             if self._connected and self._client is client:
-                # The task could not report in time.
                 self._connection_lost(None)
         finally:
-            # CLEARED HERE, not only where the drop is reported. A
-            # connection that had already dropped reports nothing more,
-            # so the flag would survive into the NEXT connection and
-            # label its first real drop "deliberate" -- which the watcher
-            # answers by not reconnecting (0.4.x too).
+            # A connection that had dropped already reports nothing more, and the
+            # flag would mark the next real drop as deliberate.
             self._deliberate_disconnect = False
 
     @property
     def generation(self) -> int:
-        """Counts successful connects: a watcher remembers the one it
-        watches."""
+        """Counts connections. A watcher remembers the one it watches."""
         return self._generation
 
     @property
     def client_id(self) -> str:
-        """The server-issued client id this connection uses."""
+        """The client id from the login."""
         return self._token.client_id
 
     def covers(self, blid: str) -> bool:
-        """Whether this connection's token may reach `blid`: the robot it
-        was built for, or one the token's device list names."""
+        """Whether this connection's token is good for this robot."""
         return blid == self._blid or blid in (self._token.devices or ())
 
     def channel(self, blid: str) -> RobotChannel:
-        """A robot's view of this connection (0.9.0). Closed until its
-        connect(); the connection closes once every channel is closed."""
+        """This robot's view of the connection, closed until its connect(). The
+        connection closes with the last open channel."""
         view = RobotChannel(self, blid)
         self._channels.append(view)
         return view
 
     def _release(self, view: RobotChannel) -> bool:
-        """A channel is closing. True when it was the last open one, so
-        the connection closes with it."""
+        """Whether the channel now closing is the last open one."""
         return not any(c is not view and not c.closed_by_robot for c in self._channels)
 
     @property
@@ -822,67 +536,46 @@ class PrimeMqttClient:
 
     @property
     def disconnect_reason(self) -> str | None:
-        """Why the last connection ended, or why the last reconnect
-        failed."""
+        """Why the last connection ended or the last reconnect failed."""
         return self._disconnect_reason
 
     def ended(self, generation: int) -> tuple[str, bool] | None:
-        """How connection `generation` ended: (reason, deliberate), or
-        None while it is up or once it is too old to be remembered."""
+        """How this connection ended, as (reason, deliberate). None while it is up
+        or when it is too long ago."""
         return self._ends.get(generation)
 
     async def wait_until_settled(self) -> None:
-        """Returns once no connect, reconnect or close is in progress."""
+        """Return once no connect, reconnect or close is in progress."""
         async with self._reconnect_lock:
             pass
 
     async def wait_for_state_change(self, timeout: float) -> None:
-        """Returns once the connection comes up or the client is closed,
-        or after `timeout` -- a backoff that ends early when there is
-        nothing left to wait for (other watchers sat
-        behind one watcher's backoff on a connection a shadow read had
-        already rebuilt)."""
+        """Return when the connection comes up or is closed for good, at the latest
+        after `timeout`."""
         if self._connected or self._closed:
             return
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(self._state_changed.wait(), timeout)
 
     async def wait_until_open(self) -> None:
-        """Returns once the client is not closed -- at once, unless
-        disconnect() closed it."""
+        """Return once the client is not closed."""
         while self._closed:
             await self._reopened.wait()
 
-    # --- Proactive token refresh ---------------------------------------
-    #
-    # There's no refresh endpoint (see auth.py) -- "refresh" here means:
-    # reconnect with a newly-logged-in token, WHILE any running
-    # subscribe() watchers keep running transparently.
-
-    REFRESH_MARGIN_SECONDS = 300  # 5 minutes before expiry -- chosen
-    # arbitrarily to leave time for the re-login roundtrip itself, not
-    # empirically tested against the real ~1h token lifetime.
+    #: How long before its expiry a token is renewed.
+    REFRESH_MARGIN_SECONDS = 300
 
     def seconds_until_token_refresh_due(self) -> float | None:
-        """None if the token has no expires field (see
-        ConnectionToken.seconds_until_expiry) -- then proactive
-        scheduling isn't possible, which is a known limitation, not a
-        silent bug."""
+        """Seconds until the token should be renewed, None when its expiry is not
+        known."""
         remaining = self._token.seconds_until_expiry()
         if remaining is None:
             return None
         return max(remaining - self.REFRESH_MARGIN_SECONDS, 0.0)
 
     async def replace_token(self, new_token: ConnectionToken, timeout: float = 10.0) -> None:
-        """Swaps the token, disconnects, reconnects, restores all
-        running persistent subscriptions (see subscribe()) -- so
-        running watch_*() generators keep going transparently, without
-        the caller needing to re-subscribe.
-
-        NOT restored: open _pending entries (in-flight get_shadow()/
-        update_shadow() calls) -- but none can be open: both hold the
-        same lock this does, so a swap waits for a running read or write
-        and a read or write waits for the swap."""
+        """Reconnect with a new token and restore the subscriptions. Waits for a
+        running read or write, and the next one waits for it."""
         async with self._lock:
             self._token = new_token
             await self.reconnect(timeout=timeout, force=True)
@@ -890,35 +583,15 @@ class PrimeMqttClient:
     async def reconnect(
         self, timeout: float = 10.0, *, force: bool = False, if_generation: int | None = None
     ) -> None:
-        """Disconnects, connects again with the same, server-issued
-        client id, and restores every persistent subscription.
+        """Connect again and restore the subscriptions.
 
-        THE CLIENT ID IS NOT OURS TO CHOOSE. Tried in 0.3.0b2, reverted
-        in b3: a derived id (`...-r1-r2-...`) did not connect AT ALL --
-        "Connect timed out" every time. The id comes from iRobot's login
-        response and the broker's policy expects that one.
+        Callers are served one at a time. When a newer connection than
+        `if_generation` is up already, nothing happens, except with `force`. A
+        watcher that has been waiting should pass the generation it saw, or it
+        tears down what somebody else has just repaired.
 
-        Not under the shadow lock -- replace_token() takes that before
-        calling this, and watch_state()'s reconnect loop deliberately
-        does not hold it through a backoff wait. Reconnects themselves
-        are serialised: one that waited for another which succeeded
-        returns without building a second connection, unless `force`
-        (a token swap, which must connect with the new token).
-
-        `if_generation` is the connection the caller saw: if a newer one
-        is already up, there is nothing to do. Without it, the
-        generation at the time of the call is used -- which is too late
-        for a caller that noticed a drop a while ago and has been
-        backing off since (a watcher tore down a
-        connection a shadow read had just rebuilt, and the read failed).
-
-        A reconnect that fails -- or is cancelled -- after its own
-        disconnect is reported like a drop, so the watchers take over
-        instead of waiting for a drop that can no longer come (review
-        findings).
-
-        Raises NOT_CONNECTED on a client that was never connected or
-        that disconnect() closed."""
+        A failure is reported like a drop, so that the watchers take over. Raises
+        NOT_CONNECTED after disconnect() or before the first connect()."""
         if self._client is None:
             raise ShadowError(
                 "Not connected. This client needs connect() to have been called at least "
@@ -954,61 +627,29 @@ class PrimeMqttClient:
                 self._was_deliberate = False
                 self._wake_waiters()
                 raise
-            # _persistent is state on self, so it survives the reconnect;
-            # the BROKER no longer knows the subscriptions. Re-subscribe
-            # directly, NOT via subscribe() (that would add callbacks).
-            #
-            # THE LIST IS TAKEN NOW, not before the close: a subscribe()
-            # whose SUBACK wait this reconnect cut short registers its
-            # topic in between, and a list from before would leave it
-            # out (0.4.x too).
+            # The list as it is now: a watcher may have registered meanwhile.
             await self._subscribe_and_wait(list(self._persistent), revive=False)
 
+    #: How long a subscribe waits for its SUBACK.
     SUBACK_TIMEOUT_SECONDS = 3.0
 
-    """How long a subscribe waits for its SUBACK before carrying on
-    unconfirmed (see _subscribe_and_wait())."""
-
-    #: Answer topics of reads AND writes kept subscribed between
-    #: requests, the least recently used released beyond that. AWS IoT
-    #: allows 50 subscriptions per connection, and one connection serves
-    #: every robot of a token, up to five. Kept for good, the GET topics
-    #: of three robots with nine shadows each reached 54 (@levidus,
-    #: 0.9.5); until 0.9.6 every write also subscribed its three UPDATE
-    #: topics again and never released them. 16 leaves room for five
-    #: robots' persistent watches (four each).
+    #: Answer topics kept subscribed between requests. AWS IoT allows 50
+    #: subscriptions per connection; this leaves room for the watchers of five
+    #: robots.
     GET_SUBSCRIPTION_CACHE = 16
 
     async def _subscribe_and_wait(
         self, topics: list[str], timeout: float | None = None, *, revive: bool = True
     ) -> None:
-        """Subscribes to every topic and waits up to `timeout` for their
-        SUBACKs, so a publish that follows cannot outrun its own
-        subscription (responses arriving before the SUBACK
-        were lost -- chairstacker's "get_settings() sometimes answers").
+        """Subscribe and wait for the broker's confirmation (SUBACK), so that an
+        answer cannot come before its subscription.
 
-        THREE OUTCOMES PER TOPIC, kept apart on purpose:
+        Raises SubscriptionRejectedError when a request was not sent or was refused.
+        A missing confirmation is only a warning: some sessions never send one and
+        deliver all the same.
 
-        - NOT SENT: the client refused the SUBSCRIBE before anything
-          left. Raises SubscriptionRejectedError, SUBSCRIPTION_NOT_SENT.
-        - REJECTED: the SUBACK carries a failure code (0x80, an AWS IoT
-          policy denial). Raises SubscriptionRejectedError. A rejected
-          subscription and a quiet topic look identical to the caller
-          otherwise (chairstacker's empty wildcard capture).
-        - UNCONFIRMED: no SUBACK within `timeout`. Warned about, NOT
-          raised: some Prime sessions deliver traffic without a visible
-          SUBACK (@utkjmitch logs one on every 55-minute reconnect). The
-          SUBSCRIBE keeps waiting in the background; a late SUBACK still
-          counts, see resubscribe_still_unconfirmed().
-
-        Revives a dead connection first: subscribing to a dead
-        connection fails silently, and the watcher then reports a real
-        robot reaction as "nothing happened". Not when called from inside
-        a connect or reconnect (`revive=False`): those hold the lock a
-        revival would wait for.
-
-        A caller that is cancelled leaves its SUBSCRIBEs running: they
-        belong to the connection, which cancels them when it ends."""
+        `revive=False` is for calls from within a connect, which holds the lock a
+        reconnect would wait for."""
         if timeout is None:
             timeout = self.SUBACK_TIMEOUT_SECONDS
         if revive and (self._client is None or not self._connected):
@@ -1024,8 +665,7 @@ class PrimeMqttClient:
             task = asyncio.ensure_future(client.subscribe(topic, qos=1, timeout=math.inf))
             self._inflight.add(task)
             task.add_done_callback(self._inflight.discard)
-            # A SUBSCRIBE still waiting from an earlier call is left to
-            # finish: cancelled, its SUBACK would be logged as an error.
+            # An earlier one still waiting is left to finish, see _inflight.
             self._subscribe_tasks[topic] = task
             tasks[topic] = task
         try:
@@ -1059,9 +699,6 @@ class PrimeMqttClient:
         self.last_subscribe_unconfirmed = unconfirmed
         self.subscribe_unconfirmed_count += len(unconfirmed)
         if unconfirmed:
-            # THE BROKER'S REASON, IF IT GAVE ONE. A broker that drops a
-            # client for an unauthorised subscribe says why on
-            # disconnect, and this warning is where anyone looks first.
             _LOGGER.warning(
                 "roombapy-prime: no SUBACK within %.1fs for %s -- proceeding, but a "
                 "subscription that was never acknowledged delivers nothing and looks "
@@ -1090,8 +727,7 @@ class PrimeMqttClient:
             )
 
     def _late_suback(self, topic: str, task: asyncio.Task[Any]) -> None:
-        """A SUBACK that came after the wait. Logged; a late rejection
-        is worth knowing about even though nobody is waiting for it."""
+        """Log a confirmation that came after the wait."""
         if task.cancelled() or task.exception() is not None:
             return
         if any(_suback_is_failure(rc) for rc in task.result() or ()):
@@ -1103,19 +739,8 @@ class PrimeMqttClient:
             _LOGGER.debug("roombapy-prime: late SUBACK for %s", redact_topic(topic))
 
     def resubscribe_still_unconfirmed(self) -> list[str]:
-        """Topics of the last subscribe with no SUBACK, re-checked now
-        rather than at the moment the wait expired.
-
-        A SUBACK ARRIVING LATE IS STILL A SUBACK. The SUBSCRIBE keeps
-        waiting after `_subscribe_and_wait()` gives up, so
-        `last_subscribe_unconfirmed` is a snapshot of a deadline, not a
-        verdict. @utkjmitch (b7): every reconnect logs `no SUBACK within
-        3.0s`; treating that snapshot as failure would put him into a
-        reconnect loop every 55 minutes.
-
-        THE WATCHERS' TOPICS, not those of whatever subscribed last: a
-        shadow read in the second after a reconnect used to replace the
-        list this checked."""
+        """The watchers' topics that have no confirmation yet, checked now. A late
+        one counts."""
         return [
             topic for topic in self._persistent
             if (task := self._subscribe_tasks.get(topic)) is not None and not task.done()
@@ -1123,27 +748,14 @@ class PrimeMqttClient:
 
     @property
     def last_disconnect_was_deliberate(self) -> bool:
-        """True when the last disconnect was our own reconnect or token
-        refresh, rather than something the broker or network did."""
+        """Whether this library closed the last connection itself."""
         return self._was_deliberate
 
     async def wait_for_disconnect(self, generation: int | None = None) -> str:
-        """Resolves with the disconnect reason once connection
-        `generation` has ended -- at once if it already has.
+        """Return the reason once connection `generation` has ended, at once if it
+        already has. So a watcher hears of a drop that came while it was busy.
 
-        BY GENERATION, NOT BY EVENT. Up to 0.5.0b1 this only heard of a
-        drop that happened while it was waiting. A watcher is not always
-        waiting: it hands a message to its consumer, sleeps a second
-        after a reconnect, backs off. A drop in any of those gaps woke
-        nobody, and the watcher then waited on a dead connection for good
-        while the log said "watch resumed" (0.4.x too).
-        So a watcher remembers the generation it watches, and asking
-        about one that has already ended answers at once.
-
-        Without `generation`, this waits for the next end of any
-        connection, as it always has -- a caller that loops on it after a
-        drop must not find it answering at once, or the loop would spin
-        without ever yielding."""
+        Without `generation` it waits for the next end of any connection."""
         if generation is None:
             event = asyncio.Event()
             self._disconnect_waiters.append(event)
@@ -1167,7 +779,7 @@ class PrimeMqttClient:
         return self._disconnect_reason or "unknown"
 
     def _dispatch(self, topic: str, raw: Any) -> None:
-        """One incoming message to its waiters and watchers."""
+        """Hand one message to its waiters and watchers."""
         payload: dict[str, Any] | str
         try:
             payload = json.loads(raw)
@@ -1177,12 +789,9 @@ class PrimeMqttClient:
             else:
                 payload = "" if raw is None else str(raw)
         response = ShadowResponse(topic=topic, payload=payload)
+        # An exception here would end the message task, and the connection
+        # would look alive and deliver nothing.
         for cb in self._pending.pop(topic, []):
-            # A CALLBACK THAT RAISES MUST NOT END THE DISPATCH. In 0.4.x
-            # it killed paho's network thread, and the connection then
-            # looked alive while delivering nothing (@jouwdan's 21 keys,
-            # then silence; @DaRealGuGu's "queued but never sent"). Here
-            # it would end the message task -- the same silence.
             try:
                 cb(response)
             except Exception:  # noqa: BLE001
@@ -1191,12 +800,8 @@ class PrimeMqttClient:
                     "the message is lost, the connection is not",
                     redact_topic(topic),
                 )
-        # PERSISTENT SUBSCRIBERS ARE MATCHED BY PATTERN, not by an exact
-        # key: a registration can be a wildcard filter (watch_raw_topic's
-        # "{prefix}/things/{blid}/#"), and a message always arrives on a
-        # concrete topic (chairstacker's empty wildcard capture). A
-        # snapshot of the registrations, so a watcher that starts or
-        # stops inside a callback does not change what is being walked.
+        # By pattern, because a watcher may have subscribed with a wildcard. A copy,
+        # because a callback may start or stop a watcher.
         for pattern, cbs in list(self._persistent.items()):
             if mqtt.topic_matches_sub(pattern, topic):
                 for cb in list(cbs):
@@ -1212,13 +817,9 @@ class PrimeMqttClient:
     async def _publish(
         self, topic: str, payload: str | bytes, timeout: float = 5.0
     ) -> None:
-        """Publishes at QoS 1 and raises unless the broker acknowledged
-        it (PUBACK) within `timeout`.
-
-        A publish that never leaves and a robot that never answers look
-        the same from the caller: silence, then a timeout. The two are
-        told apart here.
-        """
+        """Publish and wait for the broker's confirmation (PUBACK). Raises
+        ShadowError without one, so that a request that never left is not taken for
+        a robot that does not answer."""
         client = self._client
         if client is None or not self._connected:
             raise ShadowError(
@@ -1228,11 +829,8 @@ class PrimeMqttClient:
         try:
             await client.publish(topic, payload=payload, qos=1, timeout=timeout)
         except MqttCodeError as exc:
-            # WHY THE SOCKET DIED, when we know it. rc=4 (no connection)
-            # says the connection was gone, not why; the broker's reason
-            # arrived earlier, on disconnect (@utkjmitch: subscribes
-            # dead, publishes alive -- a broker dropping a client for an
-            # unauthorised subscribe looks exactly like that).
+            # rc=4 only says that the connection was gone. The broker's reason came
+            # earlier.
             why = (
                 f" The broker's last disconnect reason was: {self._disconnect_reason}."
                 if self._disconnect_reason else ""
@@ -1249,34 +847,14 @@ class PrimeMqttClient:
                 reason=CloudErrorReason.PUBLISH_NOT_DELIVERED,
             ) from exc
 
-
     def shadow_topic(
         self, suffix: str, named: str | None = None, *, blid: str | None = None
     ) -> str:
-        """Public accessor for building a full shadow topic, e.g.
-        shadow_topic("update/delta") -> "$aws/things/{blid}/shadow/update/delta".
-        Exists so callers (prime_robot.py) don't need to reach into the
-        private _shadow_base() helper."""
+        """A shadow topic, for example `$aws/things/{blid}/shadow/update/delta`."""
         return f"{_shadow_base(blid or self._blid, named)}/{suffix}"
 
     def livemap_topic(self, irbt_topic_prefix: str, *, blid: str | None = None) -> str:
-        """CONFIRMED LIVE (jayjay13011, roombapy-prime
-        v0.1.11a6 -- the first capture with response.topic tracking,
-        settling this exactly): this topic pattern
-        ("{prefix}/things/{blid}/livemap/update") is EXACTLY where both
-        PositionUpdateMessage and MapUpdateMessage payloads arrive,
-        confirmed directly against a real device's topic-frequency
-        summary (63 messages on this exact topic in one capture). No
-        longer just an analogy to cmd_topic()'s pattern -- this is now
-        independently, directly confirmed for livemap specifically.
-
-        Builds the
-        fixed live-map topic pattern the way the real app uses it
-        (core::MQTTTopicResolverAdapter.resolve() -> "{prefix}/
-        {identifier}", mqttClient.subscribe(irbt, "livemap/update",
-        assetId) in P2MapAPIFetching.observeLiveMap()) -- NOT a shadow
-        topic, completely independent of get_shadow()/update_shadow().
-        """
+        """The topic of position and map. The key in the message tells which."""
         return f"{irbt_topic_prefix}/things/{blid or self._blid}/livemap/update"
 
     def cmd_topic(self, irbt_topic_prefix: str, *, blid: str | None = None) -> str:
@@ -1286,100 +864,29 @@ class PrimeMqttClient:
     def mission_timeline_topic(
         self, irbt_topic_prefix: str, *, report: bool = True, blid: str | None = None
     ) -> str:
-        """Found via native decompilation
-        (libcorebase.so's core::protocol::AssetIotTopicFactory::
-        createMissionTimelineTopic(IotTopicType), a sibling method of
-        the SAME factory/constructor as createCommandPublishTopic() --
-        the already-live-confirmed source of cmd_topic() above.
-
-    Full evidence trail, correction history and open questions:
-    docs/internal/EVIDENCE_TRAIL.md#mqtt_clientmission_timeline_topic
-    """
+        """The topic of the mission timeline, or with `report=False` the one that
+        asks for it."""
         direction = "report" if report else "request"
         return f"{irbt_topic_prefix}/things/{blid or self._blid}/mission/timeline/{direction}"
 
     def dock_report_topic(
         self, irbt_topic_prefix: str, report_type: str | None = None, *, blid: str | None = None
     ) -> str:
-        """A dock report topic in the `dock/{reportType}/report` family.
-
-        `dock/paddry/report` is CONFIRMED LIVE (chairstacker) -- it
-        fired right after a mission's `start`, carrying the dock's
-        lifetime stats rather than a live pad-dry state.
-
-        THE FAMILY IS CLOSED, AND THIS QUESTION IS ANSWERED. It read
-        here for a while that a `charge` or `battery` sibling "would be
-        the real find and has not been observed" -- an open question no
-        field tester could ever have closed, because a tester's silence
-        is ambiguous.
-
-        Firmware 3.8.126 settles it. `cloud-state-mqtt-connection.cpp::
-        configure_mqtt_topics` builds the complete local subscription
-        list as one contiguous literal, and the report topics in it are
-        exactly:
-
-            /evac/report  /dock/refill/report
-            /dock/padwash/report  /dock/paddry/report
-
-        Four, and no more. No `charge`, no `battery`. That is a
-        subscribe-list construction rather than a pattern match across
-        the image, which is why it supersedes an earlier grep-based
-        version of the same finding.
-
-        With no `report_type`, returns a single-level `+` wildcard so a
-        caller can subscribe the whole family without knowing which
-        types exist -- which is the only way to discover a sibling.
-
-        `evac/report` sits one level up (`evac`, not `dock/evac`), so it
-        is deliberately NOT covered by this builder; use watch_raw_topic
-        for that one.
-        """
+        """The topic of one kind of dock report, or of all of them.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#topics"""
         segment = report_type if report_type else "+"
         return f"{irbt_topic_prefix}/things/{blid or self._blid}/dock/{segment}/report"
 
     async def request_mission_timeline(
         self, irbt_topic_prefix: str, request_id: int, *, blid: str | None = None
     ) -> bool:
-        """Asks the robot to send its mission timeline now.
+        """Ask for the mission timeline now. Returns True once the broker has the
+        request, else raises ShadowError. An idle robot does not answer.
 
-        THE TIMELINE DOES NOT HAVE TO BE WAITED FOR. This library
-        subscribed to `mission/timeline/report` and took whatever
-        arrived, which meant a caller wanting the current mission's
-        progress waited for the robot to volunteer it.
-
-        **THE REQUEST IS ACCEPTED AND AN IDLE ROBOT DOES NOT ANSWER.**
-
-        @DaRealGuGu confirmed the publish goes through. @jouwdan then
-        watched for one: a single MQTT connection carrying both the
-        subscription and the request -- so no second client to evict --
-        with the phone app closed and Home Assistant stopped. The
-        publish was accepted; **no report arrived in 35 seconds** on a
-        robot that was idle and stayed idle.
-
-        That is a clean negative, not an inconclusive one. It points at
-        reports being tied to a mission: published during one, or after
-        it, rather than on demand at rest.
-
-        WHAT IT DOES NOT SETTLE: whether a request during a mission
-        pulls a report earlier than the robot would have sent one
-        anyway. That needs a watcher running while the robot drives, and
-        nobody has done it.
-
-        `MissionTimelineManager.getEncodedRequest()` publishes
-        `{"timelineRequestId": <n>}` to the matching `request` topic, and
-        the report comes back carrying the same id -- which is what
-        `MissionTimelineDto.timelineRequestId` is for.
-
-        **A RUNNING COUNTER, NOT A RANDOM VALUE.** The app starts at 1
-        and increments; a caller that reuses an id cannot tell which
-        report answered which request.
-        """
+        The report carries the same `request_id`, so use each one once."""
         topic = self.mission_timeline_topic(irbt_topic_prefix, report=False, blid=blid)
         payload = json.dumps({"timelineRequestId": request_id}).encode()
         if self._client is None:
-            # This path had no check at all, unlike publish_cmd_payload()
-            # below -- calling it before connect() raised AttributeError
-            # on None rather than saying what was wrong.
             raise ShadowError(
                 "Not connected. connect() must have been called before requesting a "
                 "mission timeline -- the request goes over MQTT.",
@@ -1388,232 +895,10 @@ class PrimeMqttClient:
         await self._publish(topic, payload)
         return True
 
-    #: CHECKED AGAINST APP 3.0.0: the gap is one topic, not nine.
-    #:
-    #: 3.0.0 uses exactly these:
-    #:
-    #:     irbt   things/{id}/cmd
-    #:            things/{id}/livemap/update
-    #:            things/{id}/mission/timeline/{report,request}
-    #:            things/{id}/editv3_req + editv3_resp     <- not built
-    #:     aws    things/{id}/get/accepted, shadow/...
-    #:     other  users/{userId}/event                      <- not built
-    #:
-    #: Everything in the 1.6.0 SDK log below is absent from 3.0.0:
-    #: the four dock reports, filexfer, the old edit_req/_resp,
-    #: mapdetails, matter. So the dock live-reports we wanted do not
-    #: exist in this app version -- pad wash and evacuation stay
-    #: after-the-fact timeline events.
-    #:
-    #: `users/{userId}/event` is a message centre, and new: a
-    #: user-scoped topic rather than a thing-scoped one. Nobody has
-    #: asked for it.
-    #:
-    #: Prefixes come from `TopicResolver`: `{awsPrefix}/{identifier}`
-    #: and `{irbtPrefix}/{identifier}`, per deployment.
-    #:
-    #: THE LOCAL CHANNEL WAS REAL, AND IT IS GONE.
-    #:
-    #: Three app versions, checked:
-    #:
-    #:     2.2.4   native C++/Djinni. **46 local-socket serializers**,
-    #:             `irobotmcs` x2, port 5678 x24. Authenticate, control,
-    #:             drive, get position, set preferences, set suction --
-    #:             a complete local API.
-    #:     1.6.0   samm-git/irobot-explore implements local MQTT
-    #:             control against it.
-    #:     3.0.0   Flutter/Dart. Zero hits for any of it.
-    #:
-    #: So the local path is not something iRobot never had. It existed,
-    #: it was thorough, and the APP stopped using it.
-    #:
-    #: THE ROBOTS DID NOT. Reported August 2026 on firmware
-    #: `p25-705+9.3.6+I3.8.149` -- current -- by the author of
-    #: samm-git/irobot-explore: the channel still works, and opens by
-    #: starting the BLE Wi-Fi provisioning flow and stopping before
-    #: sending any values. The robot beeps and local MQTT comes up.
-    #:
-    #: No physical button and no auto-test mode: it comes up as part of
-    #: a flow the app itself runs.
-    #:
-    #: An earlier version of this comment said the local path "was
-    #: removed", from decompiling three app versions. The app evidence
-    #: was right and the conclusion overreached -- an app dropping a
-    #: path says nothing about the firmware behind it, which is the
-    #: exact distinction the verify-local-channel tool was built around
-    #: and which this comment then failed to apply to itself.
-    #:
-    #: AND IT WOULD NOT HAVE SOLVED `async-dependency` ANYWAY.
-    #:
-    #: samm-git's `--local` still logs in to the cloud once, to fetch
-    #: the robot's local password -- `/v2/login` returns it as
-    #: `robots[blid].password`, and there is no other way to get it. A
-    #: local transport removes the round trip, not the dependency.
-    #:
-    #: Worth stating plainly because this project described a local
-    #: path as "the most interesting answer to async-dependency" more
-    #: than once. It is interesting for latency and for working while
-    #: the cloud is down mid-session. It is not a cloud-free client.
-    #:
-    #: We already receive that password on every login
-    #: (`RobotLoginEntry.password`) and have never used it.
-    #:
-    #: 2.2.4 also carries `mission/rrtp/request` and
-    #: `mission/rrtp/report/update`, whose symbol names
-    #: (`kMessageTopicForLocalRrtpRequest`) mark them LOCAL. Neither
-    #: survives into 3.0.0.
-    #:
-    #: TOPICS FROM THE 1.6.0 RECONSTRUCTION, kept for the record.
-    #:
-    #: samm-git/irobot-explore's SDK log shows the robot subscribing to
-    #: more than we build topics for:
-    #:
-    #:     /evac/report              bin evacuation
-    #:     /dock/refill/report       fresh-water refill
-    #:     /dock/padwash/report      pad wash
-    #:     /dock/paddry/report       pad dry
-    #:     /filexfer_req + _resp     log and map upload
-    #:     /edit_req + /edit_resp    map editing (we use the REST path)
-    #:     /mapdetails/req + /resp   map details
-    #:     /matter/certificate/req   Matter commissioning
-    #:     /matter/fabric/req
-    #:
-    #: The dock ones matter most, and one is no longer a guess.
-    #: `dock/paddry/report` is CONFIRMED LIVE (chairstacker) -- it fired
-    #: right after a mission's `start`, and its payload is modelled as
-    #: DockReport (nee DockPadDryReport). So samm-git's SDK-log list and
-    #: our own capture agree on it: the topics are real, not just names
-    #: in a decompiled app that never appeared on the wire.
-    #:
-    #: An earlier version of this comment filed these as "not built" and
-    #: elsewhere as settled-dead, on the grounds that no report topic
-    #: appears in app 2.2.4 or 3.0.0. That was the wrong test: the app
-    #: not carrying a topic says nothing about whether the robot
-    #: publishes on it, and this one demonstrably does.
-    #:
-    #: NOW BUILT: dock_report_topic() constructs this family (with a `+`
-    #: wildcard for discovery), and PrimeRobot.watch_dock_reports()
-    #: subscribes it. The open question that method exists to answer:
-    #: whether a `reportType` other than `paddry` -- a `charge` or
-    #: `battery` sibling -- ever arrives. None has been seen yet.
-    #:
-    #: Still not built: evac/refill/padwash specifically. Their payload
-    #: shapes are unseen, and this library has been burned modelling a
-    #: response nobody captured (`time_estimates`, replaced wholesale).
-    #: But watch_dock_reports() with no argument would catch refill and
-    #: padwash too, since both are `dock/{type}/report` -- so a capture
-    #: is now one subscription away rather than needing new code.
     def rejected_report_topic(self, irbt_topic_prefix: str, *, blid: str | None = None) -> str:
         """The topic on which a robot would report a rejected command. From the
         app's native library; no message on it has been recorded."""
         return f"{irbt_topic_prefix}/things/{blid or self._blid}/rejected/report"
-
-    # NOTE (for future contributors -- saves re-investigating
-    # both of these): AssetIotTopicFactory has a FOURTH method beyond the
-    # three above, createRobotPositionTopic(IotTopicType) -- but unlike
-    # cmd_topic()/mission_timeline_topic()/rejected_report_topic(), no
-    # "/things/%s/..." format-string literal for it exists anywhere in the
-    # binaries (exhaustively searched: "position", "pose", "/pos", every
-    # "mission/" prefix). The reason: three separate serializers exist for
-    # this one command (GetRobotPositionAwsIotRobotSerializer confirms an
-    # AWS IoT path DOES exist, alongside a local-secure-socket variant and a
-    # RoombaPoseDeserializer) -- but the AWS IoT topic is built dynamically
-    # at runtime, not from a literal, and a separate finding
-    # (core::RoombaSchemaField::kRobotPositionResponseTopic) suggests the
-    # response topic may be read FROM the request payload itself rather
-    # than being static at all. Resolving this further would need Ghidra
-    # disassembly of createRobotPositionTopic() itself -- pure string
-    # analysis is exhausted here. A live wildcard capture (see
-    # verify_mission_timeline.py's --watch-wildcard) is the practical way
-    # to actually catch this, not more static analysis.
-    #
-    # Also: "Position" and "Pose" turned out to be two separate concepts
-    # with their own event/deserializer pairs (RobotPositionEventImpl vs.
-    # RobotPoseEventImpl/RoombaPoseDeserializer, the latter WITH
-    # orientation) -- and an error string ("Could not parse mqtt umi pose
-    # response") confirms pose data specifically CAN arrive over MQTT, not
-    # just locally. Another concrete thing a wildcard capture might catch.
-    #
-    # Separately: GetAssetMissionStatusCommand (mentioned in an earlier
-    # investigation, absent from base_roomba_config.json) is CONFIRMED a
-    # dead end for this library -- its serializer
-    # (GetAssetMissionStatusUmiSerializer) routes through
-    # PollingProtocolAdapterRoombaLocalHttps, i.e. local HTTPS polling via
-    # the legacy "UMI" protocol family, not any cloud channel. This also
-    # explains its absence from base_roomba_config.json: that config
-    # covers cloud/LSS-relevant commands only, not the UMI legacy path.
-    # Not pursued further -- no cloud transport exists for it.
-
-    # RESOLVED (live wildcard capture, chairstacker): the
-    # createRobotPositionTopic()/send_umi_get_request() investigation
-    # above asked "does position data flow over MQTT, and if so how do
-    # we ask for it" -- turns out the more useful answer is "it's
-    # already being pushed continuously, unprompted, during any active
-    # mission, no request needed at all." A live wildcard capture
-    # (verify_mission_timeline.py --watch-wildcard) showed repeated
-    # messages of this exact shape, roughly every 1-10 seconds while
-    # the robot was moving:
-    #
-    #   {"pos_update": {"cur_path": [13, -0.104733, -0.197565,
-    #    -0.489053, 5, -0.090486, -0.189392, 0.039259, 5, 1784491542]},
-    #    "timestamp": 1784491542, "update_expire_ts": 1784491601}
-    #
-    # cur_path's shape (HYPOTHESIS for the numbers' MEANING, but the
-    # STRUCTURE itself is now checked rigorously, not just eyeballed:
-    # a leading point index, then repeated groups of 4 numbers, ending
-    # in a Unix timestamp matching the outer "timestamp" field. Verified
-    # programmatically against all 29 pos_update messages in the
-    # capture -- every single group's 4th number was exactly 5, zero
-    # exceptions; every group count divided the body evenly by 4, zero
-    # exceptions. The first three numbers per group are plausibly x, y,
-    # theta -- not confirmed against any decompiled source, but the "5"
-    # being constant across every group in every message (not just most)
-    # is now solid evidence it's a real structural marker, not noise --
-    # its MEANING (point type? confidence level?) remains unconfirmed.
-    #
-    # ONE CAVEAT FOUND BY THIS SAME CHECK: point-index continuity holds
-    # WITHIN a streaming session (each message's start index picks up
-    # exactly where the previous one's last index left off), but NOT
-    # across a session boundary -- index jumped from an expected 44 to
-    # 62 at the exact point stop+dock were sent (see the expire_ts
-    # window boundary below). Don't assume the index sequence is
-    # globally continuous across gaps.
-    #
-    # An earlier
-    # note here said update_expire_ts is "~60s after timestamp" -- WRONG,
-    # verified directly against the numbers. update_expire_ts stays the
-    # SAME fixed value across MULTIPLE consecutive pos_update messages
-    # (each with its own, different, timestamp) -- not a per-message
-    # expiry at all. RE-VERIFIED against all 29 pos_update messages in
-    # the capture, not just a sample: exactly two distinct expire_ts
-    # values, 26 messages sharing the first (spanning 59s from its
-    # earliest message to that expiry) and 3 sharing the second
-    # (spanning 58s) -- both windows independently landing within a
-    # second of 60s, not a coincidence. Consistent with a renewable
-    # ~60s "live position streaming session" window, not a per-message
-    # TTL -- also matching the separately-observed {"operation": "start",
-    # "start": {"duration": 60}} messages seen interspersed on the same
-    # wildcard channel, plausibly the mechanism that opens/renews each
-    # window (right message, right relative position in the sequence,
-    # both times -- not a precisely timestamped confirmation, since
-    # these messages carry no timestamp field of their own to check
-    # exact alignment against). Not confirmed against any decompiled
-    # source, but this framing fits every number seen in both live
-    # captures so far.
-    #
-    # THE EXACT TOPIC IS NOW CONFIRMED (jayjay13011, roombapy-prime v0.1.11a6
-    # -- the first capture with response.topic tracking, from the fix
-    # described immediately below): livemap_topic() -- both pos_update and
-    # map_update arrive on the SAME topic ("{prefix}/things/{blid}/
-    # livemap/update"), discriminated by which key is present in the
-    # payload. watch_live_map() (prime_robot.py) already wraps this
-    # correctly, also now confirmed live for the first time. The gap that
-    # made this unknown for a while: an earlier capture (chairstacker)
-    # predated a fix to verify_mission_timeline.py that printed only the
-    # static watch label for wildcard messages, not response.topic (the
-    # actual concrete topic each one arrived on) -- so all 81 wildcard
-    # messages in that capture were logged indistinguishably. The
-    # jayjay13011 re-run, with the fixed tooling, settled it directly.
 
     async def publish_cmd(
         self, irbt_topic_prefix: str, command: str, initiator: str = "localApp",
@@ -1638,17 +923,12 @@ class PrimeMqttClient:
 
         Raises ShadowError when connect() was never called."""
         if self._client is None:
-            # A message for whoever wrote the calling code, surfacing to
-            # whoever ran a diagnostic script.
             raise ShadowError(
                 "Not connected. connect() must have been called before publishing a command "
                 "-- commands go over MQTT. If you are running a diagnostic script, this is a "
                 "bug in the script rather than anything you did.",
                 reason=CloudErrorReason.NOT_CONNECTED,
             )
-        # A publish into a dead connection raises nothing and gets no
-        # confirmation, which looks like a robot that ignores the command.
-        # So the connection is revived first.
         async with self._lock:
             if not self._connected:
                 _LOGGER.info(
@@ -1667,37 +947,16 @@ class PrimeMqttClient:
         return True
 
     async def subscribe(self, topic: str, callback: Callable[[ShadowResponse], None]) -> None:
-        """Register a callback that fires on EVERY message on this topic,
-        indefinitely (until unsubscribe() removes it) -- for continuous
-        dispatch (shadow deltas, live-map/-position streams), as opposed
-        to get_shadow()/update_shadow()'s one-shot wait-for-one-response
-        pattern.
+        """Call `callback` for each message on this topic until unsubscribe().
 
-        Multiple callbacks on the same topic coexist fine (each gets
-        every message) -- the broker-level subscribe only happens once,
-        the first time this topic is used.
-
-        Callbacks run on the event loop, inside the message task, and
-        must not block. One that raises is logged and skipped.
-
-        Revives a dead connection first, like every other operation in
-        this module -- a silently-failed subscribe means the caller
-        watches nothing and reports a real robot reaction as
-        "nothing happened"."""
+        A topic may have several callbacks; it is subscribed once. They run on the
+        event loop and must not block. One that raises is logged and skipped."""
         if self._client is None or not self._connected:
             await self.reconnect()
+        # Registered only after the subscription worked: a registered topic is not
+        # subscribed again. If the connection was replaced meanwhile, the new one
+        # does not know the topic, so subscribe there too.
         is_new_topic = topic not in self._persistent
-        # SUBSCRIBE FIRST, REGISTER SECOND (@jouwdan, PR #62). Registered
-        # first, a failing subscribe left the topic in `_persistent` with
-        # no subscription, and every later subscribe() skipped the broker
-        # call -- permanently registered, permanently silent.
-        #
-        # AGAIN IF THE CONNECTION WAS REPLACED MEANWHILE. A reconnect
-        # during the SUBACK wait restores the topics registered when it
-        # started -- not this one, which registers only afterwards. The
-        # new connection then never heard of it.
-        # A drop without a new connection needs nothing here: the
-        # topic registers below, and the next connection restores it.
         if is_new_topic:
             while True:
                 generation = self._generation
@@ -1705,21 +964,13 @@ class PrimeMqttClient:
                 if not self._connected or self._generation == generation:
                     break
         callbacks = self._persistent.setdefault(topic, [])
-        # ONCE PER CALLBACK. watch_live_map() subscribes again after every
-        # drop, with the same callback; each re-subscribe used to add a
-        # copy, so after N drops every message arrived N+1 times and
-        # unsubscribe() removed only one (0.4.x too).
+        # Once, or each message would arrive twice.
         if callback not in callbacks:
             callbacks.append(callback)
 
     async def unsubscribe(self, topic: str, callback: Callable[[ShadowResponse], None]) -> None:
-        """Removes exactly this callback. Reference-counted: only
-        unsubscribes at the broker level once no callbacks remain for
-        this topic, so two concurrent watchers on the same topic don't
-        kill each other's subscription when one of them stops.
-
-        Never raises: this runs from finally-blocks, where an exception
-        would mask the original error."""
+        """Remove this callback, and the subscription with the last one. Does not
+        raise, because it runs in `finally` blocks."""
         callbacks = self._persistent.get(topic)
         if callbacks is None:
             return
@@ -1728,12 +979,8 @@ class PrimeMqttClient:
         if callbacks:
             return
         self._persistent.pop(topic, None)
-        # A SUBSCRIBE still waiting is left to finish (see _inflight).
         self._subscribe_tasks.pop(topic, None)
         if self._client is None or not self._connected:
-            # Nothing to unsubscribe from. Deliberately NOT a reconnect --
-            # rebuilding a connection purely to tear it down again would
-            # be absurd.
             return
         try:
             await self._client.unsubscribe(topic, timeout=3.0)
@@ -1743,7 +990,7 @@ class PrimeMqttClient:
             )
 
     def _covered_by_watcher(self, topic: str) -> bool:
-        """Whether a persistent subscription already receives `topic`."""
+        """Whether a running watcher already receives this topic."""
         return any(
             callbacks and mqtt.topic_matches_sub(pattern, topic)
             for pattern, callbacks in self._persistent.items()
@@ -1757,8 +1004,8 @@ class PrimeMqttClient:
         answers: tuple[str, ...],
         timeout: float,
     ) -> ShadowResponse:
-        """One shadow request: register for the answers, subscribe,
-        publish, wait for the first answer. Caller holds the lock."""
+        """Send one shadow request and return the first answer. Call it with the
+        lock held."""
         if not self._connected:
             await self.reconnect(timeout=timeout)
         loop = asyncio.get_running_loop()
@@ -1774,39 +1021,20 @@ class PrimeMqttClient:
             self._pending.setdefault(topic, []).append(_capture)
             topics.append(topic)
         try:
-            # ONLY SUBSCRIBE TO WHAT IS NOT ALREADY SUBSCRIBED, for reads
-            # and writes alike. @DaRealGuGu's second `rw-settings` read in
-            # one session re-subscribed to topics the broker had already
-            # granted, got no SUBACK, and then no answer -- while the first
-            # read had worked. Deleting the redundant step, not retrying it.
-            #
-            # NOR WHAT A PERSISTENT SUBSCRIPTION ALREADY COVERS. A watcher
-            # on `…/shadow/name/+/update/accepted` (Roomba+'s status
-            # watch) receives every write's answer on its concrete topic,
-            # and `_dispatch` hands that to this request's waiter by the
-            # same topic. Subscribing the concrete topic as well made AWS
-            # IoT deliver each answer once per matching subscription:
-            # @rafgirao's every `rw-settings` report arrived twice, 15 to
-            # 120 ms apart (Roomba+ #279), and a late copy of an older
-            # report could land after a newer one. It also took a place
-            # in the bounded cache for nothing.
+            # Topics a watcher receives anyway are left out: AWS IoT delivers a message
+            # once for each subscription that matches it.
             fresh = [
                 t for t in topics
                 if t not in self._subscribed_topics and not self._covered_by_watcher(t)
             ]
             for topic in topics:
-                # Most recently used last: released last.
                 if topic in self._subscribed_topics:
                     self._subscribed_topics[topic] = self._subscribed_topics.pop(topic)
             if fresh:
                 session = self._client
                 await self._subscribe_and_wait(fresh)
-                # Only for the connection that granted them.
                 if self._client is session and self._connected:
                     self._subscribed_topics.update(dict.fromkeys(fresh))
-            # THE PUBLISH IS CONFIRMED, not fired and forgotten: a request
-            # that never left and a robot with no such shadow otherwise
-            # look the same. An answer that arrived anyway wins.
             try:
                 await self._publish(f"{base}/{request}", payload)
             except ShadowError:
@@ -1820,8 +1048,6 @@ class PrimeMqttClient:
                     reason=CloudErrorReason.TIMEOUT,
                 ) from None
         finally:
-            # Whatever did not answer stops waiting. The other answer
-            # topics of this request keep no stale waiter behind.
             for topic in topics:
                 waiters = self._pending.get(topic)
                 if waiters and _capture in waiters:
@@ -1833,16 +1059,12 @@ class PrimeMqttClient:
                 await self._release_oldest_answers()
 
     async def _release_oldest_answers(self) -> None:
-        """Unsubscribe the least recently used answer topics (GET and
-        UPDATE) beyond GET_SUBSCRIPTION_CACHE.
+        """Unsubscribe the answer topics not used for longest, beyond
+        GET_SUBSCRIPTION_CACHE.
 
-        A topic that is still in use stays: a reader waiting on it, a
-        persistent subscription on it, or a SUBSCRIBE still waiting for
-        its SUBACK. One whose UNSUBSCRIBE is not confirmed stays recorded
-        as subscribed: re-subscribing to a granted topic is what left
-        @DaRealGuGu's second read without an answer, and an unconfirmed
-        release may not have happened. Runs under the caller's lock, so
-        the next read's SUBSCRIBE cannot overtake the UNSUBSCRIBE."""
+        Topics in use stay. One whose release was not confirmed stays recorded as
+        subscribed. Runs with the lock held, so that the next subscription cannot
+        overtake it."""
         excess = len(self._subscribed_topics) - self.GET_SUBSCRIPTION_CACHE
         if excess <= 0:
             return
@@ -1875,17 +1097,11 @@ class PrimeMqttClient:
     async def get_shadow(
         self, named: str | None = None, timeout: float = 8.0, *, blid: str | None = None
     ) -> ShadowResponse:
-        """Fetch current shadow state. named=None for the classic/unnamed
-        shadow (confirmed working on all tested tiers so far); pass a
-        specific name (e.g. "rw-settings") to try a named shadow — only
-        confirmed to respond on SMART-tier robots, silent on EPHEMERAL.
-        A ShadowError on timeout does not distinguish "doesn't exist for
-        this tier" from "transient failure" — callers on EPHEMERAL-like
-        devices should expect named-shadow timeouts as normal, not a bug.
+        """Read a shadow; `named=None` is the unnamed one.
 
-    Full evidence trail, correction history and open questions:
-    docs/internal/EVIDENCE_TRAIL.md#mqtt_clientget_shadow
-    """
+        Raises ShadowError. The reason TIMEOUT does not tell whether the robot
+        lacks this shadow or the answer was lost.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#shadows"""
         async with self._lock:
             base = _shadow_base(blid or self._blid, named)
             response = await self._request(
@@ -1901,16 +1117,10 @@ class PrimeMqttClient:
         self, desired: dict[str, Any], named: str | None = None, timeout: float = 8.0,
         *, blid: str | None = None,
     ) -> ShadowResponse:
-        """Set desired state. Confirmed to actually propagate to the
-        physical robot, not just the shadow document — verified via a
-        real, observable value change with exact timing correlation in
-        the local MQTT log.
-        A no-op write (value unchanged) will still get update/accepted
-        but gives you no way to confirm actual delivery — use a genuinely
-        different, restorable value if you need to verify delivery.
+        """Ask for a change in a shadow and return the cloud's answer. That the
+        cloud accepts it does not say that the robot acts on it.
 
-        Reconnects first if the connection is known to be down, and
-        runs under the same lock as get_shadow() and replace_token()."""
+        Raises ShadowError."""
         async with self._lock:
             base = _shadow_base(blid or self._blid, named)
             response = await self._request(
@@ -1925,18 +1135,11 @@ class PrimeMqttClient:
 
 
 class RobotChannel:
-    """One robot's view of a connection that may carry several (0.9.0).
+    """One robot's view of a connection it may share with others.
 
-    Everything a PrimeRobot asks of its client, with the robot's id
-    filled in. The connection itself -- its generation, its drops, its
-    token, its reconnects -- is the shared one: a drop seen through one
-    channel is a drop for every robot on it, and is rebuilt once.
-
-    OPEN AND CLOSED PER ROBOT. A robot's disconnect() closes its channel;
-    the connection closes with the last open channel, so unloading one
-    robot leaves the others connected. A closed channel reports `closed`
-    to its watchers, who wait instead of reconnecting, exactly as they do
-    on a connection of their own."""
+    It has what PrimeRobot needs of PrimeMqttClient, with the robot's id filled
+    in. It opens and closes for this robot alone; drops, token and reconnects
+    are those of the shared connection."""
 
     REFRESH_MARGIN_SECONDS = PrimeMqttClient.REFRESH_MARGIN_SECONDS
 
@@ -1946,10 +1149,8 @@ class RobotChannel:
         self.closed_by_robot = True
         self._reopened = asyncio.Event()
 
-    # --- This robot's lifecycle ----------------------------------------
-
     async def connect(self, timeout: float = 10.0) -> None:
-        """Opens the shared connection unless it is up already."""
+        """Open the shared connection unless it is up."""
         await self.connection.connect(timeout)
         if self not in self.connection._channels:  # noqa: SLF001 - its own registry
             self.connection._channels.append(self)  # noqa: SLF001
@@ -1957,14 +1158,10 @@ class RobotChannel:
         self._reopened.set()
 
     async def disconnect(self, deliberate: bool = True) -> None:
-        """Closes this robot's channel, and the connection with the last
-        open one."""
+        """Close this channel, and the connection with the last open one."""
         last = self.connection._release(self)  # noqa: SLF001 - its own registry
         self.closed_by_robot = True
         self._reopened.clear()
-        # OUT OF THE REGISTRY, so a robot unloaded and set up again -- a
-        # reload in Home Assistant -- does not leave a closed channel
-        # behind each time. connect() puts it back.
         with contextlib.suppress(ValueError):
             self.connection._channels.remove(self)  # noqa: SLF001
         if last:
@@ -1984,15 +1181,13 @@ class RobotChannel:
             return
         await self.connection.wait_for_state_change(timeout)
 
-    # --- The shared connection -----------------------------------------
-
     @property
     def share(self) -> ConnectionShare:
         return self.connection.share
 
     @property
     def _token(self) -> ConnectionToken:
-        """The connection's token, for diagnostics that read it."""
+        """The connection's token."""
         return self.connection._token  # noqa: SLF001 - a view of it
 
     @property
@@ -2039,8 +1234,6 @@ class RobotChannel:
 
     async def unsubscribe(self, topic: str, callback: Callable[[ShadowResponse], None]) -> None:
         await self.connection.unsubscribe(topic, callback)
-
-    # --- This robot's topics and requests ------------------------------
 
     def shadow_topic(self, suffix: str, named: str | None = None) -> str:
         return self.connection.shadow_topic(suffix, named, blid=self.blid)
