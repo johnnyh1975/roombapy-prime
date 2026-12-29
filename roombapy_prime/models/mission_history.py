@@ -47,7 +47,7 @@ class DoneCode(StrEnum):
 
 from .mission_control import CommandParams, PadCategory, Region
 
-from ._shape import _as_list
+from ._shape import _as_dict, _as_list
 __all__ = [
     "CommandEvent",
     "CoverageStrategy",
@@ -60,6 +60,7 @@ __all__ = [
     "LiveViewEvent",
     "MissionCommandRecord",
     "MissionHistoryEntry",
+    "MissionMap",
     "MissionTimelineEvent",
     "MissionTimelineReport",
     "MissionType",
@@ -215,12 +216,53 @@ def _regions(value: Any) -> list[Region]:
         return []
     return [Region.from_json(r) for r in value if isinstance(r, dict)]
 
+
+def _map_id(data: dict[str, Any]) -> str | None:
+    """The map of an event: `p2mapId` on Prime, `pmapId` on Classic robots."""
+    return data.get("p2mapId") or data.get("pmapId") or data.get("mapId")
+
+
+def _map_version(data: dict[str, Any]) -> str | None:
+    """The map version of an event, with the same three spellings."""
+    return data.get("p2mapvId") or data.get("pmapvId") or data.get("mapVersion")
+
+
+def _int(value: Any) -> int | None:
+    """A number, 0 included; None for anything else."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+@dataclass(frozen=True)
+class MissionMap:
+    """A map a mission ran on, with the version it had then."""
+
+    map_id: str
+    map_version: str | None = None
+
+
+def _mission_maps(data: dict[str, Any]) -> list[MissionMap]:
+    """The maps of a mission, in the order they were sent.
+
+    Prime robots send `p2maps`. Classic robots send `pmaps_info` and, in
+    `pmaps`, the same as `{id: version}`; that one is read when the first is
+    missing."""
+    named = [
+        (_as_dict(entry).get(f"{kind}_id"), _as_dict(entry).get(f"{kind}v_id"))
+        for key, kind in (("p2maps", "p2map"), ("pmaps_info", "pmap"))
+        for entry in _as_list(data.get(key))
+    ]
+    pairs = [pair for pair in named if pair[0]] or [
+        pair for entry in _as_list(data.get("pmaps")) for pair in _as_dict(entry).items()
+    ]
+    return [
+        MissionMap(str(map_id), version if isinstance(version, str) else None)
+        for map_id, version in pairs
+    ]
+
+
 @dataclass(frozen=True)
 class MissionCommandRecord:
-    """The command a mission was started with.
-
-    On a Classic robot `map_id` is None: it uses the key `pmap_id`, which
-    is only in `MissionHistoryEntry.raw`."""
+    """The command a mission was started with."""
 
     clean_all: bool | None = None
     command: str | None = None
@@ -244,10 +286,13 @@ class MissionCommandRecord:
             clean_all=data.get("cleanAll"),
             command=data.get("command"),
             initiator=data.get("initiator"),
-            map_id=data.get("p2map_id") or data.get("mapId"),
+            map_id=data.get("p2map_id") or data.get("pmap_id") or data.get("mapId"),
             favorite_id=data.get("favoriteId") or data.get("favorite_id"),
             user_map_id=data.get("userMapId"),
-            map_version_id=data.get("user_p2mapv_id") or data.get("mapVersionId"),
+            map_version_id=(
+                data.get("user_p2mapv_id") or data.get("user_pmapv_id")
+                or data.get("mapVersionId")
+            ),
             ordered=data.get("ordered"),
             params=CommandParams.from_json(params_data) if params_data else None,
             regions=_regions(data.get("regions")),
@@ -264,8 +309,8 @@ class MissionHistoryEntry:
     `minutes_paused` and `minutes_charging` are parts of it and do not add
     up to it. Areas are in square feet, times in seconds since 1970.
 
-    What the robot does not report is None. Fields without an attribute,
-    such as `pauseId` and `chrgs`, are in `raw`.
+    What the robot does not report is None. Fields without an attribute, such
+    as `softwareVer`, are in `raw`.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#fields-of-a-mission"""
 
     mission_id: str | None = None
@@ -302,6 +347,21 @@ class MissionHistoryEntry:
     odoa_features: OdoaFeatures | None = None
     #: The unchanged answer for this mission.
     raw: dict[str, Any] = field(default_factory=dict)
+    #: The number of the error that ended the mission (`pauseId`); 0 for none.
+    #: It can be 0 although the mission ended `stuck`. Not `error_code`, which
+    #: robots leave out.
+    pause_id: int | None = None
+    #: How often the robot charged during the mission and went on.
+    number_of_recharges: int | None = None
+    #: Who started the mission; `Initiator` has the names.
+    initiator: str | None = None
+    #: How the Wi-Fi was during the mission: the share of time, in percent,
+    #: with 4, 3, 2, 1 and 0 bars. The strongest comes first.
+    wifi_bars: list[int] | None = None
+    #: 0 when not known; Prime robots have only sent 0.
+    wifi_channel: int | None = None
+    #: The maps the mission ran on. Room ids only count within one map.
+    maps: list[MissionMap] = field(default_factory=list)
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> MissionHistoryEntry:
@@ -323,6 +383,8 @@ class MissionHistoryEntry:
         timeline_events = (
             timeline_data.get("finEvents") if isinstance(timeline_data, dict) else timeline_data
         )
+        initiator = data.get("initiator")
+        wifi_bars = data.get("wlBars")
         return cls(
             mission_id=data.get("missionId"),
             robot_id=data.get("robot_id"),
@@ -359,6 +421,15 @@ class MissionHistoryEntry:
             mission_number=data.get("nMssn") if isinstance(data.get("nMssn"), int) else None,
             odoa_features=OdoaFeatures.from_json(data.get("odoaFeats")),
             raw=data,
+            pause_id=_int(data.get("pauseId")),
+            number_of_recharges=_int(data.get("chrgs")),
+            initiator=initiator if isinstance(initiator, str) else None,
+            wifi_bars=(
+                wifi_bars if isinstance(wifi_bars, list)
+                and all(_int(share) is not None for share in wifi_bars) else None
+            ),
+            wifi_channel=_int(data.get("wifiChannel")),
+            maps=_mission_maps(data),
         )
 
 
@@ -377,8 +448,8 @@ def parse_mission_history(data: dict[str, Any] | list[dict[str, Any]]) -> list[M
 
 
 class PlanType(StrEnum):
-    """What a plan event covers. Names from the app's code; no plan event has
-    been seen."""
+    """What a plan event covers. Names from the app's code. Robots write them
+    in small letters ("drc" seen), so `plan_type` stays a text."""
 
     ALL = "ALL"
     DRC = "DRC"
@@ -386,8 +457,8 @@ class PlanType(StrEnum):
 
 
 class PlanUpcoming(StrEnum):
-    """What a plan event names next. Names from the app's code; no plan event
-    has been seen."""
+    """What a plan event names next. Names from the app's code; robots send an
+    object instead, see `PlanEvent`."""
 
     POLY = "POLY"
     RID = "RID"
@@ -445,8 +516,8 @@ class DiscoveryEvent:
         if not isinstance(data, dict):
             return cls()
         return cls(
-            map_id=data.get("p2mapId") or data.get("mapId"),
-            map_version=data.get("p2mapvId") or data.get("mapVersion"),
+            map_id=_map_id(data),
+            map_version=_map_version(data),
             region_id=data.get("rid") or data.get("regionId"),
         )
 
@@ -559,21 +630,25 @@ class PanoramaEvent:
 
 @dataclass(frozen=True)
 class PlanEvent:
-    """What the robot plans to clean. Known from the app only."""
+    """What the robot plans to clean, in this order if `ordered` is 1.
+
+    `upcoming` holds the rooms as they are sent, such as
+    `{"type": "rid", "rid": "10"}`. Seen on Classic robots, with `plan_type`
+    "drc"."""
 
     map_id: str | None = None
     map_version: str | None = None
     ordered: int | None = None
     plan_type: PlanType | str | None = None
-    upcoming: list[PlanUpcoming | str] = field(default_factory=list)
+    upcoming: list[PlanUpcoming | str | dict[str, Any]] = field(default_factory=list)
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> PlanEvent:
         if not isinstance(data, dict):
             return cls()
         return cls(
-            map_id=data.get("mapId"),
-            map_version=data.get("mapVersion"),
+            map_id=_map_id(data),
+            map_version=_map_version(data),
             ordered=data.get("ordered"),
             plan_type=_enum_or_none(PlanType, data.get("type")),
             upcoming=[_enum_or_none(PlanUpcoming, v) for v in _as_list(data.get("upcoming"))],
@@ -703,7 +778,8 @@ class RoomEvent:
     """A visit to a room. A room has one event for each pass or visit.
 
     `total_area` is what was cleaned, in square feet; it and `status` are None
-    while the visit is open. `area` is not reliable as the size of the room."""
+    while the visit is open. Classic robots send `pass_area` instead. `area` is
+    not reliable as the size of the room."""
 
     area: int | None = None
     con_passes: int | None = None
@@ -724,11 +800,8 @@ class RoomEvent:
             area=data.get("area"),
             con_passes=data.get("conPasses"),
             coverage=data.get("coverage"),
-            map_id=data.get("p2mapId") or data.get("pmapId") or data.get("mapId"),
-            map_version=(
-                data.get("p2mapvId") or data.get("pmapvId")
-                or data.get("mapVersion")
-            ),
+            map_id=_map_id(data),
+            map_version=_map_version(data),
             pass_area=data.get("passArea"),
             pass_count=data.get("passCount"),
             region_id=data.get("rid") or data.get("regionId"),
@@ -791,11 +864,17 @@ class TentativeLocationEvent:
         if not isinstance(data, dict):
             return cls()
         return cls(
-            confirmed_map_id=data.get("confp2mapId") or data.get("confirmedMapId"),
-            confirmed_map_version=data.get("confp2mapvId") or data.get("confirmedMapVersion"),
+            confirmed_map_id=(
+                data.get("confp2mapId") or data.get("confPmapId")
+                or data.get("confirmedMapId")
+            ),
+            confirmed_map_version=(
+                data.get("confp2mapvId") or data.get("confPmapvId")
+                or data.get("confirmedMapVersion")
+            ),
             confirmed_region_id=data.get("confRid") or data.get("confirmedRegionId"),
-            map_id=data.get("p2mapId") or data.get("mapId"),
-            map_version=data.get("p2mapvId") or data.get("mapVersion"),
+            map_id=_map_id(data),
+            map_version=_map_version(data),
             region_id=data.get("rid") or data.get("regionId"),
         )
 
@@ -822,8 +901,8 @@ class TravelEvent:
             return cls()
         return cls(
             destination=_enum_or_none(TravelDestination, data.get("dest") or data.get("destination")),
-            map_id=data.get("p2mapId") or data.get("mapId"),
-            map_version=data.get("p2mapvId") or data.get("mapVersion"),
+            map_id=_map_id(data),
+            map_version=_map_version(data),
             poly_id=data.get("polyid") or data.get("polyId"),
             reason=data.get("reason"),
             region_id=data.get("rid") or data.get("regionId"),
@@ -849,8 +928,8 @@ class TraversalEvent:
         if not isinstance(data, dict):
             return cls()
         return cls(
-            map_id=data.get("p2mapId") or data.get("mapId"),
-            map_version=data.get("p2mapvId") or data.get("mapVersion"),
+            map_id=_map_id(data),
+            map_version=_map_version(data),
             region_id=data.get("rid") or data.get("regionId"),
             traversal_type=_enum_or_none(TraversalType, data.get("type")),
             zone_id=data.get("zid") or data.get("zoneId"),
@@ -906,11 +985,8 @@ class ZoneEvent:
             return cls()
         return cls(
             area=data.get("area"),
-            map_id=data.get("p2mapId") or data.get("mapId"),
-            map_version=(
-                data.get("p2mapvId") or data.get("pmapvId")
-                or data.get("mapVersion")
-            ),
+            map_id=_map_id(data),
+            map_version=_map_version(data),
             pass_area=data.get("passArea"),
             pass_count=data.get("passCount"),
             coverage=data.get("coverage"),
