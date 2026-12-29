@@ -256,6 +256,9 @@ a name lives inside the package, may change in any release.
 
 ## Contributing
 
+[`CONTRIBUTING.md`](CONTRIBUTING.md) says how to contribute and how names, errors
+and docs are written; [`AGENTS.md`](AGENTS.md) has the working rules.
+
 If you own a Prime/V4 robot, running the diagnostics against your own
 account is by far the most useful thing you can do. Every "confirmed"
 entry above exists because somebody did exactly that.
@@ -551,8 +554,10 @@ full comparison (including a size/structure breakdown of both libraries).
 **Start here:** [`docs/API_REFERENCE.md`](docs/API_REFERENCE.md) (every
 method and model by feature area, with confidence markers),
 [`docs/reference/api.md`](docs/reference/api.md) (the public API with
-every signature, generated from the code) and
-[`CHANGELOG.md`](CHANGELOG.md) (what's changed, release by release).
+every signature, generated from the code),
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (how the parts fit
+together, with diagrams) and [`CHANGELOG.md`](CHANGELOG.md) (what's
+changed, release by release).
 
 Everything else — the session-by-session reverse-engineering trail
 (`docs/internal/`) and a handful of superseded early drafts

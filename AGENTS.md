@@ -1,0 +1,110 @@
+# Working on roombapy-prime
+
+For people and coding agents alike. roombapy-prime is an async Python
+library for iRobot's cloud: Prime robots over MQTT and REST, and the
+cloud side of Classic robots. Its largest user is the Home Assistant
+integration [Roomba+](https://github.com/johnnyh1975/ha_roomba_plus),
+which follows the same rules where they fit.
+
+**Read the [interface standard in CONTRIBUTING.md](CONTRIBUTING.md#interface-standard)
+before you change anything callers see**: names, arguments, return
+values, errors, log lines, command-line output, docs. It is as binding
+as the rules here. The full text is there; change it only there.
+
+## Layout
+
+| What | Where |
+|---|---|
+| The library | `roombapy_prime/` |
+| Typed answers, one module per topic | `roombapy_prime/models/` |
+| REST clients | `roombapy_prime/rest/` |
+| Library tests, `test_<module>.py` | `roombapy_prime/tests/` |
+| Recorded answers of real robots | `roombapy_prime/tests/fixtures/` |
+| Command-line tools (own package; some move a robot) and their tests | `tools/` |
+| Runnable examples | `examples/` |
+| Repository checks | `scripts/check_*.py` |
+| How the parts fit together, with diagrams | `docs/ARCHITECTURE.md` |
+| Guide to the API | `docs/API_REFERENCE.md` |
+| Signatures, generated | `docs/reference/api.md` |
+| What robots and the cloud send, by topic | `docs/protocol/` |
+
+## Before you open a pull request
+
+```bash
+pip install -e ".[test,map,images]" "ruff==0.17.3" "mypy==2.4.1"
+pip install -e ./tools --no-deps
+bash scripts/check_all.sh
+```
+
+It runs the checks of the CI on your Python version. CI repeats the
+tests on Python 3.11 to 3.14; code has to work on all of them.
+
+## Rules
+
+1. **Every fix comes with a test that fails without it.** Run the test
+   with the fix reverted and say in the pull request that it failed.
+   What a test expects comes from a robot, a recording or the app's
+   serializers, never from a run of the code.
+2. **A test checks behaviour, not text.** No new test reads source
+   code, comments or docstrings (`inspect.getsource`, `__doc__`). A rule
+   about the code itself goes into a `scripts/check_*.py`.
+3. **Build objects through their constructors in tests**, never with
+   `__new__` (`test_suite_rules.py`).
+4. **An answer is read once, in `models/`.** Callers get attributes, not
+   wire keys. A field a caller needs becomes a typed field; `raw` is for
+   what nobody has needed yet. A new REST call that returns data returns
+   a model; the untyped answer, if anyone needs it, is `<name>_raw()`.
+5. **Zero, missing and unknown stay apart.** Never `data.get("a") or
+   data.get("b")` for a number or a yes/no: it turns 0 and False into
+   "missing". Ask `is None`.
+6. **A parser does not raise on a strange answer.** The two parser rules
+   and their exceptions are in
+   [API_REFERENCE.md](docs/API_REFERENCE.md#two-rules-the-parsers-follow).
+7. **A new wire key names its evidence**: a recording, the app's
+   serializer (`vendor_reference.json`) or a tester's report. A name
+   guessed from a similar one is marked as unverified.
+8. **Real recordings first.** A parser is tested with a recorded answer
+   where one exists; a made-up one is marked `SYNTHETIC`. Recordings are
+   cleaned of private data and used only with the owner's consent.
+9. **No private data** in code, tests, fixtures or docs. Use
+   `0123456789ABCDEF` for robot ids, `192.0.2.x` for addresses and
+   `user@example.com` for accounts (`scripts/check_private_data.py`).
+   Never log passwords, tokens, signed addresses or a full robot id.
+10. **Comments say why the code is as it is today.** What robots and the
+    cloud send goes into the file for its topic in
+    [`docs/protocol/`](docs/protocol/README.md) with its source, history
+    into git and the changelog
+    (`scripts/check_history_markers.py`).
+11. **Keep it small.** Split a function before it passes 100 lines.
+    Catch the errors you expect; `except Exception` only at the edge of
+    a background task or a caller's callback, with a comment why.
+12. **A restructuring and a fix are never the same pull request.**
+13. **The public API is a promise** ([Stability](README.md#stability)).
+    Within 1.x nothing public is removed or renamed. What is to go warns
+    with a `DeprecationWarning` that names the replacement. After a
+    change to the public API, run `python scripts/build_reference.py`.
+14. **Properties for parsers.** `test_parser_contract.py` feeds every
+    `from_json` any value at any key. Before a release, the changed
+    modules go through mutmut ([MUTATION_TESTING.md](docs/MUTATION_TESTING.md)).
+15. **Leave versions to the maintainer.** No version bump and no new
+    file in `release-notes/`; add a line under `[Unreleased]` in
+    `CHANGELOG.md` when a caller notices the change.
+
+New code follows all of them. Older code does not everywhere yet and is
+brought along step by step; do not copy a pattern the rules forbid
+because it is still there.
+
+## Pull requests
+
+Say which robot you tested on (model, firmware), or that you ran the
+tests only, and whether a coding assistant helped. All of it is fine;
+the maintainer reviews and tests either way.
+
+## Branches and releases
+
+- **`main` changes only through pull requests**, merged when the
+  required checks are green.
+- **Every release is tagged from `main`**, pre-releases included.
+- **A release tag cannot be moved or deleted**, and PyPI never takes the
+  same version twice; a mistake means the next version number.
+- The library and the tools are released together with the same version.
