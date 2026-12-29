@@ -1,7 +1,7 @@
 """Tests for roombapy_prime.models.
 
 Command-body and geometry shapes are SYNTHETIC checks against the
-Java-source-confirmed structure documented in docs/archive/FINDINGS_2026-07-11.md --
+structure read from the app's Java source (docs/protocol/maps.md) --
 no real p2maps command response was ever captured live. RoomType/
 FurnitureType enum values and the livemap cur_path parsing ARE checked
 against the literal values found in the Java source (not synthetic).
@@ -7750,8 +7750,7 @@ def test_a_timeline_envelope_is_read_under_either_name(key) -> None:
 # rather than derived from the parser, so a renamed key or a field filled
 # from the wrong key fails here (mutmut on shadow_state.py found 100-odd
 # such mappings no test pinned). The keys are the ones the parsers read
-# today; where they come from is in each class's docstring and
-# docs/archive/EVIDENCE_TRAIL.md.
+# today; where they come from is in docs/protocol/.
 from roombapy_prime.models.shadow_state import (  # noqa: E402
     BinStatus,
     ClassicShadowState,

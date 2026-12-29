@@ -203,7 +203,7 @@ class TestEveryOtherParserReadsAWireName:
         ("Household", "owner_cognito_id"): "live", ("Household", "has_precise_location"): "live",
         ("Household", "household_users"): "live",
         # CommandParams$$serializer of app 2.2.4, all 43 keys
-        # (EVIDENCE_TRAIL, mission_control.CommandParams); the 3.x DTO
+        # (mission_control.CommandParams); the 3.x DTO
         # carries 17 of them. Several are in Classic shadow recordings too.
         **{("CommandParams", f): "2.2.4 serializer" for f in (
             "adaptive_cleaning", "bin_pause", "capture_mode", "eco_charge", "execute_in_place",
