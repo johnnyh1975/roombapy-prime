@@ -135,6 +135,11 @@ def test_what_was_not_sent_is_none_and_not_zero() -> None:
     assert (entry.wifi_bars_percent, entry.wifi_channel, entry.maps) == (None, None, [])
 
 
+def test_recharges_are_not_the_minutes_of_charging() -> None:
+    entry = _entry(chrgs=2, chrgM=55)
+    assert (entry.number_of_recharges, entry.minutes_charging) == (2, 55)
+
+
 def test_what_a_robot_writes_for_not_known_is_none() -> None:
     entry = _entry(initiator="none", wifiChannel=0)
     assert (entry.initiator, entry.wifi_channel) == (None, None)

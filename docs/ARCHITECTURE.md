@@ -161,8 +161,9 @@ connections with the same client id. Three rules follow from that.
 
 **One login for everyone.** Clients and robots log in again through the
 account, one at a time. Whoever asks while a login runs gets its result. A
-failed login answers for `FAILURE_REUSE_SECONDS`, because each attempt on
-a locked account extends the lock.
+failed login answers for `FAILURE_REUSE_SECONDS`, a refused one for
+`REFUSAL_REUSE_SECONDS`, because each attempt on a locked account extends the
+lock.
 
 **One connection per client id.** Robots with the same token share a
 `PrimeMqttClient`; each holds a `RobotChannel` of it. The connection closes

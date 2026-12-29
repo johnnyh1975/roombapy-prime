@@ -967,12 +967,12 @@ async def _login_gigya(
     try:
         result = json.loads(text)
     except JSONDecodeError as exc:
-        raise AuthError(f"Invalid Gigya response (not JSON): {text[:300]}") from exc
+        raise AuthError(f"Invalid Gigya response (not JSON, {len(text)} characters)") from exc
     if not isinstance(result, dict):
-        raise AuthError(f"Invalid Gigya response (not an object): {text[:300]}")
+        raise AuthError(f"Invalid Gigya response (a {type(result).__name__}, not an object)")
 
     if result.get("errorCode", 0) != 0:
-        message = str(result.get("errorMessage", result))
+        message = _refusal(result)
 
         # Not AuthRateLimitedError, although it clears by itself: an application
         # retries that one, and every attempt can extend the lock. The text
@@ -998,6 +998,15 @@ async def _login_gigya(
         }
     except KeyError as exc:
         raise AuthError(f"Gigya login response is missing {exc}", result) from exc
+
+
+def _refusal(result: dict[str, Any]) -> str:
+    """Why a login was refused, for the error text. Without a message of the server only
+    the code and the names of the fields: their values can be passwords and tokens."""
+    message = result.get("errorMessage")
+    if message:
+        return str(message)
+    return f"errorCode {result.get('errorCode')}, no message; fields: {', '.join(sorted(result))}"
 
 
 async def _login_irobot(
@@ -1046,12 +1055,12 @@ async def _login_irobot(
     try:
         result = json.loads(text)
     except JSONDecodeError as exc:
-        raise AuthError(f"Invalid iRobot login response (not JSON): {text[:300]}") from exc
+        raise AuthError(f"Invalid iRobot login response (not JSON, {len(text)} characters)") from exc
     if not isinstance(result, dict):
-        raise AuthError(f"Invalid iRobot login response (not an object): {text[:300]}")
+        raise AuthError(f"Invalid iRobot login response (a {type(result).__name__}, not an object)")
 
     if result.get("errorCode"):
-        msg = result.get("errorMessage") or str(result)
+        msg = _refusal(result)
         if "mqtt slot" in msg.lower():
             raise AuthRateLimitedError(
                 f"Cloud auth rate-limited. Close the iRobot app and try again. ({msg})", result

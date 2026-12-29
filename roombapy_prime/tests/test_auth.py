@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import traceback
 import logging
 import sys
 from pathlib import Path
@@ -549,6 +550,39 @@ async def test_login_gigya_error_code_raises() -> None:
         await login(session, "user@example.com", "hunter2", "US")
 
     assert excinfo.value.reason is CloudErrorReason.CREDENTIALS_REJECTED
+
+
+_LEAK = {"credentials": {"SecretKey": "FAKE-SECRET"}, "robots": {"0123456789ABCDEF": {"password": "FAKE-SECRET"}}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answers", [
+    [json.dumps({"errorCode": 5, "sessionInfo": "FAKE-SECRET"})],
+    [json.dumps(_LEAK)[:-1]],
+    [json.dumps(["FAKE-SECRET"])],
+    [json.dumps(_GIGYA_RESPONSE), json.dumps({"errorCode": 5, **_LEAK})],
+    [json.dumps(_GIGYA_RESPONSE), json.dumps(_LEAK)[:-1]],
+    [json.dumps(_GIGYA_RESPONSE), json.dumps(["FAKE-SECRET"])],
+])
+async def test_a_login_error_does_not_show_the_answer(answers: list[str]) -> None:
+    """SYNTHETIC: no recording shows such an answer. An application logs the error."""
+    session = _FakeSequentialSession([
+        _FakeResp(200, json_body=_DISCOVERY_RESPONSE), *(_FakeResp(200, text_body=text) for text in answers),
+    ])
+    with pytest.raises(AuthError) as caught:
+        await login(session, "user@example.com", "hunter2", "US")
+    shown = "".join(traceback.format_exception(caught.value))
+    assert "FAKE-SECRET" not in shown and "0123456789ABCDEF" not in shown
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_without_a_message_names_the_code_and_the_fields() -> None:
+    session = _FakeSequentialSession([
+        _FakeResp(200, json_body=_DISCOVERY_RESPONSE),
+        _FakeResp(200, text_body=json.dumps({"errorCode": 5, "email": "user@example.com"})),
+    ])
+    with pytest.raises(AuthCredentialsError, match="errorCode 5, no message; fields: email, errorCode$"):
+        await login(session, "user@example.com", "hunter2", "US")
 
 
 @pytest.mark.asyncio
@@ -2299,8 +2333,8 @@ def _gigya_answer(body: str) -> _FakeSequentialSession:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("body", "kind", "named", "keeps"), [
-    ("<html>", AuthError, "<html>", False),
-    ("[1]", AuthError, "[1]", False),
+    ("<html>", AuthError, "not JSON, 6 characters", False),
+    ("[1]", AuthError, "a list, not an object", False),
     (json.dumps({"errorCode": 403042, "errorMessage": "Invalid LoginID"}),
      AuthCredentialsError, "Invalid LoginID", True),
     (json.dumps({"errorCode": 1}), AuthCredentialsError, "errorCode", True),

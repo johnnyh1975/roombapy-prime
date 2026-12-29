@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import traceback
 from unittest.mock import MagicMock
 
 import aiohttp
@@ -317,7 +318,7 @@ async def test_a_map_version_that_is_not_an_object_is_a_rest_error(method, paylo
     session.queue_response(payload=payload)
     client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
 
-    with pytest.raises(RestError, match="map version v1 of map m1 is not an object"):
+    with pytest.raises(RestError, match="map version v1 of map … is not an object"):
         await getattr(client, method)("m1", "v1")
 
 
@@ -1927,14 +1928,16 @@ class TestFirmwareCatalogueParameters:
 
     @staticmethod
     async def _url(**kwargs):
-        from unittest.mock import AsyncMock
-
         from roombapy_prime.rest_client import PrimeRestClient
 
-        client = PrimeRestClient(_FakeSession(), HTTP_BASE_AUTH, _dummy_credentials())  # type: ignore[arg-type]
-        client._request = AsyncMock(return_value={})
-        await PrimeRestClient.get_firmware_raw(client, **kwargs)
-        return client._request.call_args.args[1]
+        session = _FakeSession()
+        session.queue_response(payload={})
+        client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())  # type: ignore[arg-type]
+        await client.get_firmware_raw(**kwargs)
+        [call] = session.calls
+        # Another host than the account's: the login has no business there.
+        assert not {name.lower() for name in call.headers} & {"authorization", "x-amz-security-token"}
+        return call.url
 
     @pytest.mark.asyncio
     async def test_it_uses_the_content_host(self):
@@ -3198,6 +3201,18 @@ async def test_a_classic_client_relogs_in_after_a_403() -> None:
     await client.set_robot_part_counter("BLID1", "p1", 10)
     assert calls == [1]
     assert session.calls[1].headers["Authorization"].startswith("AWS4-HMAC-SHA256 Credential=NEW_KEY/")
+    # A wrong counter cannot be undone.
+    assert json.loads(session.calls[1].data) == {"parts": [{"part_id": "p1", "counter": 10}]}
+
+
+@pytest.mark.asyncio
+async def test_a_request_is_signed_for_the_region_of_the_account() -> None:
+    session = _FakeSession()
+    session.queue_response(payload={})
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, CloudCredentials(
+        access_key_id="A", secret_key="s", session_token="t", cognito_id="eu-west-1:0"))
+    await client.get_map_metadata("M1")
+    assert "/eu-west-1/execute-api/aws4_request" in session.calls[0].headers["Authorization"]
 
 
 @pytest.mark.asyncio
@@ -3321,6 +3336,39 @@ def test_a_response_error_from_aiohttp_is_ours(status, kind) -> None:
     assert caught.value.status == status
     if kind is RestRateLimitedError:
         assert caught.value.retry_after == 4.0
+
+
+_SIGNED = "https://x.example.invalid/a?X-Amz-Signature=FAKESIG"
+
+
+@pytest.mark.parametrize("exc", [
+    aiohttp.TooManyRedirects(MagicMock(real_url=_SIGNED), (), status=302, message=""),
+    aiohttp.ClientResponseError(MagicMock(real_url=_SIGNED), (), status=502, message=""),
+    aiohttp.InvalidURL(_SIGNED),
+], ids=["redirect-loop", "bad-status", "invalid-address"])
+def test_a_transport_error_does_not_show_a_signed_address(exc: Exception) -> None:
+    from roombapy_prime.rest._transport import _raise_transport_error
+
+    def fail() -> None:
+        try:
+            raise exc
+        except aiohttp.ClientError as caught:
+            _raise_transport_error(caught)
+
+    assert "FAKESIG" in str(exc)
+    with pytest.raises(RestError) as raised:
+        fail()
+    assert "FAKESIG" not in "".join(traceback.format_exception(raised.value))
+
+
+@pytest.mark.asyncio
+async def test_a_broken_answer_with_a_signed_address_is_not_in_the_error_text() -> None:
+    session = _FakeSession()
+    session.queue_response(raw_body='{"map_url": "' + _SIGNED)
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+    with pytest.raises(RestError) as caught:
+        await client.get_map_metadata("map123")
+    assert "FAKESIG" not in str(caught.value)
 
 
 @pytest.mark.asyncio

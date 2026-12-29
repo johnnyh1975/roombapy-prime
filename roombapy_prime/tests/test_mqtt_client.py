@@ -844,9 +844,11 @@ class TestSubscribeAndWaitOutcomes:
         )
 
         with pytest.raises(SubscriptionRejectedError, match="never sent") as excinfo:
-            await client._subscribe_and_wait(["some/topic"], timeout=0.2)
+            await client._subscribe_and_wait(["p/things/0123456789ABCDEF/cmd"], timeout=0.2)
 
         assert excinfo.value.reason is CloudErrorReason.SUBSCRIPTION_NOT_SENT
+        assert "p/things/…CDEF/cmd" in str(excinfo.value)
+        assert "0123456789ABCDEF" not in str(excinfo.value)
 
     @pytest.mark.asyncio
     async def test_no_suback_is_warned_about_not_raised(self, caplog: pytest.LogCaptureFixture) -> None:
@@ -1022,7 +1024,8 @@ async def test_publish_cmd_sends_expected_payload_shape() -> None:
     assert topic == "irbt-prefix/things/BLID1/cmd"
     body = json.loads(payload)
     assert body["command"] == "start" and body["initiator"] == "localApp"
-    assert isinstance(body["time"], int)
+    # Seconds, not milliseconds.
+    assert isinstance(body["time"], int) and abs(body["time"] - time.time()) < 60
 
 
 @pytest.mark.asyncio
@@ -1997,6 +2000,30 @@ def test_paho_and_aiomqtt_log_at_debug_only(caplog: pytest.LogCaptureFixture) ->
     quiet.error("Unexpected message ID %d", 7)
     assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
         (logging.DEBUG, "Unexpected message ID 7")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_timeout_names_the_robot_by_its_last_four_characters() -> None:
+    client, _fake = _connected_client(blid="0123456789ABCDEF")
+    with pytest.raises(ShadowError) as caught:
+        await client.get_shadow(named="rw-settings", timeout=0.05)
+    assert "0123456789ABCDEF" not in str(caught.value)
+    assert "…CDEF/shadow/name/rw-settings" in str(caught.value)
+
+
+def test_what_paho_logs_has_its_ids_masked(caplog: pytest.LogCaptureFixture) -> None:
+    from roombapy_prime.mqtt_client import _DebugOnlyLogger
+
+    quiet = _DebugOnlyLogger(logging.getLogger("roombapy_prime.mqtt_client.paho"))
+    caplog.set_level(logging.DEBUG, logger="roombapy_prime")
+    quiet.debug("Sending PUBLISH (d%s), '%s', ... (%d bytes)", 0,
+                b"$aws/things/0123456789ABCDEF/shadow/name/rw-settings/get", 2)
+    quiet.debug("Sending CONNECT (c%d) client_id=%s", 1, b"app-0123456789ABCDEF-7")
+
+    assert [r.getMessage() for r in caplog.records] == [
+        "Sending PUBLISH (d0), 'b'$aws/things/…CDEF/shadow/name/rw-settings/get'', ... (2 bytes)",
+        "Sending CONNECT (c1) client_id=b'…EF-7'",
     ]
 
 

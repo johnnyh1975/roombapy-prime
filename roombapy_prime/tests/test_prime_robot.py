@@ -970,6 +970,40 @@ async def test_refresh_loop_relogins_and_replaces_token_then_stops() -> None:
 
 
 @pytest.mark.asyncio
+async def test_the_refresh_waits_until_the_token_is_due() -> None:
+    robot, mqtt, _rest = _robot_with_mocks()
+    mqtt.seconds_until_token_refresh_due.side_effect = [1234.0, 0.0, 3000.0, None]
+    robot._relogin = AsyncMock(return_value=MagicMock())
+    waited: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waited.append(seconds)
+
+    with patch("roombapy_prime.prime_robot.asyncio.sleep", sleep):
+        await robot._refresh_loop()
+
+    assert waited[0] == 1234.0
+
+
+@pytest.mark.asyncio
+async def test_a_live_map_that_is_closed_no_longer_asks_the_robot() -> None:
+    robot, mqtt, rest = _robot_with_mocks()
+    mqtt.livemap_topic.return_value = "p/BLID123/livemap/update"
+    rest.get_live_map_stream = AsyncMock(return_value={})
+    before = asyncio.all_tasks()
+    agen = robot.watch_live_map(keep_alive_interval=60.0)
+    first = asyncio.ensure_future(agen.__anext__())
+    await _wait_until(lambda: rest.get_live_map_stream.await_count == 1)
+    assert any("_keep_live_map_alive" in str(task.get_coro()) for task in asyncio.all_tasks() - before)
+
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+
+    assert not any("_keep_live_map_alive" in str(task.get_coro()) for task in asyncio.all_tasks() - before)
+
+
+@pytest.mark.asyncio
 async def test_refresh_loop_never_refreshes_when_expiry_unknown() -> None:
     robot, mqtt, _rest = _robot_with_mocks()
     mqtt.seconds_until_token_refresh_due.return_value = None

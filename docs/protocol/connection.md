@@ -46,7 +46,8 @@ country is that of the iRobot account, as two letters.
 **Do not retry a rejected login.** Each attempt counts towards the lock, and
 an attempt on a locked account can extend it. Timeouts and connection errors may be
 retried, with a growing pause; [`examples/error_handling.py`](../../examples/error_handling.py)
-does that.
+does that. With `auto_refresh=True` the library itself waits 15 minutes after a
+refused login; `account.relogin()` tries at once.
 
 `err.reason` is made for translating: a fixed name for each cause. The English
 message is for the log.
