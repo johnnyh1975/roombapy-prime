@@ -5,13 +5,16 @@ they send, what they expect and what they ignore. The source code says what
 a method does and what its caller has to watch for, and links here for the
 rest.
 
-| File | Holds |
-|---|---|
-| `connection.md` | login, MQTT, topics, shadows |
-| [`commands.md`](commands.md) | commands, rooms and zones, cleaning parameters |
-| `missions.md` | mission history, timeline, result and status values |
-| `maps.md` | maps, the live map, map editing |
-| `settings.md` | settings, schedules, do not disturb |
+| File | Holds | Applies to |
+|---|---|---|
+| `connection.md` | login, MQTT, topics, shadows | login: both; the rest: Prime |
+| [`commands.md`](commands.md) | commands, rooms and zones, cleaning parameters | Prime |
+| `missions.md` | mission history, timeline, result and status values | both, with their differences |
+| `maps.md` | maps, the live map, map editing | both; Classic only reads its maps (`pmaps`) |
+| `settings.md` | settings, schedules, do not disturb | Prime; Classic only reads its automations |
+
+The local connection of Classic robots is not described here; it belongs to
+[roombapy](https://github.com/pschmitt/roombapy).
 
 A file is added when its first entries move here. Until then the knowledge
 is in the docstrings and in

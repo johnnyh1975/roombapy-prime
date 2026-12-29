@@ -91,7 +91,7 @@ tests on Python 3.11 to 3.14; code has to work on all of them.
     `CHANGELOG.md` when a caller notices the change.
 16. **Docs start with the reader's task**: the task, a tested example,
     what to do when it goes wrong, then the reference, sources last. The
-    rules are in
+    top says whether it applies to Prime, Classic or both. The rules are in
     [CONTRIBUTING.md](CONTRIBUTING.md#documents); the example to follow
     is [`commands.md`](docs/protocol/commands.md).
 

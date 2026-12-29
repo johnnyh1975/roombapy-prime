@@ -3,6 +3,13 @@
 How to make a Prime robot do something, what to check when it does not, and
 what each value means.
 
+**Applies to:** Prime robots. A Classic robot (900, i, s and j series) is
+controlled on the local network with
+[roombapy](https://github.com/pschmitt/roombapy); its room commands use other
+keys. One exception: the Vac Essential and Combo Essential count as Classic and
+took commands over the cloud, with `account.prime_robot(blid, allow_classic=True)`.
+`account.generation(blid)` says which kind a robot is.
+
 > **A room command without rooms, or without a map, can clean the whole
 > house.** The library does not stop it.
 

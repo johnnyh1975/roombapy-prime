@@ -40,6 +40,7 @@ Everything new follows them. Existing names, texts and docs follow step by step.
 A developer opens a document with a task, or because something does not work. The twelve rules apply here too, and these come from that:
 
 - **The task first.** A document starts with what the reader can do with it. A longer one has a table of tasks that links to the sections.
+- **Which robots it applies to** stands at the top: Prime, Classic or both. The cloud side of this library serves both. Where the two differ inside a document, the section or the table row says so, and an example uses the client of its robot (`PrimeRestClient` or `ClassicRestClient`). What was seen on one kind is not claimed for the other.
 - **An example for every task**, short and ready to copy, with the main way of rule 9. New examples are run by the tests, as in `test_protocol_docs.py`.
 - **When it goes wrong** has its own section: what you see, why, what to do.
 - **Tables to look things up** come after that, by the names of the library, with the wire key beside them.
