@@ -1,77 +1,15 @@
-"""Name a clean zone, or list the ones that have no name.
+"""List the clean zones of a map, or give one a name.
 
-WHY THIS EXISTS
----------------
+    roombapy-prime-name-clean-zone
+    roombapy-prime-name-clean-zone --zone-id 100 --name "Couch"
 
-@chairstacker's regions, read with `--list-rooms`:
+The command replaces the whole list of zones: one that is left out is deleted. So the
+tool reads the list first, sends every zone back unchanged but for the one name, and
+stops when it cannot read the list. Without
+`--i-understand-this-rewrites-my-zone-list` it only shows what it would send.
 
-    room_id='10'   RID   name='Dining Room'
-    room_id='100'  ZID   name=None
-    ... thirteen more, all None
-
-He can rename **rooms** in the iRobot app and the names reach Home
-Assistant within minutes. He cannot rename **zones** -- the input does
-not take.
-
-APK 3.0.0 explains why: they are two different mechanisms behind one
-app surface.
-
-    rooms  ->  setRoomMetadata / setRenameRoom
-    zones  ->  updateCleanZones
-
-And `updateCleanZones` has no rename of its own. It reads
-`zone, id, name, geometry` per item, looks up an `existingId`, keeps
-what is in `retainIds` and deletes the rest -- so **renaming a zone is
-writing it again with its existing id and a new name.**
-
-WHAT THIS SENDS
----------------
-
-`SetPermanentAreasV1`, the active V1 edit path, whose wire shape is a
-three-element array per area:
-
-    [id, name, [x1, y1, x2, y2, ...]]
-
-The id and geometry come from the map bundle unchanged; only the name
-differs. That is the whole operation.
-
-CONFIRMED TO WORK, from APK 3.0.0
----------------------------------
-
-Both directions use the same field offset in the app's internal map
-model:
-
-    reading  (timeline)  _resolveAreaName            r5->field_53
-    writing  (rename)    _convertToP2MapCleanZoneInfo r0->field_53
-
-There are not two separate name stores. A name set through
-`SetPermanentAreasV1` lands in exactly the field the app writes when
-renaming and reads when labelling a timeline entry:
-
-    CleanZoneFeature.properties.name   (bundle / server)
-              |
-    MapAreaData.field_53               (app-internal)
-              |
-    timeline display
-
-So this is not a write into a field only the map editor sees. It is
-the same field.
-
-SAFETY
-------
-
-A full-replace command. Every zone on the map is sent back, and
-anything omitted is deleted -- which is why this reads the current set
-first and refuses to proceed if it cannot.
-
-`--dry-run` is the default. Nothing is sent without
-`--i-understand-this-rewrites-my-zone-list`.
-
-THE REAL RISK IS THE FULL REPLACE, not whether the name takes.
-`updateCleanZones` derives `deleteIds` from `retainIds`: name one zone
-and omit the other seven, and the other seven are gone. Their geometry
-is not trivially recoverable.
-"""
+Nobody has reported yet whether the name appears in the app.
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#edit-commands"""
 
 from __future__ import annotations
 
@@ -176,21 +114,13 @@ async def _active_map_id(robot: Any) -> str | None:
     raw = await robot.get_active_map_versions()
     versions = parse_active_map_versions(raw)
     for version in versions or []:
-        # Direct attribute access, not getattr(): a parsed model has
-        # the field or the parser is wrong, and getattr with a default
-        # would hide a renamed one. See the guard in tools/tests.
         if version.p2map_id:
             return str(version.p2map_id)
     return None
 
 
 async def _active_map_version(robot: Any, p2map_id: str) -> str | None:
-    """The active version id for a given map, or None.
-
-    get_map_geojson_link is per-version. Reading the bundle with the
-    map id alone raised `missing 1 required positional argument:
-    'map_version'` in @chairstacker's run -- this supplies it.
-    """
+    """The version of this map that is in use, or None."""
     from roombapy_prime.models.map_bundle import parse_active_map_versions
 
     raw = await robot.get_active_map_versions()
@@ -204,18 +134,8 @@ async def _active_map_version(robot: Any, p2map_id: str) -> str | None:
 async def _read_zones(
     robot: Any, p2map_id: str, map_version: str | None
 ) -> list[Any] | None:
-    """The current clean zones, from the bundle's `cleanZones` layer.
-
-    THIS NEVER RAN before 1.0: it called `robot.parse_map_bundle`, which
-    PrimeRobot has never had, passed the link's whole answer where the
-    download wants its URL, and read a `clean_zones` attribute off what
-    is a dict of files. Each failed safe -- the tool refused to send --
-    so nobody was harmed, and nobody could rename a zone either.
-
-    A bundle without a `cleanZones` file is a map without clean zones
-    (keep-out zones are `policyZones`), so that is an empty list, not a
-    failed read.
-    """
+    """The clean zones of a map version, None when they cannot be read. A map without
+    the layer `cleanZones` has none, which is an empty list."""
     from roombapy_prime.models.map_bundle import (  # noqa: PLC0415
         CleanZoneFeature,
         parse_map_bundle,
@@ -234,6 +154,7 @@ async def _read_zones(
             print("Map bundle read failed: no download URL in the answer.")
             return None
         bundle = parse_map_bundle(await robot.download_map_bundle(url))
+    # Without the list nothing is sent, whatever the reason.
     except Exception as exc:  # noqa: BLE001
         print(f"Map bundle read failed: {type(exc).__name__}: {exc}")
         return None
@@ -283,13 +204,10 @@ async def _send_rename(
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=(
-            "Name a clean zone. Renaming is a full-list rewrite -- see "
-            "the module docstring."
+            "List the clean zones of a map, or give one a name. The whole list "
+            "is written again, so a zone that is left out would be deleted."
         )
     )
-    # The password is never an argument: it would land in the shell
-    # history and in any pasted output. ROOMBAPY_PRIME_PASSWORD or a
-    # prompt, as in every other tool.
     add_account_arguments(parser)
     parser.add_argument("--map-id", default=None)
     parser.add_argument("--zone-id", default=None)

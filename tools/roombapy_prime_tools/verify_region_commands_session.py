@@ -1,68 +1,57 @@
-"""Interactive, low-friction session runner for stages 1 -> 1b -> 2 of
-verify_region_commands.py -- built directly in response to real
-friction: retyping the full command + credentials for every single
-stage, and having to parse raw event reprs by eye to judge whether
-anything meaningful happened.
+"""The first three stages of `verify-region-commands` in one session.
 
-WHAT THIS IS NOT: an unattended, auto-continuing test runner. Every
-stage that actually sends something still shows the exact payload and
-requires its own "y/N, this will move the robot" confirmation --
-_confirm_show_send_watch() itself, reused unchanged from
-verify_region_commands.py, still owns that gate. What this script adds
-on top is a SEPARATE "continue to the next stage?" prompt between
-stages, so a human is still deliberately in the loop for every single
-robot movement, just without re-typing --blid/--favorite-id/credentials
-each time.
+    roombapy-prime-verify-region-commands-session \\
+        --i-understand-this-will-move-my-robot \\
+        --i-understand-this-is-experimental-and-unconfirmed
 
-WHY NO AUTOMATIC PASS/FAIL BRANCHING BETWEEN STAGES: there is currently
-no programmatic success signal to branch on. send_routine_command_via_
-cmd_topic() is fire-and-forget (no server acknowledgement at all), and
-the mission-timeline events that arrive afterward are not evaluated
-against anything -- "did this actually clean the requested room, or the
-whole house, or nothing" is a judgment only a human physically watching
-the robot can make. _summarize_events() (verify_region_commands.py)
-surfaces the specific fields that make that judgment easier (echoed
-region/zone id, area, initiator) -- but it reports facts, not a verdict.
-
-SCOPE: stages 1, 1b, 2 only -- these three naturally chain off the SAME
-favorite_id. Stage 3 (--list-rooms/--send-region) uses a fundamentally
-different input (a real room_id + p2map_id, not a favorite) and stays
-a deliberately separate, standalone step -- see this script's own
-closing message for exact next-step instructions if stage 2 succeeds.
-"""
+THIS MOVES THE ROBOT. It lists the favorites that can be used, you pick one, and it
+sends that favorite in three forms. Before each it shows what it sends and asks; between
+two it asks whether to go on. The tool cannot see whether the right room is cleaned, so
+watch the robot and note what it does.
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md"""
 
 from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import dataclass
+from typing import Any
 
-
-from ._cli import add_account_arguments, confirm, connected_robot, field, require_blid, resolve_credentials, run_script
+from ._cli import (
+    add_account_arguments,
+    confirm,
+    connected_robot,
+    field,
+    require_blid,
+    resolve_credentials,
+    run_script,
+)
 from .verify_region_commands import (
     run_session_preflight_checks,
     build_stage_one_b_command,
     build_stage_one_command,
     build_stage_two_command,
     _confirm_show_send_watch,
+    _find_command,
     _is_safe_command_def,
+    _refuse_drawn_zone,
     _region_types,
     _summarize_events,
 )
 
 
-def _pick_favorite_interactively(favorites: list) -> tuple[object, int] | None:
-    """--favorite-id is optional. Since this
-    script already fetches every favorite anyway (needed regardless,
-    to look up command_defs), requiring a separate --list-favorites
-    run first just to copy an id was redundant friction -- this
-    prints the same STAGE-1-ELIGIBLE listing inline and lets the
-    tester pick a number instead of retyping an id.
+@dataclass(frozen=True)
+class _Stage:
+    label: str
+    #: What is different from the stored command, for the person who confirms it.
+    change: str
+    #: None when the stage would send the same as the one before.
+    command: Any
 
-    Only lists command_defs that pass _is_safe_command_def() (RID/ZID
-    regions only, same eligibility rule as list_favorites()/stage 1
-    itself) -- a TID-containing command_def is never offered here,
-    consistent with this session-runner's own scope (stages 1/1b/2
-    only, see the module docstring)."""
+
+def _pick_favorite_interactively(favorites: list) -> tuple[object, int] | None:
+    """List the favorites that can be used and let the user pick one. Leaves out those with
+    a region that is neither a room nor a zone."""
     eligible: list[tuple[object, int]] = []
     if not favorites:
         print("No favorites found on this account for this robot.")
@@ -83,7 +72,7 @@ def _pick_favorite_interactively(favorites: list) -> tuple[object, int] | None:
                 print(f"  (command_defs[{i}] contains a TID region -- not offered here)")
 
     if not eligible:
-        print("\nNo STAGE-1-ELIGIBLE command_defs found on this account. Nothing to run.")
+        print("\nNone of them can be sent here. Nothing to run.")
         return None
 
     choice = input(f"\nPick one [1-{len(eligible)}], or anything else to abort: ").strip()
@@ -93,134 +82,82 @@ def _pick_favorite_interactively(favorites: list) -> tuple[object, int] | None:
     return eligible[int(choice) - 1]
 
 
+def _choose(favorites: list, favorite_id: str | None, command_index: int | None) -> tuple[Any, int] | None:
+    if favorite_id is None:
+        return _pick_favorite_interactively(favorites)
+    found = _find_command(favorites, favorite_id, command_index or 0)
+    return (found[0], command_index or 0) if found else None
+
+
+def _stages(original: Any, favorite_id: str, suction_level: int) -> list[_Stage]:
+    with_level, level_before = build_stage_two_command(original, favorite_id, suction_level)
+    return [
+        _Stage(
+            "Stage 1 (unchanged)", "as stored, with its favorite_id",
+            build_stage_one_command(original, favorite_id),
+        ),
+        _Stage(
+            "Stage 1b (+initiator)", "with an initiator and its favorite_id",
+            build_stage_one_b_command(original, favorite_id),
+        ),
+        _Stage(
+            f"Stage 2 (suction_level -> {suction_level})",
+            f"with suction_level changed ({level_before!r} -> {suction_level!r}), initiator and "
+            "favorite_id",
+            with_level,
+        ),
+    ]
+
+
 async def run_session(
     username: str, password: str, country_code: str, blid: str,
     favorite_id: str | None, command_index: int | None, suction_level: int, watch_seconds: int,
     allow_robot_id_mismatch: bool = False,
 ) -> None:
-    all_results: list[tuple[str, list, list]] = []
-
+    """Send the three forms of one favorite, one after the other. A "no" between two of
+    them ends the session."""
+    results: list[tuple[str, list, list]] = []
     async with connected_robot(
         username, password, country_code, blid, connect_mqtt=True
     ) as (robot, report):
-
         print("\n== Fetching favorites (once for this whole session) ==")
-        favorites = await robot.get_favorites()
-
-        if favorite_id is None:
-            picked = _pick_favorite_interactively(favorites)
-            if picked is None:
-                return
-            favorite, command_index = picked
-        else:
-            favorite = next((f for f in favorites if f.favorite_id == favorite_id), None)
-            if favorite is None:
-                print(f"ERROR: no favorite with favorite_id={favorite_id!r} found on this account.")
-                return
-            if command_index is None:
-                command_index = 0
-            if not favorite.command_defs or command_index >= len(favorite.command_defs):
-                print(f"ERROR: favorite {favorite_id!r} has no command_defs[{command_index}].")
-                return
-
-        original = favorite.command_defs[command_index]
-        favorite_id = favorite.favorite_id
-        # Runs ONCE per session -- the favorite doesn't change between
-        # stages, so re-checking before every send would just be noise.
+        chosen = _choose(await robot.get_favorites(), favorite_id, command_index)
+        if chosen is None:
+            return
+        favorite, index = chosen
+        original = favorite.command_defs[index]
         ok_target = await run_session_preflight_checks(
-            robot, original, favorite_id, command_index, report
+            robot, original, favorite.favorite_id, index, report
         )
         if not ok_target and not allow_robot_id_mismatch:
-            print(
-                "\nAborted: the favorite belongs to a different robot than this command "
-                "would be sent to. See the check above for the exact --blid to use.\n"
-                "Nothing was sent."
-            )
-            return  # normalize: always the real id from here on,
-        # whether it came from --favorite-id or the interactive picker below.
-
-        if not _is_safe_command_def(original):
-            print(
-                "ABORTED: this command_def contains a TID (ad-hoc/temporary) region. "
-                "This session covers stages 1/1b/2 (RID/ZID regions only) -- see "
-                "--send-adhoc in verify_region_commands.py for the separate, "
-                "higher-risk stage 4 path instead."
-            )
+            print("\nAborted: the favorite belongs to another robot, see above. Nothing was sent.")
+            return
+        if _refuse_drawn_zone(original):
             return
 
-        # ---- Stage 1 ----
-        print("\n" + "=" * 60)
-        print("STAGE 1 -- resend this favorite's own command, completely unchanged")
-        print("=" * 60)
-        stage_1_command = build_stage_one_command(original, favorite_id)
-        events, rejected = await _confirm_show_send_watch(
-            robot, stage_1_command, report, watch_seconds,
-            f"Favorite: {favorite.name!r} (favorite_id={favorite_id!r})\n"
-            f"command_defs[{command_index}] -- as stored, favorite_id added to match "
-            "the real app's own confirmed behavior, nothing else changed:",
-            disconnect_after=False,
-        )
-        all_results.append(("Stage 1 (unchanged)", events, rejected))
-        if not confirm("\nContinue to stage 1b (adds initiator if missing)?"):
-            await robot.disconnect()
-            _print_final_summary(all_results)
-            return
-
-        # ---- Stage 1b ----
-        print("\n" + "=" * 60)
-        print("STAGE 1b -- same command, adds initiator=\"rmtApp\" if it was missing")
-        print("=" * 60)
-        stage_1b_command = build_stage_one_b_command(original, favorite_id)
-        if stage_1b_command is None:
-            print(
-                f"This favorite's command_def already has initiator={original.initiator!r} set "
-                "-- stage 1b has nothing to add (it's identical to stage 1 for this favorite). Skipping."
-            )
-            events_1b: list = []
-            rejected_1b: list = []
-        else:
-            events_1b, rejected_1b = await _confirm_show_send_watch(
-                robot, stage_1b_command, report, watch_seconds,
-                f"Favorite: {favorite.name!r} (favorite_id={favorite_id!r})\n"
-                f"command_defs[{command_index}] with initiator added (was unset -> \"rmtApp\") "
-                "and favorite_id added to match the real app's own confirmed behavior, "
-                "nothing else changed:",
-                disconnect_after=False,
-            )
-        all_results.append(("Stage 1b (+initiator)", events_1b, rejected_1b))
-
-        if not confirm(f"\nContinue to stage 2 (changes suction level to {suction_level})?"):
-            await robot.disconnect()
-            _print_final_summary(all_results)
-            return
-
-        # ---- Stage 2 ----
-        print("\n" + "=" * 60)
-        print(f"STAGE 2 -- same favorite, suction level changed to {suction_level}")
-        print("=" * 60)
-        final_stage_2_command, original_level = build_stage_two_command(
-            original, favorite_id, suction_level
-        )
-        events_2, rejected_2 = await _confirm_show_send_watch(
-            robot, final_stage_2_command, report, watch_seconds,
-            f"Favorite: {favorite.name!r} (favorite_id={favorite_id!r})\n"
-            f"command_defs[{command_index}] with suction_level changed "
-            f"({original_level!r} -> {suction_level!r}), regions untouched, "
-            "initiator and favorite_id included:",
-            disconnect_after=False,
-        )
-        all_results.append((f"Stage 2 (suction_level -> {suction_level})", events_2, rejected_2))
+        for stage in _stages(original, favorite.favorite_id, suction_level):
+            if results and not confirm(f"\nContinue with {stage.label}?"):
+                break
+            print(f"\n{'=' * 60}\n{stage.label}\n{'=' * 60}")
+            events: list = []
+            rejected: list = []
+            if stage.command is None:
+                print("This favorite has an initiator already, so this would be stage 1 again. Skipped.")
+            else:
+                events, rejected = await _confirm_show_send_watch(
+                    robot, stage.command, report, watch_seconds,
+                    f"Favorite: {favorite.name!r} (favorite_id={favorite.favorite_id!r})\n"
+                    f"command_defs[{index}], {stage.change}:",
+                    disconnect_after=False,
+                )
+            results.append((stage.label, events, rejected))
         await robot.disconnect()
 
-    _print_final_summary(all_results)
+    _print_final_summary(results)
     print(
-        "\nStage 3 (a from-scratch command for a real room, no favorite) is a deliberately "
-        "separate next step -- see:\n"
-        "  roombapy-prime-verify-region-commands --list-rooms --p2map-id YOUR_MAP_ID --blid "
-        f"{blid}\n"
-        "  roombapy-prime-verify-region-commands --send-region --p2map-id YOUR_MAP_ID "
-        "--room-id REAL_ROOM_ID --region-type rid --blid ...\n"
-        "for exact next-step instructions."
+        "\nNext is one room without a favorite:\n"
+        f"  roombapy-prime-verify-region-commands --list-rooms --p2map-id MAP_ID --blid {blid}\n"
+        "It prints how to go on."
     )
 
 
@@ -237,29 +174,25 @@ def _print_final_summary(results: list[tuple[str, list, list]]) -> None:
             print(f"  ** {len(rejected)} REJECTION(S) on rejected/report for this stage **")
     if any_rejected:
         print(
-            "\nAt least one stage received a rejection -- a genuinely new finding, since no "
-            "prior region-command test ever watched this channel. Worth reporting the raw "
-            "rejection content shown above."
+            "\nThe robot rejected at least one command. Nobody has seen this yet, so please "
+            "report what is shown above."
         )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=(
-            "Low-friction session runner for verify_region_commands.py's stages 1/1b/2 -- "
-            "one login, one favorite lookup, a 'continue to next stage?' prompt between each. "
-            "Every sending stage still requires its own explicit y/N confirmation showing the "
-            "exact payload -- see this module's own docstring for the full safety reasoning."
+            "Sends one favorite in three forms, one after the other, and watches what the "
+            "robot does. MOVES THE ROBOT; shows and asks before every message."
         )
     )
     add_account_arguments(parser)
     parser.add_argument(
         "--favorite-id", default=None, metavar="FAVORITE_ID",
-        help="Optional -- if omitted, the script lists your STAGE-1-ELIGIBLE favorites (fetched "
-        "anyway, no extra step) and lets you pick one interactively instead.",
+        help="The favorite to send. Without it the tool lists them and lets you pick one.",
     )
     parser.add_argument("--command-index", type=int, default=None)
-    parser.add_argument("--suction-level", type=int, default=2, help="Used at stage 2 (default: 2).")
+    parser.add_argument("--suction-level", type=int, default=2, help="For the third form (default: 2).")
     parser.add_argument("--watch-seconds", type=int, default=60)
     parser.add_argument(
         "--i-understand-this-will-move-my-robot", action="store_true", dest="confirmed_move",
@@ -273,8 +206,8 @@ def main() -> None:
     if not (args.confirmed_move and args.confirmed_experimental):
         print(
             "Aborted: both --i-understand-this-will-move-my-robot and "
-            "--i-understand-this-is-experimental-and-unconfirmed are required -- this session "
-            "can send up to three real, robot-moving commands."
+            "--i-understand-this-is-experimental-and-unconfirmed are required. This sends up to "
+            "three commands that move the robot."
         )
         sys.exit(1)
 

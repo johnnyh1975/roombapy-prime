@@ -1,80 +1,19 @@
-"""Systematic, staged test package for favorite writes
-(create_favorite()/update_favorite()/delete_favorite()).
+"""Write a favorite back unchanged, change its color, or create and delete one.
 
-STAGES 1 AND 2 CONFIRMED WORKING LIVE (chairstacker, real device
-test) -- the first live confirmation across ANY of this project's four
-new staged write-test scripts. Stage 3 (create) is also confirmed to
-genuinely create a real favorite server-side, but see the important
-caveat below before relying on it.
+    roombapy-prime-verify-favorite-write --list-favorites
+    roombapy-prime-verify-favorite-write --update-unchanged FAVORITE_ID \\
+        --i-understand-this-changes-a-real-favorite
 
-THE STAGED APPROACH, same general philosophy as
-verify_region_commands.py/verify_schedule_write.py's own staged
-scripts -- each stage only worth attempting once the previous one is
-confirmed working:
+`--list-favorites` only reads. The others show what they send and ask first. All were
+tried on a robot's account and work:
 
-  Stage 1 (--update-unchanged): resend an EXISTING favorite's own
-  data, completely unchanged, via update_favorite(). CONFIRMED WORKING
-  LIVE. get_favorites() already returns fully-typed FavoriteV1 objects
-  (including properly reconstructed RoutineCommand entries in
-  command_defs -- see rest_client.py's own _favorite_from_json() for
-  the evidence trail), so this needs no new parsing code -- fetch,
-  find, resend as-is.
+- `--update-unchanged ID` sends a favorite back as it is.
+- `--update-color ID --color '#FF0000'` changes how the app shows it, nothing else.
+- `--create-and-delete-test` creates a favorite without rooms and deletes it again.
+  The app does not show a favorite without rooms, so do not look for it there.
+- `--delete ID` deletes a favorite, also one that the app does not show.
 
-  Stage 2 (--update-color): the safest available MODIFICATION --
-  changing only a favorite's own `color` field. CONFIRMED WORKING
-  LIVE. Deliberately chosen because it's purely cosmetic (how the
-  favorite is displayed) and cannot affect what the favorite actually
-  cleans or when -- the favorite's own command_defs are resent
-  completely unchanged alongside it.
-
-  Stage 3 (--create-and-delete-test): tests create_favorite() and
-  delete_favorite() TOGETHER, self-cleaning -- same "do it, confirm
-  it, immediately revert" philosophy already established for map
-  editing's own rename-then-revert test. Creates a minimal,
-  clearly-named test favorite (empty command_defs -- no region data
-  needed at all for this), asks you to confirm it appeared in the
-  real app, then deletes it again.
-
-  IMPORTANT, CONFIRMED CAVEAT (chairstacker, real device test): a
-  favorite created with EMPTY command_defs is real and listable via
-  this library's own get_favorites() (a genuine favorite_id comes
-  back), but was NOT visible anywhere in the real app's own UI. This
-  means stage 3's own in-app confirmation step can never be answered
-  "yes" as written -- if you hit this, use --delete FAVORITE_ID
-  directly instead (see below) rather than waiting on app visibility
-  that won't come. Whether a NON-empty command_defs favorite would be
-  visible is untested -- this caveat is specifically about the
-  empty-command_defs case this stage currently creates.
-
-  ALSO FIXED (chairstacker, real device test): an earlier version used
-  a fixed test-favorite name -- a second run without deleting the
-  first one's favorite hit a real HTTP 409 conflict from
-  create_favorite() (the server rejected a duplicate name). The name
-  now includes a timestamp, so every run is unique regardless of
-  whether an earlier test favorite still exists.
-
---delete FAVORITE_ID: standalone cleanup for a favorite you have the
-ID for but can't see in the app (exactly the stage-3 caveat above) --
-added specifically because of it. Deletes directly by ID, no app
-visibility required.
-
-TWO SEPARATE SAFETY GATES (same reasoning as
-verify_schedule_write.py's own two-gate design -- see that module's
-own docstring for why these staged writes don't need a third,
-"experimental hypothesis" flag on top of the change-acknowledgment
-one: favorite reads are already confirmed live and well-modeled, only
-the write path's acceptance is unconfirmed here):
-  1. --i-understand-this-changes-a-real-favorite
-  2. An interactive y/N confirmation, showing the EXACT JSON payload
-     immediately before it's sent.
-
-WHAT TO DO IF SOMETHING LOOKS WRONG: re-run --list-favorites to see
-current state. For stage 1/2, --update-unchanged with a saved copy of
-the original data (e.g. from --list-favorites output) restores it --
-there is no live "undo" beyond sending the original data back, since a
-favorite write's effect is what the favorite itself now says, not an
-immediate one-time action a command like "stop" could interrupt.
-"""
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md"""
 
 from __future__ import annotations
 
@@ -91,7 +30,7 @@ from roombapy_prime_tools.diagnostics import Report
 
 
 async def list_favorites(username: str, password: str, country_code: str, blid: str) -> None:
-    """Stage 0 -- pure reconnaissance, sends nothing."""
+    """Print the favorites. Sends nothing."""
     async with connected_robot(
         username, password, country_code, blid
     ) as (robot, report):
@@ -154,12 +93,7 @@ async def send_update_unchanged(
 
 
 def _build_recolored_favorite(favorite, new_color: str):
-    """Stage 2's core logic, pulled out of the async I/O so it's
-    directly unit-testable -- same lesson as
-    verify_region_commands.py's own _build_modified_command() and
-    verify_schedule_write.py's own _build_disabled_schedules(): an
-    executing test catches real construction bugs a syntax check
-    alone cannot. Returns (modified_favorite, original_color)."""
+    """`(favorite with the new color, old color)`."""
     original_color = favorite.color
     modified = dataclasses.replace(favorite, color=new_color)
     return modified, original_color
@@ -190,14 +124,7 @@ async def send_update_color(
 
 
 async def delete_by_id(username: str, password: str, country_code: str, blid: str, favorite_id: str) -> None:
-    """Deletes a favorite directly by its favorite_id -- deliberately
-    does NOT require it to be visible in the real app first (CONFIRMED
-    NECESSARY, chairstacker: a favorite created via create_favorite()
-    with empty command_defs was NOT visible in the real app's own UI
-    at all, despite being real and listable via this library's own
-    list_favorites(). Since --create-and-delete-test's own in-app
-    confirmation step can't be answered for a favorite you can't see,
-    this standalone command is the only way to clean it up)."""
+    """Delete a favorite by its id. The app may not show it, for one without rooms."""
     async with connected_robot(
         username, password, country_code, blid
     ) as (robot, report):
@@ -210,26 +137,17 @@ async def delete_by_id(username: str, password: str, country_code: str, blid: st
         try:
             result = await robot.delete_favorite(favorite_id)
             report.add("delete_favorite()", "OK", f"response: {result!r}")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - whatever fails is the result
             report.add("delete_favorite()", "FAILED", f"{type(exc).__name__}: {exc}")
 
 
 
 async def create_and_delete_test(username: str, password: str, country_code: str, blid: str) -> None:
-    """Stage 3 -- tests create_favorite() and delete_favorite()
-    together, self-cleaning. Creates a minimal, clearly-named test
-    favorite (empty command_defs -- no region data needed), asks for
-    confirmation it appeared in the real app, then deletes it again.
-    Same "do it, confirm it, revert it" philosophy already established
-    for map editing's own rename-then-revert test."""
+    """Create a favorite without rooms, then delete it."""
     from roombapy_prime.models.favorites import FavoriteV1
 
-    # CONFIRMED NECESSARY (chairstacker): a fixed name here caused a real
-    # HTTP 409 conflict on a second run, since the FIRST run's favorite
-    # was never deleted (declined at the confirmation step) -- a repeat
-    # create with the identical name collided with it server-side. A
-    # timestamp makes every run's name unique, regardless of whether an
-    # earlier test favorite is still around.
+    # The server refuses a name that exists (HTTP 409), and an earlier run may have
+    # left its favorite behind.
     import datetime
 
     test_name = f"[roombapy-prime-test {datetime.datetime.now(datetime.UTC):%Y-%m-%d %H:%M:%S}]"
@@ -311,11 +229,7 @@ def main() -> None:
     args = parser.parse_args()
     require_blid(args)
 
-    # Validate flags/arguments BEFORE ever prompting for credentials --
-    # a bare or malformed invocation should abort immediately with a
-    # clear message, the same way this project's older diagnostic
-    # scripts already do, not ask for a Prime account login first and
-    # only THEN explain what went wrong.
+    # Before asking for a password.
     if not (
         args.list_favorites or args.update_unchanged or args.update_color
         or args.create_and_delete_test or args.delete

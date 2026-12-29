@@ -1,42 +1,18 @@
-"""Capture the shape of iRobot's obstacle image review for one robot.
+"""Record what the cloud answers about the obstacle photos of a robot, without content.
 
-READ ONLY, AND SHAPE ONLY. A robot with a camera (j7 and later)
-photographs what it avoided, and the Classic iRobot app offers a review
-of those photos (for 7 days after the upload, by the app's own clock).
-Before the library reads the review for real, this records what the
-cloud answers:
+    roombapy-prime-capture-obstacle-review
+    roombapy-prime-capture-obstacle-review --mission 1234 --output review.json
 
-- the mission history's `odoaFeats` (a value per category; NOT a count
-  of detections -- @jamd-pt's j9+ reported the same values in 20
-  missions in a row) and the mission number for each recent mission;
-- for the newest missions, or the ones given with --mission, the answer
-  of the two GET endpoints the Classic app 7.18.0 asks,
-  `/v1/robots/{blid}/imageupload/{metadata,imagesurl}?association_id=
-  {app id}&mission_num={nMssn}`, where the app id is the one the tool
-  logged in with. For an answer, its structure and a summary (file
-  types, categories, review state, age); a 404 is "no images", as in
-  the app; for a refusal, the server's own message, ids and URLs
-  masked, and a second metadata request with an app id the account
-  never used, which tells whether the server checks it.
+Reads only. For the newest missions, or those given with `--mission`, it asks for the
+review and the link to the photos, as the Classic app does. It prints the structure of
+the answer, a summary (types of files, kinds of obstacles, state, age) and the
+server's message for a refusal; then it asks once more with an unknown app id, which
+shows whether the server checks it.
 
-The images themselves are encrypted for each phone the app registered,
-so this tool could not read one if it tried. It does not try.
-
-WHAT IT NEVER DOES: download anything from the image URL, call the
-approval endpoint, or print a URL, a query string, an id, the BLID, a
-phone's app id or a name. Answers are reduced to their structure --
-keys, types, list lengths -- and a string is shown only when it looks
-like a category or a status (a token) under a key that does not name
-something. Positions, boxes and times are never shown. URLs become
-their host and the names of their query parameters. Read the output
-before you post it anyway.
-
-Usage:
-
-    roombapy-prime-capture-obstacle-review --blid <your robot's BLID>
-    roombapy-prime-capture-obstacle-review --blid ... --mission 1234
-    roombapy-prime-capture-obstacle-review --blid ... --output review.json
-"""
+It downloads no photo, approves nothing and prints no address, id, name, position or
+time. A text is shown only when it looks like a category or a state. Read the output
+before you post it all the same.
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/obstacle-images.md"""
 
 from __future__ import annotations
 
@@ -146,11 +122,9 @@ def _walk(value: Any, key: str = "") -> Any:
 def summarize_metadata(
     answer: Any, association_id: str, now: float | None = None,
 ) -> dict[str, Any]:
-    """What a metadata answer says, without anything that names or places.
-
-    File types with their count, the categories and event types of the
-    images, the review state, the age of the upload in days, how many
-    phones hold a key, and whether this tool's app id is one of them."""
+    """What a review says, without anything that names or places: types of files, kinds of
+    obstacles and events, state, age in days, how many phones hold a key, and whether this
+    tool's app id is among them."""
     now = time.time() if now is None else now
     types: dict[str, int] = {}
     labels: set[str] = set()
@@ -196,12 +170,8 @@ _LONG_TOKEN = re.compile(r"\b(?=[0-9A-Za-z_-]*\d)[0-9A-Za-z_-]{12,}\b")
 
 
 def error_message(body: Any) -> str | None:
-    """The server's own words for a refusal, made safe to post.
-
-    The message under a usual key of a JSON answer, otherwise the text.
-    URLs become their host, any run of 12 or more letters and digits
-    with a digit among them becomes <id>, and it is cut at 160
-    characters."""
+    """The server's words for a refusal, safe to post: no address, email or id, and 160
+    characters at most."""
     if body is None:
         return None
     text = body if isinstance(body, str) else str(body)

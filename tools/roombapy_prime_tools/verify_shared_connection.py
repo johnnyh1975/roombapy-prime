@@ -1,42 +1,16 @@
-"""Can ONE MQTT connection serve every Prime robot on an account?
+"""Can one connection serve every Prime robot of an account?
 
-WHY THIS EXISTS (@mattdrmc, issue #91). Two Prime robots on one
-account, one login between them: both connected with the same
-server-issued client id, and AWS IoT drops the older connection when a
-second one arrives with the same id. Each robot knocked the other off,
-about every two seconds, for days -- roughly 3,500 drops an hour.
+    roombapy-prime-verify-shared-connection [--token-only] [--find]
 
-One fix is a login per robot, which buys each robot a client id of its
-own at the price of a login per robot. The other is one connection per
-account that carries every robot's topics. Whether the second can work
-is decided by the iRobot cloud, not by this library:
+Needs two or more Prime robots. It logs in once, opens one connection and asks every
+robot for its state every few minutes, for 75 minutes, so that the renewal of the
+token falls into the run. It counts the answers for each robot and every drop.
+`--token-only` only checks whether the token of the login names every robot.
 
-  1. Does the login's connection token name every robot? The login
-     asks for up to five devices per token (`devices_per_token`), and
-     the token's claims list the robots it may reach. If one token names
-     them all, one connection is at least allowed to reach them all.
-  2. Does the broker actually serve them all on that one connection --
-     subscriptions accepted for each robot, answers from each, no drops,
-     and still after the token refresh, which comes about every hour?
-
-This script checks both. It logs in ONCE, opens ONE connection, and
-for every Prime robot on the account subscribes to its shadow updates
-and asks for its shadow every few minutes. It runs across the token
-refresh (75 minutes by default) and counts per robot what came back,
-and every drop the broker or the network caused.
-
-WHAT IT NEVER DOES. It reads shadows only. With --find, and only after a
-yes at the prompt, it asks each robot to play its sound twice: at the
-start and after the token refresh. Nothing else is sent.
-
-WHAT IT NEVER PRINTS. No password, no token, no client id. Robot ids are
-shortened to their last four characters; client ids appear only as a
-fingerprint, which says whether two are the same and nothing else.
-
-Home Assistant can keep running meanwhile: its connections log in on
-their own and carry other client ids. Close the iRobot phone app for the
-run, so its connection does not muddy the count.
-"""
+It only reads. With `--find`, and after a yes, each robot plays its sound twice. It
+prints no password, token or client id, and only the last four characters of a robot
+id. Close the iRobot app for the run; Home Assistant may go on.
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#several-robots-several-programs"""
 
 from __future__ import annotations
 
@@ -69,9 +43,7 @@ from roombapy_prime_tools._cli import (
     run_script,
 )
 
-# FULL STATUS NAMES ONLY: Report.summary() counts "FAILED" and "SKIPPED",
-# not the short forms its markers accept -- a "FAIL" would print as
-# "0 failed" under a failed check.
+# The summary counts these names; it would not count a "FAIL".
 
 #: Long enough to cross the token refresh, which falls about 55 minutes
 #: after a login (a one-hour token, refreshed five minutes early).
@@ -144,13 +116,8 @@ def clock(seconds: float) -> str:
 
 
 def token_claims_devices(token: ConnectionToken) -> list[str] | None:
-    """The robots the token's own claims name, or None if the claims
-    cannot be read.
-
-    The iot_token is base64-encoded JSON whose "devices" maps each robot
-    id it may reach. The authorizer decides from those claims, so they
-    are the authority; the response's own `devices` list is shown beside
-    them. Reads nothing else from the claims."""
+    """The robots that the claims of the token name, None when they cannot be read. These
+    claims decide which robots the token may reach."""
     raw = token.iot_token or ""
     candidates = [raw]
     if raw.count(".") == 2:  # a JWT-shaped token: the claims are the middle part
@@ -289,12 +256,10 @@ def update_topics(blid: str) -> list[str]:
 
 
 class SharedConnectionProbe:
-    """One connection, several robots, and a tally of what each got.
+    """One connection, several robots, and what each of them got.
 
-    The client is a PrimeMqttClient opened for the first robot; the
-    other robots' topics ride on the same connection. `relogin` returns a
-    fresh LoginResult; `now` is a monotonic clock, injectable for tests.
-    """
+    The connection is opened for the first robot. `relogin` returns a new LoginResult;
+    `now` is a monotonic clock, so that tests can set it."""
 
     def __init__(
         self,
@@ -352,7 +317,7 @@ class SharedConnectionProbe:
             try:
                 for topic, callback in topics:
                     await self.client.subscribe(topic, callback)
-            except Exception as exc:  # noqa: BLE001 -- the finding itself
+            except Exception as exc:  # noqa: BLE001 - the finding itself
                 tally.subscribe_error = mask(f"{type(exc).__name__}: {exc}", self._blids)
                 self.say(f"{tally.target.name!r}: subscription refused -- {tally.subscribe_error}")
             else:
@@ -430,7 +395,7 @@ class SharedConnectionProbe:
         while not self.client.connected and not self.client.closed:
             try:
                 await self.client.reconnect(timeout=10.0)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001 - counted, then tried again
                 self.reconnect_failures += 1
                 self.say(f"reconnect failed ({type(exc).__name__}: {exc}); retrying in {delay:.0f}s")
                 await asyncio.sleep(delay)
@@ -454,7 +419,7 @@ class SharedConnectionProbe:
                 blids = [t.target.blid for t in self.tallies]
                 token = token_covering(login_result, blids) or login_result.token_for_blid(blids[0])
                 await self.client.replace_token(token)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001 - recorded, then tried again
                 self.refresh_failures.append(mask(f"{type(exc).__name__}: {exc}", self._blids))
                 self.say(f"token refresh FAILED ({type(exc).__name__}: {exc}); retrying in 60s")
                 await asyncio.sleep(60)
@@ -492,7 +457,7 @@ class SharedConnectionProbe:
             await work
         except asyncio.CancelledError:
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - recorded; the other tasks go on
             self.task_errors.append(mask(f"{name}: {type(exc).__name__}: {exc}", self._blids))
             self.say(f"{name} stopped: {type(exc).__name__}: {exc}")
 
@@ -517,8 +482,7 @@ class SharedConnectionProbe:
                 for t in self.tallies
             ),
         ))
-        # THE TIME IT RAN, NOT THE TIME ASKED FOR (@Baby-scarf): a run
-        # stopped after two minutes reported "0 in 75 min".
+        # The time it ran, which is shorter when it was stopped.
         ran = self.elapsed() / 60
         if self.drops:
             shown = "; ".join(f"at {clock(when).strip()} {why}" for when, why in self.drops[:3])

@@ -1,131 +1,139 @@
-"""One entry point for the write operations that have no verifier yet."""
+"""Tests for verify_writes.py."""
 
 from __future__ import annotations
 
-import inspect
+import asyncio
+import contextlib
 
 import pytest
 
+from roombapy_prime.models import FavoriteV1
+from roombapy_prime.models.schedules_dnd import DNDStatusResponse
+from roombapy_prime_tools import verify_writes
+from roombapy_prime_tools.diagnostics import Report
+from roombapy_prime_tools.verify_writes import CHECKS
+
+from .fake_robot import FakeRobot
 
 
-class TestTheChecksMatchTheLibrary:
-    """Every runner calls a real method with real arguments.
 
-    THIS IS THE TEST THAT MATTERS. A first draft of this tool got four of
-    six calls wrong: set_dnd_settings and create_schedules both take a
-    household_id first, order_favorite takes ONE favourite and a position
-    rather than a full ordering, and set_map_orientation takes RADIANS --
-    passing 90 for a quarter turn would have rotated the map fourteen
-    times round.
-
-    None of that fails at import. It fails when a tester runs it, which
-    is the expensive place to find out -- a28 cost two people an evening
-    for exactly this class of mistake."""
-
-    def _robot_signature(self, name):
-        """What `robot.<name>` resolves to in the tools: PrimeRestClient
-        for a REST call (see _cli.RobotWithRest), PrimeRobot otherwise.
-        For a REST call taking the BLID first, the view fills it in, so
-        it is left out of the signature."""
-        from roombapy_prime.prime_robot import PrimeRobot
-        from roombapy_prime.rest_client import PrimeRestClient
-
-        rest = getattr(PrimeRestClient, name, None)
-        if rest is None:
-            return inspect.signature(getattr(PrimeRobot, name))
-        signature = inspect.signature(rest)
-        params = list(signature.parameters.values())
-        if len(params) > 1 and params[1].name == "blid":
-            params.pop(1)
-        return signature.replace(parameters=params)
-
-    def test_every_method_the_runners_call_exists(self):
-        import re
-
-        from roombapy_prime.prime_robot import PrimeRobot
-        from roombapy_prime.rest_client import PrimeRestClient
-        from roombapy_prime_tools import verify_writes
-
-        source = inspect.getsource(verify_writes)
-        called = set(re.findall(r"robot\.([a-z_]+)\(", source))
-
-        for method in called:
-            assert hasattr(PrimeRobot, method) or hasattr(PrimeRestClient, method), method
-
-    def test_household_scoped_calls_pass_a_household_id(self):
-        """set_dnd_settings, create_schedules and delete_schedule all take
-        it first. Omitting it does not raise -- it addresses somebody
-        else's household and comes back empty."""
-        for name in ("set_dnd_settings", "create_schedules", "delete_schedule",
-                     "get_dnd_settings"):
-            params = list(self._robot_signature(name).parameters)
-            assert params[1] == "household_id", name
-
-    def test_order_favorite_takes_one_favourite_not_a_list(self):
-        """The obvious guess is a full ordering. It is not: one favourite
-        id, and where to put it."""
-        params = list(self._robot_signature("order_favorite").parameters)
-
-        assert params[1] == "favorite_id"
-        assert "insert_at" in params
-
-    def test_map_orientation_is_in_radians(self):
-        """The parameter is `orientation_rad`. A tester passing 90 for a
-        quarter turn would land somewhere arbitrary, and the tool would
-        report success."""
-        params = list(self._robot_signature("set_map_orientation").parameters)
-
-        assert "orientation_rad" in params
-
-    def test_create_schedules_takes_a_list_of_options(self):
-        """Not a name. Passing a string would iterate its characters."""
-        params = self._robot_signature("create_schedules").parameters
-
-        assert "schedules" in params
+def _full_robot():
+    schedule = {"schedule_id": "S-1", "options": {"enabled": True, "frequency": "WEEKLY"}}
+    return FakeRobot(
+        get_household_id="HH",
+        get_user_households=[{"household_id": "HH"}],
+        get_schedules_raw={"household_schedules": [{"schedules": [schedule]}]},
+        create_schedules={"household_schedule_id": "NEW"},
+        get_dnd_settings=DNDStatusResponse(daily_start=0, daily_end=420),
+        get_dnd_settings_raw={"dailyStart": 0, "dailyEnd": 420},
+        get_active_map_versions=[{"p2map_id": "M1", "name": "Home", "user_orientation_rad": 0.5}],
+        get_clean_score_raw={"clean_scores": [{"regions": [{"region_id": "1", "clean_score": 0.0}]}]},
+        get_favorites=[FavoriteV1(favorite_id="F1", name="Kitchen")],
+        get_settings={"state": {"reported": {"twoPass": False, "audio": {"volume": 40}}}},
+        get_mission_history=[{"robot_id": "B", "startTime": 1589884703}],
+        get_automations_raw=[{"automation_id": "A1"}],
+        get_firmware_raw={"releases": []},
+        send_simple_command=True,
+    )
 
 
-class TestDangerousOperationsAreNotOffered:
-    """delete_map, reset_robot and reset_robot_parts are absent on
-    purpose.
+#: What a check may send. The reads send nothing but the request for a report.
+MAY_SEND = {
+    "custom_initiator": ["send_simple_command"],
+    "initiator_mission": ["send_simple_command"],
+    "timeline_request": ["request_mission_timeline"],
+    "settings_roundtrip": ["set_setting"] * 3,
+    "set_map_name": ["set_map_name"],
+    "set_map_orientation": ["set_map_orientation"],
+    "set_dnd_settings": ["set_dnd_settings"],
+    "order_favorite": ["order_favorite"],
+    "schedule_create_delete": ["create_schedules", "delete_schedule"],
+}
 
-    A tester who accidentally deletes a map loses weeks of mapping, every
-    zone and every room name on it -- to confirm a command nobody wants
-    to use. reset_robot_parts marks a part as new, which cannot be
-    undone. reset_robot is a factory reset.
 
-    A confirmation prompt is not enough for those. Somebody working
-    through a list of things to try, in a language they only half follow,
-    will eventually try one. The safest interface is the one that does
-    not list them."""
+@pytest.fixture
+def run_main(monkeypatch):
+    """Runs the tool as a user does: `run_main(robot, "schedules", "--flag")`."""
 
-    _FORBIDDEN = ("delete_map", "reset_robot", "reset_robot_parts")
+    def _run(robot, *arguments, answer=True):
+        report = Report()
 
-    def test_none_of_them_appear_as_a_check(self):
-        from roombapy_prime_tools.verify_writes import CHECKS
+        @contextlib.asynccontextmanager
+        async def connected(*_args, **_kwargs):
+            yield robot, report
 
-        names = {c.name for c in CHECKS}
+        monkeypatch.setattr(verify_writes, "connected_robot", connected)
+        monkeypatch.setattr(verify_writes, "resolve_credentials", lambda _args: ("u", "p"))
+        monkeypatch.setattr(verify_writes, "confirm", lambda _prompt: answer)
+        monkeypatch.setattr("sys.argv", ["tool", "--blid", "BLID", *arguments])
+        with contextlib.suppress(SystemExit):
+            verify_writes.main()
+        return report
 
-        for forbidden in self._FORBIDDEN:
-            assert forbidden not in names
+    return _run
 
-    def test_none_of_them_are_called_anywhere_in_the_tool(self):
-        """Stronger than the name check: a runner could call one while
-        being listed under a harmless name."""
-        from roombapy_prime_tools import verify_writes
 
-        source = inspect.getsource(verify_writes)
+CONSENT = "--i-understand-this-writes-to-my-robot"
 
-        for forbidden in self._FORBIDDEN:
-            assert f"robot.{forbidden}(" not in source
 
-    def test_the_omission_is_explained_to_the_reader(self):
-        """So the next person does not add them back as an oversight."""
-        from roombapy_prime_tools import verify_writes
+@pytest.mark.parametrize("check", CHECKS, ids=lambda c: c.name)
+class TestEveryCheckRunsAgainstTheRealSignatures:
+    """A wrong name or argument would otherwise show up at a tester's home."""
 
-        source = inspect.getsource(verify_writes)
+    def test_it_sends_what_it_says_and_nothing_else(self, run_main, check):
+        robot = _full_robot()
+        report = run_main(robot, check.name, CONSENT)
+        assert [r.status for r in report.results] == ["OK"], report.results
+        assert robot.sent() == MAY_SEND.get(check.name, [])
 
-        assert "delete_map" in source  # mentioned...
-        assert "weeks of mapping" in source  # ...with the reason
+    def test_without_the_flag_only_a_read_runs(self, run_main, check, capsys):
+        robot = _full_robot()
+        run_main(robot, check.name)
+        assert bool(robot.calls) == (check.risk == "read")
+        assert ("Aborted" in capsys.readouterr().out) == (check.risk != "read")
+
+    def test_an_error_is_a_result(self, run_main, check):
+        robot = _full_robot()
+        run_main(robot, check.name, CONSENT)
+        robot.answers[robot.calls[0][0]] = RuntimeError("HTTP 500")
+        report = run_main(robot, check.name, CONSENT)
+        assert [r.status for r in report.results] in (["FAILED"], ["SKIPPED"])
+
+
+def test_what_is_sent_back_is_what_was_there(run_main):
+    """Also a False and a 0, which are values and not "missing"."""
+    robot = _full_robot()
+    for name in ("settings_roundtrip", "set_dnd_settings", "set_map_orientation", "order_favorite"):
+        run_main(robot, name, CONSENT)
+    calls = [arguments for name, arguments in robot.calls if not name.startswith("get_")]
+    assert calls == [
+        {"key": "audio.volume", "value": 40},
+        {"key": "twoPass", "value": False},
+        {"key": "audio", "value": {"volume": 40}},
+        {"household_id": "HH", "settings": {"dailyStart": 0, "dailyEnd": 420}},
+        {"p2map_id": "M1", "orientation_rad": 0.5},
+        {"favorite_id": "F1", "insert_at": 0},
+    ]
+
+
+def test_the_name_of_the_chosen_map_is_shown(run_main, capsys):
+    robot = _full_robot()
+    robot.answers["get_active_map_versions"] = [
+        {"p2map_id": "M1", "name": "Ground"}, {"p2map_id": "M2", "name": "Attic"},
+    ]
+    run_main(robot, "set_map_name", "--p2map-id", "M2", CONSENT)
+    assert "from 'Attic'" in capsys.readouterr().out
+
+
+def test_an_unknown_check_runs_nothing(run_main, capsys):
+    robot = _full_robot()
+    run_main(robot, "no_such_check", CONSENT)
+    assert robot.calls == [] and "Unknown check" in capsys.readouterr().out
+
+
+def test_what_cannot_be_undone_is_not_offered():
+    """What the checks really call is in MAY_SEND."""
+    assert {"delete_map", "reset_robot", "reset_robot_parts"}.isdisjoint(c.name for c in CHECKS)
 
 
 class TestEveryCheckTellsTheTesterWhatToLookAt:
@@ -168,117 +176,6 @@ class TestEveryCheckTellsTheTesterWhatToLookAt:
         check = next(c for c in CHECKS if c.name == "schedule_create_delete")
 
         assert check.risk == "risky"
-
-
-class TestTheToolRefusesWithoutConsent:
-    def test_an_unknown_check_name_exits(self):
-        from roombapy_prime_tools.verify_writes import CHECKS
-
-        assert not any(c.name == "not_a_real_check" for c in CHECKS)
-
-    def test_the_consent_flag_is_required(self):
-        """Listing is free; writing is not."""
-        from roombapy_prime_tools import verify_writes
-
-        source = inspect.getsource(verify_writes.main)
-
-        assert "i_understand_this_writes_to_my_robot" in source
-        assert "sys.exit(1)" in source
-
-
-class TestChecksDeriveTheirPayload:
-    """Both failures in the first field run were my checks, not the
-    robot.
-
-    The quiet-hours check resent an empty settings object, because that
-    account had no quiet hours configured -- HTTP 400. The schedule check
-    built a schedule from a name and nothing else: no robot, no days, no
-    time, no commands -- HTTP 500.
-
-    Both were reported as "this endpoint does not work". Both endpoints
-    were fine. A check that invents a payload tests the server's
-    willingness to accept nonsense, which is not the question.
-
-    The rule now: read the current value, send it back changed minimally
-    or not at all. Nothing to read means the check skips and says why."""
-
-    def test_the_schedule_check_copies_an_existing_schedule(self):
-        import inspect
-
-        from roombapy_prime_tools import verify_writes
-
-        source = inspect.getsource(verify_writes._create_and_delete_schedule)
-
-        assert "get_schedules" in source
-        assert "replace(" in source
-
-    def test_it_skips_when_there_is_nothing_to_copy(self):
-        """A robot with no schedules cannot test schedule creation. That
-        is an honest result, not a reason to construct one."""
-        import inspect
-
-        from roombapy_prime_tools import verify_writes
-
-        source = inspect.getsource(verify_writes._create_and_delete_schedule)
-
-        assert "return None" in source
-        # The message now prints the household id and the raw shape:
-        # an empty answer cannot distinguish "no schedules" from
-        # "wrong household", and a tester was sent to create a
-        # schedule he already had.
-        assert "get_schedules() returned" in source
-        assert "wrong household" in source
-
-    def test_the_quiet_hours_check_skips_when_none_are_set(self):
-        import inspect
-
-        from roombapy_prime_tools import verify_writes
-
-        source = inspect.getsource(verify_writes._set_dnd)
-
-        assert "no quiet hours are configured" in source
-        assert "return None" in source
-
-    def test_no_check_constructs_a_model_from_literals(self):
-        """The general form. A check building ScheduleOptions(...) or
-        DNDStatus(...) from keyword arguments is inventing a payload --
-        which is exactly what produced both failures."""
-        import inspect
-        import re
-
-        from roombapy_prime_tools import verify_writes
-
-        # Comments are stripped: several of them quote the exact
-        # construction that caused the failure, in order to explain why
-        # it must not happen. A naive text search flags the explanation
-        # as the offence -- which it did on the first run of this test.
-        source = "\n".join(
-            line
-            for line in inspect.getsource(verify_writes).splitlines()
-            if not line.strip().startswith("#")
-        )
-
-        for model in ("ScheduleOptions(", "DNDStatusResponse(", "RobotSettings("):
-            constructed = re.findall(rf"{re.escape(model)}[a-z_]+=", source)
-            assert not constructed, f"{model} built from literals: {constructed}"
-
-    def test_the_status_value_is_the_one_report_accepts(self):
-        """"FAIL" raised KeyError inside Report.add, turning a clean HTTP
-        error into a traceback -- and taking the summary down with it.
-        Two of a tester's runs ended that way, so the real finding
-        arrived buried under our own crash."""
-        import inspect
-
-        from roombapy_prime_tools import verify_writes
-
-        source = "\n".join(
-            line
-            for line in inspect.getsource(verify_writes).splitlines()
-            if not line.strip().startswith("#")
-        )
-
-        assert '"FAIL"' not in source
-        assert '"FAILED"' in source
 
 
 class TestTheScheduleCheckReadsWhatTheServerSent:
@@ -1563,103 +1460,23 @@ class TestTheToolSurvivesANarrowConsole:
         with patch("sys.stdout", stream), patch("sys.stderr", stream):
             _survive_a_narrow_console()
 
-    def test_it_runs_before_anything_prints(self):
-        """The point is that it happens first -- the crash was in the
-        very first status line."""
-        import inspect
+def test_a_refused_setting_does_not_end_the_run():
+    from unittest.mock import AsyncMock, patch
 
-        from roombapy_prime_tools import verify_writes
-
-        body = inspect.getsource(verify_writes.main)
-        assert body.splitlines()[1].strip() == "_survive_a_narrow_console()"
-
-
-class TestTheSettingsRunAsksBeforeItWrites:
-    """The prompts used to sit between two MQTT operations, and
-    @DaRealGuGu's run failed on exactly the operation after one.
-
-    Worse, prompting per field meant the first failure ended the run: he
-    answered one question, it failed, and the other four probes were
-    never attempted. Six fields with a question each is six chances to
-    lose the remaining ones.
-    """
-
-    def _source(self):
-        import inspect
-
-        from roombapy_prime_tools.verify_writes import _settings_roundtrip
-
-        return inspect.getsource(_settings_roundtrip)
-
-    def test_every_prompt_happens_before_the_first_write(self):
-        source = self._source()
-        last_confirm = source.rindex("confirm(")
-        first_write = source.index("await robot.set_setting")
-
-        assert last_confirm < first_write
-
-    def test_a_failed_write_does_not_end_the_run(self):
-        """One refused write says nothing about the others, and finding
-        out costs one more attempt."""
-        source = self._source()
-        after_failure = source[source.index('"write": "failed"'):]
-
-        assert "continue" in after_failure[:400]
-        assert "return" not in after_failure[:200]
-
-    def test_confirming_nothing_writes_nothing(self):
-        """Already handled at the end -- an empty result set reports
-        "every field was skipped" rather than a success with no
-        writes."""
-        source = self._source()
-
-        assert 'NoResult("every field was skipped")' in source
+    robot = AsyncMock()
+    robot.get_settings.return_value = {"state": {"reported": {"twoPass": True, "ecoCharge": False}}}
+    robot.set_setting.side_effect = [RuntimeError("timeout"), None]
+    with patch.object(verify_writes, "confirm", return_value=True):
+        result = asyncio.run(verify_writes._settings_roundtrip(robot, None))
+    assert [r["write"] for r in result] == ["failed", "ok"]
 
 
-class TestTheToolCanProduceItsOwnDebugLog:
-    """Asking a tester for a debug log meant telling them to set an
-    environment variable this tool does not read, or to wrap the call in
-    a Python one-liner. Both were guessed rather than checked.
-
-    A check whose failures need a log should be able to produce one.
-    """
-
-    def _run_main(self, argv):
-        from unittest.mock import MagicMock, patch
-
-        from roombapy_prime_tools import verify_writes
-
-        with patch.object(verify_writes.sys, "argv", argv), patch.object(
-            verify_writes, "logging"
-        ) as log, patch.object(
-            verify_writes, "_run", MagicMock(), create=True
-        ), patch.object(
-            verify_writes, "_survive_a_narrow_console", MagicMock()
-        ):
-            try:
-                verify_writes.main()
-            except SystemExit:
-                pass
-            except Exception:
-                pass
-        return log, argv
-
-    def test_the_flag_turns_debug_on(self):
-        log, _ = self._run_main(["prog", "--debug", "settings_roundtrip"])
-
-        assert log.basicConfig.called
-
-    def test_the_flag_is_removed_before_parsing(self):
-        """argparse would reject an unknown argument, so the check would
-        never run at all."""
-        _, argv = self._run_main(["prog", "--debug", "settings_roundtrip"])
-
-        assert "--debug" not in argv
-
-    def test_without_it_nothing_is_configured(self):
-        log, _ = self._run_main(["prog", "settings_roundtrip"])
-
-        assert not log.basicConfig.called
+@pytest.mark.parametrize(("arguments", "expected"), [(["--debug"], 1), ([], 0)])
+def test_debug_turns_the_log_on(run_main, monkeypatch, arguments, expected):
+    turned_on = []
+    monkeypatch.setattr(verify_writes, "_log_everything", lambda: turned_on.append(1))
+    report = run_main(_full_robot(), "schedules", *arguments)
+    assert len(turned_on) == expected and report.results
 
 
 class TestTheCandidateKeysAreTheVendorsOwn:
@@ -1695,30 +1512,11 @@ class TestTheCandidateKeysAreTheVendorsOwn:
     #: them is safe -- but it is a different claim from "the app writes
     #: this", and the guard should not blur the two.
     PRESENT_BUT_NOT_VENDOR_WRITTEN = {
-        "audio", "ecoCharge", "noAutoPasses", "padWetness",
+        "audio", "chrgLrPtrn", "ecoCharge", "noAutoPasses", "padWetness",
     }
 
     def _candidates(self):
-        import re
-        import pathlib
-
-        # ANCHORED TO THIS FILE, not to the working directory.
-        # A cwd-relative path makes the suite pass from the repo root
-        # and fail from inside tools/ with FileNotFoundError -- which
-        # reads as a broken test rather than a wrong path (@utkjmitch).
-        source = (
-            pathlib.Path(__file__).resolve().parent.parent
-            / "roombapy_prime_tools" / "verify_writes.py"
-        ).read_text()
-        # THE WHOLE LIST, not a fixed slice of it.
-        #
-        # This read 2000 characters from a marker and stopped, so six
-        # candidates added later sat outside the window and were never
-        # checked. A guard with a hard-coded length silently stops
-        # guarding as soon as the thing it guards grows.
-        i = source.index("THE VENDOR'S OWN 24 WRITABLE KEYS")
-        j = source.index("\n)", i)
-        return set(re.findall(r'^\s*\("([a-zA-Z0-9_.]+)",', source[i:j], re.M))
+        return {key for key, _label, _note in verify_writes._SETTING_PROBES}
 
     def test_every_candidate_is_one_the_vendor_writes(self):
         stray = sorted(
@@ -1794,7 +1592,7 @@ class TestTheNewCallsHaveChecks:
         reply — so a tester seeing nothing should not report a bug."""
         check = self._check("timeline_request")
 
-        assert "IDLE robot does not do is answer" in check.verify_by
+        assert "idle robot does not answer" in check.verify_by
         assert "not a failure" in check.verify_by
 
     def test_every_check_declares_its_risk(self):
@@ -1910,7 +1708,7 @@ class TestTheCustomInitiatorProbe:
         check = next(c for c in CHECKS if c.name == "custom_initiator")
 
         assert "chirp" in check.verify_by
-        assert "history" in check.verify_by
+        assert "lists no mission" in check.verify_by
 
     @pytest.mark.asyncio
     async def test_it_sends_find_under_the_claimed_initiator(self):
@@ -1944,79 +1742,21 @@ class TestTheCustomInitiatorProbe:
             "find", initiator="openHAB"
         )
 
-    @pytest.mark.asyncio
-    async def test_it_uses_find_rather_than_a_real_command(self):
-        """`find` chirps and changes nothing else. A start command would
-        answer the same question and cost a cleaning run to undo."""
-        import inspect
+class TestTwoVersions:
+    """The library and the tools are two packages, and only one may have been updated."""
 
-        from roombapy_prime_tools import verify_writes
+    def test_the_run_goes_on_with_the_command_to_update(self, run_main, monkeypatch, capsys):
+        monkeypatch.setattr(verify_writes, "TOOLS_VERSION", "0.0.1")
+        monkeypatch.setattr(verify_writes, "CORE_VERSION", "9.9.9")
+        report = run_main(_full_robot(), "schedules")
+        out = capsys.readouterr().out
+        assert "@v9.9.9#subdirectory=tools" in out and "0.0.1" in out
+        assert report.results
 
-        source = inspect.getsource(verify_writes._initiator_probe)
-
-        assert '"find"' in source
-        assert '"start"' not in source
-
-
-class TestVersionSkewIsAnnounced:
-    """`roombapy-prime` and `roombapy-prime-tools` are two
-    distributions. Upgrading the library leaves the tools where they
-    were, and nothing said so.
-
-    @chairstacker installed 0.3.0b6, ran `custom_initiator`, and got a
-    prompt asking him to check the cleaning history — an instruction b6
-    had removed precisely because `find` creates no history entry. He
-    then reported the missing entry as a result.
-    """
-
-    def test_it_warns_rather_than_refusing(self):
-        """An older tool against a newer core usually works. Stopping
-        someone mid-field-test over a version string would be worse than
-        the confusion it prevents."""
-        import inspect
-
-        from roombapy_prime_tools import verify_writes
-
-        source = inspect.getsource(verify_writes._warn_on_version_skew)
-
-        assert "print(" in source
-        assert "raise" not in source
-        assert "sys.exit" not in source
-
-    def test_it_names_the_upgrade_command(self):
-        """"Versions differ" is not actionable. The command is."""
-        import inspect
-
-        from roombapy_prime_tools import verify_writes
-
-        source = inspect.getsource(verify_writes._warn_on_version_skew)
-
-        assert "roombapy-prime-tools@" in source
-        assert "subdirectory=tools" in source
-
-    def test_it_runs_after_the_console_fix(self):
-        """It prints, and the crash the console fix exists for was in
-        the very first status line."""
-        import inspect
-
-        from roombapy_prime_tools import verify_writes
-
-        source = inspect.getsource(verify_writes.main)
-        console = source.find("_survive_a_narrow_console()")
-        warn = source.find("_warn_on_version_skew()")
-
-        assert 0 < console < warn
-
-    def test_the_version_is_not_hardcoded(self):
-        """A literal would be a third place to forget on release; the
-        two that exist are already enforced by check_version_pin.py."""
-        import inspect
-
-        from roombapy_prime_tools import verify_writes
-
-        source = inspect.getsource(verify_writes)
-
-        assert 'TOOLS_VERSION = _dist_version("roombapy-prime-tools")' in source
+    def test_the_same_version_is_not_worth_a_line(self, monkeypatch, capsys):
+        monkeypatch.setattr(verify_writes, "TOOLS_VERSION", verify_writes.CORE_VERSION)
+        verify_writes._warn_on_version_skew()
+        assert capsys.readouterr().out == ""
 
 
 class TestTheInitiatorMissionCheck:
@@ -2046,7 +1786,7 @@ class TestTheInitiatorMissionCheck:
 
         check = next(c for c in CHECKS if c.name == "initiator_mission")
 
-        assert "TIMELINE" in check.verify_by
+        assert "timeline" in check.verify_by
         assert "LocalApp" in check.verify_by
 
     def test_it_names_all_three_outcomes(self):
@@ -2057,7 +1797,7 @@ class TestTheInitiatorMissionCheck:
         check = next(c for c in CHECKS if c.name == "initiator_mission")
 
         assert "no mission appears" in check.verify_by
-        assert "normalised" in check.verify_by
+        assert "replaced the name" in check.verify_by
 
     @pytest.mark.asyncio
     async def test_it_sends_start_not_find(self):

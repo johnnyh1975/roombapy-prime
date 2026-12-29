@@ -1,25 +1,5 @@
-"""Shared CLI scaffolding for the diagnostic scripts.
-
-WHY THIS EXISTS: the same three blocks -- account arguments, BLID
-validation, credential prompting -- were copied into all ten scripts,
-roughly 400 lines of pure duplication. That is not merely untidy; it
-has already caused real bugs. Each copy drifted slightly, so a helper
-that exists under one name in one script is absent or differently named
-in the next, and a change made "everywhere" reliably misses one. During
-one session alone this produced an undefined-name crash (a login helper
-copied from a script that had it into one that did not) and three
-separate cases of a fix landing in the standalone script but not its
-session-runner twin.
-
-DELIBERATELY NOT A FRAMEWORK. These are three small, independently
-usable functions, not a base class or a run() harness that owns the
-control flow. The scripts differ genuinely from one another -- staged
-risk gates, several actions each, different confirmation flows -- and a
-framework that tried to unify all of that would either grow endless
-parameters or force scripts to fight it. Each function here removes one
-specific piece of copied code and nothing more; a script can use all
-three, one, or none.
-"""
+"""What the tools share: account arguments, choosing a robot, asking before a
+change, and a login whose report never shows the password."""
 
 from __future__ import annotations
 
@@ -29,14 +9,17 @@ import argparse
 import functools
 import getpass
 import inspect
+import json
 import os
 import sys
+import webbrowser
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
 import aiohttp
 
-from roombapy_prime_tools.diagnostics import Report
+from roombapy_prime_tools.diagnostics import Report, _redact_raw_capture, build_issue_url
 from roombapy_prime.auth import is_prime_sku, login
 from roombapy_prime.prime_factory import build_prime_robot
 from roombapy_prime.account import CloudAccount
@@ -45,14 +28,8 @@ from roombapy_prime.rest_client import ClassicRestClient, PrimeRestClient
 
 
 def add_account_arguments(parser: argparse.ArgumentParser) -> None:
-    """Adds the three arguments every diagnostic script needs, with
-    their environment-variable fallbacks.
-
-    The env vars matter more than they look: a field tester runs
-    several of these commands in a row, and retyping a 32-character
-    BLID each time is exactly where transcription errors come from.
-    ROOMBAPY_PRIME_BLID was added after a tester asked for precisely
-    this."""
+    """Adds `--username`, `--country-code` and `--blid`, each with a variable of the
+    environment as its default."""
     parser.add_argument(
         "--username",
         default=os.environ.get("ROOMBAPY_PRIME_USERNAME"),
@@ -72,64 +49,62 @@ def add_account_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def add_report_arguments(parser: argparse.ArgumentParser) -> None:
+    """Adds what `save_and_share()` reads."""
+    parser.add_argument("--output", default=None, metavar="PATH", help="Save the report to this file.")
+    parser.add_argument(
+        "--dump-config", default=None, metavar="PATH",
+        help="Save the answers to this file, without credentials. Read it before you share it.",
+    )
+    parser.add_argument("--no-issue-link", action="store_true", help="Print no link to open an issue.")
+    parser.add_argument("--open-browser", action="store_true", help="Open that link in the browser.")
+
+
+def save_and_share(
+    args: argparse.Namespace, report: Report, raw_capture: dict[str, Any], *secrets: str
+) -> None:
+    """Writes the files the user asked for and prints the link that opens an issue."""
+    # Again, in case the report was built without connected_robot().
+    report.redact(*secrets)
+    if args.output:
+        with open(args.output, "w", encoding="utf-8") as f:
+            f.write(report.to_markdown())
+        print(f"Report saved to {args.output}")
+    if args.dump_config:
+        with open(args.dump_config, "w", encoding="utf-8") as f:
+            json.dump(
+                _redact_raw_capture(raw_capture, list(secrets)), f,
+                indent=2, default=str, ensure_ascii=False,
+            )
+        print(f"Redacted raw responses saved to {args.dump_config}")
+    if not args.no_issue_link:
+        issue_url = build_issue_url(report)
+        print("\n== Feedback for the maintainers ==")
+        print("If you'd like to share this report:")
+        print(f"  {issue_url}")
+        if args.open_browser:
+            webbrowser.open(issue_url)
+
+
 def field(obj, name: str, default=None):
-    """Reads a field whether the object is a dict or a typed model.
+    """Reads a field of a dict or a typed model.
 
-    THIRD OCCURRENCE OF THE SAME BUG. Several REST
-    wrappers return plain `list[dict]` -- get_active_map_versions()
-    among them -- while others return parsed models, and the call sites
-    could not tell which. getattr() on a dict silently returns the
-    default, so the failure is never an error: it is a report full of
-    `None` that looks like the robot had nothing to say.
-
-    Field cases it produced, all reported as puzzling results rather
-    than crashes:
-      - the pad check reporting "no operatingMode in regions" for a
-        payload that visibly carried one on every region
-      - --list-maps printing "name='(unnamed)'  --p2map-id None" for a
-        map that certainly has both
-      - the map-version pre-flight reporting "no active_p2mapv_id"
-
-    Use this instead of getattr() for anything that crossed a REST or
-    MQTT boundary."""
+    Some REST calls return dicts, others models. `getattr()` on a dict gives the
+    default without an error, and the report is then full of None."""
     if isinstance(obj, dict):
         return obj.get(name, default)
     return getattr(obj, name, default)
 
 
 def run_script(coro):
-    """Runs a script's async entry point and fails legibly.
-
-    WHY THIS EXISTS. A field tester ran the settings test, got all five
-    values printed correctly, got the final report printed correctly --
-    and then a raw Python traceback, because an optional cross-check
-    afterwards timed out. He read it correctly ("stage 0 shows properly
-    the current state"), but that is asking a lot: the output looked
-    like a total failure and was in fact a complete success followed by
-    an unrelated hiccup.
-
-    A traceback is the right thing to keep -- it is what makes a report
-    actionable for us. What is wrong is presenting it *unframed*, with
-    nothing saying whether the part the tester came for actually
-    worked. So: an explicit banner, then the traceback, then a plain
-    request to paste everything.
-
-    Returns the process exit code, so call sites can `sys.exit(...)`
-    it. A script that needs what the coroutine returned uses
-    run_and_keep()."""
+    """Runs a tool and returns its exit code. After an error it says first that what
+    was printed above still counts, then shows the traceback."""
     return run_and_keep(coro)[0]
 
 
 def run_and_keep(coro):
-    """run_script(), and also what the coroutine returned: `(exit code,
-    result)`, the result None when the run failed or was interrupted.
-
-    WHY. Four scripts wrote `report, raw_capture = sys.exit(run_script(...))`
-    from 0.1.11a25 to 0.6.0. sys.exit() never returns, so nothing after it
-    ran: no --output report, no --dump-config capture, no issue link --
-    silently, on every successful run, for three months. A script that
-    still has work to do after the run needs the result back AND the
-    exit code, and this hands back both."""
+    """`run_script()` for a tool that goes on after the run: `(exit code, result)`, the
+    result None when the run failed or was interrupted."""
     import traceback
 
     try:
@@ -137,6 +112,7 @@ def run_and_keep(coro):
     except KeyboardInterrupt:
         print("\nInterrupted. Anything already reported above still stands.")
         return 130, None
+    # The edge of the program: every error gets the same frame.
     except Exception:  # noqa: BLE001
         print("\n" + "=" * 60)
         print("THE RUN ENDED WITH AN ERROR")
@@ -154,26 +130,11 @@ def run_and_keep(coro):
 
 
 def pick_robot_interactively(login_result, target_blid: str | None) -> str | None:
-    """Lets the user choose which robot to target when the account has
-    more than one and none was named.
+    """The robot to use: the one named, the only one, or the one the user picks.
 
-    Uses is_prime_sku() to mark which robots this library can actually
-    talk to, and offers the single Prime one as the default -- but does
-    NOT choose silently. The SKU table is explicitly incomplete for
-    platforms nobody has field-tested, so an unrecognised SKU means
-    "unknown", not "classic". Marking what we know while leaving the
-    choice with the person is honest about that gap; auto-selecting
-    would put a partly-guessed table in the path of a command that
-    moves someone's robot.
-
-    Returns None if the user declines or input is unavailable, in which
-    case the caller should abort rather than pick something.
-
-    Why this matters concretely: a field run sent an entire
-    region-command session to a Roomba 980 because the library picked
-    whichever robot came first in a dictionary. The 980 cannot speak
-    this protocol at all -- the same log showed its ro-currentstate
-    shadow returning 404, which a V4 device always has."""
+    Says which robots are known to be Prime and offers a single one as the default, but
+    never picks on its own: the table of models is not complete, and the next step may
+    move the robot. None when the user declines or cannot be asked."""
     robots = getattr(login_result, "robots", None) or {}
     if target_blid or len(robots) <= 1:
         return target_blid or (next(iter(robots), None) if robots else None)
@@ -217,32 +178,19 @@ def pick_robot_interactively(login_result, target_blid: str | None) -> str | Non
 
 
 def require_blid(args: argparse.Namespace) -> None:
-    """Exits with a clear message if no BLID was given.
-
-    Deliberately NOT argparse's own required=True: several scripts have
-    a reconnaissance action that legitimately runs without a target
-    device, and making it globally required would block exactly the
-    safe, read-only stage a tester should start with. Checking here
-    lets each script decide when it actually needs one."""
+    """Ends the tool when no robot was named. Not `required=True`, because some
+    actions need none."""
     if not args.blid:
         print("Aborted: --blid is required (or set the ROOMBAPY_PRIME_BLID env var).")
         sys.exit(1)
 
 
 def resolve_credentials(args: argparse.Namespace) -> tuple[str, str]:
-    """Returns (username, password), prompting only for what's missing.
+    """`(username, password)`; asks for what is missing.
 
-    The password is deliberately never a command-line argument -- it
-    would land in shell history and in any pasted terminal output, and
-    these scripts are routinely pasted into issue reports.
-    ROOMBAPY_PRIME_PASSWORD exists for unattended runs; getpass keeps
-    it off the screen otherwise.
-
-    Call this AFTER validating actions and safety flags. Asking for
-    credentials before knowing whether the command is even valid means
-    a tester types their password and only then learns they forgot a
-    flag -- a real complaint from a field tester, and the reason every
-    script now validates first."""
+    The password is no argument of the command line, where it would end up in the shell
+    history and in pasted output. Call this after checking the arguments, so that
+    nobody types a password for a command that cannot run."""
     username = args.username or input("iRobot account email: ")
     password = (
         os.environ.get("ROOMBAPY_PRIME_PASSWORD")
@@ -252,30 +200,16 @@ def resolve_credentials(args: argparse.Namespace) -> tuple[str, str]:
 
 
 def confirm(prompt: str) -> bool:
-    """Interactive yes/no gate, defaulting to NO.
-
-    Accepts y/yes/j/ja in any case; anything else -- including simply
-    pressing Enter -- aborts. Deliberately restrictive: an accidental
-    keystroke must not move somebody's robot.
-
-    Was implemented seven times, identically, across the scripts.
-    Different docstrings, same two lines of logic."""
+    """Asks yes or no. Only y, yes, j and ja are a yes; Enter is a no."""
     answer = input(f"{prompt} [y/N] ").strip().lower()
     return answer in ("j", "ja", "y", "yes")
 
 
 class RobotWithRest:
-    """A PrimeRobot whose REST calls go to its REST client (1.0).
+    """A PrimeRobot that also has the calls of its REST client.
 
-    Until 1.0 PrimeRobot passed every REST call through to its client;
-    1.0 keeps only the ones ha_roomba_plus uses, warning, and the calls
-    live on PrimeRestClient. The tools' call sites read `robot.<call>()`
-    throughout, so this view keeps them: a name PrimeRestClient has goes
-    to the robot's client, with the robot's BLID filled in where the
-    call takes one first; every other name goes to the robot.
-
-    A test double is passed through unchanged: only a real PrimeRobot
-    has a client to route to."""
+    A name that PrimeRestClient has goes there, with the BLID of the robot filled in
+    where the call takes one first; every other name goes to the robot."""
 
     def __init__(self, robot: PrimeRobot) -> None:
         self._robot = robot
@@ -303,7 +237,7 @@ class RobotWithRest:
 
 
 def with_rest(robot: object) -> object:
-    """RobotWithRest for a real PrimeRobot; anything else unchanged."""
+    """`RobotWithRest` for a real PrimeRobot; a test double is returned unchanged."""
     return RobotWithRest(robot) if isinstance(robot, PrimeRobot) else robot
 
 
@@ -313,34 +247,15 @@ async def connected_robot(
     report: Report | None = None, print_summary: bool = True,
     connect_mqtt: bool = False,
 ) -> AsyncIterator[tuple[object, Report]]:
-    """Opens a session, logs in, and guarantees the report is redacted
-    and printed however the block exits.
+    """Logs in and gives `(robot, report)`.
 
-    THE SHAPE THIS REPLACES appeared in ten scripts: create a Report,
-    open an aiohttp session, build a robot, record the login, do the
-    work, redact credentials out of the report, print the summary. Six
-    lines of envelope around each piece of actual logic.
-
-    That duplication is also why those scripts sit at 20-45% test
-    coverage. Testing the orchestration meant rebuilding the same mock
-    scaffolding ten times over, so mostly nobody did. Here it is one
-    path, covered once, for every caller.
-
-    Redaction is in a `finally` and is NOT optional: a report printed
-    after an exception is exactly when someone pastes it into an issue,
-    and that is the worst possible moment to leak a password.
-
-    Printing IS optional, because the scripts genuinely differ here --
-    some finish inside the async function, others hand the report back
-    to main() to write it to a file first. Splitting the two along
-    safety-versus-presentation lines keeps the guarantee that matters
-    unconditional while accommodating the real variation."""
+    However the block ends, the password is taken out of the report, because a report is
+    most likely to be pasted after an error. `print_summary=False` is for a tool that
+    writes the report to a file first. `connect_mqtt=True` also connects to the robot."""
     report = report if report is not None else Report()
     async with aiohttp.ClientSession() as session:
         try:
-            # Log in explicitly so the account's robot list can be shown
-            # before anything else happens, then hand the result to the
-            # factory so this is still exactly one login.
+            # One login: its robots are shown first, then the factory gets it.
             login_result = await login(session, username, password, country_code)
             chosen = pick_robot_interactively(login_result, blid)
             if chosen is None:
@@ -355,11 +270,6 @@ async def connected_robot(
                 login_result=login_result,
             )
             report.add("Login", "OK", f"BLID={getattr(robot, 'blid', blid)}")
-            # A genuine second variant, not a deviation: the scripts that
-            # send MQTT commands need the connection established before
-            # they can do anything, and want it recorded as its own check
-            # so a failure is attributable. The read-only REST scripts
-            # would just be opening a connection they never use.
             if connect_mqtt:
                 await robot.connect()
                 report.add("MQTT connection", "OK")
@@ -375,23 +285,9 @@ async def logged_in_cloud_clients(
     username: str, password: str, country_code: str, blid: str,
     report: Report | None = None, print_summary: bool = True,
 ) -> AsyncIterator[tuple[ClassicRestClient, PrimeRestClient, str, str | None, Report]]:
-    """connected_robot() without the robot: login and both REST clients,
-    for scripts that never touch MQTT.
-
-    WHY NOT connected_robot(). That builds a PrimeRobot, and a
-    PrimeRobot needs an MQTT connection token for its target. A Classic
-    robot's REST calls need none of that, and a script measuring
-    Classic accounts should not depend on a Prime-side assumption about
-    what their login response carries.
-
-    Same guarantees otherwise: one login, the account's robots shown
-    before anything happens, the password redacted from the report
-    however the block exits. Yields a ClassicRestClient and a
-    PrimeRestClient from one CloudAccount -- one session, one login, one
-    relogin; a script comparing the two generations' forms of a call
-    needs both -- then
-    the chosen BLID, that robot's SKU as the login response reports it
-    (None if absent), and the report."""
+    """`connected_robot()` for tools that need no robot connection, and for Classic
+    robots: gives the Classic and the Prime REST client of one login, the chosen BLID,
+    its SKU (None if unknown) and the report."""
     report = report if report is not None else Report()
     async with aiohttp.ClientSession() as session:
         try:
@@ -415,34 +311,13 @@ async def logged_in_cloud_clients(
 
 
 def _report_account_robots(login_result, target_blid: str, report: Report) -> None:
-    """Prints every robot on the account and marks which one is being
-    targeted.
-
-    FOUND THE HARD WAY (DaRealGuGu): the login response has always
-    contained the full robot list, and no script has ever shown it. His
-    account has two robots, which was invisible in every run he did --
-    and it only came up because a payload in his log happened to carry a
-    robot_id that did not match the BLID he had logged in with.
-
-    Also prints each robot's own robot_id next to its BLID, because
-    those are NOT always the same value, and code elsewhere in this
-    project quietly assumes they are (see PrimeRobot's household
-    lookup). On an account where they differ, that assumption breaks
-    silently."""
+    """Prints the robots of the account and marks the one in use. A robot's `robot_id`
+    can differ from its BLID, so it is shown when it does."""
     robots = getattr(login_result, "robots", None) or {}
     if len(robots) <= 1:
         return
 
-    # SAID BEFORE THE RUN, not after it fails.
-    #
-    # Three testers on three accounts hit the same transport wall with
-    # three different symptoms, and the pattern fits one connection
-    # evicting another: AWS IoT drops the older client when a second
-    # arrives with the same client_id.
-    #
-    # That costs nothing to rule out and everything to overlook -- a run
-    # that fails this way looks like a robot problem, and two of the
-    # three testers reasonably concluded their hardware was at fault.
+    # Said before the run: a conflict of two connections looks like a broken robot.
     print(
         "\nBefore you run: close the iRobot phone app completely, and stop "
         "Home Assistant's Roomba+ integration if it talks to this robot.\n"
