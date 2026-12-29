@@ -705,15 +705,7 @@ class PrimeRobot:
         None when no household lists it."""
         from .models import parse_user_households
 
-        raw = await self._rest.get_user_households()
-        if isinstance(raw, dict) and "household_robots" in raw:
-            raw_list = [raw]
-        elif isinstance(raw, list):
-            raw_list = raw
-        else:
-            raw_list = []
-
-        for household in parse_user_households(raw_list):
+        for household in parse_user_households(await self._rest.get_user_households()):
             if any(r.robot_id in (self.robot_id, self.blid) for r in household.household_robots):
                 return household.household_id
         return None

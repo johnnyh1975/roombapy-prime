@@ -7351,7 +7351,7 @@ def test_models_all_is_every_submodules_all_and_each_name_resolves():
 
     expected: list[str] = []
     for part in (
-        "geometry", "links", "enums_common", "livemap", "map_bundle",
+        "geometry", "classic_maps", "links", "enums_common", "livemap", "map_bundle",
         "map_editing", "mission_control", "favorites", "schedules_dnd",
         "obstacle_review", "mission_history", "robot_info", "time_estimates",
     ):

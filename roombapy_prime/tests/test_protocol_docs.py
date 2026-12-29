@@ -28,6 +28,7 @@ from roombapy_prime import (
 )
 from roombapy_prime import account as account_module
 from roombapy_prime.models import (
+    ClassicMap,
     FavoriteV1,
     FirmwareItem,
     MissionImageReview,
@@ -36,6 +37,7 @@ from roombapy_prime.models import (
     RobotSerialInfo,
     RoutineCommand,
     RoutinesDefaultsResponse,
+    TimeEstimates,
     parse_mission_history,
 )
 from roombapy_prime.models.livemap import parse_livemap_message_data
@@ -161,7 +163,7 @@ _MISSION = {
 @pytest.mark.asyncio
 async def test_read_the_history(capsys: pytest.CaptureFixture[str]) -> None:
     rest = MagicMock(spec=PrimeRestClient)
-    rest.get_mission_history = AsyncMock(return_value=[_MISSION])
+    rest.get_missions = AsyncMock(return_value=parse_mission_history([_MISSION]))
     await _run("Read the history", "missions.md", rest=rest, blid="0123456789ABCDEF")
     assert capsys.readouterr().out == "1000 cncl 20 min 90 sq ft\n"
 
@@ -170,7 +172,7 @@ async def test_read_the_history(capsys: pytest.CaptureFixture[str]) -> None:
 async def test_read_the_history_of_a_classic_robot_pages_from_the_oldest() -> None:
     recorded = json.loads(_CLASSIC_HISTORY.read_text(encoding="utf-8"))
     classic = MagicMock(spec=ClassicRestClient)
-    classic.get_mission_history_page = AsyncMock(return_value=recorded)
+    classic.get_missions = AsyncMock(return_value=parse_mission_history(recorded))
     account = MagicMock()
     account.classic_rest.return_value = classic
     scope, _ = await _run(
@@ -179,7 +181,7 @@ async def test_read_the_history_of_a_classic_robot_pages_from_the_oldest() -> No
     )
     assert [m.square_feet_covered for m in scope["missions"]] == [78, 112, 228]
     oldest = min(m["startTime"] for m in recorded)
-    assert classic.get_mission_history_page.await_args.kwargs["before"] == oldest
+    assert classic.get_missions.await_args.kwargs["before"] == oldest
 
 
 @pytest.mark.asyncio
@@ -374,7 +376,7 @@ async def test_list_maps_and_rooms_takes_the_names_of_the_version(
 async def test_read_the_maps_of_a_classic_robot(capsys: pytest.CaptureFixture[str]) -> None:
     pmaps = json.loads(_CLASSIC_PMAPS.read_text(encoding="utf-8"))
     classic = MagicMock(spec=ClassicRestClient)
-    classic.get_pmaps = AsyncMock(return_value=pmaps)
+    classic.list_maps = AsyncMock(return_value=[ClassicMap.from_json(p) for p in pmaps])
     # SYNTHETIC: only the keys the example reads.
     classic.get_pmap_umf = AsyncMock(return_value={"maps": [{"points2d": [], "regions": []}]})
     account = MagicMock()
@@ -668,10 +670,10 @@ async def test_ask_how_long_a_room_takes_picks_the_settings(
         {"value": 600, "unit": "seconds", "params": {"operatingMode": 2, "twoPass": False}},
     ]
     rest = MagicMock(spec=PrimeRestClient)
-    rest.get_time_estimates = AsyncMock(return_value={"smart_maps": [{
+    rest.get_room_times = AsyncMock(return_value=TimeEstimates.from_json({"smart_maps": [{
         "smart_map_id": "MAP1",
         "areas": [{"area_id": "11", "area_type": "region", "estimates": estimates}],
-    }]})
+    }]}))
     await _run("Ask how long a room takes", "favorites.md", rest=rest, blid=_BLID)
     assert capsys.readouterr().out == "kitchen: 10 minutes\n"
 

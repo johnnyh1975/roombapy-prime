@@ -6,6 +6,7 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/README.md
 """
 
 from .geometry import *  # noqa: F401,F403
+from .classic_maps import *  # noqa: F401,F403
 from .links import *  # noqa: F401,F403
 from .enums_common import *  # noqa: F401,F403
 from .livemap import *  # noqa: F401,F403
@@ -25,6 +26,7 @@ from .time_estimates import (  # noqa: E402
     TimeEstimates as TimeEstimates,
 )
 from . import (  # noqa: E402
+    classic_maps as _classic_maps,
     enums_common as _enums_common,
     favorites as _favorites,
     geometry as _geometry,
@@ -43,6 +45,7 @@ from . import (  # noqa: E402
 # The public models, in the order of the imports.
 __all__: list[str] = []
 __all__ += _geometry.__all__
+__all__ += _classic_maps.__all__
 __all__ += _links.__all__
 __all__ += _enums_common.__all__
 __all__ += _livemap.__all__

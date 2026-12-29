@@ -26,35 +26,27 @@ robot. A complete program is
 ## Read the history
 
 ```python
-from roombapy_prime.models import parse_mission_history
-
-answer = await rest.get_mission_history(blid, max_reports=10)
-missions = parse_mission_history(answer)
+missions = await rest.get_missions(blid, limit=10)
 for mission in missions:
     print(mission.start_time, mission.done_code, mission.duration_m, "min",
           mission.square_feet_covered, "sq ft")
 ```
 
-The call returns iRobot's list as it is. `parse_mission_history()` turns it
-into objects; without it every attribute is missing. Times are seconds since
-1970, in UTC.
+Times are seconds since 1970, in UTC. With `before=missions[-1].start_time` you
+get older ones. The list as iRobot sends it is `get_mission_history()`;
+`parse_mission_history()` turns it into the same objects.
 
 ## Read the history of a Classic robot
 
 ```python
-from roombapy_prime.models import parse_mission_history
-
 classic = account.classic_rest()
-answer = await classic.get_mission_history_page(blid, page_size=10)
-missions = parse_mission_history(answer)
-older = await classic.get_mission_history_page(
-    blid, page_size=10, before=missions[-1].start_time
-)
+missions = await classic.get_missions(blid, limit=10)
+older = await classic.get_missions(blid, limit=10, before=missions[-1].start_time)
 ```
 
-The same parser reads both kinds. Use `get_mission_history_page()` to go back
-in time: in `get_mission_history()` the server ignores `count` and `before`.
-Treat an error on a later page as "no more missions".
+The call and the objects are the same as for Prime. Without `limit` you get all
+recent missions. Of the untyped calls, `get_mission_history_page()` goes back in
+time; in `get_mission_history()` the server ignores `count` and `before`. Treat an error on a later page as "no more missions".
 
 ## Did it finish?
 
@@ -115,7 +107,7 @@ For the state at one moment read `ro-currentstate`, as in
 
 | What you see | Why | What to do |
 |---|---|---|
-| every attribute is missing | the list was not parsed | `parse_mission_history()` |
+| every attribute is missing | the untyped list was used | `get_missions()` |
 | `mission_id` is None | some Combo robots leave it out (seen on p25 firmware 10.7.1) | `mission.raw["timeline"]["mission_id"]` has it |
 | the minutes do not add up | time for washing pads, emptying the bin and driving is not in `minutes_running`; it can be far shorter than `duration_m` | show `duration_m` as the length of the mission |
 | a mission of 0 minutes with an area | only the bin was emptied: `command.command` is `evac`, and a Roomba Mini repeats the area of the mission before | leave it out of statistics |

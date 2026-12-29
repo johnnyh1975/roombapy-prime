@@ -12,15 +12,18 @@ from typing import Any
 
 from ..errors import InvalidArgumentError
 from ..models import (
+    CleanScoreResponse,
     DNDStatusResponse,
     FavoriteV1,
     FirmwareItem,
+    Household,
     HouseholdSchedule,
     LiveMapStreamInit,
     MapEditCommandV1,
     MapEditResult,
     MapLink,
     MissionCommandType,
+    MissionHistoryEntry,
     P2MapData,
     P2MapVersion,
     RobotSerialInfo,
@@ -29,9 +32,12 @@ from ..models import (
     ScheduleOptions,
     SchedulesResponse,
     SignedUrl,
+    TimeEstimates,
     parse_active_map_versions,
     parse_map_version_region_ids,
     parse_map_version_regions,
+    parse_mission_history,
+    parse_user_households,
 )
 from ..models.enums_common import _enum_or_none
 from ._transport import _LOGGER, _path_segment
@@ -272,6 +278,20 @@ class PrimeRestClient(CloudRestClient):
             query["insert_after"] = insert_after
         return await self._request_object("PUT", url, query=query)
 
+    async def get_missions(
+        self, blid: str, *, limit: int | None = None, before: int | None = None
+    ) -> list[MissionHistoryEntry]:
+        """The missions of a Prime robot as objects, in the order of the answer.
+
+        `limit` is how many. `before` is the `start_time` of a mission: only
+        older ones come back.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#read-the-history"""
+        return parse_mission_history(
+            await self.get_mission_history(
+                blid, max_reports=limit, exclusive_start_timestamp=before
+            )
+        )
+
     async def get_mission_history(
         self,
         blid: str,
@@ -283,7 +303,7 @@ class PrimeRestClient(CloudRestClient):
         supported_done_codes: list[str] | None = None,
     ) -> Any:
         """The missions of a Prime robot, as the list iRobot sends.
-        `models.parse_mission_history()` turns it into objects.
+        `get_missions()` has them as objects.
 
         `max_reports` limits the number of missions,
         `exclusive_start_timestamp` returns only those that started before it
@@ -350,9 +370,15 @@ class PrimeRestClient(CloudRestClient):
         url = f"{self._http_base_auth}/v1/households/{_path_segment(household_id)}/settings/schedule/{_path_segment(household_schedule_id)}"
         return await self._request_object("PUT", url, body={"schedules": [s.to_json() for s in schedules]})
 
+    async def get_households(self) -> list[Household]:
+        """The households of the account, with their robots and users.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#read-the-schedule"""
+        return parse_user_households(await self.get_user_households())
+
     async def get_user_households(self) -> dict[str, Any]:
-        """The household as it was sent. `PrimeRobot.get_household_id()` gives the id
-        that schedules and quiet times need."""
+        """The household as it was sent; `get_households()` has it as an object.
+        `PrimeRobot.get_household_id()` gives the id that schedules and quiet
+        times need."""
         url = f"{self._http_base_auth}/v1/user/households"
         return await self._request_object("GET", url)
 
@@ -481,6 +507,11 @@ class PrimeRestClient(CloudRestClient):
         url = f"{self._http_base_auth}/v1/robots/{_path_segment(blid)}/echo"
         return await self._request_object("POST", url)
 
+    async def get_room_times(self, blid: str) -> TimeEstimates:
+        """How long each room of a robot takes, for each combination of settings.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md#ask-how-long-a-room-takes"""
+        return TimeEstimates.from_json(await self.get_time_estimates(blid))
+
     async def get_time_estimates(
         self,
         blid: str,
@@ -489,7 +520,7 @@ class PrimeRestClient(CloudRestClient):
         zone_id: str | None = None,
     ) -> dict[str, Any]:
         """How long each room takes, for each combination of settings, as the
-        cloud sent it. `TimeEstimates.from_json()` reads it.
+        cloud sent it. `get_room_times()` has it as an object.
 
         Without a map, room or zone the answer holds all of them; only that
         form was seen to work.
@@ -504,9 +535,14 @@ class PrimeRestClient(CloudRestClient):
             body["zone_id"] = zone_id
         return await self._request_object("POST", url, body=body)
 
+    async def get_clean_scores(self, p2map_id: str) -> CleanScoreResponse:
+        """How dirty each room of a map is. A high value means dirty.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#find-dirty-rooms"""
+        return CleanScoreResponse.from_json(await self.get_clean_score_raw(p2map_id))
+
     async def get_clean_score_raw(self, p2map_id: str) -> Any:
         """How dirty each room of a map is, as it was sent;
-        `CleanScoreResponse.from_json()` reads it. A high value means dirty.
+        `get_clean_scores()` has it as an object. A high value means dirty.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#find-dirty-rooms"""
         url = f"{self._http_base_auth}/v1/p2maps/clean-score"
         return await self._request("GET", url, query={"p2map_id": p2map_id})

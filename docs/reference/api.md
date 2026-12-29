@@ -175,13 +175,15 @@ Inherits: `CloudRestClient`.
 | `await .update_favorite(favorite_id: str, favorite: FavoriteV1) -> dict[str, Any]` | Replace a favorite. |
 | `await .delete_favorite(favorite_id: str) -> dict[str, Any]` | Delete a favorite. |
 | `await .order_favorite(favorite_id: str, *, insert_at: int \| None=None, insert_before: str \| None=None, insert_after: str \| None=None) -> dict[str, Any]` | Move a favorite in the list. |
+| `await .get_missions(blid: str, *, limit: int \| None=None, before: int \| None=None) -> list[MissionHistoryEntry]` | The missions of a Prime robot as objects, in the order of the answer. |
 | `await .get_mission_history(blid: str, *, max_reports: int \| None=None, max_age: int \| None=None, filter_type: str \| None=None, exclusive_start_timestamp: int \| None=None, supported_done_codes: list[str] \| None=None) -> Any` | The missions of a Prime robot, as the list iRobot sends. |
 | `await .get_schedules(household_id: str) -> SchedulesResponse` | The schedules of a household, in groups. |
 | `await .get_schedules_raw(household_id: str) -> Any` | The answer behind `get_schedules()`, unread. |
 | `await .delete_schedule(household_id: str, household_schedule_id: str) -> dict[str, Any]` | Deletes a group of schedules by its `household_schedule_id`. |
 | `await .create_schedules(household_id: str, schedules: list[ScheduleOptions]) -> dict[str, Any]` | Adds a schedule. |
 | `await .update_schedules(household_id: str, household_schedule_id: str, schedules: list[HouseholdSchedule]) -> dict[str, Any]` | Replaces the entries of a group. |
-| `await .get_user_households() -> dict[str, Any]` | The household as it was sent. |
+| `await .get_households() -> list[Household]` | The households of the account, with their robots and users. |
+| `await .get_user_households() -> dict[str, Any]` | The household as it was sent; `get_households()` has it as an object. |
 | `await .get_dnd_settings(household_id: str) -> DNDStatusResponse` | The quiet times of a household. |
 | `await .get_dnd_settings_raw(household_id: str) -> Any` | The answer behind `get_dnd_settings()`, unread. |
 | `await .set_dnd_settings(household_id: str, settings: dict[str, Any]) -> dict[str, Any]` | Sets the quiet times. |
@@ -192,8 +194,10 @@ Inherits: `CloudRestClient`.
 | `await .reset_robot_parts(blid: str, part_ids: Sequence[str], counters: Mapping[str, int] \| None=None) -> dict[str, Any]` | Set the counters of these parts to new, or to what `counters` says, in percent used. |
 | `await .get_serial_number_data(blid: str) -> RobotSerialInfo` | Serial number, model and name of a robot. |
 | `await .poll_echo_value(blid: str) -> dict[str, Any]` | Does not make the robot chime, despite its name. |
+| `await .get_room_times(blid: str) -> TimeEstimates` | How long each room of a robot takes, for each combination of settings. |
 | `await .get_time_estimates(blid: str, smart_map_id: str \| None=None, region_id: str \| None=None, zone_id: str \| None=None) -> dict[str, Any]` | How long each room takes, for each combination of settings, as the cloud sent it. |
-| `await .get_clean_score_raw(p2map_id: str) -> Any` | How dirty each room of a map is, as it was sent; `CleanScoreResponse.from_json()` reads it. |
+| `await .get_clean_scores(p2map_id: str) -> CleanScoreResponse` | How dirty each room of a map is. |
+| `await .get_clean_score_raw(p2map_id: str) -> Any` | How dirty each room of a map is, as it was sent; `get_clean_scores()` has it as an object. |
 | `await .reset_robot(blid: str, robot_password: str \| None=None, synchronous: bool \| None=None, send_wipe: bool \| None=None) -> dict[str, Any]` | Reset the robot. |
 | `await .get_notifications(blid: str, app_version: str='2.2.4') -> dict[str, Any]` | The messages of the app about a robot, as the cloud sent them: mostly surveys and advertising. |
 
@@ -205,6 +209,7 @@ Inherits: `CloudRestClient`.
 
 | Call | What it does |
 |---|---|
+| `await .get_missions(blid: str, *, limit: int \| None=None, before: int \| None=None) -> list[MissionHistoryEntry]` | The missions of a Classic robot as objects, newest first. |
 | `await .get_mission_history(blid: str, *, app_id: str \| None=None, filter_type: str \| None=MISSION_HISTORY_FILTER, supported_done_codes: Sequence[str] \| None=MISSION_HISTORY_DONE_CODES, count: int \| None=MISSION_HISTORY_COUNT, before: int \| None=None) -> Any` | The recent missions of a Classic robot, as the list iRobot sends. |
 | `await .get_mission_history_page(blid: str, *, before: int \| None=None, page_size: int \| None=MISSION_HISTORY_COUNT, filter_type: str \| None=MISSION_HISTORY_FILTER, supported_done_codes: Sequence[str] \| None=MISSION_HISTORY_DONE_CODES) -> Any` | One page of the missions of a Classic robot, newest first, as the list iRobot sends. |
 | `await .get_mission_image_review_raw(blid: str, mission_number: int, *, association_id: str \| None=None) -> Any` | The photos of a mission as the cloud sent them. |
@@ -214,7 +219,8 @@ Inherits: `CloudRestClient`.
 | `await .get_favorites_raw(app_edition: str \| None=None) -> list[dict[str, Any]]` | The favorites as the cloud sent them. |
 | `await .get_favorites() -> list[dict[str, Any]]` | The favorites of a Classic account, as the cloud sent each. |
 | `await .get_automations() -> dict[str, Any]` | The automations of the account as an object; `{}` for any other answer. |
-| `await .get_pmaps(blid: str) -> list[dict[str, Any]]` | The maps of a Classic robot as they were sent, with the names of rooms and zones in `active_pmapv_details`. |
+| `await .list_maps(blid: str) -> list[ClassicMap]` | The maps of a Classic robot, with their rooms and zones. |
+| `await .get_pmaps(blid: str) -> list[dict[str, Any]]` | The maps of a Classic robot as they were sent; `list_maps()` has them as objects. |
 | `await .get_pmap_umf(blid: str, pmap_id: str, version_id: str) -> dict[str, Any]` | A map version of a Classic robot with the shapes of its rooms. |
 | `await .set_robot_part_counter(blid: str, part_id: str, counter: int) -> dict[str, Any]` | Set the counter of a part, in percent used: 0 is new. |
 
@@ -268,6 +274,10 @@ Catalogues that need no login.
 
 Every name in `roombapy_prime.models.__all__`, by the module that
 defines it. Each module's own docstring explains its models.
+
+### `classic_maps`
+
+Dataclasses: `ClassicMap`, `ClassicRoom`.
 
 ### `enums_common`
 
