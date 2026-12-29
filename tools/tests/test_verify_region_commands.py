@@ -1297,11 +1297,11 @@ class TestEventSummaryReadsTheRealWireShape:
                  "regions": [{"region_id": "10"}, {"region_id": "11"}]},
             event=[{"ts": 1784984724, "type": "start"}],
             finEvents=[],
-            mission_id="01KYCP2SAQB1GHKJD76MHK239F",
+            mission_id="01KYCP2SAQ0123456789ABCDEF",
             nMssn=34,
         )])
 
-        assert "01KYCP2SAQB1GHKJD76MHK239F" in out
+        assert "01KYCP2SAQ0123456789ABCDEF" in out
         assert "type='start'" in out
         assert "None" not in out.replace("(none)", "")
 

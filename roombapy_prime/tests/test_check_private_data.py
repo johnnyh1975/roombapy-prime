@@ -36,6 +36,13 @@ def _guard():
     '"password": ":1:' + "1712" + "345678" + ':' + "AbCdEfGhIjKlMnOp" + '"',
     "us-east-1" + ":4c1d2e3f" + "-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
     '"robot_id": "' + "4C1D2E3F" + "4A5B6C7D" + "8E9F0A1B" + "2C3D4E5F" + '"',
+    "device = 4c1d2e3f" + "-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+    '"mission_id": "01M0SG8T2G' + "GQRZE3PP" + "05VF1CRS" + '"',
+    '"pmap_id": "q7Rk2TzW' + "xV4mN8pL" + "s1Yc3A" + '"',
+    '"serialNumber": "G185020H' + "231107N" + '104233"',
+    '"latitude": 52.' + "51861",
+    "https://example.com/a?X-Amz-Signature=" + "4c1d2e3f" * 8,
+    "-----BEGIN RSA " + "PRIVATE KEY-----",
 ])
 def test_a_real_looking_value_is_caught(line: str) -> None:
     assert _guard().categories(line)
@@ -51,6 +58,13 @@ def test_a_real_looking_value_is_caught(line: str) -> None:
     'robot_id = "0123456789ABCDEF0123456789ABCDEF"',
     'blid = "0123456789ABCDEF0123456789ABCDE2"',
     'digest = "0123456789abcdef0123456789abcdef"',
+    'device = "11111111-1111-1111-1111-111111111111"',
+    '"mission_id": "01M0SG8T2G0123456789ABCDEF"',
+    '"pmap_id": "Example-Map_Id-000001A"',
+    '"serial_number": "G185020H000000N000000"',
+    '"latitude": 0.0',
+    "https://example.com/a?X-Amz-Signature=" + "deadbeef" * 8,
+    "-----BEGIN PUBLIC KEY-----",
 ])
 def test_a_placeholder_passes(line: str) -> None:
     assert _guard().categories(line) == []
@@ -66,3 +80,38 @@ def test_only_added_lines_are_read() -> None:
     assert [(f.path, f.line, f.category) for f in findings] == [
         ("x.py", 1, "private IPv4 address"),
     ]
+
+
+@pytest.fixture
+def repository(tmp_path, monkeypatch):
+    import subprocess
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=user@example.com", *args],
+                       cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    monkeypatch.chdir(tmp_path)
+    return tmp_path, git
+
+
+@pytest.mark.parametrize("mode", ["--all", "--staged"])
+@pytest.mark.parametrize(("name", "encoding"), [
+    ("Küche.txt", "utf-8"), ("two words.txt", "utf-8"), ("a.txt", "latin-1"), ("a.txt", "utf-16"),
+])
+def test_no_file_is_passed_over(repository, capsys, mode, name, encoding) -> None:
+    folder, git = repository
+    (folder / name).write_bytes(("Küche\nhost = " + "192.168" + ".1.50\n").encode(encoding))
+    git("add", "-A")
+    assert _guard().main([mode]) == 1
+    assert f"file={name},line=2::private IPv4 address" in capsys.readouterr().out
+
+
+def test_a_file_nobody_can_read_is_named(repository, capsys) -> None:
+    folder, git = repository
+    (folder / "capture.bin").write_bytes(b"\x00\x01\x02")
+    (folder / "photo.png").write_bytes(b"\x00\x01\x02")
+    git("add", "-A")
+    assert _guard().main(["--all"]) == 1
+    out = capsys.readouterr().out
+    assert "capture.bin" in out and "photo.png" not in out

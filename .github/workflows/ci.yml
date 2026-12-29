@@ -61,7 +61,9 @@ jobs:
       # which is how 0.5.0 shipped with it failing on an enum nobody
       # had declared.
       - name: Check every value set against the vendor's
-        run: python scripts/check_vendor_value_sets.py
+        run: |
+          python scripts/check_vendor_value_sets.py
+          python scripts/check_vendor_schema_enums.py
 
       - name: Run test suite with coverage
         env:
@@ -90,6 +92,30 @@ jobs:
         # here would either be meaninglessly low or an arbitrary number
         # with no real basis. Uploaded per Python version since coverage
         # can differ slightly across versions.
+
+  minimums:
+    name: Test (oldest dependencies)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      # The lowest version of each dependency that pyproject.toml allows:
+      # somebody has them, and nothing else here would notice one that no
+      # longer works.
+      - name: Install the oldest versions
+        run: |
+          pip install "uv==0.11.32"
+          uv pip install --system --resolution lowest-direct -e ".[test,map,images]"
+
+      - name: Run the library tests
+        run: pytest roombapy_prime/tests/ -q
 
   lint:
     name: Lint (ruff)

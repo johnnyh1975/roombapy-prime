@@ -100,25 +100,71 @@ def test_every_exception_still_exists() -> None:
 #
 # The second half of the rule: a parser handed an object reads what it can
 # and never raises for a value of the wrong kind at one of its keys. Each
-# parser is given the keys its own source reads, each with any JSON value.
+# parser is given the keys it asks for, each with any JSON value.
 # This found two dozen places that iterated a number or called `.get` on a
 # list -- the `data.get(key) or []` idiom (models/_shape.py).
-
-import re  # noqa: E402
 
 from hypothesis import given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
-_JSON = st.recursive(
-    st.none() | st.booleans() | st.integers(-10**6, 10**6)
-    | st.floats(allow_nan=False, allow_infinity=False) | st.text(max_size=6),
-    lambda inner: st.lists(inner, max_size=3) | st.dictionaries(st.text(max_size=6), inner, max_size=3),
-    max_leaves=8,
-)
+def _json(keys: list[str]) -> st.SearchStrategy:
+    """Any JSON value; objects use `keys` beside made-up ones."""
+    names = st.sampled_from(keys) | st.text(max_size=6)
+    return st.recursive(
+        st.none() | st.booleans() | st.integers(-10**6, 10**6)
+        | st.floats(allow_nan=False, allow_infinity=False) | st.text(max_size=6),
+        lambda inner: st.lists(inner, max_size=3) | st.dictionaries(names, inner, max_size=3),
+        max_leaves=8,
+    )
 
 
-def _keys(cls: type) -> list[str]:
-    return sorted(set(re.findall(r'\.get\(\s*"([^"]+)"', inspect.getsource(cls.from_json)))) or ["x"]
+class _Asked(dict):
+    """An answer that notes the keys it is asked for, by the parser or by
+    a helper the parser hands it to."""
+
+    def __init__(self, data: dict, asked: set[str]) -> None:
+        super().__init__(data)
+        self._asked = asked
+
+    def get(self, key, default=None):
+        self._asked.add(key)
+        return super().get(key, default)
+
+    def __getitem__(self, key):
+        self._asked.add(key)
+        return super().__getitem__(key)
+
+    def __contains__(self, key) -> bool:
+        self._asked.add(key)
+        return super().__contains__(key)
+
+
+def _keys(cls: type) -> tuple[list[str], list[str]]:
+    """The keys a parser asks its answer for, and the objects inside it."""
+    asked: set[str] = set()
+    inside: set[str] = set()
+    before = None
+    # A parser may ask for a key only when another one is there.
+    while before != (len(asked), len(inside)):
+        before = (len(asked), len(inside))
+        leaf = _Asked(dict.fromkeys(inside, "x"), inside)
+        for deep in (None, 1, "x", leaf, [leaf]):
+            inner = _Asked(dict.fromkeys(inside, deep) if deep else {}, inside)
+            for value in (None, inner, [inner], [[inner]], {"x": inner}, "x", 1):
+                data = {} if value is None else dict.fromkeys(asked, value)
+                try:
+                    cls.from_json(_Asked(data, asked))
+                except (KeyError, TypeError, ValueError):
+                    # Reported by the test below if it breaks the rule.
+                    pass
+    return tuple(sorted(key for key in keys if isinstance(key, str)) or ["x"]  # type: ignore[return-value]
+                 for keys in (asked, inside))
+
+
+def test_keys_read_in_a_helper_are_found() -> None:
+    from roombapy_prime.models import PolygonEvent
+
+    assert {"p2mapId", "pmapId", "mapId", "polyid"} <= set(_keys(PolygonEvent)[0])
 
 
 _ALL = [(name, cls) for name, cls in _parsers()]
@@ -126,12 +172,12 @@ _ALL = [(name, cls) for name, cls in _parsers()]
 
 @pytest.mark.parametrize(("name", "cls"), _ALL, ids=[name for name, _cls in _ALL])
 def test_any_value_at_any_key_is_read_without_raising(name, cls) -> None:
-    keys = _keys(cls)
+    keys, inside = _keys(cls)
 
     # 60 per parser on a push, a twentieth of the profile's count at night
     # (1 000 per parser): there are some 150 parsers.
     @settings(max_examples=max(60, settings().max_examples // 20))
-    @given(st.dictionaries(st.sampled_from(keys), _JSON, max_size=len(keys)))
+    @given(st.dictionaries(st.sampled_from(keys), _json(inside), max_size=len(keys)))
     def check(data) -> None:
         if name in RAISES_VALUE_ERROR:
             try:

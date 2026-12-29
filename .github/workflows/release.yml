@@ -12,41 +12,35 @@ on:
           it's created at the current commit of whichever branch you
           run this against (normally main) and pushed automatically --
           you do NOT need to create it yourself first. If it already
-          exists, this just (re-)runs the release for it as-is (e.g.
-          to fix a release-notes typo without cutting a new version).
+          exists, the release is built again from the tag's own commit
+          (e.g. after an upload that failed half way); what has come to
+          main since is not in it.
         required: true
 
-# Read-only by default; the release job widens it below.
+# Read-only by default; only the publish job widens it below.
 permissions:
   contents: read
 
 jobs:
-  release:
-    name: Test, verify, build, and publish GitHub release
+  # TWO JOBS. This one installs packages from PyPI and runs their code, so
+  # it may only read. The second has the right to publish and installs
+  # nothing: it takes the files built here.
+  build:
+    name: Test, verify and build
     runs-on: ubuntu-latest
-    # The PyPI upload runs in this environment, so its protection rules
-    # (only `v*` tags, a required approval) can be set in Settings →
-    # Environments; PyPI's trusted publisher can name it too.
-    environment: pypi
-    permissions:
-      contents: write
-      # Trusted Publishing: PyPI verifies this workflow's identity
-      # directly, so there is no API token stored in the repository.
-      id-token: write
-      # Build provenance of the release assets (gh attestation verify).
-      attestations: write
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      prerelease: ${{ steps.resolve.outputs.prerelease }}
+      commit: ${{ steps.commit.outputs.commit }}
+      tag_exists: ${{ steps.commit.outputs.tag_exists }}
     steps:
-      # No explicit `ref:` here on purpose: for a tag push, this
-      # already checks out that tag by default. For a manual
-      # workflow_dispatch run, this checks out whichever branch was
-      # selected in the "Run workflow" dropdown (normally main) -- and
-      # THAT commit is what gets tagged below, if the tag doesn't
-      # already exist.
-      #
-      # Credentials stay on this checkout: a manual run pushes the tag.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked] -- pushes the tag
+      # No explicit `ref:`: a tag push checks out the tag, a manual run the
+      # branch picked in the dropdown. "Pick the commit" below goes to the
+      # tag's commit when the tag exists already.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       # THE TAG ARRIVES THROUGH env:, NOT SPLICED INTO THE SCRIPT, and must
       # look like a version: a typed tag is text from outside, and every
@@ -72,13 +66,21 @@ jobs:
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # Only relevant for a manual run: a tag-push trigger means the
-      # tag obviously already exists (that's what triggered this run).
-      # For workflow_dispatch, create + push it now at the currently
-      # checked-out commit, unless it already exists -- in which case
-      # this is a re-run for an existing tag (see the input's own
-      # description above), and creating it again would fail/move it,
-      # so it's deliberately skipped rather than forced.
+      # A tag names one commit for good (the tag ruleset). When it exists,
+      # that commit is built, not what main is by now.
+      - name: Pick the commit
+        id: commit
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          if git rev-parse --verify --quiet "refs/tags/$TAG^{commit}" > /dev/null; then
+            git checkout --detach "refs/tags/$TAG^{commit}"
+            echo "tag_exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag_exists=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       # EVERY TAG IS CUT FROM main, betas included: they have always come
       # from main here. A manual run tags the branch picked in the
       # dropdown, and the tag ruleset keeps a tag from being moved or
@@ -89,21 +91,6 @@ jobs:
         run: |
           git merge-base --is-ancestor HEAD origin/main \
             || { echo "::error::$TAG would be cut from a commit that isn't on main"; exit 1; }
-
-      - name: Create and push the tag if it doesn't exist yet
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          TAG: ${{ steps.resolve.outputs.tag }}
-        run: |
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null 2>&1; then
-            echo "Tag '$TAG' already exists -- releasing it as-is, not moving it."
-          else
-            echo "Tag '$TAG' doesn't exist yet -- creating it at the current commit ($(git rev-parse HEAD))."
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git tag -a "$TAG" -m "Release $TAG"
-            git push origin "$TAG"
-          fi
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -203,6 +190,52 @@ jobs:
             exit 1
           fi
 
+      - name: Hand the files to the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          if-no-files-found: error
+          path: |
+            dist/
+            dist-tools/
+            release-notes/
+
+  publish:
+    name: Tag, attest and publish
+    needs: build
+    runs-on: ubuntu-latest
+    # The PyPI upload runs in this environment, so its protection rules
+    # (only `v*` tags, a required approval) can be set in Settings →
+    # Environments; PyPI's trusted publisher can name it too.
+    environment: pypi
+    permissions:
+      contents: write
+      # Trusted Publishing: PyPI verifies this workflow's identity
+      # directly, so there is no API token stored in the repository.
+      id-token: write
+      # Build provenance of the release assets (gh attestation verify).
+      attestations: write
+    steps:
+      - name: Take the files built above
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release
+
+      # Through the API, so that no checkout with a stored credential is
+      # needed. The tag object is annotated, like all before it.
+      - name: Create the tag if it doesn't exist yet
+        if: needs.build.outputs.tag_exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          object=$(gh api "repos/$GITHUB_REPOSITORY/git/tags" --jq .sha \
+            -f tag="$TAG" -f message="Release $TAG" -f object="$COMMIT" -f type=commit \
+            -f "tagger[name]=github-actions[bot]" \
+            -f "tagger[email]=github-actions[bot]@users.noreply.github.com")
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$object"
+
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -212,14 +245,12 @@ jobs:
 
       # Pre-release or not comes from the tag (see the resolve step): a
       # beta is a pre-release on GitHub, a plain version is "Latest".
-      # The comment that stood here said every tag was marked a
-      # pre-release while the line below said `false` -- the code won.
       - name: Create GitHub Release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
-          tag_name: ${{ steps.resolve.outputs.tag }}
-          prerelease: ${{ steps.resolve.outputs.prerelease }}
-          body_path: release-notes/${{ steps.resolve.outputs.tag }}.md
+          tag_name: ${{ needs.build.outputs.tag }}
+          prerelease: ${{ needs.build.outputs.prerelease }}
+          body_path: release-notes/${{ needs.build.outputs.tag }}.md
           files: |
             dist/*.whl
             dist/*.tar.gz
@@ -234,12 +265,17 @@ jobs:
       # the number stays used. Everything above this point (tests,
       # README badge check, install verification in a clean venv) runs
       # first for exactly that reason.
+      #
+      # skip-existing: a second run for the same tag goes on where the
+      # first one failed.
       - name: Publish library to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist/
+          skip-existing: true
 
       - name: Publish tools to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist-tools/
+          skip-existing: true

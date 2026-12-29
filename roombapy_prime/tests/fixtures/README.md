@@ -14,6 +14,8 @@ Tests (EPHEMERAL 980, SMART-Tier i7 x2). Herkunft je Datei:
   Feldtester-Capture war bei "langs2" abgeschnitten
 - `shadow_update_accepted.json` — echte No-op-Schreib-Antwort (980)
 
+Karten- und Missionskennungen sind erfunden, in der Form der echten.
+
 Classic-Cloud-REST (0.4.0), übernommen aus `ha_roomba_plus/tests/fixtures/`,
 dort als echte Aufzeichnungen eines i3+ geführt (sku i355640, daredevil+2.6.0):
 

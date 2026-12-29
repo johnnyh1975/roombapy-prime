@@ -1850,7 +1850,7 @@ def test_mission_timeline_report_from_real_live_capture() -> None:
              "ts": 1784483033, "type": "reloc"},
             {"ts": 1784483029, "type": "start"},
         ],
-        "mission_id": "01KXXQM8XZEDJ24701JF121CCH",
+        "mission_id": "01KXXQM8XZ0123456789ABCDEF",
         "nMssn": 255,
         "ver": "2.13",
     }
@@ -1860,7 +1860,7 @@ def test_mission_timeline_report_from_real_live_capture() -> None:
     assert report.command == "start"
     assert report.initiator == "localApp"
     assert report.command_time == 1784483030
-    assert report.mission_id == "01KXXQM8XZEDJ24701JF121CCH"
+    assert report.mission_id == "01KXXQM8XZ0123456789ABCDEF"
     assert report.n_missions == 255
     assert report.version == "2.13"
 
@@ -2169,7 +2169,7 @@ def test_routine_type_field_roundtrip() -> None:
     (Feld existierte, war aber nicht an to_json/from_json angebunden)."""
     from roombapy_prime.models import CommandParams
 
-    original = CommandParams(replay_of="01KRQ4S1RP493P1WKCG71C90D9", routine_type="REPLAY")
+    original = CommandParams(replay_of="01KRQ4S1RP0123456789ABCDEF", routine_type="REPLAY")
     restored = CommandParams.from_json(original.to_json())
 
     assert restored == original
@@ -2916,7 +2916,7 @@ def test_current_state_shadow_from_real_live_capture() -> None:
             "batPct": 72,
             "cleanMissionStatus": {
                 "condNotReady": [], "cycle": "none", "error": 0, "initiator": "rmtApp",
-                "missionId": "01KY30BFZTGERV3KBTRF224MQR", "mssnStrtTm": 1784659951,
+                "missionId": "01KY30BFZT0123456789ABCDEF", "mssnStrtTm": 1784659951,
                 "nMssn": 266, "notReady": 0, "operatingMode": 2, "phase": "charge", "sqft": 10,
             },
             "lastDisconnect": 2,
@@ -2943,7 +2943,7 @@ def test_current_state_shadow_from_real_live_capture() -> None:
 
     assert state.clean_mission_status.phase == "charge"
     assert state.clean_mission_status.operating_mode == 2
-    assert state.clean_mission_status.mission_id == "01KY30BFZTGERV3KBTRF224MQR"
+    assert state.clean_mission_status.mission_id == "01KY30BFZT0123456789ABCDEF"
 
     assert state.dock.state == 301
     assert state.dock.pw_state == 601
@@ -3870,7 +3870,7 @@ class TestCleanScoreAgainstTheFirstRealResponse:
             "p2map_id": "BLID-1785514071",
             "smart_clean_id": "33333333-3333-3333-3333-333333333333",
             "mission_last_processed": {
-                "missionId": "01KZ1NMCAC5GAG47CX55JRN3VV",
+                "missionId": "01KZ1NMCAC0123456789ABCDEF",
                 "nMssn": 53, "startTime": 1785688895,
             },
             "regions": [{

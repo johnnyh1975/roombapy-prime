@@ -3531,7 +3531,7 @@ async def test_classic_list_maps_reads_the_recorded_answer() -> None:
     [found] = await client.list_maps("BLID1")
 
     assert "/BLID1/" in session.calls[0].url
-    assert (found.map_id, found.map_version) == ("D8MepS5KRD6DTWlG-g5IEw", "251229T165154")
+    assert (found.map_id, found.map_version) == ("Example-Map_Id-000004A", "251229T165154")
     assert (found.name, found.state, found.visible) == ("Dom", "active", True)
     assert (found.learning_percentage, found.user_orientation_rad) == (100, 3.2012)
     assert found.create_time == 1767026905
