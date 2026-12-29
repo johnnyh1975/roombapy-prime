@@ -284,7 +284,8 @@ subscribes to a topic both directly and with `+` gets it twice.
 
 `robot.get_state()` reads the unnamed shadow, `robot.get_settings()` reads
 `rw-settings`, `robot.get_named_shadow(name)` any of them. Names starting with
-`ro` can only be read.
+`ro` can only be read. What is in them: [status.md](status.md#reference) and
+[settings.md](settings.md#reference).
 
 | Name | Model | Holds | Known from |
 |---|---|---|---|

@@ -1,6 +1,6 @@
-"""The state shadows: mission status, dock state and capabilities, current state.
+"""What a robot reports: state, dock, software, connection.
 
-Part of roombapy_prime.models; split out of robot_info.py (1.0)."""
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md"""
 from __future__ import annotations
 
 from ..vendor_errors import vendor_error
@@ -121,31 +121,12 @@ class ScheduleShadow:
 
 @dataclass(frozen=True)
 class ConnectionStatusShadow:
-    """CONFIRMED LIVE (chairstacker) -- complete content
-    of the named "rw-constatus" shadow, the leading candidate for
-    battery/charging status from a native-app symbol trace (this
-    library had never queried it before). That hypothesis is now
-    DISPROVEN: this is MQTT/AWS-IoT connection status (is the device
-    currently connected to the broker), not battery or charging state.
-    The name's surface resemblance to "connection status" was
-    accurate, but pointed at the wrong KIND of connection -- see
-    RobotStatusV2's own docstring for the full correction. "echo"
-    plausibly corresponds to the write-side SetEchoCommand this shadow
-    was originally (and, per this finding, correctly) associated with
-    in the app's command config.
-
-    Full evidence trail, correction history and open questions:
-    docs/internal/EVIDENCE_TRAIL.md#robot_infoconnectionstatusshadow
-    """
+    """Whether the robot is connected to the cloud (shadow `rw-constatus`).
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#hardware-features-and-connection"""
 
     connected: bool | None = None
     connected_v2: bool | None = None
     echo: bool | None = None
-    #: ADDED (app 3.0.0, `model/connection_status` declares four fields,
-    #: not three). Kept raw: the vendor's own `model/current_state/
-    #: svc_endpoints` has a single `svcDeplId`, but the five
-    #: `svcEndpoints*` scalars in the property registry suggest a wider
-    #: shape, and nothing here settles which arrives on this shadow.
     svc_endpoints: dict[str, Any] | None = None
 
     @classmethod
@@ -164,30 +145,8 @@ class ConnectionStatusShadow:
 
 @dataclass(frozen=True)
 class SubModuleSwVersions:
-    """CONFIRMED FROM REAL DATA (chairstacker's raw_shadows.json, a
-    Combo 405): per-subsystem firmware versions, previously kept whole
-    as an untyped blob.
-
-        con    "sdk-v9.3.7"    connectivity SDK
-        linux  "4.9.84"        kernel
-        nav    "4.6.150"       navigation
-        mcu    "32"            microcontroller
-
-    THE VENDOR DECLARES TWELVE (`model/software/sub_mod_sw_ver`: aoa,
-    cam, con, eco, linux, mcu, mob, mobBtl, nav, parcels, pwr, sft); a
-    real robot sent four. Both are modelled -- the eight unseen ones
-    cost nothing and a different SKU may well report them.
-
-    THAT ASYMMETRY IS THE POINT OF THIS CLASS. Everything else added in
-    this round was declared-but-never-observed. These four are the
-    reverse: observed on real hardware and previously unread, because
-    the field arrived as a nested object and was stored as `Any`
-    without anyone opening it.
-
-    `deploymentMpkg` on the same shadow carries "sdk-v8.6.2" while
-    `con` here says "sdk-v9.3.7" -- the deployment package name records
-    the version it shipped as, not what is installed now. A caller
-    reporting firmware should prefer these."""
+    """Versions of the parts of the robot (`subModSwVer`). They say what is
+    installed; the name of the deployment package can show an older version."""
 
     aoa: Any | None = None
     cam: Any | None = None
@@ -223,12 +182,7 @@ class SubModuleSwVersions:
 
 
 def _ml(value: Any) -> Any:
-    """Both parcel-deployment objects wrap their content in a single
-    `ml` key (`model/software/parcel_deployment_id` and `…_state`).
-
-    Unwrapped rather than modelled as two one-field classes: a dataclass
-    per single scalar buys nothing, and a robot sending the bare value
-    instead of the wrapper still parses."""
+    """The value inside `{"ml": ...}`, or the value itself."""
     if isinstance(value, dict):
         return value.get("ml")
     return value
@@ -236,32 +190,8 @@ def _ml(value: Any) -> Any:
 
 @dataclass(frozen=True)
 class SoftwareStatusShadow:
-    """CONFIRMED LIVE (chairstacker) -- complete content of the named
-    "rw-software" shadow, one of the two remaining never-before-queried
-    candidates alongside rw-constatus (see ConnectionStatusShadow).
-    Also NOT battery/charging-related -- this is OTA/firmware
-    deployment and update status.
-
-    TYPES CONFIRMED where a real deserializer for the specific field
-    was found (parallel native-analysis track, Ghidra decompilation --
-    not guessed): deployment_id/software_version are plain strings
-    (type-tag 3). last_sw_update is a string too, parsed by the app as
-    a date. deployment_state is a small int enum, 5 values (0-4) plus
-    a fallback, found via a lookup table in the decompiled code -- the
-    MEANING of each of the 5 values is not yet confirmed, only that
-    there are exactly 5 named ones.
-
-    deployment_mpkg/last_command have a schema constant referencing
-    them but no deserializer was found for either -- their real type
-    remains unconfirmed, kept as Any rather than guessed at.
-
-    imu_recal/submodule_sw_version are CONFIRMED ABSENT from the app's
-    own code entirely -- no schema constant, no deserializer at all.
-    The robot's real shadow payload includes them anyway (this
-    project's own confirmed key list) -- consistent with the same
-    "server sends more than the app declares" pattern already seen on
-    ro-currentstate. Kept as Any: there is no source at all (live or
-    static) suggesting a more specific type for these two."""
+    """Firmware and updates (shadow `rw-software`).
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#software"""
 
     deployment_id: str | None = None
     deployment_mpkg: Any | None = None
@@ -270,24 +200,10 @@ class SoftwareStatusShadow:
     last_command: Any | None = None
     last_sw_update: str | None = None
     software_version: str | None = None
+    #: As sent; `sub_module_versions` has it as an object.
     submodule_sw_version: Any | None = None
-    #: THE SAME OBJECT, PARSED. `submodule_sw_version` above stays as
-    #: the raw blob it has always been so existing callers keep working;
-    #: this reads the four subsystem versions a real robot actually
-    #: sends. See SubModuleSwVersions.
     sub_module_versions: SubModuleSwVersions | None = None
-    #: TWO OBJECTS THE VENDOR PLACES IN THIS SHADOW
-    #: (`model/software/parcel_deployment_id` and `…_state`), each
-    #: carrying a single `ml` field.
-    #:
-    #: A parcel deployment is a partial firmware update -- `sub_mod_sw_ver`
-    #: lists twelve subsystem versions, and these two track a deployment
-    #: to one of them rather than to the robot as a whole. That is a
-    #: different thing from `deployment_id`/`deployment_state` above,
-    #: which cover the full package.
-    #:
-    #: What `ml` abbreviates is not established. Kept as the vendor's
-    #: single key rather than expanded into a guess.
+    #: Update of one part, not of the whole robot.
     parcel_deployment_id: Any | None = None
     parcel_deployment_state: Any | None = None
 
@@ -315,28 +231,8 @@ class SoftwareStatusShadow:
 
 
 class ResolvedMissionStatus(IntEnum):
-    """FULLY CONFIRMED (parallel native-analysis track, all 49 values
-    0-48 extracted directly from the real enum, not partially
-    transcribed anymore). Supersedes the earlier, deliberately-partial
-    version of this class.
-
-    NOT YET CONFIRMED which shadow field (if any) actually carries
-    this value -- see CurrentStateShadow's own docstring for why
-    "cleanMissionStatus" is a plausible but unconfirmed guess, not a
-    settled mapping. The 28-47 "SENDING_COMMAND_*" range is notable on
-    its own: the real app models "command sent, acknowledgment
-    pending" as its own distinct transitional states per command type,
-    not just a single boolean in-flight flag.
-
-    ALSO CONFIRMED TO EXIST, NOT YET TRANSCRIBED HERE: the real app's
-    own Companion object has isTraining()/isReady()-style helpers that
-    group specific members of this enum together (e.g. which values
-    count as "the robot is ready to start" as a category) -- the exact
-    member lists for these groupings weren't extracted, only that they
-    exist. Treat any grouping you might infer from these names alone
-    (e.g. assuming READY/READY_WITH_ERROR are the only two "ready"
-    members) as a guess, not a confirmed fact, until that companion
-    logic itself is transcribed."""
+    """The app's own list of states for its screen. No key of a robot with these
+    numbers is known; what the robot does is in `CleanMissionStatus`."""
 
     INVALID = 0
     CONNECTING = 1
@@ -391,8 +287,7 @@ class ResolvedMissionStatus(IntEnum):
 
 @dataclass(frozen=True)
 class BinStatus:
-    """CONFIRMED LIVE (chairstacker, real ro-currentstate payload):
-    just one field, "present" (bool)."""
+    """The dust bin (`bin`)."""
 
     present: bool | None = None
 
@@ -440,8 +335,7 @@ class CleanMissionStatus:
     @property
     def error_text(self) -> dict[str, str] | None:
         """iRobot's title and explanation for `error`, or None for a number
-        it does not document. `@val` in the text stands for the robot's name.
-        """
+        it does not document. `@val` in the text stands for the robot's name."""
         return vendor_error(self.error)
 
     @classmethod
@@ -473,48 +367,12 @@ class CleanMissionStatus:
 
 
 class DockState(IntEnum):
-    """FULLY CONFIRMED (parallel native-analysis track, all 86 values
-    extracted directly from the real enum) -- previously only
-    discussed in prose elsewhere in this codebase (e.g.
-    DockStatus's own docstring), never actually implemented as a real
-    enum until now.
+    """States of the dock and of washing, drying and filling up.
 
-    Full evidence trail, correction history and open questions:
-    docs/internal/EVIDENCE_TRAIL.md#robot_infodockstate
-
-    THE SERVER SENDS CODES THIS ENUM DOES NOT HAVE. Confirmed for 671:
-    a controlled before/after (@chairstacker, dock fwVer 20) read
-    dock.pwState = 671 with the clean water tank removed and 601
-    (PAD_WASH_OKAY) the moment it went back in, while dock.state,
-    dock.error and pdState did not move at all.
-
-    671 does not exist anywhere in the iRobot APK -- the pad-wash family
-    ends at 669 (PAD_WASH_PAD_ACTUATOR_STALL_ERROR), and there is no
-    second, newer dock-state table. The app's own DockStateImpl carries
-    the fallback string "Unknown dock state %d", so the official app
-    shows nothing better than a number here either.
-
-    So the server is ahead of app version 2.2.4, the same way it sends
-    `is_smart_clean_fav` on schedules that the app does not model. A
-    consumer must handle unknown values rather than assume this enum is
-    exhaustive; ha_roomba_plus keeps a separate field-observed table for
-    them, deliberately NOT merged into this one so that decompiled
-    values stay distinguishable from inferred ones.
-
-    UNPROVEN, RECORDED SO IT IS NOT LOST: the low values 1-3 here have
-    the same numbers as the `dock.cap` flags in the shadow. Two field
-    captures read `pw: 1` with `pd: 2` and `pd: 3` respectively, which
-    would map onto PAD_WASH_UNHEATED_WATER plus PAD_DRY_UNHEATED_AIR
-    and PAD_DRY_HEATED_AIR -- i.e. dock.cap would describe WHICH KIND
-    of wash and dry a dock supports rather than a bare capability level.
-
-    That is a numeric coincidence across two namespaces and nothing
-    more. This project has twice been caught by exactly that shape: 671
-    filed into the mission-error table because the number looked
-    plausible there, and `operatingMode` carrying different meanings in
-    a command and in mission status. Do not build on it. It is written
-    down as a question for the next APK round, not as a finding.
-    """
+    Robots send numbers that are not in this list, 671 for a missing water
+    tank among them; a field typed `DockState` then holds the plain number.
+    2 and 3 have two names each, and Python shows the one for drying.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#dock"""
 
     DOCK_NO_COMMON_ERROR = 0
     PAD_WASH_UNHEATED_WATER = 1
@@ -605,21 +463,9 @@ class DockState(IntEnum):
 
 
 class ScrubSupport(IntEnum):
-    """`cap.scrub` (app 3.0.0, `ScrubSupport`).
-
-    FOUR LEVELS WHERE THIS PROJECT SAW A NUMBER. Both testers report 3,
-    the finest granularity the vendor defines, and nothing reads it.
-
-    `perRoom` IS WHY THERE IS NO HOUSEHOLD SCRUB SWITCH, and that turns
-    out to be right rather than an oversight. `swScrub` is writable in
-    rw-settings and ha_roomba_plus exposes no control for it; at level 3
-    scrubbing is a per-room property, so a single switch would write a
-    value the robot overrides per region. It IS carried as a per-region
-    parameter, which matches the capability.
-
-    At level 1 -- software-only -- a household switch would be exactly
-    right. Nobody has reported a level-1 robot, so the question has not
-    arisen; this enum is what would answer it."""
+    """Scrubbing (`cap.scrub`). At `PER_ROOM` the value of a room wins over the
+    setting.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#what-a-dock-can-do"""
 
     NONE = 0
     SOFTWARE_ONLY = 1
@@ -628,14 +474,7 @@ class ScrubSupport(IntEnum):
 
 
 class PointCleanSupport(IntEnum):
-    """`cap.dSpot` (app 3.0.0, `CapDSpot`).
-
-    Read by nothing today. chairstacker's robot reports 1.
-
-    `pointCleanWithHeatedWater` at level 2 is a different command, not
-    a better one -- a spot clean that also heats. A caller offering
-    heated point cleaning on a level-1 robot would send something it
-    cannot do."""
+    """Cleaning a spot (`cap.dSpot`), with warm water only at level 2."""
 
     UNSUPPORTED = 0
     POINT_CLEAN = 1
@@ -643,16 +482,8 @@ class PointCleanSupport(IntEnum):
 
 
 class MidMissionAdjustments(IntEnum):
-    """`cap.mc` (app 3.0.0, `MidMissionCleanAdjustmentsType`).
-
-    Whether a room can be skipped while cleaning, and for which mission
-    kinds. Both testers report 3.
-
-    THE LEVELS ARE NOT A LADDER. `skipForDRCMissionsOnly` and
-    `skipForDRCAndCleanAllMissions` say WHICH missions allow it;
-    `skipCurrentRoomOnly` says WHAT can be skipped. Reading 3 as "the
-    most capable" is the obvious mistake and the numbering invites
-    it."""
+    """Whether a room can be skipped during a mission (`cap.mc`). Not a ladder:
+    1 and 2 say in which missions, 3 that only the current room can be skipped."""
 
     UNSUPPORTED = 0
     DRC_MISSIONS_ONLY = 1
@@ -661,19 +492,14 @@ class MidMissionAdjustments(IntEnum):
 
 
 class DockEvacuation(IntEnum):
-    """`dock.cap.evac` (app 3.0.0, `DockEvacuationType`)."""
+    """Emptying of the bin (`dock.cap.evac`)."""
 
     NOT_AVAILABLE = 0
     AVAILABLE = 1
 
 
 class DockPadDrying(IntEnum):
-    """`dock.cap.pd` (app 3.0.0, `DockPadDryingType`).
-
-    NOT A FLAG WITH EXTRA STEPS. `unheatedAir` and `heatedAir` are
-    different hardware, and a caller offering a heated-drying option to
-    a level-2 dock would be offering something it cannot do.
-    chairstacker's dock reads 2."""
+    """Drying of the pad (`dock.cap.pd`)."""
 
     NOT_SUPPORTED = 0
     BASIC = 1
@@ -682,19 +508,8 @@ class DockPadDrying(IntEnum):
 
 
 class DockPadWashing(IntEnum):
-    """`dock.cap.pw` (app 3.0.0, `DockPadWashingType`).
-
-    THIS ONE GATES A SETTING. `pwHeat` accepts `HeatType` 0/1/2, but
-    only a level-3 dock can produce high heat and only level 2 and above
-    can heat at all. chairstacker's dock reads 1, which is why his robot
-    has no `pwHeat` key at all.
-
-    LEVEL 4 SINCE APP 3.2.0, `deepHotWaterWashSupported`. For `pwHeat`
-    it is a level-3 dock: 3.2.0's heat screen offers noHeat, defaultHeat
-    and highHeat from level 3 up, and nothing more at 4. 3.2.0 also adds
-    `HeatType.deepHeat` = 3, but only as a label -- the same screen
-    names highHeat "deep heat" on R10 and X10 models -- and offers 3 on
-    no dock."""
+    """Washing of the pad (`dock.cap.pw`). It limits the setting `pwHeat`: below
+    `HEATED` no heat, the highest only from `HIGH_HEAT` on."""
 
     NOT_SUPPORTED = 0
     SUPPORTED = 1
@@ -704,22 +519,15 @@ class DockPadWashing(IntEnum):
 
 
 class DockPadWetOut(IntEnum):
-    """`dock.cap.pwo` (app 3.0.0, `DockPadWetOutType`).
-
-    Resolves a field this library carried as "meaning genuinely
-    unclear" for months: pad wet-out, supported or not."""
+    """Wetting of the pad (`dock.cap.pwo`)."""
 
     NOT_SUPPORTED = 0
     SUPPORTED = 1
 
 
 class DockFluidRefill(IntEnum):
-    """`dock.cap.fr` (app 3.0.0, `DockFluidRefillType`).
-
-    THREE STATES, NOT TWO, and the distinction matters for controls:
-    `controllable` means the user can trigger a refill, `automatic`
-    means the dock decides. A refill button belongs only on the
-    first."""
+    """Filling up with water (`dock.cap.fr`). Only at `CONTROLLABLE` can a user
+    start it."""
 
     NOT_AVAILABLE = 0
     CONTROLLABLE = 1
@@ -727,7 +535,7 @@ class DockFluidRefill(IntEnum):
 
 
 class DockDetergent(IntEnum):
-    """`detergent` (app 3.0.0, `DockDetergentType`)."""
+    """Detergent of the dock (`detergent`)."""
 
     NOT_AVAILABLE = 0
     CONTROLLABLE = 1
@@ -758,36 +566,9 @@ class SanitizationMode(IntEnum):
 
 @dataclass(frozen=True)
 class DockCapabilities:
-    """CONFIRMED LIVE (chairstacker, real ro-currentstate payload,
-    nested under dock.cap), and each key now resolved by name against
-    the vendor's own capability table rather than guessed from the
-    abbreviation:
-
-        evac  dock.cap.evac   auto-evacuation
-        pd    dock.cap.pd     pad drying
-        pw    dock.cap.pw     pad washing
-        pwo   dock.cap.pwo    pad wet-out
-        fr    dock.cap.fr     fluid refill      <- ADDED
-
-    `pwo` was carried here as "meaning genuinely unclear". The
-    capability mapping names it `dockPadWetOut`, which is what the
-    abbreviation says once the expansion is known.
-
-    `fr` WAS MISSING. It appears in the capability gate table AND in
-    `_initDockCap`, the app's own dock-capability builder, alongside the
-    four already modelled -- and `DockStatus` has carried `frState`, the
-    fluid-refill STATE, all along. A dock could report that it was
-    refilling while this model denied it could refill at all.
-
-    NOT HERE: `detergent`. `_initDockCap` builds it alongside these
-    five, which makes it easy to file under dock capabilities, but its
-    key path is top-level `detergent` -- a sibling of `dock`, not a
-    child of `dock.cap`. It is modelled on CurrentStateShadow, where it
-    actually arrives.
-
-    ALL OF THESE ARE INTEGERS, NOT BOOLEANS -- levels, not flags. A
-    caller gating a feature on presence alone will enable it at level 0.
-    """
+    """What the dock can do (`dock.cap`). Levels, not yes or no: 0 means that it
+    cannot. `pad_wash_or` is wetting the pad (`pwo`).
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#what-a-dock-can-do"""
 
     evac: int | None = None
     pad_dry: int | None = None
@@ -810,49 +591,15 @@ class DockCapabilities:
 
 @dataclass(frozen=True)
 class DockStatus:
-    """CONFIRMED LIVE (chairstacker, real ro-currentstate payload) --
-    "dock" is a nested object, NOT a simple DockState enum string as
-    might have been assumed from getDockState()'s own return type
-    (see this class's own module docstring).
-
-    CONFIRMED (parallel native-analysis track, all 86 DockState
-    values extracted -- see that enum's own docstring): the real
-    values seen here -- state=301, pw_state=601, pd_state=701 --
-    directly resolve to DockState.DOCK_READY, DockState.PAD_WASH_OKAY,
-    DockState.PAD_DRY_OKAY. What was previously only an "OBSERVATION,
-    NOT A CONFIRMED MAPPING" (a numeric-band pattern noticed before
-    the full enum was available) is now a directly confirmed, named
-    value for all three fields -- chairstacker's device was
-    dock-ready with both pad subsystems idle/okay at capture time.
-    state/pw_state/pd_state are typed DockState here, not the plain
-    int this class used before that enum existed."""
+    """The dock (`dock`). A fault shows in the state it belongs to, not always in
+    `error` or `state`.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#dock"""
 
     cap: DockCapabilities | None = None
     error: int | None = None
     fw_version: str | None = None
-    #: SIX FIELDS `DockStatusData` DECLARES AND NOTHING WAS READING.
-    #:
-    #: `frState` is the fluid-refill state, the dock counterpart to
-    #: `pwState` and `pdState` which this model has had all along -- so
-    #: a dock could report that it was refilling and nothing here could
-    #: say so.
-    #:
-    #: `fwVerSec`, `hwRev`, `varId` and `pn` are new in app 3.0.0;
-    #: `dock_id` was in 2.2.4 and simply not taken.
-    #: TWO SOURCES DISAGREE ABOUT WHERE `detergent` LIVES, so it is read
-    #: in both places.
-    #:
-    #: The capability gate table gives its key path as top-level
-    #: `detergent`; `model/current_state/dock_status` lists `detergent`
-    #: among the dock's own fields. Both are the vendor's, and nothing
-    #: available here settles which the robot actually sends -- possibly
-    #: both, since the gate table also abbreviates paths elsewhere.
-    #:
-    #: Picking one and being wrong costs a permanent None, which is the
-    #: failure mode this library keeps finding after the fact. Reading
-    #: both costs a dict lookup. See CurrentStateShadow.detergent for
-    #: the other half.
     detergent: int | None = None
+    #: Filling up with water; a plain number of `DockState`.
     fr_state: int | None = None
     fw_version_secondary: str | None = None
     hardware_revision: int | None = None
@@ -864,43 +611,14 @@ class DockStatus:
     pw_state: DockState | None = None
     state: DockState | None = None
 
-    #: Clean water tank level, and NOT reported by every dock.
-    #:
-    #: Two captures, one dock each: fwVer 24 with dock.cap.pd 3 sends
-    #: tankLvl 100; fwVer 20 with dock.cap.pd 2 never sends the key at
-    #: all, not even while pad washing fails for lack of water. Two
-    #: variables differ at once, so which one governs is not decidable
-    #: from the field, and the APK cannot settle it either: pd/pw/pwo
-    #: are not literals, the mapping lives in a runtime-filled
-    #: map<string, DockCapability>, and DockCapability itself is purely
-    #: categorical (Unknown, Evacuation, FluidReplenishment, PadWash,
-    #: PadDry, Detergent) with no notion of a level 2 or 3.
-    #:
-    #: So consumers must gate on this being present, never on a
-    #: capability flag or a particular pd value.
-    #:
-    #: `gwTankLvl` (grey water) is deliberately NOT modelled. The
-    #: literal exists in libcorebase.so but its role could not be
-    #: established, and it appears in no capture from either dock.
+    #: Level of the clean water. Not every dock sends it, and no capability says
+    #: so: show it only when it is there.
     tank_lvl: int | None = None
 
     @property
     def error_text(self) -> dict[str, str] | None:
-        """iRobot's own title and explanation for `error`, or None.
-
-        **A LIBRARY THAT SURFACES ERRORS SHOULD NAME THEM.** The dock's own error
-        code, same treatment and every caller had to look it up
-        somewhere -- which meant asking the maintainers, because until
-        now nothing here could say what 46 means.
-
-        None for a code iRobot does not document, and that distinction
-        is worth keeping: @connormxy's 236 is in neither the app's
-        catalogue nor anywhere else, and a caller should be able to say
-        "error 236, undocumented" rather than "no error".
-
-        `@val` is left in place -- it is the robot's name in iRobot's
-        strings, and a caller that knows it can substitute.
-        """
+        """iRobot's title and explanation for `error`, or None for a number it does
+        not document. `@val` in the text stands for the robot's name."""
         return vendor_error(self.error)
 
     @classmethod
@@ -929,42 +647,13 @@ class DockStatus:
 
 @dataclass(frozen=True)
 class RuntimeStatsSummary:
-    """CONFIRMED LIVE (chairstacker, real ro-currentstate payload) --
-    lifetime runtime, hours+minutes. Plausibly analogous to
-    ha_roomba_plus's own Classic-tier bbrun.hr ("wear data"/runtime
-    hours, see MISSIONSTORE_FIELD_REGISTRY.md) -- same underlying
-    concept, not confirmed to be computed identically.
-
-    WHAT THE APPS DO WITH IT (APK research, 21 Oct 2026):
-      * The Classic app (iRobot Home 7.18.0) reads `runtimeStats` in the
-        same branch as `bbrun`: `hr` runtime hours, `min` the minutes
-        left over (0-59), `sqft` in units of 100 ft² (it multiplies by
-        100). It shows hr·60+min as the total job time and computes the
-        wear of time-based maintenance parts from it.
-      * The Prime app (Roomba Home 3.2.0) parses it and throws it away:
-        it never shows it, never converts it, and has no branch by model
-        family.
-    So the meaning is the Classic one; that Prime firmware fills it the
-    same way is not shown by either app.
-
-    A VALUE THAT CANNOT BE HOURS (0.8.2 note, @jdmasuta): a Roomba Plus
-    410 Combo (G284020, firmware family p25-415) sent `{"hr": 497874,
-    "min": 56}` three weeks after it was set up, beside `bbsys.hr` 476
-    in ro-stats. Read the Classic way that is 56 years. This model
-    passes it on as sent; a consumer that shows it as hours should check
-    it against `BbSysStats.hours` (Roomba+ does, from 4.5.0b4)."""
+    """Time spent cleaning. Some Combo robots send impossible hours: compare with
+    `BbSysStats.hours` before you show it.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#when-it-goes-wrong"""
 
     hours: int | None = None
     minutes: int | None = None
-    #: ADDED (app 3.0.0, `model/current_state/runtime_stats` declares
-    #: hr/min/sqft). Lifetime area cleaned. Absent from every capture
-    #: this project holds, which is why it was never modelled -- the
-    #: model was built from real payloads, and a key the robot does not
-    #: send cannot be discovered that way.
-    #:
-    #: IN UNITS OF 100 FT²: the Classic app multiplies it by 100 before
-    #: showing it (APK research 21 Oct 2026, [C]); so does Roomba+ for
-    #: `bbrun.sqft`. Passed on unscaled here, as sent.
+    #: In units of 100 square feet.
     sqft: int | None = None
 
     @classmethod
@@ -976,12 +665,7 @@ class RuntimeStatsSummary:
 
 @dataclass(frozen=True)
 class P2MapRef:
-    """CONFIRMED LIVE (chairstacker, real ro-currentstate payload,
-    under p2maps) -- a simple map-id/version-id pair, one per known
-    map. Deliberately a separate, minimal class from P2MapData (this
-    module, above) -- that's the full get_map_metadata() response
-    shape (8+ fields); this is just the two-field reference seen
-    here, not confirmed to be interchangeable with it."""
+    """The ids of a map and its version (`p2maps`)."""
 
     p2map_id: str | None = None
     p2mapv_id: str | None = None
@@ -995,10 +679,7 @@ class P2MapRef:
 
 @dataclass(frozen=True)
 class RaasStatus:
-    """Two fields confirmed by their own deserializer (parallel
-    native-analysis track): enabled + exp. "raas" most plausibly
-    stands for Robot-as-a-Service; exp is likely an expiry, but that
-    is a reading of the name, not something confirmed."""
+    """The object `raas`. Known from the app; not seen."""
 
     enabled: bool | None = None
     exp: Any | None = None
@@ -1012,8 +693,7 @@ class RaasStatus:
 
 @dataclass(frozen=True)
 class OdoaLiteStatus:
-    """Single confirmed field (enabled), same source. "odoa" is most
-    plausibly Obstacle Detection and Avoidance."""
+    """The object `odoaLite`. Known from the app; not seen."""
 
     enabled: bool | None = None
 
@@ -1026,15 +706,7 @@ class OdoaLiteStatus:
 
 @dataclass(frozen=True)
 class TeamingStatus:
-    """(app 3.0.0, `model/current_state/teaming_status`) -- two
-    robots cleaning one home together.
-
-    `teamId` groups them, `teamingType` says how they divide the work,
-    `state` is where the arrangement currently stands, and `nMssn` is a
-    team mission counter separate from the robot's own.
-
-    Relevant to any household with two Prime robots, which several of
-    this project's testers have."""
+    """Two robots that clean together (`teaming`). Known from the app; not seen."""
 
     n_missions: int | None = None
     state: Any | None = None
@@ -1057,13 +729,7 @@ class TeamingStatus:
 
 @dataclass(frozen=True)
 class PmapShareStatus:
-    """(app 3.0.0, `model/current_state/pmap_share`) -- whether this
-    robot's maps may be copied, shared, or used natively.
-
-    Household map sharing between robots. Note the neighbouring
-    properties `pmapCL` and `pmapLearningAllowed` are NOT part of this
-    object -- they are separate scalars with no model and no confirmed
-    shadow, so they stay unread rather than guessed into this class."""
+    """Sharing maps between robots (`pmapShare`). Known from the app; not seen."""
 
     copy: Any | None = None
     native: Any | None = None
@@ -1078,12 +744,7 @@ class PmapShareStatus:
 
 @dataclass(frozen=True)
 class HwDebugStatus:
-    """(app 3.0.0, `model/current_state/hw_dbgr`) -- a hardware
-    debugger's identity, status and software version.
-
-    Meaning beyond the field names is not established. Modelled because
-    the placement is confirmed and an unmodelled key is dropped
-    silently; nothing here claims to know what it is for."""
+    """The object `hwdbgr`. Known from the app; meaning not known."""
 
     hw: Any | None = None
     id: Any | None = None
@@ -1104,15 +765,8 @@ class HwDebugStatus:
 
 @dataclass(frozen=True)
 class StreamingVideoStatus:
-    """(app 3.0.0, `model/current_state/streaming_video_status`) --
-    channel and code for a robot with a camera stream.
-
-    PRIVACY NOTE: this is a status object, not a stream. It says whether
-    a channel is open; it carries no image data, and this library has no
-    path to any. Neighbouring properties `imgUpload`, `peopleFilter` and
-    `privacy` are separate scalars, deliberately left unread -- they
-    have no confirmed shadow, and guessing at privacy-relevant fields is
-    the wrong place to be approximately right."""
+    """State of the camera stream (`streamingVideoStatus`); it holds no pictures.
+    Known from the app; not seen."""
 
     channel: Any | None = None
     code: Any | None = None
@@ -1126,48 +780,17 @@ class StreamingVideoStatus:
 
 @dataclass(frozen=True)
 class CurrentStateShadow:
-    """CONFIRMED LIVE, STRUCTURE AND REAL VALUES (chairstacker) -- the
-    actual resolution of this whole project's battery-status search.
-    One of four previously-unknown read-only ("ro-") named shadows
-    found via MQTTTopics.java (see verify_named_shadows.py's own
-    module docstring for that discovery).
+    """Battery, dock, bin and mission (shadow `ro-currentstate`).
 
-    A real captured payload (battery at 72%, robot idle/charging on
-    dock) confirmed every field below, correcting an earlier
-    assumption that most of these were simple flat values -- several
-    are actually nested objects, now modeled as their own classes
-    above (BinStatus/CleanMissionStatus/DockStatus/
-    RuntimeStatsSummary/P2MapRef). bat_pct/detected_pad/tank_present/
-    reg_date/last_disconnect remain simple scalars, matching what was
-    guessed before -- reg_date is a plain date STRING ("2025-09-19"),
-    not a timestamp int as originally guessed.
-
-    "charging" specifically lives in clean_mission_status.phase
-    (observed: "charge"), not a dedicated boolean on this class --
-    see CleanMissionStatus's own docstring. tank_present (plain bool)
-    is confirmed genuinely distinct from any numeric tank-level field
-    -- none appears anywhere in this real payload, consistent with
-    the earlier Classic cross-reference's prediction that these are
-    two different concepts.
-
-    tz (timezone, with DST transition events) intentionally still
-    left as a raw dict -- lower priority, not yet modeled in detail.
-    svc_endpoints likewise (just one observed key so far,
-    "svcDeplId") -- kept minimal rather than over-modeled from a
-    single example."""
+    There is no field for charging: `clean_mission_status.phase` is "charge" on
+    the dock. An offline robot leaves its last state behind.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#current-state"""
 
     bat_pct: int | None = None
     bin: BinStatus | None = None
     clean_mission_status: CleanMissionStatus | None = None
     detected_pad: str | None = None
-    # PLACEMENT UNCONFIRMED: both fields are confirmed to
-    # EXIST with their own deserializers, but no capture this project
-    # has contains either, so which shadow actually carries them is a
-    # best guess -- ro-currentstate is the most plausible home for
-    # runtime feature flags, but rw-settings and ro-services are
-    # equally defensible candidates. Parsing here is harmless if wrong
-    # (the field simply stays None) and moving it later is trivial once
-    # a real capture settles it.
+    #: Whether `raas` and `odoaLite` come in this shadow is not known.
     raas: RaasStatus | None = None
     odoa_lite: OdoaLiteStatus | None = None
     dock: DockStatus | None = None
@@ -1177,35 +800,12 @@ class CurrentStateShadow:
     runtime_stats: RuntimeStatsSummary | None = None
     tank_present: bool | None = None
 
-    # ADDED FROM A REAL CAPTURE (arielgr, sku Y414040). Present in his
-    # ro-currentstate and previously dropped -- from_json() reads only
-    # declared fields, so an unmodelled key vanishes without any error.
-    #
-    # Contents not investigated: presumably Google Home / Assistant
-    # integration state, from the name alone. Kept as a raw dict rather
-    # than guessing at a structure for something nobody has looked at.
+    #: As sent; nobody has looked at it yet.
     google_control: dict[str, Any] | None = None
     tz: dict[str, Any] | None = None
     svc_endpoints: dict[str, Any] | None = None
 
-    #: ADDED from the vendor's capability gate table, which lists
-    #: `dockDetergent` with the key path `detergent` -- top level, NOT
-    #: under `dock.cap` where the app's own `_initDockCap` builds it
-    #: alongside evac/pd/pw/pwo/fr. Grouped by meaning there, addressed
-    #: by path here; the path is what arrives on the wire.
-    #:
-    #: An INTEGER, like the rest of the capability values: a level, not
-    #: a flag. `detergent` is also one of the 24 individually writable
-    #: settings, so a robot can report a level here and take a new one
-    #: through set_setting("detergent", ...).
-    #:
-    #: ALSO READ ON DockStatus. `model/current_state/dock_status` lists
-    #: `detergent` among the dock's own fields while the gate table puts
-    #: it at top level -- two vendor sources, no way here to settle which
-    #: the robot sends. Both are read; see DockStatus.detergent.
     detergent: int | None = None
-    #: FOUR MORE OBJECTS THE VENDOR PLACES IN THIS SHADOW
-    #: (`model/current_state/…`), each previously dropped whole.
     teaming: TeamingStatus | None = None
     pmap_share: PmapShareStatus | None = None
     hw_debugger: HwDebugStatus | None = None

@@ -11,6 +11,7 @@ rest.
 | [`commands.md`](commands.md) | commands, rooms and zones, cleaning parameters | Prime |
 | [`missions.md`](missions.md) | mission history, timeline, result and status values | both, with their differences |
 | [`maps.md`](maps.md) | maps, the live map, map editing | both; Classic only reads its maps (`pmaps`) |
+| [`status.md`](status.md) | battery, dock, lifetime counters, firmware | Prime; what Classic shares is marked |
 | [`settings.md`](settings.md) | settings, capabilities, schedules, quiet times | Prime; automations: both |
 
 The local connection of Classic robots is not described here; it belongs to
