@@ -1,0 +1,405 @@
+# Settings, schedules and quiet times
+
+How to read and change what a robot remembers: its settings, the cleaning
+schedule and the times it stays quiet. And how to find out what one robot can
+do at all.
+
+**Applies to:** Prime robots. A Classic robot keeps its settings and its
+schedule itself; both go over the local network with
+[roombapy](https://github.com/pschmitt/roombapy). One call here is for both
+kinds: `get_automations_raw()`, see [Automations](#automations).
+
+| I want to … | |
+|---|---|
+| read the settings | [Read the settings](#read-the-settings) |
+| change one | [Change a setting](#change-a-setting) |
+| know what this robot can do | [Ask what a robot can do](#ask-what-a-robot-can-do) |
+| read the cleaning schedule | [Read the schedule](#read-the-schedule) |
+| turn a scheduled cleaning on or off | [Change a schedule](#change-a-schedule) |
+| add or delete one | [Add or delete a schedule](#add-or-delete-a-schedule) |
+| set quiet times | [Set quiet times](#set-quiet-times) |
+| find out why nothing changed | [When it goes wrong](#when-it-goes-wrong) |
+| look up a key or a value | [Reference](#reference) |
+
+The examples need a connected robot and a REST client:
+
+```text
+account = await CloudAccount.login(session, username, password, "DE")
+robot = await account.prime_robot(blid)
+rest = account.prime_rest()
+await robot.connect()
+```
+
+Complete programs: [`settings.py`](../../examples/settings.py),
+[`schedules.py`](../../examples/schedules.py) and
+[`do_not_disturb.py`](../../examples/do_not_disturb.py).
+
+## Read the settings
+
+```python
+from roombapy_prime.models import RobotSettings
+
+answer = await robot.get_settings()
+settings = RobotSettings.from_json(answer.payload["state"]["reported"])
+print(settings.name, settings.child_lock, settings.audio_volume)
+```
+
+A setting the robot does not have is None. That is not the same as off, which
+is False or 0.
+
+## Change a setting
+
+```python
+answer = await robot.get_settings()
+before = answer.payload["state"]["reported"].get("childLock")
+
+if before is not None:
+    await robot.set_setting("childLock", not before)
+
+    answer = await robot.get_settings()
+    after = answer.payload["state"]["reported"].get("childLock")
+    print("stored" if after != before else "not stored")
+```
+
+Change one key at a time, by its key on the wire. Some keys have a dot, such
+as `padWetness.padPlate`: send it as it is, it is one key.
+
+**Read it back.** The answer of `set_setting()` only says that the cloud took
+the change. And a stored value need not have an effect: `schedHold` is stored
+and ignored. [The table](#settings) says what was seen to work.
+
+## Ask what a robot can do
+
+```python
+from roombapy_prime.models import ClassicShadowState
+
+answer = await robot.get_state()
+state = ClassicShadowState.from_json(answer.payload["state"]["reported"])
+if state.cap is not None:
+    print("can clean a spot:", state.cap.d_spot)
+    print("emptying at the dock, level:", state.cap.autoevac)
+```
+
+`cap` describes this one robot, not its series. 0 means that it cannot do it.
+Many values are levels, not yes or no, so do not compare with 1 or True unless
+[the table](#capabilities) says so. None means that the robot did not say.
+
+`digi_cap` is a second, shorter list of the same kind, about features of the
+app.
+
+## Read the schedule
+
+```python
+from roombapy_prime.models import HouseholdSchedule
+
+DAYS = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+
+household_id = await robot.get_household_id()
+schedules = await rest.get_schedules(household_id)
+for group in schedules.household_schedules:
+    for entry in map(HouseholdSchedule.from_json, group.schedules):
+        options = entry.options
+        days = [DAYS[day] for day in options.start.day]
+        print(options.name, options.enabled, days, options.start.hour, options.start.min)
+```
+
+A schedule belongs to the household, not to one robot; `options.asset_id` says
+which robot it is for.
+
+**The week starts on Sunday**: 0 is Sunday, 6 is Saturday. Python's
+`datetime.weekday()` starts on Monday; convert with `(weekday + 1) % 7`.
+
+## Change a schedule
+
+```python
+from dataclasses import replace
+
+from roombapy_prime.models import HouseholdSchedule
+
+household_id = await robot.get_household_id()
+schedules = await rest.get_schedules(household_id)
+group = schedules.household_schedules[0]
+entries = [HouseholdSchedule.from_json(entry) for entry in group.schedules]
+
+first = entries[0]
+entries[0] = replace(first, options=replace(first.options, enabled=False))
+await rest.update_schedules(household_id, group.household_schedule_id, entries)
+```
+
+**Send every entry of the group back**, not only the changed one. What the
+library does not know in an entry (`options.unknown_fields`) is sent back too.
+
+This is also the way to pause a schedule. `schedHold` does not do it.
+
+## Add or delete a schedule
+
+This makes the robot clean at that time.
+
+```python
+from dataclasses import replace
+
+from roombapy_prime.models import HouseholdSchedule
+
+household_id = await robot.get_household_id()
+schedules = await rest.get_schedules(household_id)
+known = HouseholdSchedule.from_json(schedules.household_schedules[0].schedules[0])
+
+options = replace(known.options, name="Saturday", start=replace(known.options.start, day=[6]))
+created = await rest.create_schedules(household_id, [options])
+
+await rest.delete_schedule(household_id, created["household_schedule_id"])
+```
+
+- **Start from a schedule that exists.** One with too few fields is answered
+  with HTTP 500, which does not say which are missing.
+- **One schedule per call.** With several, the server answers 200 and keeps
+  only the last. The library logs a warning.
+- **Two ids look alike.** Delete with `household_schedule_id`. The
+  `schedule_id` inside has a suffix more, and deleting with it gives HTTP 500.
+
+## Set quiet times
+
+```python
+from roombapy_prime.models import DNDDailySchedule
+
+household_id = await robot.get_household_id()
+current = await rest.get_dnd_settings(household_id)
+print(current.daily_start, current.daily_end, current.ends_at)
+
+quiet = DNDDailySchedule.from_clock(22, 0, 7, 30)
+await rest.set_dnd_settings(household_id, quiet.to_json())
+```
+
+**Nobody has done this successfully yet.** The form comes from the app; the
+only attempt sent both forms at once and was refused with HTTP 400. If it works
+for you, [tell us](https://github.com/johnnyh1975/roombapy-prime/issues).
+
+It applies to every robot of the household. Send either `DNDDailySchedule`
+(every day) or `DNDEndsAt` (once, until a moment), never both.
+
+## When it goes wrong
+
+| What you see | Why | What to do |
+|---|---|---|
+| a setting is written, read back and does nothing | some keys are stored and used by nobody, `schedHold` for one | look at [the table](#settings) |
+| the app shows "not set" for a value you wrote | the app has no name for that value; the robot keeps it | use a value the app offers for this model |
+| a setting times out | another program uses the same connection, or the robot has no `rw-settings` | close other programs, see [connection.md](connection.md#several-robots-several-programs) |
+| a level or an interval is not offered in the app | models differ in what they accept | [Values](#values), and the capability beside it |
+| a schedule runs a day late or early | the week starts on Sunday | `(weekday + 1) % 7` |
+| a schedule is gone after a change | only some entries of its group were sent | send all of them |
+| `create_schedules()` or `delete_schedule()` gives HTTP 500 | too few fields; or `schedule_id` instead of `household_schedule_id` | [Add or delete a schedule](#add-or-delete-a-schedule) |
+| the app still shows the old schedule | its page does not always refresh | read it again with `get_schedules()` |
+| no schedules, but the app shows some | the answer has another shape | `get_schedules_raw()`, and report it |
+| `get_household_id()` is None | no household lists this robot | look at `rest.get_user_households()` |
+
+## Reference
+
+*Seen* means: seen on a robot or in its recorded answers. *App* means: read
+from iRobot's app and not seen on a robot.
+
+### Settings
+
+The attributes of `RobotSettings`. *Writing* says how far a write was
+followed: *works* means the effect was seen, *stored* that the value came back,
+*app* that the app writes this key and nobody has tried it here.
+
+| Attribute | Key | Is | Known from | Writing |
+|---|---|---|---|---|
+| `child_lock` | `childLock` | child lock | seen | works: in the app, and the robot said so |
+| `eco_charge` | `ecoCharge` | save energy while charging | seen | stored |
+| `no_auto_passes`, `two_pass` | `noAutoPasses`, `twoPass` | one or two passes instead of automatic | seen | `noAutoPasses` stored; `twoPass` app |
+| `vac_high` | `vacHigh` | more suction | seen | stored |
+| `carpet_boost` | `carpetBoost` | more suction on carpet | seen | app |
+| `suction_level`, `scrub`, `pad_wetness` | `suctionLevel`, `swScrub`, `padWetness` | as in [commands.md](commands.md#cleaning-parameters); a parameter of a room wins over them | seen; the inside of `padWetness` not | app; `padWetness.padPlate` only |
+| `audio_volume` | `audio.volume` | volume in percent; read inside `audio` | seen | app |
+| `autoevac_freq` | `autoevacFreq` | [when the dock empties the bin](#values) | seen | stored |
+| `pad_wash_return` | `pwReturn` | [when the pad is washed](#values) | seen | stored |
+| `pad_wash_area_interval`, `pad_wash_time_interval` | `pwAreaInterval`, `pwTimeInterval` | the interval for it | seen | stored |
+| `pad_wash_heat` | `pwHeat` | heat for washing | app | app |
+| `pad_dry_duration` | `padDryDur` | hours of drying | seen | stored |
+| `pad_wash_allowed`, `pad_dry_allowed` | `padWashAllowed`, `padDryAllowed` | washing and drying at the dock | seen | `padWashAllowed` stored |
+| `sched_hold` | `schedHold` | hold the schedule | seen | stored, **no effect** |
+| `evac_allowed` | `evacAllowed` | emptying at the dock | seen | the app does not write it |
+| `languages` | `langs2` | [languages](#languages); `languages_raw` has it as sent | seen | `langs2.sLang` and others: app |
+| `map_upload_allowed` | `mapUploadAllowed` | send maps to iRobot | seen | app |
+| `name`, `timezone` | the same | name, time zone | seen | app |
+| `country` | `country` | country | seen | not tried |
+| `cloud_env`, `svc_deployment_id` | `cloudEnv`, `svcEndpoints.svcDeplId` | which part of iRobot's cloud: `prod`, `int-test`, `prod-cn`, `stage-cn` | seen: `prod` | do not |
+| `spray_mode`, `dry_debris_mode`, `sanitization_mode` | `sprayMode`, `dryDMode`, `sanitizationMode` | [newer models](#values) | app 3.2.0 | app |
+| `filter_pack` | `filterStatus` | filter life left in percent, last reset | app | |
+| `precheck` | `precheck` | whether the robot could start now | app | |
+| `cut_height` | `cutHeight` | cutting height in millimetres; for a mower | app | |
+| `nsmip` | `nsmip` | not known | seen | |
+
+The app also writes `detergent` and `odoaMode`. Neither has been seen in an
+answer, so there is no attribute.
+
+### Values
+
+| Key | Values |
+|---|---|
+| `pwReturn`, when | 0 after each room, 1 by time, 2 by area |
+| `pwReturn`, how thoroughly | 100 before and after the mission, 101 also when refilling, 102 also between rooms |
+| `pwAreaInterval` | 6, 8, 10, 15, 20; times 10 is square feet |
+| `pwTimeInterval` | 10, 15, 20, 25 minutes |
+| `padDryDur` | 2, 3, 4, 5, 6 hours |
+| `pwHeat` | 0, 1, 2 |
+| `autoevacFreq` | 0 after each mission, 1 after every second, 2 after every third, 4 at each return to the dock; 10, 15, 25, 30, 50 by area, times 10 is square feet |
+| `sprayMode` | `SprayMode`: 0 ignore a stain, 1 avoid it, 2 clean it |
+| `dryDMode` | `DryDebrisMode`: 0 off, 1 more suction on dirt |
+| `sanitizationMode` | `SanitizationMode`: 0 off, 1 on for one mission, then off by itself |
+
+`pwReturn` holds one of the six; 0 to 2 and 100 to 102 replace each other. The
+interval counts only while the matching mode is set.
+
+**Not every model takes every value.** `cap.autoevac` decides for
+`autoevacFreq`:
+
+| `cap.autoevac` | Offers | Known from |
+|---|---|---|
+| 0 | nothing | app |
+| 1 | 0, 1, 2 | seen on a G185020 |
+| 2 | by area | seen on a W155020: 0, 15, 25 |
+| 3 | also 4 | app |
+
+The app narrows these for some series, by the first two characters of the
+model:
+
+| Model | `pwAreaInterval` | `pwTimeInterval` | `padDryDur` |
+|---|---|---|---|
+| G2 | 6, 8, 10 | | 2, 3, 4 |
+| N2, R2 | 10, 15, 20 | | 2, 3, 4 |
+| V1, Z1 | | 10, 15, 20 | 4, 5, 6 |
+
+### Languages
+
+`Langs2Status`: `s_lang` is the language in use, such as `en-US`; `d_langs`
+holds those the robot offers, under `langs`. Both are texts, not the numbers
+the app uses inside.
+
+### Capabilities
+
+`CapabilityFlags`, the object `cap` in the unnamed shadow. The attribute is
+the key in snake case (`dSpot` is `d_spot`); exceptions are named.
+
+| Attribute | Is | Known from |
+|---|---|---|
+| `d_spot` | cleaning a spot; decides it alone, not `digi_cap.digital_spot_clean` | seen |
+| `autoevac` | [emptying at the dock](#values) | seen |
+| `suction_lvl`, `carpet_boost`, `floor_type_detect` | levels of suction, carpet boost, floor detection | seen: 4, 3, 4 |
+| `o_mode` | [modes](commands.md#choose-how-to-clean) as a sum of bits | seen: 550 |
+| `scrub`, `pp_wet_lvl`, `mop_lift` | scrubbing, wetness, lifting pad | seen |
+| `pw` | washing the pad | seen |
+| `pose` | reports its position | seen |
+| `maps`, `p2maps`, `map_max` | maps, and how many | seen |
+| `p2maps_editv2_feats` | map edits, a sum of bits | seen: 3423 |
+| `bin_full_detect`, `multi_pass`, `sched`, `dnd`, `matter`, `ota`, `lang` | what the name says; not checked | seen |
+| `wifi_5ghz` | 5 GHz Wi-Fi, key `5ghz` | seen |
+| `water_spray`, `dry_debris_mode`, `sanitize`, `seal_force` | 1 means the matching setting or parameter works; keys `waterSpray`, `dryDMode`, `sanitize`, `sealForce` | app 3.2.0 |
+| `default_capabilities` | key `defCaps`, 1 "in use" | app 3.2.0 |
+| all others | not known | seen |
+
+`DigiCap`, the object `digiCap`. A robot sends only those it has:
+
+| Attribute | Key | Known from |
+|---|---|---|
+| `app_ver`, `timeline` | `appVer`, `timeline` | seen |
+| `cleaning_profiles` | `cleaningProfiles`; seen as 2, which the app ignores. Ask `rest.get_cleaning_profiles()` | seen |
+| `dirt_detective_automation`, `rendering_3d_maps` | `ddAutomation`, `perspective3DMap` | seen |
+| `clean_while_away`, `cleaning_time_estimates`, `digital_spot_clean`, `furniture`, `keep_out_zone_recommendations`, `smart_clean`, `matter` | `cwia`, `cte`, `digiSpot`, `petFurniture`, `kozRecommendations`, `smartClean`, `matter` | app |
+| `sanitize_tabs` | `sanitizeTabs` | app 3.2.0 |
+
+### Fields of a schedule
+
+`ScheduleOptions`:
+
+| Attribute | Key | Is | Known from |
+|---|---|---|---|
+| `asset_id` | `robot_id` | the robot | seen |
+| `name`, `enabled` | the same | name; on or off | seen |
+| `frequency` | `frequency` | `WEEKLY`, `BI_WEEKLY`, `MONTHLY`, `ONCE` | seen |
+| `start`, `end` | the same | `day` (a list, 0 is Sunday), `hour`, `min` | seen |
+| `commands`, `end_commands` | the same, each inside `{"command": …}` | what to do, as in [commands.md](commands.md); kept as sent | seen |
+| `created_time`, `deleted`, `force_cloud` | the same | | seen |
+| `after`, `until`, `append`, `exclude`, `reminder` | the same | first and last day, exceptions, reminder; no longer in app 3.0.0 | app |
+| `unknown_fields` | everything else | sent back unchanged, for example `is_smart_clean_fav` | seen |
+
+`HouseholdSchedule` is one entry: `schedule_id` and `options`. App 3.0.0 has
+the id inside `options`; both places are read.
+
+### Fields of quiet times
+
+`DNDStatusResponse`, all known from the app; the accounts that were read had
+none set:
+
+| Attribute | Key | Is |
+|---|---|---|
+| `daily_start`, `daily_end` | `dailyStart`, `dailyEnd` | minutes since midnight: 22:00 is 1320 |
+| `ends_at` | `endsAt` | a moment, probably in milliseconds since 1970 |
+| `status` | `status` | not known |
+
+### Automations
+
+"When I leave, start cleaning": rules with a place or another service, such as
+August, Ecobee, Leviton, MyQ or Wyze. They are not schedules.
+
+`rest.get_automations_raw()` asks for them, on both REST clients.
+`models.parse_automations()` and `Automation` read the keys the app knows.
+**Only an empty list has been seen**, from accounts without such rules, so what a
+rule looks like is known from the app only.
+
+### Addresses
+
+| What | Address |
+|---|---|
+| settings (MQTT) | shadow `rw-settings`, written as `{"state": {"desired": {key: value}}}` |
+| households | `GET /v1/user/households` |
+| schedules | `GET`, `POST /v1/households/{household}/settings/schedule` |
+| one group | `PUT`, `DELETE …/settings/schedule/{household_schedule_id}` |
+| quiet times | `GET`, `PUT /v1/households/{household}/settings/dnd` |
+| automations | `GET /v1/user/automations` |
+
+A new schedule is sent as `{"schedules": [{"options": {…}}]}`, without
+`schedule_id`; a changed one as
+`{"schedules": [{"schedule_id": …, "options": {…}}]}`.
+
+## Where this comes from
+
+For contributors: what the statements above rest on, and what was already
+tried.
+
+- **One key, one value** is how app 3.0.0 writes: `updateSetting(keyPath,
+  value, assetId)`, with a list of 24 keys, and three more in
+  3.2.0 (`writable_settings` in `vendor_reference.json`). `padWetness.padPlate` and
+  `langs2.sLang`, `.uLangs`, `.dLangs`, `.aSlots`, `.sVer` are in it with their
+  dots. `audio` and `evacAllowed` are not.
+- **Written and read back** on an N185240: `padDryDur`, `pwAreaInterval`,
+  `autoevacFreq`, `padWashAllowed`, `pwReturn`, `pwTimeInterval`; before that
+  `childLock`, `ecoCharge`, `noAutoPasses`, `vacHigh`, `schedHold`. It held
+  `pwAreaInterval` 8, which its app shows as "not set".
+- **`schedHold` on Prime**: the app kept the schedule active. In the firmware
+  the key appears once, in the table of known keys; nothing reads it. The
+  unnamed shadow has a `schedHold` of its own, which stayed False. On Classic
+  robots the firmware does use it.
+- **Values** are read from the lists in app 3.0.0 (`ReturnByMode`,
+  `ReturnByArea`, `ReturnByTime`, `DryDurType`, `HeatType`, `ClearFreqType`,
+  `CapAutoEvac`, `getListBySKU`). A G185020 with `pwReturn` 2 and
+  `pwAreaInterval` 10 fits them. Lists per series from app 2.2.4 are out of
+  date.
+- **What allows `pwHeat`** is not known. The library's users offer it by the
+  washing level of the dock, which is a guess from the names there.
+- **What allows the three newer settings** is read from their names, too; in
+  the app they stand next to the capabilities. No robot has sent any of them.
+- **`cap.d_spot`**: a W155020 with `dSpot` 1 and no `digiSpot` cleaned a spot
+  from the app.
+- **Schedules**: sending one back unchanged and turning one off worked;
+  creating and deleting worked on a Combo. HTTP 500 came back for a missing
+  `options` object, for a schedule with only `name` and `enabled`, and for the
+  id with the suffix (such as `…_s_K452`).
+- **Quiet times** have two forms in app 2.2.4 that exclude each other. App
+  3.0.0 has neither as a class. Minutes since midnight are read from its check
+  for overlapping times, not from the code that sends them.
+- **`echo`** in the shadow `rw-constatus` can be written and does not make the
+  robot sound. `send_simple_command("find")` does.
+- **Automations**: the address stands in the app's library with no code that
+  reads it. The server answers it, with `[]` on the accounts that were read.

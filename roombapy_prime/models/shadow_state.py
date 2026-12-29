@@ -99,63 +99,13 @@ class ClassicShadowState:
 
 @dataclass(frozen=True)
 class ScheduleShadow:
-    """CONFIRMED LIVE (chairstacker) -- complete content
-    of the named "rw-schedule" shadow, the third of the three
-    never-before-queried candidates checked in the same pass as
-    ConnectionStatusShadow/SoftwareStatusShadow. Also not battery-
-    related -- this is the cleaning schedule.
+    """The schedule as the robot has it, the shadow `rw-schedule`, unread. Use
+    `rest.get_schedules()` instead.
 
-    Deliberately does NOT deep-parse clean_schedule2_raw's own array
-    elements here: each entry's "cmdStr" is a string-serialized,
-    Python-repr-like object (not direct JSON) embedding
-    CommandParams-like fields (adaptive_cleaning/carpet_boost/
-    operating_mode/etc. -- see models/mission_control.py's own notes
-    next to no_auto_passes/operating_mode for what's already confirmed
-    about that inner structure from a different investigation). That
-    parsing is a separate, already-ongoing effort tracked there;
-    duplicating it here would diverge rather than reuse it. Stored raw
-    so the data is still fully available to a caller who wants it."""
+    `clean_schedule_raw` is an older form some firmware may send."""
 
     clean_schedule2_raw: list[Any] = field(default_factory=list)
-    #: THE `nsmip*` AND `svcEndpoints*` FAMILIES ARE THIS ONE KEY,
-    #: NAMED ONCE PER SHADOW.
-    #:
-    #: Twelve names in app 3.0.0's property registry were carried in
-    #: this project as unresolvable -- `nsmipThing`, `nsmipSettings`,
-    #: `nsmipConfiginfo`, `nsmipSchedule`, `nsmipServices`,
-    #: `nsmipSoftware` and the matching `svcEndpoints*` set. What
-    #: `nsmip` stands for was called an open question and the family
-    #: was filed as a protocol gap.
-    #:
-    #: The suffixes are the shadow list: Thing, Settings, Configinfo,
-    #: Schedule, Services, Software, CurrentState. A flat registry needs
-    #: distinct names for one key on different shadows, so it appends
-    #: where the key lives. None of the twelve is a wire key.
-    #:
-    #: CONFIRMED AGAINST A REAL ROBOT: chairstacker's dump carries bare
-    #: `nsmip` on seven of nine shadows and bare `svcEndpoints` on all
-    #: nine -- and `nsmip` is absent from exactly constatus, currentstate
-    #: and stats, the three with no `nsmip*` registry entry.
-    #:
-    #: SO NOTHING WAS EVER MISSING. Both keys have been read all along.
-    #: What was unresolved was a naming convention, mistaken for a
-    #: protocol gap because the names were looked at and the shadows
-    #: were not.
-    #:
-    #: `scvEndpointsSettings` and `scvEndpointsThing` are the vendor's
-    #: own transposition, in two of the fourteen.
     nsmip: int | None = None
-    #: ADDED (app 3.0.0, `model/schedule/clean_schedule`, which names
-    #: this shadow). The OLDER schedule format, one field: `cycle`.
-    #:
-    #: Not a typo for `cleanSchedule2` -- both are declared, separately.
-    #: A robot on older firmware may report this instead, and until now
-    #: it was dropped, leaving a genuinely scheduled robot looking
-    #: unscheduled.
-    #:
-    #: Kept raw for the same reason `cleanSchedule2` is: the inner
-    #: structure is parsed elsewhere, and duplicating it here would
-    #: diverge from that rather than reuse it.
     clean_schedule_raw: Any | None = None
 
     @classmethod
@@ -784,11 +734,7 @@ class DockDetergent(IntEnum):
 
 
 class SprayMode(IntEnum):
-    """`sprayMode` (app 3.2.0, `SprayModeOption`): AI stain detection.
-
-    Names are the Dart enum's; the Kotlin side calls the same values
-    IgnoreStain, AvoidStain and TackleStain and reads anything else as
-    Unknown. The app's labels: ignore, avoid, clean the stain."""
+    """What to do with a stain (`sprayMode`, app 3.2.0)."""
 
     IGNORE = 0
     AVOID = 1
@@ -796,21 +742,15 @@ class SprayMode(IntEnum):
 
 
 class DryDebrisMode(IntEnum):
-    """`dryDMode` (app 3.2.0, `DryDModeOption`): AI dirt detection.
-
-    1 is "vacuum with boost" in the app's words -- `BoostMode` in
-    Kotlin, `enabled` in Dart."""
+    """More suction where the robot sees dirt (`dryDMode`, app 3.2.0)."""
 
     DISABLED = 0
     BOOST = 1
 
 
 class SanitizationMode(IntEnum):
-    """`sanitizationMode` (app 3.2.0, `SanitizationModeSetting`).
-
-    The app applies it to one cleaning run, after which it switches
-    itself off; a caller showing it as a lasting switch shows it
-    wrongly once that run has ended."""
+    """The sanitizing tablet (`sanitizationMode`, app 3.2.0). It counts for one
+    mission, then the robot switches it off."""
 
     DISABLED = 0
     ENABLED = 1

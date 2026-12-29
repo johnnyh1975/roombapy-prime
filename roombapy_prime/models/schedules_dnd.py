@@ -1,8 +1,6 @@
-"""Schedules and Do-Not-Disturb settings.
+"""Schedules, quiet times and automations.
 
-Part of roombapy_prime.models. See roombapy_prime/models/__init__.py for the full
-picture and docs/internal/PRIME_APP_GAP_ANALYSIS_2026-07-11.md for the
-evidence trail behind any individual field."""
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -31,8 +29,8 @@ __all__ = [
 
 
 class ScheduleFrequency(StrEnum):
-    """Confirmed (jadx source, @SerialName per value, identical to the
-    enum name): only 4 values, no DAILY."""
+    """How often a schedule runs. There is no value for "daily": use `WEEKLY` with
+    seven days."""
 
     BI_WEEKLY = "BI_WEEKLY"
     MONTHLY = "MONTHLY"
@@ -42,15 +40,8 @@ class ScheduleFrequency(StrEnum):
 
 @dataclass(frozen=True)
 class ScheduleTime:
-    """Confirmed (androguard): day (List -- weekdays, the list content
-    type not resolvable via the bytecode field signature, presumably
-    int or string abbreviation like "MO"/"TU"), hour (Integer), min
-    (Integer).
-
-    CONFIRMED (real live response, chairstacker): "day" is
-    indeed a list of plain ints (e.g. [6], [1, 4]) -- weekday numbers,
-    not string abbreviations. The other hedged guess in this docstring
-    is now settled."""
+    """Days and time of a schedule. `day` holds numbers, 0 is SUNDAY; Python starts
+    on Monday."""
 
     day: list[Any] = field(default_factory=list)
     hour: int | None = None
@@ -73,9 +64,7 @@ class ScheduleTime:
 
 @dataclass(frozen=True)
 class ScheduleDateEntry:
-    """Confirmed (jadx source, @SerialName per field, identical to the
-    property name): dayOfMonth, hour, min, month, year -- used for
-    ScheduleOptions.after/until (start/end date of a schedule)."""
+    """A date with a time, for the first or last day of a schedule."""
 
     day_of_month: int | None = None
     hour: int | None = None
@@ -111,22 +100,8 @@ class ScheduleDateEntry:
 
 
 def _unwrap_commands(raw: Any) -> list[Any]:
-    """Command entries with their `{"command": ...}` wrapper removed.
-
-    SKIPS ANYTHING THAT IS NOT A DICT, and that is a fix rather than
-    caution. This was a bare comprehension calling .get() on every
-    entry, so a single null or string in the list raised AttributeError
-    -- from inside a parser, on a response the server sent.
-
-    The blast radius was the whole schedule parse: Home Assistant's
-    schedule calendar and every schedule switch read this, so one
-    malformed entry would have taken all of them down together. Same
-    shape as the SchedulesResponse.from_json crash fixed in b6, one
-    level further in.
-
-    Found by a test feeding malformed shapes at the layer above, which
-    is the only reason it turned up before a robot did it.
-    """
+    """The commands without the object `{"command": ...}` around each. Entries that
+    are no objects are left out."""
     return [
         entry.get("command", entry)
         for entry in (raw if isinstance(raw, list) else [])
@@ -136,61 +111,13 @@ def _unwrap_commands(raw: Any) -> list[Any]:
 
 @dataclass(frozen=True)
 class ScheduleOptions:
-    """A schedule's settings.
+    """One schedule. All fields are optional here, but not for the server: build a
+    new schedule from an existing one.
 
-    ALL SIXTEEN FIELDS MATCH the app's own ScheduleOptions, confirmed by
-    APK analysis: robot_id, name, enabled, frequency, start, end,
-    commands, end_commands, after, until, append, exclude, reminder,
-    deleted, force_cloud, created_time.
+    `commands` and `end_commands` are kept as they were sent.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#fields-of-a-schedule"""
 
-    NOTHING IS REQUIRED IN KOTLIN -- every field there is nullable, so
-    the server decides what a valid schedule needs. That explains the
-    HTTP 500 a tester saw: a schedule carrying only `name` and `enabled`
-    is syntactically fine and semantically meaningless, and the server
-    refused it rather than storing a schedule with no robot, no days and
-    no commands.
-
-    So there is no client-side validation to add here. The tooling
-    derives a new schedule from an existing one instead of building one
-    from literals, which is the only reliable way to produce something
-    the server accepts.
-
-    Real wire keys directly confirmed via
-    the `ScheduleOptions$$serializer` companion class's `<clinit>`
-    (the same technique that resolved RobotStatusV2) --
-    a stronger basis than the previous "no @SerialName found, presumed
-    = Kotlin property name" guess, which turned out WRONG for four of
-    the 17 fields: `robot_id` (not `assetId`), `end_commands` (not
-    `endCommands`), `created_time` (not `createdTime`), `force_cloud`
-    (not `forceCloud`) -- snake_case, matching the pattern seen almost
-    everywhere else in this library's confirmed real data, not the
-    camelCase originally guessed. The remaining 13 fields (name,
-    frequency, start, end, after, until, commands, enabled, deleted,
-    reminder, append, exclude) were already correct.
-
-    UNCERTAINTY: commands/end_commands are only recognizable as "List"
-    via the raw bytecode field signature (Java generics type erasure
-    at runtime) -- modeled here as List[RoutineCommand], in strong
-    analogy to FavoriteV1.command_defs (the same pattern: a schedule
-    triggers a RoutineCommand when it fires), but NOT directly
-    confirmed via a generic signature. append/exclude similarly
-    uncertain (content unknown, left here as a raw list).
-
-    CONFIRMED (real live get_schedules() response,
-    chairstacker): each commands/end_commands entry is wrapped as
-    {"command": {...RoutineCommand-shaped...}}, NOT a bare
-    RoutineCommand dict as previously assumed -- to_json() corrected
-    to add this wrapper (a genuine bug: the previous, unwrapped output
-    would very likely have been rejected or misinterpreted by the
-    real create/update schedule endpoints, never tested live before
-    now). Also confirms ScheduleTime.day is indeed a list of plain
-    ints (weekday numbers), settling that field's own hedged guess."""
-
-    #: Serialises as `robot_id` on the wire -- confirmed against the
-    #: app's own ScheduleOptions field list. The attribute keeps the
-    #: name `asset_id` because that is what the REST paths and the
-    #: mission-command domain call the same value; renaming it here
-    #: would make the two halves of this library disagree.
+    #: `robot_id` on the wire.
     asset_id: str | None = None
     name: str | None = None
     frequency: ScheduleFrequency | None = None
@@ -207,71 +134,12 @@ class ScheduleOptions:
     enabled: bool | None = None
     force_cloud: bool | None = None
     reminder: int | None = None
-    #: EVERYTHING THE SERVER SENT THAT THIS MODEL DOES NOT NAME.
-    #
-    # The server is ahead of the app it was reverse-engineered from:
-    # `is_smart_clean_fav` arrives on real schedules and appears nowhere
-    # in APK 2.2.4, neither in Kotlin nor natively (APK research 10).
-    #
-    # APP 3.0.0 HAS CAUGHT UP: `ScheduleOptionsDto` now declares
-    # `is_smart_clean_fav` as one of its thirteen fields. The server was
-    # not ahead by accident -- the app has since been rebuilt around it.
-    #
-    # Not promoted to a named field. It arrives, round-trips and is
-    # returned unchanged either way, and naming it would mean deciding a
-    # type and a default for something nothing here reads. If a caller
-    # ever needs it, the confirmation to build on is in place.
-    #
-    # THE MECHANISM IS WHAT MATTERED, and it held: a field the model did
-    # not know survived a read-modify-write cycle for as long as it took
-    # the vendor's own client to declare it.
-    #
-    # FIVE FIELDS WENT THE OTHER WAY IN THE SAME RELEASE. A structural
-    # diff of 2.2.4 against 3.0.0 shows `ScheduleOptions` losing
-    # `after`, `append`, `exclude`, `reminder` and `until` while gaining
-    # `is_smart_clean_fav` and `schedule_id`. The vendor's current model
-    # declares thirteen fields and none of those five is among them.
-    #
-    # THEY ARE KEPT, AND THE DIFF SAYS LESS THAN IT LOOKS. What a client
-    # stopped sending is a fact about that client. The endpoint is the
-    # server's, and the server keeps accepting fields long after an app
-    # stops using them -- there is no reason for it to break its own
-    # older clients.
-    #
-    # THIS FILE CARRIES THE COUNTER-EXAMPLE, four paragraphs up.
-    # `is_smart_clean_fav` arrived on real schedules while appearing
-    # NOWHERE in 2.2.4. The server was ahead of the app then; assuming
-    # it now follows the app is the same error with the sign flipped.
-    #
-    # So the diff is a hint about where to look if something breaks, not
-    # a prediction that it will. Every one of the five is written only
-    # when a caller sets it explicitly, and nothing in this project
-    # does, so no request in the field carries any of them today.
-    #
-    # WHAT WOULD ACTUALLY SETTLE IT is a write that carries one and is
-    # accepted or refused. Nothing short of that is evidence about the
-    # server.
-    #
-    # HOW THIS WAS FOUND is worth recording too: not by reading the
-    # research prose, which was read in full, but by opening
-    # `v3_diff_224_300.json` -- one of seventeen files in the package
-    # nobody had opened at all. Coverage of the extracted DATA was
-    # measured repeatedly; coverage of the extract's own FILE LIST was
-    # not.
-    #
-    # Writing a schedule is read-modify-write. Without this, every write
-    # silently drops whatever the server knows and the app does not --
-    # and the loss is invisible, because the request is accepted and the
-    # field simply stops coming back.
-    #
-    # Kept opaque on purpose: nothing here needs to be understood, only
-    # returned unchanged.
+    #: What the server sent and this class does not name. It is sent back
+    #: unchanged, so that a change loses nothing.
     unknown_fields: dict[str, Any] = field(default_factory=dict)
 
     def to_json(self) -> dict[str, Any]:
-        # The unknown ones FIRST, so a named field always wins if the
-        # two ever collide -- our understanding of a key we model should
-        # not be overwritten by a stale copy of it.
+        # First, so that a named field wins.
         body: dict[str, Any] = dict(self.unknown_fields)
         if self.asset_id is not None:
             body["robot_id"] = self.asset_id
@@ -313,22 +181,8 @@ class ScheduleOptions:
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> ScheduleOptions:
-        """NEW -- added specifically to support verify_schedule_write.py's
-        stage 1 ("resend an existing schedule completely unchanged").
-        commands/end_commands are deliberately NOT parsed into
-        RoutineCommand objects here (no RoutineCommand.from_json()
-        exists in this library yet) -- each entry's inner "command"
-        dict is kept as a raw dict instead, which to_json() above
-        already tolerates (matching the same has_json/raw-dict escape
-        hatch RoutineCommand.to_json() itself uses for its own
-        params/regions/id_multipolys fields). Safe for an unchanged
-        round-trip specifically because nothing here needs to be
-        understood, only preserved byte-for-byte."""
         if not isinstance(data, dict):
             return cls()
-        # The sixteen `@SerialName` keys of ScheduleOptions, confirmed
-        # from the app's own `$$serializer` `<clinit>` block. Anything
-        # else the server sends is carried through untouched.
         known = {
             "robot_id", "name", "frequency", "start", "end", "after",
             "until", "commands", "end_commands", "append", "exclude",
@@ -363,12 +217,7 @@ class ScheduleOptions:
 
 @dataclass(frozen=True)
 class HouseholdSchedule:
-    """Confirmed directly from
-    `HouseholdSchedule$$serializer`'s `<clinit>` -- real key is
-    `schedule_id` (snake_case), not `scheduleId` as previously guessed
-    from the androguard field name alone. `options` was already
-    correct. Used per SchedulesAPI for updateSchedules()
-    (List<HouseholdSchedule>)."""
+    """A schedule with its id, as `update_schedules()` sends it."""
 
     schedule_id: str
     options: ScheduleOptions
@@ -386,28 +235,11 @@ class HouseholdSchedule:
 
     @classmethod
     def from_json(cls, data: object) -> HouseholdSchedule | None:
-        """NEW -- see ScheduleOptions.from_json()'s own entry in docs/internal/EVIDENCE_TRAIL.md for
-        why commands/end_commands round-trip as raw dicts rather than
-        parsed RoutineCommand objects."""
-        # NONE FOR WHAT IS NO OBJECT, not an empty instance: this is
-        # also a request object, and its id and options have no default, so a HouseholdSchedule()
-        # cannot exist -- the guard raised TypeError. The overloads keep
-        # a caller that passes an object typed as before.
+        """None for anything that is no object."""
         if not isinstance(data, dict):
             return None
         return cls(
-            # 3.0.0 MOVED THE ID INSIDE THE OPTIONS.
-            #
-            # The 2.2.4 envelope carried `schedule_id` beside `options`;
-            # `ScheduleOptionsDto` in 3.0.0 declares it as one of its own
-            # thirteen keys, and `HouseholdScheduleDto` now holds a
-            # `schedules` list plus a `household_schedule_id`.
-            #
-            # Both placements are read. A schedule whose id we cannot
-            # find is a schedule nobody can edit or delete -- Home
-            # Assistant matches calendar events on it -- and that failure
-            # would look like an empty calendar rather than a parse
-            # error.
+            # Beside the options, or inside them since app 3.0.0.
             schedule_id=(
                 data.get("schedule_id")
                 or _as_dict(data.get("options")).get("schedule_id")
@@ -419,12 +251,7 @@ class HouseholdSchedule:
 
 @dataclass(frozen=True)
 class HouseholdScheduleUpdate:
-    """Confirmed directly from
-    `HouseholdScheduleUpdate$$serializer`'s `<clinit>` -- identical
-    field shape to HouseholdSchedule (`schedule_id`, `options`, both
-    snake_case) -- a separate class exists in the bytecode, presumably
-    for a more specific update context, but the distinction from
-    HouseholdSchedule wasn't further resolved."""
+    """Known from the app, with the same fields as `HouseholdSchedule`."""
 
     schedule_id: str
     options: ScheduleOptions
@@ -435,11 +262,8 @@ class HouseholdScheduleUpdate:
 
 @dataclass(frozen=True)
 class SchedulesList:
-    """CONFIRMED via SchedulesList$$serializer:
-    household_schedule_id, schedules (a list of HouseholdSchedule,
-    presumably -- the generic list element type isn't resolvable via
-    the bytecode field signature, but this is the only plausible
-    reading given the surrounding class family)."""
+    """A group of schedules. `update_schedules()` and `delete_schedule()` take its
+    `household_schedule_id`. `HouseholdSchedule.from_json()` reads the entries."""
 
     household_schedule_id: str | None = None
     schedules: list[dict[str, Any]] = field(default_factory=list)
@@ -448,8 +272,6 @@ class SchedulesList:
     def from_json(cls, data: dict[str, Any]) -> SchedulesList:
         if not isinstance(data, dict):
             return cls()
-        # `schedules` is checked for being a list for the same reason
-        # SchedulesResponse.from_json() checks its own -- see there.
         schedules = data.get("schedules")
         return cls(
             household_schedule_id=data.get("household_schedule_id"),
@@ -459,27 +281,12 @@ class SchedulesList:
 
 @dataclass(frozen=True)
 class SchedulesResponse:
-    """The confirmed TOP-LEVEL envelope for
-    get_schedules(), previously entirely unmodeled ("Response shape
-    (SchedulesList) not modeled -- raw JSON" -- that docstring had
-    already found the CLASS NAME, just not its fields). CONFIRMED via
-    SchedulesResponse$$serializer: household_schedules (a list of
-    SchedulesList, by the same naming-analogy reasoning)."""
+    """The schedules of a household, in groups."""
 
     household_schedules: list[SchedulesList] = field(default_factory=list)
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> SchedulesResponse:
-        """FOUND IN THE b6 BUG HUNT. `data.get("household_schedules")`
-        was iterated without checking it is a list: a dict there yields
-        its KEYS, and SchedulesList.from_json() then called .get() on a
-        string. AttributeError, from a parser, on a response the server
-        sent.
-
-        Not hypothetical in the way it sounds -- an error envelope or a
-        changed response shape reaches exactly this line, and it is on
-        the path HA's schedule calendar and switches use. A parser's job
-        on an unexpected shape is to return nothing, not to raise."""
         raw = data.get("household_schedules") if isinstance(data, dict) else None
         if not isinstance(raw, list):
             return cls()
@@ -490,18 +297,8 @@ class SchedulesResponse:
 
 @dataclass(frozen=True)
 class DNDStatusResponse:
-    """CONFIRMED (via `DNDStatusResponse$$serializer`'s
-    `<clinit>`, as for ScheduleOptions): dailyStart/dailyEnd
-    (Integer, presumably minutes since midnight), endsAt (Long,
-    presumably epoch millis for a one-time DND exception), status
-    (Map -- structure not investigated). All four keys already matched
-    what this class's from_json() used -- unlike ScheduleOptions, no
-    fix was needed here, just confirmation. IMPORTANT: DNDSchedule (the
-    sealed-class variant with DailySchedule/EndsAt as separate types)
-    and DNDStatusResponse (this flat class) are TWO DIFFERENT
-    representations -- DNDStatusResponse is likely the actual GET
-    response shape (directly referenced by DNDGetRequest callers),
-    DNDSchedule is more likely internal for building the PUT request."""
+    """The quiet times of a household.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#fields-of-quiet-times"""
 
     daily_start: int | None = None
     daily_end: int | None = None
@@ -522,50 +319,8 @@ class DNDStatusResponse:
 
 @dataclass(frozen=True)
 class DNDDailySchedule:
-    """Confirmed directly from
-    `DNDSchedule$DailySchedule$$serializer`'s `<clinit>`: dailyStart,
-    dailyEnd (both camelCase, matching DNDStatusResponse's own
-    confirmed keys for the same concept). This is one of two variants
-    of the `DNDSchedule` sealed class used for building the PUT
-    request body -- the other is `DNDEndsAt`.
-
-    THE ENVELOPE QUESTION IS ANSWERED (APK, 2 August 2026): there is
-    no envelope and no discriminator. DNDPutRequest serialises the
-    variant DIRECTLY --
-
-        Json.Default.encodeToString(DNDSchedule.Companion.serializer(), body)
-
-    -- so the body is exactly this object's own two fields, and
-    Json.Default means no encodeDefaults: a field left at its default
-    is omitted rather than sent as null. Same serialisation rule as
-    CreateSchedulesRequest.
-
-    That caveat was why these two classes sat unused while the write
-    path built its own dict instead. The dict mixed BOTH variants and
-    added `status`, which belongs to the response side and is not part
-    of DNDSchedule at all -- and it used the Python attribute names
-    (daily_start) rather than the wire keys (dailyStart). Three faults
-    in one body, which is the HTTP 400 the one live attempt returned.
-
-    MINUTES SINCE MIDNIGHT, range 0-1439 (APK, 2 August 2026). The
-    formula is in machine code, in ScheduleDataUtils::
-    doScheduleConflicts:
-
-        hour * 60 + minute            22:00 -> 1320,  07:30 -> 450
-
-    That fits the type split exactly: an int is ample for 0-1439, while
-    DNDEndsAt needs a long for a real timestamp.
-
-    ONE CAVEAT, deliberately left in. The formula was read out of the
-    general schedule-conflict check, not out of the DND serialisation
-    path itself. Both operate on the same CoreTimeWindow objects
-    (getStartHour/getStartMinute/getEndHour/getEndMinute), so carrying
-    it across is well-founded rather than proven.
-
-    `roombapy-prime-verify-writes dnd_read` prints each value with its
-    minutes-since-midnight reading beside it, so the first tester with
-    quiet hours set confirms or refutes this by glancing at their own
-    app -- no arithmetic, no second round."""
+    """Quiet times for every day, in minutes since midnight. `from_clock()` counts
+    them. Not to be sent together with `DNDEndsAt`."""
 
     daily_start: int
     daily_end: int
@@ -574,12 +329,7 @@ class DNDDailySchedule:
     def from_clock(
         cls, start_hour: int, start_minute: int, end_hour: int, end_minute: int
     ) -> DNDDailySchedule:
-        """Builds the pair from clock times, so callers do not repeat
-        the conversion and get it subtly wrong.
-
-        Raises rather than clamping on an out-of-range time: a quiet
-        period silently shifted to a different hour is worse than a
-        refusal, and this writes to a real robot."""
+        """From hours and minutes. Raises ValueError for a time that does not exist."""
         for hour, minute in ((start_hour, start_minute), (end_hour, end_minute)):
             if not (0 <= hour <= 23 and 0 <= minute <= 59):
                 raise ValueError(f"not a clock time: {hour}:{minute}")
@@ -594,17 +344,8 @@ class DNDDailySchedule:
 
 @dataclass(frozen=True)
 class DNDEndsAt:
-    """Confirmed directly from
-    `DNDSchedule$EndsAt$$serializer`'s `<clinit>`: endsAt (Long,
-    presumably epoch millis, matching DNDStatusResponse's own
-    confirmed key for the same concept) -- the other of the two
-    `DNDSchedule` variants.
-
-    NEVER SENT ALONGSIDE dailyStart/dailyEnd. DNDSchedule is a sealed
-    class with exactly these two cases, so the app's own type system
-    makes a body carrying both impossible -- and a server has never
-    been asked to accept one. See DNDDailySchedule for the envelope,
-    which is confirmed to be none at all."""
+    """Quiet once, until a moment, probably in milliseconds since 1970. Not to be
+    sent together with `DNDDailySchedule`."""
 
     ends_at: int
 
@@ -612,32 +353,11 @@ class DNDEndsAt:
         return {"endsAt": self.ends_at}
 
 
-
-
 @dataclass(frozen=True)
 class Automation:
-    """One third-party or geofence trigger. NOT a schedule.
-
-    WIRE KEYS from AutomationProvider::parseRoutineJson via
-    RoutineConstants (APK, 2 August 2026). Confirmed as literals in
-    liblegacyCore.so: automation_id, automation_type, automation_source,
-    time_window, service_details, service_id, trigger_id,
-    robot_commands, favorite_id. Resolved through constants rather than
-    their own literals: enabled, one_time, days, hour, minute.
-
-    `automation_type` arrives as a string and the app maps it through
-    automationStringToTypeMap; that map's contents were not read out, so
-    the value is kept as sent rather than parsed into an enum.
-
-    `service_details` identifies the partner: hard-coded ids exist for
-    August Home, Ecobee, Leviton, MyQ and Wyze, alongside a location
-    service for geofencing.
-
-    `robot_commands` is left raw. It carries the same command
-    structures favourites use, and those have their own confirmed
-    models -- but nothing was read out at THIS call site to say the
-    nesting matches, and assuming it does is how wire keys go wrong.
-    """
+    """A rule of another service or a place, no schedule. The keys are from the app;
+    no rule has been seen in an answer.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#automations"""
 
     automation_id: str | None = None
     automation_type: str | None = None
@@ -671,19 +391,8 @@ class Automation:
 
 
 def parse_automations(data: Any) -> list[Automation]:
-    """Whatever shape /v1/user/automations turns out to return.
-
-    NOBODY HAS SEEN A RESPONSE. The endpoint is a dead constant in the
-    app -- one reference, a static initialiser, no reader -- and its
-    real path lies behind the Djinni boundary. So the container is
-    unknown: a bare list is as likely as a dict wrapping one.
-
-    Both are accepted, and anything else yields nothing rather than
-    raising. Guessing at a wrapper key would be inventing structure,
-    which is exactly what this project does not do; accepting the two
-    shapes it could plausibly be costs nothing and hides nothing,
-    because the check that calls this prints the raw response first.
-    """
+    """The rules in an answer of `get_automations_raw()`: from a list, or from the
+    first list inside an object. Only empty answers have been seen."""
     if isinstance(data, list):
         entries = data
     elif isinstance(data, dict):

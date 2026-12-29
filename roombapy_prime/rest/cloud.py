@@ -272,52 +272,9 @@ class CloudRestClient:
         return []
 
     async def get_automations_raw(self) -> Any:
-        """GET /v1/user/automations -- third-party triggers and
-        geofencing. NOT the schedule endpoint.
-
-        WHAT THIS SUBSYSTEM IS (APK, 2 August 2026). RoutineConstants
-        holds 66 entries, and they settle the purpose: hard-coded
-        service ids for August Home, Ecobee, Leviton, MyQ and Wyze;
-        geofencing keys (kLatitude, kLongitude, kRadius,
-        kEnterRegionLocationTriggerId); and behaviour options
-        (kContinueCleaning, kPauseAndNotify, kEndJob). So: "when I leave
-        the house, run favourite X", or "when Ecobee goes to Away".
-
-        `favorite_id` and `robot_commands` in the payload show it drives
-        the same command structures as favourites do.
-
-        A DIFFERENT DATA MODEL FROM SCHEDULES, not an alternative to
-        them -- automation_id vs schedule_id, time_window{hour,minute}
-        vs start/end, plus service_id/trigger_id, which schedules have
-        no counterpart for. Schedule management stays on
-        /v1/households/{id}/settings/schedule, the only path active in
-        the app's Kotlin.
-
-        THE ENDPOINT MAY NOT BE LIVE, and that is the open question this
-        method exists to settle. In liblegacyCore.so the string has
-        exactly ONE reference -- a static initialiser, recognisable by
-        the __cxa_atexit pattern, sitting between two IFTTT URLs. No
-        reader. Same signature as `sec_message` and `koz-v1.0.0`, both
-        of which turned out to be dead; actively used URLs show two or
-        three real consumers.
-
-        The app reaches the data through
-        AutomationDataUseCaseImpl::fetchAllAutomations() and on across
-        the Djinni boundary, so its real path is not resolvable
-        statically. A second Home Assistant integration
-        (a-mavrides/roomba_v4) calls this URL -- but reading its code,
-        that is NOT evidence the endpoint answers. It swallows any
-        exception into a debug log, defaults the result to {}, writes it
-        to a debug file, and no entity ever reads it. A 404 would look
-        identical to an empty response there, and nobody would notice.
-
-        So there is currently NO evidence for or against, only an
-        untested call in someone else's integration and a dead constant
-        here.
-
-        One read attempt on an account with automations configured
-        settles it either way, and costs nothing if the answer is no.
-        """
+        """Rules of other services and places ("when I leave, start"), no schedules.
+        An empty list on every account seen; what a rule looks like is from the app.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#automations"""
         url = f"{self._http_base_auth}/v1/user/automations"
         return await self._request("GET", url)
 

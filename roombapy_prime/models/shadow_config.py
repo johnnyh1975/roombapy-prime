@@ -64,7 +64,7 @@ class HwPartsRev:
     chairstacker) -- the actual content of ro-configinfo's "hwPartsRev"
     object. Real capture: every string field empty ("") except
     nav_serial_no, which holds a real serial number
-    ("G185020H250311N105749" -- matches the device's own SKU prefix,
+    ("G185020H000000N000000" -- matches the device's own SKU prefix,
     G185020). mob_board is an int, =0 in the real capture."""
 
     aoa_serial_no: str | None = None
