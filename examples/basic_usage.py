@@ -36,13 +36,13 @@ async def main() -> None:
         await robot.connect()
         print(f"Connected to robot {robot.blid}")
 
-        state = await robot.get_state()
+        state = await robot.get_named_shadow("ro-currentstate")
         print("Current state:", state.payload)
 
         print("\nWatching for updates (Ctrl+C to stop)...")
         try:
-            async for delta in robot.watch_state():
-                print("Update:", delta.payload)
+            async for update in robot.watch_named_shadows_updates():
+                print("Update:", update.topic, update.payload)
         except KeyboardInterrupt:
             pass
         finally:

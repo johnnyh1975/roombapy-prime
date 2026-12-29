@@ -24,8 +24,9 @@ class NamedShadow(StrEnum):
     plain string; a StrEnum compares equal to its value. The unnamed
     (classic) shadow is None, not a member.
 
-    ro- shadows are read only, rw- shadows take writes; na-irbtfeatures
-    answers on some robots only.
+    ro- shadows are read only, rw- shadows take writes. No robot is known
+    to answer na-irbtfeatures. What each one holds:
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#shadows
     """
 
     CURRENT_STATE = "ro-currentstate"

@@ -1279,7 +1279,8 @@ class PrimeRobot:
     async def request_mission_timeline(self) -> int:
         """Asks the robot for a mission report now and returns the number of the
         request. The report arrives at `watch_mission_timeline()` with the
-        same `timeline_request_id`. Known from the app, not tried on a robot.
+        same `timeline_request_id`. An idle robot does not answer; during a
+        mission this has not been tried.
 
         Raises RobotNotReadyError without a topic prefix from the login."""
         self._timeline_request_id += 1
