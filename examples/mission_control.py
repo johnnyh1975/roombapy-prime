@@ -3,8 +3,7 @@
 WARNING: unlike the other examples, this one actually controls your
 robot. Basic commands (start/stop/pause/resume/dock) via
 send_simple_command() are LIVE-CONFIRMED working — watched and
-confirmed by a real user on a real device (see the README's confidence
-table) — but this still moves your actual robot. This script asks for
+confirmed by a real user on a real device (docs/protocol/commands.md) — but this still moves your actual robot. This script asks for
 interactive confirmation before sending anything, on purpose.
 
     export ROOMBAPY_PRIME_USERNAME=you@example.com

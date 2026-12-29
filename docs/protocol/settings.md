@@ -118,12 +118,12 @@ from roombapy_prime.models import HouseholdSchedule
 
 household_id = await robot.get_household_id()
 schedules = await rest.get_schedules(household_id)
-group = schedules.household_schedules[0]
-entries = [HouseholdSchedule.from_json(entry) for entry in group.schedules]
-
-first = entries[0]
-entries[0] = replace(first, options=replace(first.options, enabled=False))
-await rest.update_schedules(household_id, group.household_schedule_id, entries)
+for group in schedules.household_schedules:
+    entries = [HouseholdSchedule.from_json(entry) for entry in group.schedules]
+    for i, entry in enumerate(entries):
+        if entry.options.name == "Hall":
+            entries[i] = replace(entry, options=replace(entry.options, enabled=False))
+            await rest.update_schedules(household_id, group.household_schedule_id, entries)
 ```
 
 **Send every entry of the group back**, not only the changed one. What the
@@ -142,7 +142,10 @@ from roombapy_prime.models import HouseholdSchedule
 
 household_id = await robot.get_household_id()
 schedules = await rest.get_schedules(household_id)
-known = HouseholdSchedule.from_json(schedules.household_schedules[0].schedules[0])
+groups = [group for group in schedules.household_schedules if group.schedules]
+if not groups:
+    raise SystemExit("Make the first schedule in the iRobot app; this starts from it.")
+known = HouseholdSchedule.from_json(groups[0].schedules[0])
 
 options = replace(known.options, name="Saturday", start=replace(known.options.start, day=[6]))
 created = await rest.create_schedules(household_id, [options])
@@ -210,7 +213,7 @@ followed: *works* means the effect was seen, *stored* that the value came back,
 | `no_auto_passes`, `two_pass` | `noAutoPasses`, `twoPass` | one or two passes instead of automatic | seen | `noAutoPasses` stored; `twoPass` app |
 | `vac_high` | `vacHigh` | more suction | seen | stored |
 | `carpet_boost` | `carpetBoost` | more suction on carpet | seen | app |
-| `suction_level`, `scrub`, `pad_wetness` | `suctionLevel`, `swScrub`, `padWetness` | as in [commands.md](commands.md#cleaning-parameters); a parameter of a room wins over them | seen; the inside of `padWetness` not | app; `padWetness.padPlate` only |
+| `suction_level`, `scrub`, `pad_wetness` | `suctionLevel`, `swScrub`, `padWetness` | as in [commands.md](commands.md#cleaning-parameters); a parameter of a room wins over them | seen | app; `padWetness.padPlate` only |
 | `audio_volume` | `audio.volume` | volume in percent; read inside `audio` | seen | app |
 | `autoevac_freq` | `autoevacFreq` | [when the dock empties the bin](#values) | seen | stored |
 | `pad_wash_return` | `pwReturn` | [when the pad is washed](#values) | seen | stored |

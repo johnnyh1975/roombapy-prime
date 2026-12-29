@@ -453,9 +453,9 @@ class PrimeRobot:
         return self._irbt_topic_prefix
 
     async def send_simple_command(self, command: str, initiator: str = "localApp") -> bool:
-        """Publishes a simple mission command: `start`, `stop`, `pause`,
-        `resume`, `dock`, `find` or another `MissionCommandType` value.
-        `start` cleans the whole house.
+        """Moves or stops the robot: `start` cleans the whole house, and there are
+        `stop`, `pause`, `resume`, `dock`, `find` and the other
+        `MissionCommandType` values.
 
         True means that the broker took the command, not that the robot
         did it; read the state to see that. A robot can also ignore every
@@ -473,7 +473,7 @@ class PrimeRobot:
         return await self._mqtt.publish_cmd(prefix, command, initiator)
 
     async def send_routine_command_via_cmd_topic(self, command: RoutineCommand) -> bool:
-        """Publishes a command for rooms or zones. For the whole house use
+        """Makes the robot clean rooms or zones. For the whole house use
         `send_simple_command("start")`.
 
         A form that is confirmed on robots:
@@ -1046,8 +1046,7 @@ class PrimeRobot:
                 "cutting them short. Our own token refresh is no "
                 "longer a candidate: those are recognised and not "
                 "reported here. Another client on the same account (a "
-                "second Home Assistant, a diagnostic script, the "
-                "iRobot app) is the thing to rule out -- AWS IoT "
+                "second one of yours, or the iRobot app) is the thing to rule out -- AWS IoT "
                 "evicts the older connection when a second one uses "
                 "the same client_id, and this server assigns it. Each "
                 "drop reconnects on its own; watch for the 'watch "

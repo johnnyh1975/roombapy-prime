@@ -209,7 +209,7 @@ class PrimeRestClient(CloudRestClient):
                 raw_list = []
             if not raw_list:
                 _LOGGER.debug(
-                    "roombapy-prime: favourites response was an object with "
+                    "roombapy-prime: favorites response was an object with "
                     "no 'favorites' key -- keys were %s",
                     sorted(data),
                 )
@@ -218,7 +218,7 @@ class PrimeRestClient(CloudRestClient):
         else:
             _LOGGER.warning(
                 "roombapy-prime: /v1/user/favorites returned %s -- neither a "
-                "list nor an object, treating as no favourites",
+                "list nor an object, treating as no favorites",
                 type(data).__name__,
             )
             raw_list = []
@@ -229,14 +229,14 @@ class PrimeRestClient(CloudRestClient):
             # One odd favorite must not hide the others.
             except Exception as err:  # noqa: BLE001
                 _LOGGER.warning(
-                    "roombapy-prime: skipping a favourite that failed to "
+                    "roombapy-prime: skipping a favorite that failed to "
                     "parse (id=%s): %s",
                     (item or {}).get("favorite_id") if isinstance(item, dict) else None,
                     err,
                 )
         if raw_list and not parsed:
             _LOGGER.warning(
-                "roombapy-prime: the server returned %d favourite(s) and none "
+                "roombapy-prime: the server returned %d favorite(s) and none "
                 "could be parsed -- this looks like an empty account and is not",
                 len(raw_list),
             )
@@ -619,7 +619,7 @@ class PrimeRestClient(CloudRestClient):
             except ValueError:
                 _LOGGER.warning(
                     "roombapy-prime: skipping a command def that is not "
-                    "valid JSON on favourite %s",
+                    "valid JSON on favorite %s",
                     _either(data, "favoriteid", "favorite_id", "id"),
                 )
         command_defs_raw = [c for c in decoded if isinstance(c, dict)]

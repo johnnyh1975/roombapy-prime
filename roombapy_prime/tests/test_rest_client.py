@@ -2958,7 +2958,7 @@ def test_command_defs_as_json_text_and_as_objects(caplog) -> None:
         "commanddefs": ['{"id": "a"}', {"id": "b"}, "not json", 3, '"text"', "[1]"],
     })
     assert [c.command_id for c in favorite.command_defs] == ["a", "b"]
-    assert "not valid JSON on favourite fav1" in caplog.text
+    assert "not valid JSON on favorite fav1" in caplog.text
     assert caplog.text.count("not valid JSON") == 1
 
 
@@ -2985,14 +2985,14 @@ async def test_favorites_neither_list_nor_object_is_logged(caplog, body, kind) -
     result, _session = await _favorites_from(None, caplog, raw_body=body)
     assert result == []
     assert (f"/v1/user/favorites returned {kind} -- neither a list nor an object, "
-            "treating as no favourites") in caplog.text
+            "treating as no favorites") in caplog.text
 
 
 @pytest.mark.asyncio
 async def test_favorites_object_without_the_list_names_its_keys(caplog) -> None:
     result, _session = await _favorites_from({"items": [], "count": 0}, caplog, level="DEBUG")
     assert result == []
-    assert ("favourites response was an object with no 'favorites' key -- "
+    assert ("favorites response was an object with no 'favorites' key -- "
             "keys were ['count', 'items']") in caplog.text
 
 
@@ -3002,9 +3002,9 @@ async def test_favorites_all_unreadable_is_logged_with_the_count(caplog) -> None
         [{"favorite_id": "f1", "commanddefs": 3}, {"favorite_id": "f2", "commanddefs": 4}],
         caplog)
     assert result == []
-    assert "skipping a favourite that failed to parse (id=f1)" in caplog.text
-    assert "skipping a favourite that failed to parse (id=f2)" in caplog.text
-    assert ("the server returned 2 favourite(s) and none could be parsed -- "
+    assert "skipping a favorite that failed to parse (id=f1)" in caplog.text
+    assert "skipping a favorite that failed to parse (id=f2)" in caplog.text
+    assert ("the server returned 2 favorite(s) and none could be parsed -- "
             "this looks like an empty account and is not") in caplog.text
 
 

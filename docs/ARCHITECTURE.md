@@ -225,4 +225,5 @@ its `RestError` in `rest/_transport.py`, whichever client sent it.
 - `PrimeRobot` still passes many REST calls through. They are deprecated;
   use the REST client.
 - Some REST calls return only the untyped answer: cleaning profiles,
-  notifications and the shapes of Classic maps.
+  notifications, the shapes of Classic maps, and the favorites and automations
+  of a Classic account.

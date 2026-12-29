@@ -24,6 +24,7 @@ from roombapy_prime import (
     AuthSSLError,
     AuthTimeoutError,
     CloudAccount,
+    CloudErrorReason,
     PrimeRobot,
     RestError,
     ShadowError,
@@ -41,8 +42,8 @@ async def connect_with_retry(
     """Log in, retrying only the failures that can succeed on retry.
 
     THE ONE DISTINCTION THAT MATTERS. `AuthCredentialsError` means the
-    credentials were rejected -- retrying sends the same rejected
-    password and will fail identically. Everything else is a transport
+    credentials were rejected or the account is locked -- retrying fails
+    identically, and makes a lock last longer. Everything else is a transport
     condition that may well work a second later.
 
     Retrying a credentials failure is not merely useless: repeated
@@ -56,9 +57,13 @@ async def connect_with_retry(
             blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
             return await account.prime_robot(blid)
 
-        except AuthCredentialsError:
-            # Terminal. Ask the user for new credentials.
-            print("Login rejected: check the username and password.")
+        except AuthCredentialsError as err:
+            # The reason decides what to tell the user: a locked account needs
+            # ten quiet minutes, and a new password does not help.
+            if err.reason is CloudErrorReason.ACCOUNT_LOCKED:
+                print("Account locked after too many attempts: wait ten minutes.")
+            else:
+                print("Login rejected: check the username and password.")
             raise
 
         except AuthRateLimitedError:

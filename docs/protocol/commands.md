@@ -60,10 +60,10 @@ room.
 
 ```python
 from roombapy_prime.models import (
-    MissionCommandType, Region, RegionType, RoutineCommand, parse_active_map_versions,
+    MissionCommandType, Region, RegionType, RoutineCommand,
 )
 
-maps = parse_active_map_versions(await rest.get_active_map_versions(robot.blid))
+maps = await rest.list_maps(robot.blid)
 home = maps[0]                       # several maps: choose by home.name
 room_ids = {room.name: room.room_id for room in home.rooms_metadata}
 
@@ -237,7 +237,8 @@ of levels a robot offers; 0 seems to mean that there is no choice.
 `RobotReadinessState` has the reasons that are known. **Its numbers are not
 the numbers on the wire:** a Classic robot sends a value above 10 raised by
 3, so 25 is reason 22, "map version does not match". Prime robots send
-others, for example 234, and their meaning is not known.
+others. One seen is 234, and [`vendor_error(234)`](error-texts.md) has a text
+that fits: "Mop not in place". That they all are error numbers is not proven.
 
 ### Topics
 
