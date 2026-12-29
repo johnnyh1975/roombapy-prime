@@ -1,179 +1,152 @@
 # roombapy-prime-tools
 
-Diagnostic and field-test tooling for
-[roombapy-prime](https://github.com/johnnyh1975/roombapy-prime).
+Command-line tools that try what
+[roombapy-prime](https://github.com/johnnyh1975/roombapy-prime) does on your own
+robot and print a report. Most of what is known about Prime robots comes from such
+reports.
 
-> **These scripts move a real robot.** That is why they are a separate
-> distribution: the library itself is installed into Home Assistant setups via
-> `ha_roomba_plus`, and robot-moving commands have no business on the PATH of
-> every one of those installations. Installing the library alone gives you
-> **no** console scripts at all.
+**Applies to:** Prime robots, unless the [list](#all-tools) says Classic.
 
-## What this is for
+> **Some of these tools move a robot or change your account.** They say so, need a
+> flag for it and ask before they send anything. That is also why they are a package of
+> their own: installing the library gives you no commands.
 
-Almost everything this project knows about the Prime/V4 protocol came from
-someone running one of these against their own robot and reporting back. If you
-own a Prime robot, that is by far the most useful thing you can do — and the
-read-only stages cannot change anything, so it costs you nothing but a few
-minutes.
+They run on your computer, not in Home Assistant. Home Assistant can go on meanwhile,
+unless the [list](#all-tools) says otherwise.
+
+## What do you want to do?
+
+| Task | Tool | Changes something? |
+|---|---|---|
+| Help with a report about your robot | [`roombapy-prime-validate`](#your-first-report) | no |
+| See everything the robot reports about itself | `roombapy-prime-verify-named-shadows` | no |
+| Watch what is reported while the robot cleans | `roombapy-prime-verify-mission-timeline` | no |
+| Find out whether starting and stopping works | `roombapy-prime-verify-commands` | moves the robot |
+| [Clean one room](#clean-one-room) | `roombapy-prime-verify-region-commands` | moves the robot |
+| Try one call nobody has tried on your model | `roombapy-prime-verify-writes --list` | each check says so |
 
 ## Install
 
-One command; it pulls the library in as a dependency:
+Python 3.11 or newer:
 
 ```bash
 python3 -m venv ~/roombapy-test-venv
 source ~/roombapy-test-venv/bin/activate
-
 pip install roombapy-prime-tools
 ```
 
-Requires Python 3.11+. You will need to re-run the `source` line each time you
-open a new terminal.
+This brings the library with it. In a new terminal, run the `source` line again.
 
-**These are not part of Home Assistant.** They run on your own computer,
-outside HA entirely. HACS does not install them and does not need to.
-
-## Account details
-
-Set these once per terminal rather than retyping a 32-character BLID on every
-command — every script reads them:
+The tools need your iRobot account. Set what does not change once per terminal:
 
 ```bash
-export ROOMBAPY_PRIME_USERNAME="you@example.com"
-export ROOMBAPY_PRIME_BLID="YOUR_ROBOT_BLID"
-export ROOMBAPY_PRIME_COUNTRY="US"      # your own: DE, FR, IT, ES ...
+export ROOMBAPY_PRIME_USERNAME="user@example.com"
+export ROOMBAPY_PRIME_COUNTRY="US"                  # the country of your account: DE, FR ...
+export ROOMBAPY_PRIME_BLID="0123456789ABCDEF"       # the robot; needed with several
 ```
 
-The country code matters — it selects which regional endpoint you authenticate
-against, and the default is `US`.
+The country decides which server you log in to; without it, it is `US`. The options
+`--username`, `--country-code` and `--blid` win over these. There is no option for the
+password, because it would stay in the history of your shell: the tool asks for it, or
+takes it from `ROOMBAPY_PRIME_PASSWORD`.
 
-The password is deliberately **not** a command-line argument: it would end up
-in your shell history and in any terminal output you paste into an issue. Set
-`ROOMBAPY_PRIME_PASSWORD` for unattended runs, or let it prompt.
-
-Any of these can be overridden per-run with `--username`/`--blid`/
-`--country-code`.
-
-## Start here
+## Your first report
 
 ```bash
-roombapy-prime-validate
+roombapy-prime-validate --dump-config answers.json
 ```
 
-Read-only. Logs in, reads state, shadows, favorites, maps and mission history,
-then prints a report. Sends nothing to the robot. Its output alone answers
-several currently open questions.
+It logs in, reads what the library can read and prints a list of what worked. It sends
+nothing to the robot. At the end there is a link that opens an issue with the report.
+Send the whole output: what helped most so far was in lines that looked unimportant.
 
-Add `--dump-config diagnose.json` to save the raw responses. **Review that file
-before sharing it** — redaction catches the known cases, but cannot guarantee
-every surprise in an unfamiliar response shape.
+`--dump-config` also saves the answers themselves, which help most when something
+failed. Passwords, addresses, positions and the ids of the robot are taken out, but an
+answer nobody has seen before can hold something else. **Read the file before you share
+it.**
 
-## The staged safety model
+## Clean one room
 
-Every script that can change something follows the same pattern:
-
-1. **Stage 0** — reconnaissance. Reads only, sends nothing, needs no flag.
-2. **Stage 1+** — each requires an explicit `--i-understand-this-...` flag
-   **and** an interactive confirmation showing the exact payload before
-   anything is sent.
-
-Start at stage 0. A stage-0 result is a genuinely useful contribution on its
-own — several findings in this project came from nothing more.
-
-Everything validates *before* asking for your password, so an incomplete
-command tells you what is missing without making you type credentials first.
-
-## The scripts
-
-| Command | What it does |
-|---|---|
-| `roombapy-prime-validate` | Full read-only validation run. **Start here.** |
-| `…-verify-named-shadows` | Dumps all nine device shadows. The single richest source of protocol data. |
-| `…-verify-commands` | Basic mission commands (start/stop/dock/…) with before/after state. |
-| `…-verify-mission-timeline` | Watches the live mission/event topics. Read-only unless `--start-mission`. |
-| `…-verify-region-commands` | Room-specific cleaning, staged. **Confirmed working** — see below. `--list-rooms` shows rooms *and* zones, with the source of each name. |
-| `…-verify-region-commands-session` | The above as one guided session — one login, prompts between stages. |
-| `…-verify-map-edit` | Renames one room and reverts it. |
-| `…-verify-writes` | One entry point for the write operations with no dedicated verifier — twelve built from decompiled APK code and never fired at hardware. |
-| `…-verify-local-channel` | Does the robot still answer on the local API app 3.0.0 dropped? Read-only. |
-| `…-verify-favorite-write` | Create/update/delete saved routines. |
-| `…-verify-schedule-write` | Resend and disable schedules. |
-| `…-verify-virtual-wall-write` | Keep-out zones and virtual walls. **Writes work**, moving a zone and leaving one out included. Untested: a new zone, an empty list. |
-| `…-name-clean-zone` | Names a clean zone. **Full-list rewrite** — anything omitted is deleted. Dry run by default. |
-| `…-verify-settings-write` | Child lock, eco charge, schedule hold, … Writes confirmed; most effects untested. |
-| `…-capture-obstacle-review` | **Robots with a camera.** Records the obstacle image review for the newest missions (or chosen ones) the way the Classic app asks for it: their `odoaFeats`, and the shape and a summary of the review's metadata (file types, categories, state, age), a refusal with the server's message. Read-only; downloads no image, approves nothing, prints no URL, id or name. |
-| `…-obstacle-images` | **Classic robots with a camera. Writes to the account.** Prototype. `register` adds an app key for obstacle photos to the account and the robot, as a phone does (local connection to the robot needed: the robot takes one local client, so disable its Home Assistant entry while `register` runs; no undo; deleting the key file makes it useless). `fetch` reads one later mission's review and decrypts its photos with that key; prints a summary without ids or positions, writes photos only to `--save-dir`. Needs `roombapy-prime[images]`. |
-| `…-verify-shared-connection` | **Two or more Prime robots on one account.** Can one connection serve them all (#91)? One login, shadow reads only, 75 minutes across the token refresh; `--token-only` answers the first half in seconds. |
-| `…-verify-classic-cloud` | **Classic robots.** Do the Prime app's forms of mission history, favorites and the part-counter write work on a Classic robot? `--compare-reads` changes nothing; the reset is only for a part you have replaced anyway. |
-
-Every script has `--help`, and it is worth reading before a first run.
-
-The last two are the easiest way to contribute something genuinely new — both
-start read-only.
-
-## Region commands: solved, and worth re-running
-
-Room-specific cleaning works. It took three rounds to establish, and two
-things were required that are not obvious:
-
-- **`initiator` is mandatory.** A stored favorite does not carry one, so
-  resending one unchanged is accepted, acknowledged and silently ignored.
-- **The wire keys are `start` and `region_id`**, not `clean` and `id`.
+This moves the robot. Stay with it; to stop it, use its button or the app.
 
 ```bash
+roombapy-prime-verify-region-commands --list-favorites
 roombapy-prime-verify-region-commands-session \
     --i-understand-this-will-move-my-robot \
     --i-understand-this-is-experimental-and-unconfirmed
 ```
 
-It lists your eligible favorites and you pick one by number. **Watch the
-robot while it runs.** The fastest stop is the real iRobot app or the
-button on the robot.
+The first command only lists your favorites. The second lets you pick one and sends it
+in three forms, each after a question. Pick a favorite with one or two rooms: when the
+robot cleans the whole home, you only know that it got the command. What such a command
+has to contain: [commands.md](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md).
 
-Two notes from the sessions that got this working:
+## All tools
 
-- A favorite made from **specific rooms** tells you far more than a
-  whole-home one. If the robot cleans everything, you have only learned
-  that the command arrived.
-- Check the delivery confirmation in the output. Every stage that
-  received one started a mission; every stage that did not got nothing.
-  A "nothing happened" without a confirmation says nothing about the
-  payload.
+Every tool explains itself with `--help`. A flag that begins with `--i-understand` is
+needed for whatever changes something; without it the tool says what is missing before
+it asks for your password.
 
-## Virtual walls: reads work, writes do not
+### Only read
 
-Stage 0 (`--list-maps`, then `--list-walls`) works and is read-only.
-It is how the zone types were confirmed against real data.
+| Command | What it does |
+|---|---|
+| `roombapy-prime-validate` | Reads what the library can read and reports what worked. With `--allow-writes` it also creates a favorite and deletes it again. |
+| `roombapy-prime-verify-named-shadows` | Prints the nine parts of the robot's state. |
+| `roombapy-prime-verify-mission-timeline` | Prints what is reported about a mission. With `--start-mission` it starts one and **moves the robot**. |
+| `roombapy-prime-verify-local-channel` | Checks whether the robot answers on the local network. Needs no account. |
+| `roombapy-prime-verify-shared-connection` | For two or more robots: does one connection serve them all? Takes 75 minutes; `--token-only` answers the first half at once. Close the iRobot app for the run. |
+| `roombapy-prime-capture-obstacle-review` | For robots with a camera: records the form of the answer about obstacle photos, without photos, names or addresses. |
 
-`--update-unchanged` **works.** The HTTP 500 this paragraph described
-was solved before 0.2.0b1 — `virwall` starts with a COUNT of the walls —
-and confirmed on two accounts, including the write / re-read / write
-round trip that separates "accepted" from "stored".
+### Move the robot
 
-Moving a zone and leaving one out are confirmed too. `set_virtual_wall`
-replaces the whole shared list: anything omitted is deleted. A new zone and
-an empty list are untested.
+| Command | What it does |
+|---|---|
+| `roombapy-prime-verify-commands` | Start, stop, pause and dock, one after another, with the state before and after. |
+| `roombapy-prime-verify-region-commands` | Cleans rooms in single steps. `--list-favorites` and `--list-rooms` only read. |
+| `roombapy-prime-verify-region-commands-session` | The first three of these steps with one login. |
 
-## Developing from an unreleased checkout
+### Change the account or the map
 
-The pin above names a git tag, which does not exist yet while a version is
-still in development. From a checkout, install the core editable first and skip
-dependency resolution here:
+The options that begin with `--list` only read.
+
+| Command | What it does | State |
+|---|---|---|
+| `roombapy-prime-verify-writes` | One check for each call without a tool of its own. `--list` describes them. | differs, see `--list` |
+| `roombapy-prime-verify-map-edit` | Renames a room, or changes its category, and changes it back. | |
+| `roombapy-prime-verify-virtual-wall-write` | Sends the keep-out zones back unchanged, without one of them, or with one moved, and restores them. | works; a new zone and an empty list are untested |
+| `roombapy-prime-name-clean-zone` | Gives a clean zone a name. Only shows what it would send, unless you give its flag. | nobody has reported whether the app shows the name |
+| `roombapy-prime-verify-settings-write` | Changes one setting, such as the child lock. | values are stored; whether the robot obeys is open for most |
+| `roombapy-prime-verify-favorite-write` | Sends a favorite back, changes its color, or creates and deletes one. | works |
+| `roombapy-prime-verify-schedule-write` | Sends a schedule back or turns it off. | works |
+
+### Classic robots
+
+| Command | What it does |
+|---|---|
+| `roombapy-prime-verify-classic-cloud` | Checks whether the Prime app's calls for history, favorites and parts also work for a Classic robot. `--compare-reads` only reads; the other step resets the counter of a part, so use it only after you have replaced that part. |
+| `roombapy-prime-obstacle-images` | For robots with a camera, a prototype. `register` adds a key for photos to your account and robot, **which cannot be undone**; `fetch` decrypts the photos of a later mission. The robot takes one local connection, so turn off its entry in Home Assistant while `register` runs. |
+
+## When it goes wrong
+
+| What you see | What to do |
+|---|---|
+| The login fails | Check the country: an account exists only on the server of its region. |
+| "No robot chosen" | The account has several robots. Give the id with `--blid`. |
+| The tool ends with an error and a traceback | What was printed before still counts. Paste all of it into an [issue](https://github.com/johnnyh1975/roombapy-prime/issues). |
+| A command was sent and nothing happened | Look for the confirmation that it arrived. Without one, the robot never got it, and that says nothing about the command. |
+| A change shows in the output, but not in the app | Close the app and open it again; it can take a while. |
+| A change was not undone | The tool prints what to set in the app. |
+
+## Work on the tools
+
+From a checkout, install the library first and the tools without their dependencies:
 
 ```bash
-pip install -e .                     # from the repository root
+pip install -e .
 pip install -e ./tools --no-deps
 ```
 
-Without `--no-deps`, pip fetches a second, unrelated copy of the core from
-GitHub and shadows your editable one — which then fails in ways that look like
-a code bug rather than an install problem. The CI does exactly this, for
-exactly this reason.
-
-## Versioning
-
-This distribution pins an exact core version. The scripts reach deep into the
-library, so a mismatched pair fails confusingly rather than cleanly —
-`scripts/check_version_pin.py` in the repository root enforces that the two
-stay in step.
+Without `--no-deps`, pip looks for the released library of the same version instead of
+using yours. Library and tools always have the same version
+(`scripts/check_version_pin.py`). The rules are in [AGENTS.md](https://github.com/johnnyh1975/roombapy-prime/blob/main/AGENTS.md).

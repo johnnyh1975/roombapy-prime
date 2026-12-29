@@ -252,6 +252,8 @@ class TestSummarizeEvents:
         assert "ERROR value=17" in result
 
     def test_an_error_irobot_has_a_text_for_is_named(self):
+        from roombapy_prime_tools.verify_region_commands import _summarize_events
+
         event = MagicMock(event_type="error", command=None, room=None, zone=None)
         event.error = MagicMock(value=46)
 
