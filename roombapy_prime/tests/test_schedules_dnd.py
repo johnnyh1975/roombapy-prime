@@ -128,25 +128,6 @@ class TestTheScheduleEndpointsHaveTwoTraps:
 
         assert "only the last" not in caplog.text
 
-    def test_delete_documents_which_of_the_two_ids_it_wants(self) -> None:
-        """A create response carries `household_schedule_id` and a
-        nested `schedule_id` that is the same string plus a robot
-        suffix. The nested one returns HTTP 500 -- which reads like a
-        server fault rather than a wrong argument, and cost @Nguyen a
-        round to work out.
-
-        Read from the docstring: the behaviour lives on iRobot's server,
-        so the only thing this library can hold is the knowledge.
-        """
-        import inspect
-
-        from roombapy_prime.rest_client import PrimeRestClient
-
-        doc = inspect.getdoc(PrimeRestClient.delete_schedule) or ""
-
-        assert "household_schedule_id" in doc
-        assert "500" in doc, "the failure mode is what makes it hard to place"
-
 
 def test_a_time_off_the_clock_is_named() -> None:
     import pytest

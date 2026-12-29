@@ -195,45 +195,6 @@ async def test_set_setting_addresses_a_dotted_key_directly() -> None:
     )
 
 
-class TestTheRegionOverrideCaveatIsNarrowedNotDropped:
-    """This library carried the caveat that a region's params override
-    the global value during a mission, naming `CommandParams.copyWith`
-    as the mechanism. That mechanism is gone in app 3.0.0, along with
-    `fillBlanksWith` and `onlyUserModifiableParams` — two separate
-    command builders now, neither merging.
-
-    THE CAVEAT DOES NOT SIMPLY EXPIRE. `params` is optional at region
-    level, so a command MAY still carry per-region parameters that
-    describe that region. What changed is the trigger: a global setting
-    is outranked by a command that actually sends them, not by the mere
-    presence of regions.
-
-    Asserting on the docstring rather than behaviour is deliberate —
-    the claim being guarded is a claim about the vendor, and the only
-    thing this library can keep honest is what it says.
-    """
-
-    def test_the_dead_mechanism_is_named_as_dead(self):
-        import inspect
-
-        from roombapy_prime.prime_robot import PrimeRobot
-
-        source = inspect.getsource(PrimeRobot.set_setting)
-
-        assert "THAT MECHANISM IS GONE IN 3.0" in source
-        assert "fillBlanksWith" in source
-
-    def test_what_survives_is_stated(self):
-        import inspect
-
-        from roombapy_prime.prime_robot import PrimeRobot
-
-        source = inspect.getsource(PrimeRobot.set_setting)
-
-        assert "WHAT REMAINS" in source
-        assert "OPTIONAL" in source
-
-
 @pytest.mark.asyncio
 async def test_trigger_echo_via_shadow_writes_rw_constatus() -> None:
     """NEW (this session, prompted by a real bug report -- the existing
@@ -1939,19 +1900,6 @@ class TestTheRegionCommandShapeThatWorks:
 
         assert "operatingMode" in str(body)
 
-    def test_the_docstring_records_the_confirmation_and_the_caveat(self):
-        """So the next person reading it does not repeat the whole-house
-        clean to find out."""
-        import inspect
-
-        from roombapy_prime.prime_robot import PrimeRobot
-
-        doc = inspect.getdoc(PrimeRobot.send_routine_command_via_cmd_topic)
-
-        assert "CONFIRMED WORKING" in doc
-        assert "THIRD FAILURE MODE" in doc
-        assert "clean_all" in doc
-
 
 class TestTheDoNotDisturbCommands:
     """Confirmed from `BasicCommandBuilder`: both appear in its explicit
@@ -2006,17 +1954,6 @@ class TestTheDoNotDisturbCommands:
         # envelope itself -- which is precisely why no new path was
         # needed for these two.
         assert "start_dnd" in robot._mqtt.publish_cmd.call_args.args
-
-    def test_the_confirmed_shape_is_written_down(self):
-        """So nobody adds a window parameter looking for one."""
-        import inspect
-
-        from roombapy_prime.models import mission_control
-
-        source = inspect.getsource(mission_control)
-
-        assert "THEY CARRY NO WINDOW" in source
-        assert "BasicCommandBuilder" in source
 
 
 class TestTheTimelineCanBeAskedFor:
@@ -2106,27 +2043,6 @@ class TestThereIsNoWholeHouseShapeOnThisPath:
     hardware session looking for a payload that does not exist.
     """
 
-    def test_the_dead_end_is_documented_where_it_is_reached(self):
-        import inspect
-
-        from roombapy_prime.prime_robot import PrimeRobot
-
-        doc = inspect.getdoc(PrimeRobot.send_routine_command_via_cmd_topic)
-
-        assert "no clean_all payload shape to find" in doc
-        assert 'send_simple_command("start")' in doc
-
-    def test_the_field_is_marked_inert_rather_than_removed(self):
-        """Removing it would change a confirmed-working region payload,
-        and it costs nothing where it is."""
-        import inspect
-
-        from roombapy_prime.models import mission_control
-
-        source = inspect.getsource(mission_control)
-
-        assert "IS INERT, CONFIRMED ON HARDWARE" in source
-
     def test_a_region_command_is_unaffected(self):
         from roombapy_prime.models.mission_control import (
             MissionCommandType,
@@ -2145,54 +2061,6 @@ class TestThereIsNoWholeHouseShapeOnThisPath:
         assert body["select_all"] is False
 
 
-class TestACorrectCommandCanStillDoNothing:
-    """@utkjmitch's Y351020 ignored `start`, `stop`, `dock` and `find`
-    for **61 hours** — each broker-confirmed, each without effect, robot
-    idle and mid-mission alike, on fresh sessions and old ones.
-
-    A full "simple verbs are dead on this SKU" report was drafted before
-    the pattern showed itself: the robot's cloud document had frozen
-    after an errored mission, and **every failure predated the power
-    cycle that cleared it, every success came after**.
-
-    A fourth failure mode, beside the three about payload shape: the
-    command is right, the transport is right, and the robot's own state
-    makes it inert.
-    """
-
-    def test_the_docstring_warns_before_the_call(self):
-        """Where somebody debugging a dead command actually looks."""
-        import inspect
-
-        from roombapy_prime.prime_robot import PrimeRobot
-
-        doc = inspect.getdoc(PrimeRobot.send_simple_command)
-
-        assert "CORRECT COMMAND CAN STILL DO NOTHING" in doc
-        assert "power cycle" in doc
-
-    def test_the_check_is_named(self):
-        """A reader should be able to rule it out without reproducing
-        61 hours of it."""
-        import inspect
-
-        from roombapy_prime.prime_robot import PrimeRobot
-
-        doc = inspect.getdoc(PrimeRobot.send_simple_command)
-
-        assert "batPct" in doc
-        assert "mutually exclusive" in doc
-
-    def test_the_confirmed_verbs_are_recorded(self):
-        import inspect
-
-        from roombapy_prime.prime_robot import PrimeRobot
-
-        doc = inspect.getdoc(PrimeRobot.send_simple_command)
-
-        assert "VERBS CONFIRMED" in doc
-
-
 class TestAnIdleRobotDoesNotAnswerATimelineRequest:
     """@jouwdan watched for a report on a single MQTT connection —
     subscription and request on the same client, so no second client to
@@ -2204,31 +2072,6 @@ class TestAnIdleRobotDoesNotAnswerATimelineRequest:
     A clean negative rather than an inconclusive one: it points at
     reports being tied to a mission rather than available on demand.
     """
-
-    def test_the_expectation_is_recorded_where_it_is_raised(self):
-        """The docstring previously said a report *should* follow. It
-        does not, at rest, and somebody watching for one deserves to
-        know before they spend a session on it."""
-        import inspect
-
-        from roombapy_prime.mqtt_client import PrimeMqttClient
-
-        doc = inspect.getdoc(PrimeMqttClient.request_mission_timeline)
-
-        assert "IDLE ROBOT DOES NOT ANSWER" in doc
-        assert "35 seconds" in doc
-
-    def test_the_open_half_is_named(self):
-        """Whether a request during a mission pulls a report earlier is
-        untested, and is a different question from whether one arrives
-        at all."""
-        import inspect
-
-        from roombapy_prime.mqtt_client import PrimeMqttClient
-
-        doc = inspect.getdoc(PrimeMqttClient.request_mission_timeline)
-
-        assert "during a mission" in doc
 
     def test_the_request_still_works(self):
         """The negative is about the answer, not the asking."""
@@ -2270,32 +2113,6 @@ class TestFrequentDropsAreNamedWithoutClaimingACause:
 
         assert "len(recent) >= 3" in source
         assert "300.0" in source
-
-    def test_the_message_suggests_rather_than_concludes(self):
-        """Another client is "the first thing to rule out", not the
-        cause. And the message points at the recovery line, because the
-        drop is only alarming if nothing follows it."""
-        import inspect
-
-        from roombapy_prime import prime_robot
-
-        source = inspect.getsource(prime_robot)
-
-        assert "first thing to rule out" in source
-        assert "watch resumed" in source
-        assert "Closing the others is the test" not in source
-
-    def test_the_disproof_is_recorded_beside_the_hypothesis(self):
-        """So the next reader does not re-derive eviction from the same
-        symptom and stop there."""
-        import inspect
-
-        from roombapy_prime import prime_robot
-
-        source = inspect.getsource(prime_robot)
-
-        assert "force-quit the iRobot app" in source
-        assert "does the reconnect succeed" in source
 
     def test_the_recovery_is_logged_at_the_level_of_the_problem(self):
         """The drop is WARNING and the recovery used to be INFO, so at

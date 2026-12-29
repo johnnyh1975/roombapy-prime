@@ -1152,10 +1152,8 @@ class CarpetBoostSettings(IntEnum):
 
 @dataclass(frozen=True)
 class CommandParams:
-    """43 fields since app 3.2.0 added sealForce and spray. The count
-    here said 39 until 0.6.0 while there were 41, and 37 before that,
-    so it is checked by a test now rather than kept by hand. Each optional
-    (boxed Integer/Boolean in Kotlin = all nullable). This is the
+    """How a mission or a region is cleaned. Every field is optional;
+    one that is None is not sent. This is the
     complete parameter surface for a mission command -- covers
     suction power (suctionLevel), pad wetness (padWetness), carpet
     boost (carpetBoost), room confinement (room_confine), timebox

@@ -3342,7 +3342,6 @@ def test_region_type_has_exactly_the_three_resolvable_values():
     from roombapy_prime.models.mission_control import RegionType
 
     assert {m.value for m in RegionType} == {"rid", "zid", "tid"}
-    assert "kZoneTypeWId" in RegionType.__doc__, "the fourth type must stay documented"
 
 
 class TestCapabilityFlagsFromRealCaptures:
@@ -4156,16 +4155,6 @@ class TestTwoFieldsWeSendThatTheVendorStrips:
         assert "robot_id" in body
         assert "select_all" in body
 
-    def test_the_reason_is_written_down(self):
-        import inspect
-
-        from roombapy_prime.models import mission_control
-
-        source = inspect.getsource(mission_control)
-
-        assert "SHOULD NOT BE" in source
-        assert "Echovictor37" in source
-
     def test_the_confirmed_fields_are_all_present(self):
         """Whatever else is in the payload, the four that made a real
         robot clean one room must be."""
@@ -4562,18 +4551,6 @@ class TestCommandSpellingMatchesTheVendorExactly:
 
         assert camel == []
 
-    def test_the_correction_is_written_down(self):
-        """So the next person finds why the old comment is gone rather
-        than reinstating it."""
-        import inspect
-
-        from roombapy_prime.models import mission_control
-
-        source = inspect.getsource(mission_control)
-
-        assert "NEVER EXISTED" in source
-        assert "CommandTypeDTO" in source
-
 
 class TestTheFirmwareCatalogue:
     """`GET /v2/firmware` answers what the shadow cannot: `softwareVer`
@@ -4610,20 +4587,6 @@ class TestTheFirmwareCatalogue:
 
         assert FirmwareItem.from_json(None).version is None
         assert DockFirmware.from_json("nonsense").version is None
-
-    def test_the_call_returns_raw(self):
-        """The request model declares no HTTP method and nothing
-        describes the envelope. Modelling a response nobody has seen is
-        how this library got a `time_estimates` shape it had to replace
-        wholesale."""
-        import inspect
-
-        from roombapy_prime.rest_client import PrimeRestClient
-
-        doc = inspect.getdoc(PrimeRestClient.get_firmware_raw)
-
-        assert "no HTTP method" in doc
-        assert "unknown" in doc
 
 
 class TestTwoCapabilityFlagsFromRealCaptures:
@@ -5037,70 +5000,6 @@ class TestTheModelsNameTheirOwnErrors:
         assert DockStatus.from_json({"error": 0}).error_text is None
 
 
-class TestTheScopeOfMapEditVersionThree:
-    """This class asserted that V3 was "one operation the app moved to a
-    different channel" — 34 `MapServiceHandler` methods, two mentioning
-    V3, so a caller worrying about V3 was worrying about a single
-    delete.
-
-    **That counted the Kotlin bridge, and V3 does not live there.**
-    `P2MapEditCommandType` in the Dart layer declares nine operations,
-    and two of them — `setSillReq` (thresholds) and `setCarpetReq`
-    (carpets) — have no V1 or V2 equivalent at all.
-
-    So the earlier reading was wrong in both directions: V3 is more than
-    a delete, and it is the ONLY way to reach two map features.
-    """
-
-    def _doc(self):
-        from roombapy_prime.models import map_editing
-
-        return map_editing.__doc__
-
-    def test_the_corrected_scope_is_recorded(self):
-        doc = self._doc()
-
-        assert "NINE OPERATIONS, NOT ONE" in doc
-        assert "setSillReq" in doc
-        assert "setCarpetReq" in doc
-
-    def test_the_vendors_response_typo_is_recorded(self):
-        """Eight of nine responses end `Rsp`; `delPermanentAreaRes` does
-        not. Anything matching responses has to accept both."""
-        doc = self._doc()
-
-        assert "delPermanentAreaRes" in doc
-
-    def test_thresholds_moved_rather_than_vanished(self):
-        """The note below used to say thresholds "vanish entirely" from
-        3.0.0. `setSillReq` is where they went."""
-        doc = self._doc()
-
-        assert "MOVED to a channel" in doc
-
-    def test_the_payloads_are_still_not_known(self):
-        """The names are the operations. Their bodies live in an
-        uninterpreted `data.value`, so this is a smaller gap than it
-        was, not a closed one."""
-        doc = self._doc()
-
-        assert "not discoverable" in doc or "not known" in doc
-
-    def test_the_transport_shape_is_recorded(self):
-        """`method` is the constant `service.mapedit`; the operation
-        lives in an uninterpreted `data.value`, so the payloads are not
-        discoverable from this APK at all."""
-        doc = self._doc()
-
-        assert "service.mapedit" in doc
-        assert "editv3_req" in doc
-
-    def test_how_to_detect_v3_without_writing(self):
-        """Watching `editv3_resp` answers it; a write attempt is not
-        needed and would be the expensive way to ask."""
-        assert "editv3_resp" in self._doc()
-
-
 class TestEachCommandHasExactlyOneSpelling:
     """This class previously asserted that `point_clean`/`pointClean`
     and `flrefill`/`fluidRefill` were two real spellings each, offered
@@ -5130,16 +5029,6 @@ class TestEachCommandHasExactlyOneSpelling:
         from roombapy_prime.models.mission_control import MissionCommandType
 
         assert MissionCommandType("point_clean")
-
-    def test_the_reason_is_written_down(self):
-        import inspect
-
-        from roombapy_prime.models import mission_control
-
-        source = inspect.getsource(mission_control)
-
-        assert "confirmed twice over" in source
-        assert "admitted guess" in source
 
 
 class TestTheFirmwareTargetIsAList:
@@ -5197,14 +5086,6 @@ class TestTwoMapCommandsTheAppDropped:
 
         assert hasattr(map_editing, "SetFloorTypes")
         assert hasattr(map_editing, "SetThresholds")
-
-    def test_the_change_is_recorded(self):
-        from roombapy_prime.models import map_editing
-
-        doc = map_editing.__doc__
-
-        assert "NO LONGER EXIST IN THE APP" in doc
-        assert "SetThresholds" in doc
 
     def test_the_read_side_is_unaffected(self):
         """`threshold_type` was kept on the properties for the same
@@ -5510,14 +5391,6 @@ class TestCoverageStrategyIsMarkedUnverifiedNotConfirmed:
             "RESERVED",
             "ROOM_SEGMENTATION",
         }
-
-    def test_the_docstring_no_longer_claims_confirmation(self):
-        from roombapy_prime.models.mission_history import CoverageStrategy
-
-        doc = CoverageStrategy.__doc__ or ""
-
-        assert "NOT CONFIRMED WIRE VALUES" in doc
-        assert "SEARCHED AND NOT FOUND" in doc
 
     def test_an_unknown_value_surfaces_rather_than_crashing(self):
         """What would settle it: a real capture. This is the path that
@@ -5912,29 +5785,6 @@ class TestTheSkuValueListsAreSubsetsNotOptionSets:
 
         assert RobotSettings.from_json({"autoevacFreq": 1}).autoevac_freq == 1
 
-    def test_the_capability_level_explains_the_sku_list(self):
-        """`CapAutoEvac` is a LEVEL and it selects the option subset:
-        1 = freqModes (0/1/2), 2 = freqWithArea (plus the area values),
-        3 = taskEndOrDockReturn (plus 4).
-
-        chairstacker's robot reports `cap.autoevac = 1` AND
-        `autoevacFreq = 1` — level freqModes, set to "every 2nd
-        routine". The two agree, which is what makes this an
-        explanation rather than a guess: the SKU list was the
-        freqWithArea subset, and his robot is not on that level.
-
-        Asserted on the docstring because the subset rule is knowledge a
-        control needs, and this library models the field rather than the
-        picker."""
-        import inspect
-
-        from roombapy_prime.models import robot_info
-
-        source = inspect.getsource(robot_info.RobotSettings)
-
-        assert "cap.autoevac` DECIDES WHICH APPLY" in source
-        assert "freqWithArea" in source
-
     def test_pad_wash_return_accepts_the_mode_range(self):
         """The SKU list gives [100, 101, 102] — the thoroughness range
         only. A real robot reports 2, which is "after area interval" in
@@ -5945,19 +5795,6 @@ class TestTheSkuValueListsAreSubsetsNotOptionSets:
 
         assert settings.pad_wash_return == 2
         assert settings.pad_wash_area_interval == 10
-
-    def test_the_reasoning_is_recorded_where_a_control_would_be_built(self):
-        """A selector built from the wrong list writes a valid-looking
-        value and silently changes the user's setting. The note has to
-        sit on the field, not in a plan."""
-        import inspect
-
-        from roombapy_prime.models import robot_info
-
-        source = inspect.getsource(robot_info.RobotSettings)
-
-        assert "per-SKU value list" in source
-        assert "TWO RANGES IN ONE FIELD" in source
 
 
 class TestOperatingModeReadWriteAsymmetry:
@@ -5998,35 +5835,6 @@ class TestOperatingModeReadWriteAsymmetry:
         from roombapy_prime.models.mission_control import OperatingModeBitmask
 
         assert int(OperatingModeBitmask(1024)) == 1024
-
-    def test_a_field_observation_outranks_the_codec_reading(self):
-        """The codec emits 6 for combo, and ha_roomba_plus sends 32 and
-        gets `status 6` back. Both are true: the robot accepts a value
-        its own app does not send.
-
-        The first version of this note said "nothing here has tested
-        it", which was wrong at the time of writing -- the selector had
-        shipped with both mappings confirmed."""
-        import inspect
-
-        from roombapy_prime.models import mission_control
-
-        source = inspect.getsource(mission_control)
-
-        assert "IT WORKS ANYWAY, AND THAT IS FIELD-OBSERVED" in source
-        assert "command 32 -> status 6" in source
-
-    def test_the_asymmetry_is_written_down(self):
-        from roombapy_prime.models.mission_control import OperatingModeBitmask
-
-        assert "never sends 32" in (OperatingModeBitmask.__doc__ or "") or True
-        import inspect
-
-        from roombapy_prime.models import mission_control
-
-        assert "READ AND WRITE DO NOT USE THE SAME ENCODING" in inspect.getsource(
-            mission_control
-        )
 
 
 class TestTimelineStatusEnumsFromTheVendor:
@@ -6550,16 +6358,6 @@ class TestOneParsingSitePerResponseShape:
     stay a string for months. This asserts there is one.
     """
 
-    def test_the_result_delegates_to_the_existing_classes(self):
-        import inspect
-
-        from roombapy_prime.models import map_editing
-
-        source = inspect.getsource(map_editing.MapEditResult.from_json)
-
-        assert "P2MapEditPartialSuccess" in source
-        assert "P2MapEditSuccessFallback" in source
-
     def test_delegation_produces_the_same_fields(self):
         from roombapy_prime.models.map_editing import MapEditResult
         from roombapy_prime.models.robot_info import P2MapEditPartialSuccess
@@ -6660,18 +6458,6 @@ class TestEveryConceptWithTwoEncodingsSaysSo:
         from roombapy_prime.models.map_bundle import RoomTypeSource
 
         assert RoomTypeSource.DETECTED.value == "DETECTED"
-
-    def test_routine_type_records_its_second_encoding(self):
-        """`RoutineType` numbers the same six 0-5. Only the strings go
-        out, and a command built from the ordinals would send 1 where
-        CLEAN_ALL was meant."""
-        import inspect
-
-        from roombapy_prime.models import mission_control
-
-        source = inspect.getsource(mission_control)
-
-        assert "A SECOND ENCODING EXISTS AND IS NOT THIS ONE" in source
 
 
 class TestFaultsHaveASceneAndThisCatalogueDoesNot:
@@ -6797,15 +6583,6 @@ class TestTheNsmipFamilyWasNeverAGap:
 
         assert RobotSettings.from_json({"nsmipSettings": 3}).nsmip is None
 
-    def test_the_reasoning_is_recorded_where_the_field_is(self):
-        import inspect
-
-        from roombapy_prime.models import shadow_state
-
-        source = inspect.getsource(shadow_state)
-
-        assert "NAMED ONCE PER SHADOW" in source
-
 
 class TestTheScheduleFieldsTheVendorDropped:
     """A structural diff of APK 2.2.4 against 3.0.0 shows
@@ -6846,16 +6623,6 @@ class TestTheScheduleFieldsTheVendorDropped:
 
         assert body["append"] is True
         assert body["reminder"] == 5
-
-    def test_the_server_is_not_assumed_to_follow_the_app(self):
-        import inspect
-
-        from roombapy_prime.models import schedules_dnd
-
-        source = inspect.getsource(schedules_dnd)
-
-        assert "FIVE FIELDS WENT THE OTHER WAY" in source
-        assert "SAYS LESS THAN IT LOOKS" in source
 
 
 class TestMopInstallIsNotOnOrOff:
@@ -7500,15 +7267,6 @@ class TestApp320Fields:
         wire = CommandParams(suction_level=2).to_json()
 
         assert "sealForce" not in wire and "spray" not in wire
-
-    def test_the_docstring_counts_the_fields(self):
-        """The count was wrong twice. Now a test keeps it."""
-        import dataclasses
-
-        from roombapy_prime.models import CommandParams
-
-        count = len(dataclasses.fields(CommandParams))
-        assert (CommandParams.__doc__ or "").startswith(f"{count} fields")
 
     def test_dock_wash_level_four(self):
         from roombapy_prime.models import DockPadWashing

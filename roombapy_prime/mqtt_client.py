@@ -1281,11 +1281,8 @@ class PrimeMqttClient:
 
     def cmd_topic(self, irbt_topic_prefix: str, *, blid: str | None = None) -> str:
         """Mission commands (start/pause/stop/resume/
-        dock/find/evac/reset/etc.) do NOT go through the device shadow
-        at all, unlike this library's previous assumption (see
-        update_shadow()'s docstring and prime_robot.py's
-        send_mission_command(), both now believed WRONG for this
-        purpose).
+        dock/find/evac/reset/etc.) go to this topic, not through the
+        device shadow.
 
     Full evidence trail, correction history and open questions:
     docs/internal/EVIDENCE_TRAIL.md#mqtt_clientcmd_topic

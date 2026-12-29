@@ -72,7 +72,7 @@ One login per account serves every robot on it (`CloudAccount`).
 
 - **Login & session** — account login (Gigya + AWS Custom Authorizer), automatic MQTT token refresh
 - **Live state** — current robot status, one-shot (`get_state()`) or continuous (`watch_state()`); battery percentage and charging/dock state are confirmed live via the named shadow `ro-currentstate` (`CurrentStateShadow`) — a separate, older `RobotStatusV2` parser also exists but is unconfirmed to appear anywhere (see the confidence table)
-- **Mission control** — start/stop/pause/resume/dock via `send_simple_command()`, confirmed working live against a real robot; the richer, region-aware `send_mission_command()` remains available but is now believed incorrect for basic use
+- **Mission control** — start/stop/pause/resume/dock via `send_simple_command()`, confirmed working live against a real robot; rooms and zones via `send_routine_command_via_cmd_topic()`
 - **Favorites** — list, create, update, delete, reorder saved cleaning routines
 - **Maps** — read map metadata and active versions, edit rooms/zones/furniture/virtual walls, watch the live map while cleaning, download+unpack the full map bundle
 - **Schedules** — recurring cleaning schedules per household (list, create, update, delete)
@@ -230,7 +230,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-3550+ tests for the library, plus 650 for the command-line tools —
+3530+ tests for the library, plus 650 for the command-line tools —
 structural checks against decompiled source, property tests of the
 parsers (a hundred times as many examples every night), mutation testing
 before a release ([`docs/MUTATION_TESTING.md`](docs/MUTATION_TESTING.md)),

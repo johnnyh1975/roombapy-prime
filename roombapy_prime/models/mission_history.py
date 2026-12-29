@@ -14,55 +14,19 @@ from .obstacle_review import OdoaFeatures
 
 
 class DoneCode(StrEnum):
-    """Real mission history (chairstacker) shows
-    "ok" (lowercase) as the done_code value -- not "OK" as originally
-    derived from androguard bytecode constant names. Exactly the same
-    pattern as RegionType (see its docstring): bytecode constant names
-    are uppercase, actual wire serialization seems to consistently
-    lowercase. ONLY "ok" is directly confirmed -- the other 18 values
-    were changed along with it following the same pattern (consistent
-    lowercasing more likely than mixed case within one enum), but NOT
-    individually confirmed. If any turn out to be wrong, please
-    correct them individually once real data with that specific error
-    code is available. `_enum_or_none()` catches any non-matching
-    value anyway and returns the raw string instead of crashing.
+    """How a mission ended (`done` in the mission history).
 
-    RE-CHECKED AGAINST APP 3.0.0 AND STILL UNSETTLED. None of the
-    nineteen values appears in the app's send path in a `done_code`
-    context, and the app has no `DoneCode` enum under any name. Five of
-    them do appear as bare literals -- `battery`, `cancel`, `empty`,
-    `full`, `none` -- but in a bin-status serialiser, a floor-editor
-    back action and a timeline view. Ordinary words colliding, not
-    evidence; a literal index cannot tell the difference and neither
-    could a count.
+    A value that is not listed here stays the raw string; nothing
+    raises. How sure each group is, is said at the group."""
 
-    So the position is unchanged: "ok" confirmed from real data, the
-    rest inferred, and a real capture carrying any other done code
-    settles that one."""
-
-    #: FIELD-CONFIRMED FROM APP 3.0.0 -- the wire values are
-    #: **abbreviated camelCase**, not the snake_case this enum carried.
-    #:
-    #: Two sets in the object pool, used by `isMissionHistorySuccess`
-    #: and `isMissionHistoryCancelled` in
-    #: `irobot_clean_task_completion_semantics.dart`:
+    #: CONFIRMED. The values are abbreviated camelCase. The app sorts them
+    #: into two sets (`isMissionHistorySuccess`, `isMissionHistoryCancelled`):
     #:
     #:     success   {ok, busy, dndEnd, returnHomeEnd, timeboxEnd}
     #:     cancelled {cncl, usrSlp, plcDoc, usrEnd, usrSpt, batcncl}
     #:
-    #: The six cancelled values are now CONFIRMED FROM A SECOND,
-    #: INDEPENDENT SOURCE: the firmware 3.8.126 image lists exactly
-    #: `cncl, usrSlp, plcDoc, usrEnd, usrSpt, batcncl` as its
-    #: cycle-end DoneCodes. App send-path and firmware agree, which is
-    #: the standard this project treats as confirmed rather than
-    #: one-derivation-deep. (The five success values are not in the
-    #: firmware list -- it enumerates cancellation reasons, and a
-    #: success is the absence of one.)
-    #:
-    #: Nine of the nineteen previous values were wrong. The
-    #: lowercase-snake_case rule, carried over from `RegionType`, does
-    #: not apply here at all -- **not one** snake_case form appears
-    #: anywhere in the APK.
+    #: Firmware 3.8.126 lists the same six for a cancelled mission, and
+    #: recorded missions contain "ok".
     OK = "ok"
     BUSY = "busy"
     DND_END = "dndEnd"
@@ -478,13 +442,9 @@ class MissionHistoryEntry:
     its cleaning time. This entry carries all four, so the decision
     belongs to the caller rather than here.
 
-    Verified against the vendor's own 20-entry sample: every field in
-    that payload maps to something on this class, none left over. `timeline` deliberately remains raw JSON
-    -- see module docstring for the effort limit on the 20 sub-event
-    types. Not all 30+ bytecode fields were included here -- focus on
-    the ones most useful for evaluation (times, doneCode, error code,
-    area coverage); less commonly used fields (wifiChannel,
-    startEndWlBars, etc.) remain accessible via `raw`."""
+    NOT EVERY FIELD HAS AN ATTRIBUTE. The app also declares, among
+    others, `pauseId`, `chrgs`, `initiator` and `pmaps`; read them from
+    `raw`."""
 
     mission_id: str | None = None
     robot_id: str | None = None
