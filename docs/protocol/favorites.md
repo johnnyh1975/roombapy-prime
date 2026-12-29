@@ -84,8 +84,7 @@ does not show it, so nobody can delete it there. How to find the room ids is in
 ```python
 from roombapy_prime.models import TimeEstimates
 
-answer = await rest.get_time_estimates(blid)
-estimates = TimeEstimates.from_json(answer)
+estimates = await rest.get_room_times(blid)
 kitchen = estimates.by_region.get("11", [])
 best = TimeEstimates.best(kitchen, operatingMode=2, twoPass=False)
 if best is not None and best.seconds is not None:
@@ -165,7 +164,7 @@ Presumably only one of them; that was not tried.
 | `cleaning_rates` | a number for each of `deep`, `light` and `standard`; what it measures is not known |
 | `mission`, `by_map` | empty: they are for a form of the answer only the app's test data has |
 
-`get_time_estimates()` can be narrowed with `smart_map_id`, `region_id` and
+The untyped call `get_time_estimates()` can be narrowed with `smart_map_id`, `region_id` and
 `zone_id`. The app knows these; only the request without them was seen to work.
 
 ### Fields of a suggestion

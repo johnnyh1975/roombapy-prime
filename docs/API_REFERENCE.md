@@ -107,14 +107,14 @@ chime, and nothing is known to answer `robot.send_umi_get_request()`.
 
 | Topic | Read | Change | Examples |
 |---|---|---|---|
-| missions | `get_mission_history()` with `parse_mission_history()` | | [missions.md](protocol/missions.md) |
+| missions | `get_missions()` | | [missions.md](protocol/missions.md) |
 | maps | `list_maps()`, `get_map_metadata()`, `get_map_region_names()`, `get_map_region_ids()` | `set_map_name()`, `set_map_orientation()`, `delete_map()` | [maps.md](protocol/maps.md) |
 | floor plan | `get_map_link()`, `download_map_bundle()` with `parse_map_bundle()` | | [maps.md](protocol/maps.md#read-the-floor-plan) |
 | rooms, zones, furniture | | `edit_map_checked()` with a command ending in `V1` | [maps.md](protocol/maps.md#edit-commands) |
-| dirt per room | `get_clean_score_raw()` with `CleanScoreResponse` | | [maps.md](protocol/maps.md#find-dirty-rooms) |
+| dirt per room | `get_clean_scores()` | | [maps.md](protocol/maps.md#find-dirty-rooms) |
 | favorites | `get_favorites()` | `create_favorite()`, `update_favorite()`, `delete_favorite()`, `order_favorite()` | [favorites.md](protocol/favorites.md) |
-| suggestions and times | `get_default_routines()`, `get_time_estimates()`, `get_cleaning_profiles()` | | [favorites.md](protocol/favorites.md#read-the-suggestions) |
-| schedules | `get_schedules()`; the household is `robot.get_household_id()` | `create_schedules()`, `update_schedules()`, `delete_schedule()` | [settings.md](protocol/settings.md#read-the-schedule) |
+| suggestions and times | `get_default_routines()`, `get_room_times()`, `get_cleaning_profiles()` (untyped) | | [favorites.md](protocol/favorites.md#read-the-suggestions) |
+| schedules | `get_schedules()`; the household is `robot.get_household_id()` or one of `get_households()` | `create_schedules()`, `update_schedules()`, `delete_schedule()` | [settings.md](protocol/settings.md#read-the-schedule) |
 | quiet times | `get_dnd_settings()` | `set_dnd_settings()` | [settings.md](protocol/settings.md) |
 | parts | `get_robot_parts()`, `get_parts_catalog()` | `reset_robot_parts()` | [parts.md](protocol/parts.md) |
 | device | `get_serial_number_data()`, `get_notifications()` | `reset_robot()`: may erase the robot, never tried | [parts.md](protocol/parts.md#other-calls) |
@@ -129,16 +129,17 @@ replacement.
 
 | Call of `classic` | What it does | Tried |
 |---|---|---|
-| `get_mission_history(blid)` | the recent missions | yes |
-| `get_mission_history_page(blid, before=…, page_size=…)` | [one page after the other](protocol/missions.md#read-the-history-of-a-classic-robot) | yes |
-| `get_pmaps(blid)`, `get_pmap_umf(blid, pmap_id, version_id)` | [maps](protocol/maps.md#read-the-maps-of-a-classic-robot) and the shapes of the rooms | yes |
+| `get_missions(blid, limit=…, before=…)` | [the missions](protocol/missions.md#read-the-history-of-a-classic-robot) | yes |
+| `list_maps(blid)` | [maps with their rooms](protocol/maps.md#read-the-maps-of-a-classic-robot) | yes |
+| `get_pmap_umf(blid, pmap_id, version_id)` | the shapes of the rooms, untyped | yes |
 | `get_favorites()`, `get_automations()` | [favorites](protocol/favorites.md) and rules of other services | yes |
 | `get_robot_parts(blid)`, `get_parts_catalog(sku)` | [parts](protocol/parts.md) | yes |
 | `set_robot_part_counter(blid, part_id, counter)` | sets a counter; 0 is new | yes, with 0 |
 | `get_mission_image_review(blid, mission_number)` | [what the robot photographed](protocol/obstacle-images.md) | yes |
 | `get_mission_images_url()`, `download_mission_images()` | the encrypted photos | no |
 
-`get_mission_history()` ignores `count` and `before`: the server returns everything it has.
+`get_missions()` takes the same arguments for Prime and Classic robots, so
+`account.rest(blid).get_missions(blid)` works for both.
 
 ## Raw answers
 

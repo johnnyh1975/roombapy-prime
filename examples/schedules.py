@@ -65,14 +65,12 @@ async def main() -> None:
         rest = account.prime_rest()
 
         try:
-            # `get_user_households` returns the raw response.
-            households = await rest.get_user_households()
-            entries = households.get("household") or households.get("households") or []
-            if not entries:
+            households = await rest.get_households()
+            if not households:
                 print("No households in the response.")
                 return
 
-            household_id = entries[0].get("household_id")
+            household_id = households[0].household_id
             if not household_id:
                 print("The first household has no id.")
                 return

@@ -59,27 +59,27 @@ async def main() -> None:
                 continue
 
             try:
-                maps = await classic.get_pmaps(blid)
-                history = await classic.get_mission_history(blid, count=5)
+                maps = await classic.list_maps(blid)
+                missions = await classic.get_missions(blid, limit=5)
                 parts = await classic.get_robot_parts(blid)
             except CloudError as exc:
                 print(f"  cloud request failed: {exc}")
                 continue
 
             print(f"  {len(maps)} saved map(s)")
-            for pmap in maps:
-                print(f"    {pmap.get('pmap_id')}  active version {pmap.get('active_pmapv_id')}")
+            for entry_map in maps:
+                rooms = ", ".join(room.name or room.region_id for room in entry_map.rooms)
+                print(f"    {entry_map.name or entry_map.map_id}: {rooms}")
 
-            records = history if isinstance(history, list) else []
-            print(f"  last {len(records)} mission(s)")
-            for record in records:
-                started = record.get("startTime")
+            print(f"  last {len(missions)} mission(s)")
+            for mission in missions:
+                started = mission.start_time
                 when = (
                     datetime.datetime.fromtimestamp(started, datetime.UTC).isoformat(timespec="minutes")
                     if isinstance(started, int)
                     else "?"
                 )
-                print(f"    {when}  result={record.get('done')}  area={record.get('sqft')} sq ft")
+                print(f"    {when}  result={mission.done_code}  area={mission.square_feet_covered} sq ft")
 
             print("  part counters (percent used)")
             for part in parts.parts:

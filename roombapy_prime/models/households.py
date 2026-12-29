@@ -87,6 +87,11 @@ class Household:
         )
 
 
-def parse_user_households(data: list[dict[str, Any]] | None) -> list[Household]:
-    """A list of households as objects; empty for anything that is no list."""
+def parse_user_households(
+    data: list[dict[str, Any]] | dict[str, Any] | None,
+) -> list[Household]:
+    """The households of a `get_user_households()` answer as objects. The answer is
+    one household or a list of them; empty for anything else."""
+    if isinstance(data, dict) and "household_robots" in data:
+        data = [data]
     return [Household.from_json(entry) for entry in _as_list(data)]

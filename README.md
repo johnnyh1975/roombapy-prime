@@ -115,7 +115,7 @@ needed; the robot object is the MQTT side:
 ```python
 rest = account.prime_rest()
 favorites = await rest.get_favorites()
-history = await rest.get_mission_history(robot.blid, max_reports=10)
+missions = await rest.get_missions(robot.blid, limit=10)
 maps = await rest.list_maps(robot.blid)  # list[P2MapVersion]
 
 # This moves your robot.

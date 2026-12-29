@@ -190,7 +190,7 @@ It applies to every robot of the household. Send either `DNDDailySchedule`
 | `create_schedules()` or `delete_schedule()` gives HTTP 500 | too few fields; or `schedule_id` instead of `household_schedule_id` | [Add or delete a schedule](#add-or-delete-a-schedule) |
 | the app still shows the old schedule | its page does not always refresh | read it again with `get_schedules()` |
 | no schedules, but the app shows some | the answer has another shape | `get_schedules_raw()`, and report it |
-| `get_household_id()` is None | no household lists this robot | look at `rest.get_user_households()` |
+| `get_household_id()` is None | no household lists this robot | look at `rest.get_households()` |
 
 ## Reference
 

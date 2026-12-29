@@ -20,11 +20,17 @@ What changed for a user of the library. What robots and the cloud send is in
 - **Names for three endings of a mission** that robots send: `inc`, `bat` and
   `schErr` are `DoneCode.STOPPED_EARLY`, `BATTERY_EMPTY` and `SCHEDULE_FAILED`.
   They compare equal to the text as before.
+- **Objects without a parser call.** `get_missions()` works the same for Prime
+  and Classic robots. New for Prime: `get_households()`, `get_clean_scores()`,
+  `get_room_times()`. New for Classic: `list_maps()`, with the new classes
+  `ClassicMap` and `ClassicRoom`. The untyped calls stay.
 - **`DockCapabilities.detergent`** and **`BinStatus.full`**. An X1 reports its
   detergent in `dock.cap`, where it was not read.
 
 ### Fixed
 
+- **`examples/schedules.py` finds the household.** It looked under a key that
+  the answer does not have and always said there was none.
 - **A pad wash with 0 as amount or state reads 0**, not None.
 - **The error of `primary_blid()` for several robots masks their ids**, as
   every other error and log line does. The full ids are the keys of `robots`.

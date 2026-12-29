@@ -9,8 +9,11 @@ import aiohttp
 from ..auth import DEFAULT_REQUEST_TIMEOUT, CloudCredentials
 from ..errors import InvalidArgumentError
 from ..models import (
+    ClassicMap,
+    MissionHistoryEntry,
     MissionImageReview,
     SignedUrl,
+    parse_mission_history,
 )
 
 from ._transport import _path_segment
@@ -48,6 +51,25 @@ class ClassicRestClient(CloudRestClient):
         )
         self.app_id = app_id
 
+    async def get_missions(
+        self, blid: str, *, limit: int | None = None, before: int | None = None
+    ) -> list[MissionHistoryEntry]:
+        """The missions of a Classic robot as objects, newest first.
+
+        Without `limit` and `before` all recent ones. `limit` is how many.
+        `before` is the `start_time` of a mission: only older ones come back,
+        100 at most unless `limit` says otherwise. Treat an error with
+        `before` as "no more missions".
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#read-the-history"""
+        if limit is None and before is None:
+            answer = await self.get_mission_history(blid)
+        else:
+            answer = await self.get_mission_history_page(
+                blid, before=before,
+                page_size=self.MISSION_HISTORY_COUNT if limit is None else limit,
+            )
+        return parse_mission_history(answer)
+
     async def get_mission_history(
         self,
         blid: str,
@@ -59,7 +81,7 @@ class ClassicRestClient(CloudRestClient):
         before: int | None = None,
     ) -> Any:
         """The recent missions of a Classic robot, as the list iRobot sends.
-        `models.parse_mission_history()` turns it into objects.
+        `get_missions()` has them as objects.
 
         The defaults are the request of the Classic app. None leaves a key
         out; `app_id` is this client's own unless another is passed.
@@ -93,7 +115,7 @@ class ClassicRestClient(CloudRestClient):
         supported_done_codes: Sequence[str] | None = MISSION_HISTORY_DONE_CODES,
     ) -> Any:
         """One page of the missions of a Classic robot, newest first, as the
-        list iRobot sends.
+        list iRobot sends. `get_missions()` has them as objects.
 
         `before` is a mission's start time (seconds since 1970): only older
         missions come back. `page_size` was tried with 10 only. Treat an
@@ -211,9 +233,18 @@ class ClassicRestClient(CloudRestClient):
         data = await self.get_automations_raw()
         return data if isinstance(data, dict) else {}
 
+    async def list_maps(self, blid: str) -> list[ClassicMap]:
+        """The maps of a Classic robot, with their rooms and zones.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#read-the-maps-of-a-classic-robot"""
+        return [
+            ClassicMap.from_json(entry)
+            for entry in await self.get_pmaps(blid)
+            if isinstance(entry, dict)
+        ]
+
     async def get_pmaps(self, blid: str) -> list[dict[str, Any]]:
-        """The maps of a Classic robot as they were sent, with the names of rooms and
-        zones in `active_pmapv_details`. An empty list when the answer is no list.
+        """The maps of a Classic robot as they were sent; `list_maps()` has them as
+        objects. An empty list when the answer is no list.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#read-the-maps-of-a-classic-robot"""
         url = f"{self._http_base_auth}/v1/{_path_segment(blid)}/pmaps"
         data = await self._request(

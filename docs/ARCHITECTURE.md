@@ -220,7 +220,7 @@ its `RestError` in `rest/_transport.py`, whichever client sent it.
   large, and much of their text is history rather than explanation.
 - `PrimeRobot` still passes many REST calls through. They are deprecated;
   use the REST client.
-- Several REST calls return the untyped answer.
+- Some REST calls return only the untyped answer: cleaning profiles, notifications and the shapes of Classic maps.
 - `account.generation()`, `rest()` and `prime_robot()` raise `KeyError` for
   a robot that is not on the account, not a `CloudError`.
 - The import directions above are a rule that no check enforces yet.

@@ -56,18 +56,18 @@ can be behind after an edit, so the names of the current version win here.
 
 ```python
 classic = account.classic_rest()
-for pmap in await classic.get_pmaps(blid):
-    details = pmap["active_pmapv_details"]
-    rooms = {region["id"]: region["name"] for region in details["regions"]}
-    print(details["map_header"]["name"], rooms)
+for entry in await classic.list_maps(blid):
+    rooms = {room.region_id: room.name for room in entry.rooms}
+    print(entry.name, rooms)
 
-    plan = await classic.get_pmap_umf(blid, pmap["pmap_id"], pmap["active_pmapv_id"])
+    plan = await classic.get_pmap_umf(blid, entry.map_id, entry.map_version)
     for part in plan["maps"]:
         walls, regions = part["points2d"], part["regions"]
 ```
 
-`get_pmaps()` has the names, `get_pmap_umf()` the shapes, in metres. Both
-return iRobot's answer as it is; there are no classes for it.
+`list_maps()` has the [names](#fields-of-a-classic-map), `get_pmap_umf()` the
+shapes, in metres. The shapes come as iRobot sends them; there are no classes for
+them.
 
 ## Read the floor plan
 
@@ -116,9 +116,7 @@ down when the server refuses, and asks again after a lost connection.
 ## Find dirty rooms
 
 ```python
-from roombapy_prime.models import CleanScoreResponse
-
-answer = CleanScoreResponse.from_json(await rest.get_clean_score_raw(map_id))
+answer = await rest.get_clean_scores(map_id)
 limit = answer.clean_score_ranges[0] if answer.clean_score_ranges else 0.7
 dirty = [
     region.region_id
@@ -231,6 +229,22 @@ An entry of `rooms_metadata`, on the wire inside `room_metadata`:
 
 In the version document and on Classic robots, `region_type` is something
 else: the kind of room, such as `livingRoom` or `living_room`.
+
+### Fields of a Classic map
+
+A `ClassicMap`, from the answer of `/v1/{blid}/pmaps`. Seen on an i3+.
+
+| Attribute | Key | Is |
+|---|---|---|
+| `map_id` | `pmap_id` | the id, stays the same |
+| `map_version` | `active_pmapv_id` | the version in use |
+| `name` | `active_pmapv_details.map_header.name` | the name in the app |
+| `rooms`, `zones` | `regions`, `zones` in `active_pmapv_details` | a `ClassicRoom` each, with `region_id` (`id`), `name` and `region_type` (the kind of room). No zone was in the recorded answer, so its keys are assumed to be those of a room |
+| `visible`, `state` | the same | shown in the app; `active` |
+| `create_time` | `create_time` | seconds since 1970 |
+| `learning_percentage` | in `map_header` | 100 when the robot knows the map |
+| `user_orientation_rad` | in `map_header` | how the app turns the map, in radians |
+| `raw` | | the whole answer about this map |
 
 ### Kinds of rooms
 

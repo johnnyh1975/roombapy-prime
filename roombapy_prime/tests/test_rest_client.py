@@ -3379,3 +3379,92 @@ async def test_an_image_review_needs_an_app_id_and_a_whole_mission_number() -> N
     with pytest.raises(InvalidArgumentError):
         await client.get_mission_image_review("0123456789ABCDEF", True, association_id="APP")  # type: ignore[arg-type]
     assert session.calls == []
+
+
+# ── Objects instead of iRobot's answer ─────────────────────────────────────
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_class", [PrimeRestClient, ClassicRestClient])
+async def test_get_missions_is_the_same_call_for_both_kinds(client_class) -> None:
+    session = _FakeSession()
+    session.queue_response(raw_body=json.dumps(_classic_fixture("classic_missionhistory_i3plus.json")))
+    client = client_class(session, HTTP_BASE_AUTH, _dummy_credentials())
+
+    missions = await client.get_missions("BLID1", limit=3, before=1780000000)
+
+    assert [mission.square_feet_covered for mission in missions] == [78, 112, 228]
+    call = session.calls[0]
+    assert (call.method, call.url) == ("GET", f"{HTTP_BASE_AUTH}/v1/BLID1/missionhistory")
+    assert call.params["maxReports"] == "3"
+    assert call.params["exclusiveStartTimestamp"] == "1780000000"
+
+
+@pytest.mark.asyncio
+async def test_classic_get_missions_without_limit_asks_as_the_classic_app() -> None:
+    """The server ignores `count` and returns all recent missions. With only
+    `before` the page has the size of the app's own request."""
+    session = _FakeSession()
+    session.queue_response(raw_body="[]")
+    session.queue_response(raw_body="[]")
+    client = ClassicRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+
+    assert await client.get_missions("BLID1") == []
+    assert await client.get_missions("BLID1", before=1780000000) == []
+
+    assert "count" in session.calls[0].params and "maxReports" not in session.calls[0].params
+    assert session.calls[1].params["maxReports"] == "100"
+
+
+@pytest.mark.asyncio
+async def test_classic_list_maps_reads_the_recorded_answer() -> None:
+    session = _FakeSession()
+    recorded = _classic_fixture("classic_pmaps_i3plus.json")
+    session.queue_response(raw_body=json.dumps([*recorded, "no map"]))
+    client = ClassicRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+
+    [found] = await client.list_maps("BLID1")
+
+    assert (found.map_id, found.map_version) == ("D8MepS5KRD6DTWlG-g5IEw", "251229T165154")
+    assert (found.name, found.state, found.visible) == ("Dom", "active", True)
+    assert (found.learning_percentage, found.user_orientation_rad) == (100, 3.2012)
+    assert found.create_time == 1767026905
+    assert [(room.region_id, room.name, room.region_type) for room in found.rooms] == [
+        ("1", "Salon", "living_room"), ("4", "Kuchnia", "kitchen"), ("5", "Hol", "foyer"),
+    ]
+    assert found.zones == []
+    assert found.raw == recorded[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("as_list", [False, True], ids=["one-object", "list"])
+async def test_get_households_reads_one_household_and_a_list(as_list: bool) -> None:
+    household = {"household_id": "hh1", "household_robots": [{"robot_id": "0123456789ABCDEF"}]}
+    session = _FakeSession()
+    session.queue_response(raw_body=json.dumps([household] if as_list else household))
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+
+    [found] = await client.get_households()
+
+    assert found.household_id == "hh1"
+    assert [robot.robot_id for robot in found.household_robots] == ["0123456789ABCDEF"]
+
+
+@pytest.mark.asyncio
+async def test_get_clean_scores_and_room_times_are_objects() -> None:
+    """SYNTHETIC answers in the form of recorded ones."""
+    session = _FakeSession()
+    session.queue_response(payload={"clean_scores": [
+        {"p2map_id": "MAP1", "regions": [{"region_id": "11", "clean_score": 0.0}]},
+    ]})
+    session.queue_response(payload={"smart_maps": [{"smart_map_id": "MAP1", "areas": [{
+        "area_id": "11", "area_type": "region",
+        "estimates": [{"value": 600, "unit": "seconds", "params": {"operatingMode": 2}}],
+    }]}]})
+    client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+
+    scores = await client.get_clean_scores("MAP1")
+    times = await client.get_room_times("BLID1")
+
+    assert scores.clean_scores[0].regions[0].clean_score == 0.0
+    assert times.by_region["11"][0].seconds == 600

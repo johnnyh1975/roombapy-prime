@@ -13,7 +13,6 @@ import sys
 
 import aiohttp
 
-from roombapy_prime.models import parse_mission_history
 from roombapy_prime import CloudAccount
 
 
@@ -41,8 +40,7 @@ async def main() -> None:
             print(f"  - {fav.name!r} ({steps} step{'s' if steps != 1 else ''}, id={fav.favorite_id})")
 
         print("\n== Recent mission history ==")
-        raw_history = await rest.get_mission_history(blid, max_reports=5)
-        for entry in parse_mission_history(raw_history):
+        for entry in await rest.get_missions(blid, limit=5):
             duration = f"{entry.duration_m} min" if entry.duration_m is not None else "?"
             coverage = f"{entry.square_feet_covered} sq ft" if entry.square_feet_covered is not None else "?"
             print(f"  - {entry.mission_id}: {entry.done_code}, {duration}, {coverage} covered")
