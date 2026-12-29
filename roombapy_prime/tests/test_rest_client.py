@@ -856,8 +856,7 @@ async def test_non_json_success_response_raises_rest_error() -> None:
 @pytest.mark.asyncio
 async def test_get_active_map_versions_url_and_query() -> None:
     """NEW (July 11) -- endpoint confirmed from the inner coroutine
-    class P2MapAPIFetching$fetchActiveVersions$2, see
-    PRIME_APP_GAP_ANALYSIS."""
+    class P2MapAPIFetching$fetchActiveVersions$2."""
     session = _FakeSession()
     session.queue_response(payload=[{"mapId": "m1", "mapVersionId": "v1"}])
     client = PrimeRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
@@ -886,7 +885,7 @@ async def test_get_active_map_versions_non_list_response_is_empty() -> None:
 @pytest.mark.asyncio
 async def test_get_map_geojson_link_url_and_query() -> None:
     """NEW (July 11, third session) -- endpoint confirmed from
-    P2MapGeoJSONRequest.java, see PRIME_APP_GAP_ANALYSIS point C2.
+    P2MapGeoJSONRequest.java.
     The response shape itself remains unconfirmed -- this test only
     checks URL/query, not which JSON key carries the URL."""
     session = _FakeSession()

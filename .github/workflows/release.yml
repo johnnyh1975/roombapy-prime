@@ -22,7 +22,7 @@ permissions:
   contents: read
 
 jobs:
-  # TWO JOBS. This one installs packages from PyPI and runs their code, so
+  # Two jobs. This one installs packages from PyPI and runs their code, so
   # it may only read. The second has the right to publish and installs
   # nothing: it takes the files built here.
   build:
@@ -42,7 +42,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # THE TAG ARRIVES THROUGH env:, NOT SPLICED INTO THE SCRIPT, and must
+      # The tag arrives through env:, not spliced into the script, and must
       # look like a version: a typed tag is text from outside, and every
       # later step uses it (zizmor, template-injection).
       - name: Resolve which tag this run is releasing
@@ -56,10 +56,8 @@ jobs:
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Releasing tag: $TAG"
-          # A PRE-RELEASE IS MARKED AS ONE (0.4.0). This workflow set
-          # `prerelease: false` for every tag, so a beta would have shown
-          # as "Latest" on GitHub. The version decides, as in
-          # ha_roomba_plus: a/b/rc suffix -> pre-release.
+          # An a/b/rc suffix makes a pre-release. Without the mark GitHub
+          # would show a beta as "Latest".
           if [[ "${TAG#v}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(a|b|rc)[0-9]+$ ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
           else
@@ -81,10 +79,9 @@ jobs:
           fi
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      # EVERY TAG IS CUT FROM main, betas included: they have always come
-      # from main here. A manual run tags the branch picked in the
-      # dropdown, and the tag ruleset keeps a tag from being moved or
-      # deleted afterwards, so a wrong one could not be put right.
+      # Every tag is cut from main, betas included. A manual run tags the
+      # branch picked in the dropdown, and the tag ruleset keeps a tag from
+      # being moved or deleted, so a wrong one could not be put right.
       - name: Refuse a commit that isn't on main
         env:
           TAG: ${{ steps.resolve.outputs.tag }}
@@ -97,10 +94,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      # NEVER PUBLISH A VERSION THE TAG DOES NOT NAME (0.4.0). A PyPI
-      # upload cannot be replaced, only yanked, and the number stays
-      # used -- so a tag cut on a branch whose pyproject says something
-      # else must stop here, before anything is built.
+      # A PyPI upload cannot be replaced, only yanked, and the number stays
+      # used. So a tag that names another version stops here.
       - name: Refuse a tag that does not match pyproject.toml
         env:
           TAG: ${{ steps.resolve.outputs.tag }}
@@ -114,8 +109,6 @@ jobs:
 
       - name: Install package + test dependencies
         run: |
-          # [images] since 1.0.0b2: the obstacle image tests need cryptography,
-          # as in ci.yml.
           pip install -e ".[test,map,images]"
           # --no-deps: the tools distribution pins the core by git tag, and
           # that tag does not exist until this very workflow creates it.
@@ -137,9 +130,8 @@ jobs:
       - name: Check tools/core version pin (never release a mismatched pair)
         run: python scripts/check_version_pin.py
 
-      # PINNED (0.8.3), as in ha_roomba_plus: an unpinned ruff can turn
-      # CI red with nothing changed here. Raise it on purpose, after
-      # `ruff check` passes locally with the new one.
+      # Pinned: a new ruff can turn CI red with nothing changed here. Raise
+      # it on purpose, after `ruff check` passes with the new one.
       - name: Install ruff
         run: pip install "ruff==0.17.3"
 
@@ -257,14 +249,8 @@ jobs:
             dist-tools/*.whl
             dist-tools/*.tar.gz
 
-      # ORDER MATTERS. roombapy-prime-tools declares roombapy-prime as a
-      # dependency, so the library has to exist on PyPI before the tools
-      # package that pins it. Publishing them in one step would race.
-      #
-      # A version cannot be replaced once uploaded -- only yanked, and
-      # the number stays used. Everything above this point (tests,
-      # README badge check, install verification in a clean venv) runs
-      # first for exactly that reason.
+      # The library first: the tools package pins it, so it has to be on
+      # PyPI before them.
       #
       # skip-existing: a second run for the same tag goes on where the
       # first one failed.

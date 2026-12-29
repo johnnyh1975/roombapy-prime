@@ -10,8 +10,7 @@ whole library found several hundred such mappings no test pinned.
 Each row: module, class, key, field, and -- where the field keeps only
 values of one kind -- the value to send. A row without one sends the
 text "from <key>". The keys are the ones the parsers read today; where
-each is confirmed is in the class docstrings and
-docs/archive/EVIDENCE_TRAIL.md.
+each is confirmed is in docs/protocol/.
 """
 
 from __future__ import annotations

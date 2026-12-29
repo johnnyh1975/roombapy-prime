@@ -21,9 +21,6 @@ rest.
 The local connection of Classic robots is not described here; it belongs to
 [roombapy](https://github.com/pschmitt/roombapy).
 
-Older notes are in [`docs/archive/`](../archive/README.md). Where they say
-something else, the files here count.
-
 ## How a file is built
 
 The [rules for documents](../../CONTRIBUTING.md#documents) apply. In this

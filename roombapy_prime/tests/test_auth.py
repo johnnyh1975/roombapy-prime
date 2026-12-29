@@ -90,7 +90,7 @@ def test_connection_token_missing_required_field_raises_keyerror() -> None:
 
 def test_tier_signal_cap_pose_differs_between_fixtures(fixtures_dir: Path) -> None:
     """Not strictly an auth.py test, but pins down the fact the whole
-    tier-detection logic (see CLOUD_SHADOW_PUSH_FINDINGS.md) hinges on:
+    tier-detection logic hinges on:
     cap.pose=1 for EPHEMERAL, cap.pose=2 for SMART-tier. Regression
     guard against this fixture pair silently drifting apart."""
     ephemeral = _load(fixtures_dir, "login_response_ephemeral.json")

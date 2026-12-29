@@ -713,7 +713,7 @@ async def test_watch_state_outer_cancellation_does_not_leak_tasks() -> None:
 
 @pytest.mark.asyncio
 async def test_watch_live_map_subscribes_to_fixed_topic() -> None:
-    """Corrected design (11. Juli, see PRIME_APP_GAP_ANALYSIS): the topic
+    """The topic
     is a fixed pattern via mqtt.livemap_topic(), NOT derived from
     get_live_map_stream()'s REST response."""
     robot, mqtt, rest = _robot_with_mocks()

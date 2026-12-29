@@ -20,15 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.14 ADDED after the suite was run against it: 1553 passed,
-        # identical to 3.12 and 3.13, no version-dependent failures and
-        # no new deprecation warnings.
-        #
-        # `requires-python = ">=3.11"` already promises 3.14 to anyone
-        # installing from PyPI. Testing only up to 3.13 meant the promise
-        # was wider than the evidence -- and the pypi/pyversions badge in
-        # the README reads that same field, so it advertises what this
-        # matrix now actually checks.
+        # Every version that `requires-python` promises.
         python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,9 +49,6 @@ jobs:
       - name: Check the rules about the code itself
         run: python scripts/check_code_rules.py
 
-      # In CI since 0.6.0. It existed from 0.3.0 and was run by hand,
-      # which is how 0.5.0 shipped with it failing on an enum nobody
-      # had declared.
       - name: Check every value set against the vendor's
         run: |
           python scripts/check_vendor_value_sets.py
@@ -72,12 +61,8 @@ jobs:
           pytest roombapy_prime/tests/ -v --cov=roombapy_prime --cov-report=term-missing --cov-report=html --cov-report=xml
           pytest tools/tests/ -v
 
-      # PER MODULE, AND ON EVERY PYTHON (0.4.0). 95 % for every module
-      # except the ones named in scripts/coverage_floors.json, which may
-      # not fall below what they had. On every leg of the matrix because
-      # coverage differs by version -- prime_robot.py measured 87.7 % on
-      # one and 89.0 % on another -- and the floors are the lowest of the
-      # four.
+      # On every Python version: coverage differs between them. The limit is
+      # 95 % per module; exceptions are in scripts/coverage_floors.json.
       - name: Check line coverage per module
         run: python scripts/check_coverage_per_module.py coverage.xml
 
@@ -86,12 +71,6 @@ jobs:
         with:
           name: coverage-html-py${{ matrix.python-version }}
           path: htmlcov/
-        # No threshold enforced (mirrors the reasoning in ha_roomba_plus's
-        # own CI pipeline): 91% is this project's own current baseline,
-        # arrived at organically, not a target chosen in advance -- a gate
-        # here would either be meaninglessly low or an arbitrary number
-        # with no real basis. Uploaded per Python version since coverage
-        # can differ slightly across versions.
 
   minimums:
     name: Test (oldest dependencies)
@@ -130,20 +109,13 @@ jobs:
         with:
           python-version: "3.12"
 
-      # PINNED (0.8.3), as in ha_roomba_plus: an unpinned ruff can turn
-      # CI red with nothing changed here. Raise it on purpose, after
-      # `ruff check` passes locally with the new one.
+      # Pinned: a new ruff can turn CI red with nothing changed here. Raise
+      # it on purpose, after `ruff check` passes with the new one.
       - name: Install ruff
         run: pip install "ruff==0.17.3"
 
       - name: Ruff check
         run: ruff check roombapy_prime tools examples scripts --output-format=github
-        # KEIN continue-on-error mehr (zwoelfte Sitzung): ruff ist seit
-        # mehreren Sitzungen durchgehend sauber -- ein echtes Gate ist
-        # jetzt aussagekraeftig statt nur informativ.
-        # examples/scripts ergaenzt: manuell wurden diese die ganze Zeit
-        # mitgeprueft, CI selbst tat das bisher nicht -- Inkonsistenz
-        # zwischen tatsaechlicher Verifikationspraxis und dem Gate.
 
   private-data:
     name: No private data
@@ -158,9 +130,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      # EVERY TRACKED FILE, not only the added lines (0.9.6). The tree
-      # was cleaned of the robot ids a review found, so the whole of it
-      # can be held to the rule; the git history keeps what it had.
+      # The whole tree, not only the added lines.
       - name: Check every tracked file
         run: python3 scripts/check_private_data.py --all
 
@@ -177,77 +147,20 @@ jobs:
         with:
           python-version: "3.12"
 
-      # mypy IS PINNED. A new mypy release adds checks, and an unpinned
-      # gate turns that into a red build on an unrelated change. Raising
-      # the pin is a deliberate edit, as it is in ha_roomba_plus.
+      # mypy is pinned for the same reason as ruff.
       - name: Install package + typing dependencies
         run: |
           pip install -e ".[test,map,images]"
           pip install -e ./tools --no-deps
           pip install "mypy==2.4.1"
 
-      # --strict SINCE 0.4.0. The 57 findings it reported on production
-      # code were 52 missing type arguments and Any returns, five
-      # untyped paho callbacks -- and, found while fixing the Any
-      # returns, four places in the login chain that read keys of a
-      # server answer without checking it was an object: a discovery
-      # without httpBase or a Gigya answer without UID failed with a
-      # bare KeyError instead of an AuthError. Those are fixed and
-      # tested; the rest carry the type they always claimed.
-      #
-      # The history below describes the road here and is kept as such.
-      #
-      # PRODUCTION CODE ONLY, AND NOT --strict. Both are deliberate.
-      #
-      # The full package under --strict reports 1399 errors; production
-      # code alone, at default settings, reports 33. Gating on the
-      # larger number would mean gating on nothing, because nobody
-      # fixes 1399 errors before the next release -- the job would be
-      # switched off within a week.
-      #
-      # 33 was a number someone could actually work through, and
-      # someone did -- it is zero as of 0.3.0b12, which is why the
-      # step below is a real gate.
-      #
-      # Running this at all already paid for itself: the first run
-      # found four dataclass fields declared twice in map_bundle.py,
-      # where the second declaration silently won and the first block's
-      # documentation described a field nobody read. No test can see
-      # that.
-      # GRADUATED (0.3.0b12): the count reached zero, so this is a real
-      # gate now -- no continue-on-error, exactly as the plan above
-      # said it would be. What the last 34 turned out to be, since the
-      # mix is the argument for having run it at all:
-      #
-      #   - a genuine crash path: request_mission_timeline() called
-      #     self._client.publish() with no None check at all, unlike
-      #     the publish next to it. Before connect() that was an
-      #     AttributeError on None.
-      #   - two missing guards: no irbt_topic_prefix check, so a
-      #     request would have gone to "None/things/...".
-      #   - annotations that were simply wrong: _watch_topic declared
-      #     AsyncIterator while being an async generator (six errors
-      #     from one line), three _raise_clear_* helpers declared
-      #     -> None while never returning.
-      #   - and the rest narrowing noise, fixed by making checks
-      #     explicit rather than by casting them away.
-      #
-      # Next steps, when someone wants them: add tests/, then --strict.
-      # The integration next door runs --strict with two error codes
-      # named and justified; that is still the destination.
-      # NO --output-format HERE. That is a Ruff flag, and it was copied
-      # onto this line from the Ruff step above -- mypy has never
-      # accepted it and exits 2 on the argument alone, before it type
-      # checks anything. The failure looks like a type error in CI and
-      # is a typo in the workflow.
-      #
-      # mypy's GitHub annotations come from the default output, which
-      # Actions already parses; there is nothing to opt into.
+      # No --output-format here: that is a ruff flag, mypy exits 2 on it.
+      # Tests are left out; they are not type checked.
       - name: mypy --strict (production code)
         run: mypy --strict roombapy_prime --exclude 'tests/'
 
-      # The examples are what people copy: zero, like the library. The
-      # tools carry 209 older findings and may only go down.
+      # The examples are what people copy, so they have no findings. The
+      # tools have older ones; the baseline lets their number only go down.
       - name: mypy --strict (examples and tools, against their baseline)
         run: python scripts/check_typing_baseline.py
 
