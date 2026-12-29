@@ -27,7 +27,12 @@ from roombapy_prime import (
     RobotLoginEntry,
 )
 from roombapy_prime import account as account_module
-from roombapy_prime.models import FavoriteV1, RoutineCommand, parse_mission_history
+from roombapy_prime.models import (
+    FavoriteV1,
+    FirmwareItem,
+    RoutineCommand,
+    parse_mission_history,
+)
 from roombapy_prime.models.livemap import parse_livemap_message_data
 from roombapy_prime.models.mission_control import MissionCommandType
 from roombapy_prime.mqtt_client import PrimeMqttClient, ShadowResponse
@@ -561,3 +566,55 @@ async def test_set_quiet_times_sends_minutes(monkeypatch: pytest.MonkeyPatch) ->
     await _run("Set quiet times", "settings.md", **names)
     assert request.await_args.args[0] == "PUT"
     assert request.await_args.kwargs["body"] == {"dailyStart": 1320, "dailyEnd": 450}
+
+
+@pytest.mark.asyncio
+async def test_read_battery_and_state(capsys: pytest.CaptureFixture[str]) -> None:
+    robot, _ = _settings_robot(
+        {"batPct": 72, "cleanMissionStatus": {"phase": "charge", "cycle": "none"}}
+    )
+    await _run("Read battery and state", "status.md", robot=robot)
+    assert capsys.readouterr().out.split() == ["72", "%", "charge", "none"]
+
+
+@pytest.mark.asyncio
+async def test_ask_the_dock_names_what_it_can(capsys: pytest.CaptureFixture[str]) -> None:
+    # The states a Combo's dock sent while its clean water tank was out.
+    robot, _ = _settings_robot({"dock": {"state": 301, "pwState": 671, "pdState": 701, "error": 0}})
+    await _run("Ask the dock", "status.md", robot=robot)
+    assert capsys.readouterr().out.splitlines() == [
+        "DOCK_READY - no text",
+        "671 - Clean Water Tank empty or not installed",
+        "PAD_DRY_OKAY - no text",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_ask_what_a_dock_can_do(capsys: pytest.CaptureFixture[str]) -> None:
+    # The levels of a Combo 405: washes cold, dries with unheated air.
+    robot, _ = _settings_robot({"dock": {"cap": {"evac": 1, "pd": 2, "pw": 1, "pwo": 1}}})
+    await _run("Ask what a dock can do", "status.md", robot=robot)
+    assert [line.split()[-1] for line in capsys.readouterr().out.splitlines()] == [
+        "True", "False", "False",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_read_the_counters(capsys: pytest.CaptureFixture[str]) -> None:
+    robot, _ = _settings_robot({"bbmssn": {"nMssn": 276, "nMssnF": 4}, "bbsys": {"hr": 7354}})
+    await _run("Read the counters", "status.md", robot=robot)
+    assert capsys.readouterr().out.splitlines() == [
+        "missions: 276 failed: 4", "switched on for 7354 hours",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_look_for_new_firmware_asks_for_the_model(capsys: pytest.CaptureFixture[str]) -> None:
+    robot, _ = _settings_robot({"softwareVer": "1.0"})
+    rest = MagicMock(spec=PrimeRestClient)
+    rest.get_firmware = AsyncMock(
+        return_value=[FirmwareItem(version="1.1", release_date="2026-08-01", notes="Fixes")]
+    )
+    await _run("Look for new firmware", "status.md", robot=robot, rest=rest, sku="W155040")
+    rest.get_firmware.assert_awaited_once_with("W155040")
+    assert capsys.readouterr().out.splitlines() == ["installed: 1.0", "1.1 2026-08-01 Fixes"]

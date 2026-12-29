@@ -70,7 +70,7 @@ One login per account serves every robot on it (`CloudAccount`).
 ## Features
 
 - **Login & session** — account login (Gigya + AWS Custom Authorizer), automatic MQTT token refresh
-- **Live state** — read it once (`get_named_shadow()`) or be told of changes (`watch_named_shadows_updates()`); battery, dock and mission state are in `ro-currentstate` (`CurrentStateShadow`), see [connection.md](docs/protocol/connection.md)
+- **Live state** — read it once (`get_named_shadow()`) or be told of changes (`watch_named_shadows_updates()`); battery, dock and mission state are in `ro-currentstate` (`CurrentStateShadow`), see [status.md](docs/protocol/status.md)
 - **Mission control** — start/stop/pause/resume/dock via `send_simple_command()`, confirmed working live against a real robot; rooms and zones via `send_routine_command_via_cmd_topic()`
 - **Favorites** — list, create, update, delete, reorder saved cleaning routines
 - **Maps** — read map metadata and active versions, edit rooms/zones/furniture/virtual walls, watch the live map while cleaning, download+unpack the full map bundle

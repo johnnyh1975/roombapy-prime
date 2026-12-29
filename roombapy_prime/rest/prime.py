@@ -519,84 +519,23 @@ class PrimeRestClient(CloudRestClient):
         dock_fw_ver_sec: str | None = None,
         dock_hw_rev: str | None = None,
     ) -> Any:
-        """Available firmware releases, from `GET /v2/firmware`.
+        """The firmware catalogue as it was sent. `get_firmware()` reads it.
 
-        WHAT THE SHADOW CANNOT SAY. `softwareVer` reports what is
-        installed; this reports what exists -- release notes, and
-        `expectedInstallationTime`, which is what somebody deciding
-        whether to start an update at nine in the evening actually needs.
-
-        **THE METHOD QUESTION IS CLOSED AND A SMALLER ONE OPENED.**
-        @utkjmitch got a **403**, not a 404 or 405: the path exists, GET
-        resolves, and the consumer Cognito role has no
-        `execute-api:Invoke` on it.
-
-        So the app reaches its firmware information under some other
-        role or channel. What is unknown now is not the verb but whether
-        this endpoint is reachable by any credentials a consumer account
-        can hold -- and if it is not, this method has no future beyond
-        documenting that.
-
-        RAW, AND THAT IS DELIBERATE. `FirmwareRequest` in app 3.0.0
-        declares the path and no HTTP method, The response
-        envelope is unknown too: `FirmwareItemDto` describes an item,
-        not what wraps it.
-
-        So this returns whatever comes back. `FirmwareItem.from_json`
-        parses an item once a caller has found where the items are.
-        Modelling a response nobody has seen is how this library got a
-        `time_estimates` shape it had to replace wholesale.
-
-        WRONG HOST, AND THAT WAS THE 403. @utkjmitch's 403 came from
-        `httpBaseAuth`, the SigV4-signed API gateway. The firmware
-        catalogue lives on the **content** host and needs **no auth at
-        all** -- confirmed by samm-git/irobot-explore's independent
-        reconstruction:
-
-            GET https://content-prod.iot.irobotapi.com/v2/firmware
-                ?sku=<SKU>&softwareVer=<ver>&track=prod&dockFwVer=
-
-        `softwareVer` must be URL-encoded: the `+` in
-        `p25-705+9.3.6+I3.8.149` becomes `%2B`.
-
-        So "the path exists, the consumer role has no invoke rights"
-        was the right reading of the response and the wrong conclusion
-        about the endpoint. It was never gated -- we were knocking on
-        a different door.
-
-        UNVERIFIED HERE. Host and parameters come from that
-        reconstruction, not from a capture in this project.
-        """
+        The catalogue is public: the request carries no login.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#look-for-new-firmware"""
         from urllib.parse import urlencode  # noqa: PLC0415
 
-        # `Domain.ContentStack` in the APK resolves as
-        # `content-{env}.iot.{domain}` -- a pattern, not a fixed host.
-        # Hardcoding `content-prod.iot.irobotapi.com` matches every
-        # production account anyone has, and would silently miss a
-        # different environment.
-        #
-        # Left hardcoded because nothing in the discovery response
-        # carries this host: it is not among the `deployments` fields.
-        # If a caller ever needs another environment, this is the line.
+        # The same for every account; the login answer does not name this host.
         base = "https://content-prod.iot.irobotapi.com/v2/firmware"
 
-        # `sku` and `softwareVer` are the only required parameters.
-        # APK 3.0.0's `FirmwareRequest` sets the other four only when
-        # non-null -- sending `track=prod&dockFwVer=` unconditionally,
-        # as the reference implementation does, is a guess about
-        # defaults rather than what the app sends.
         params: dict[str, str] = {}
         if sku:
             params["sku"] = sku
         if software_ver:
-            # urlencode quotes the `+` for us; hand-building the query
-            # is how it becomes a space and the lookup silently misses.
             params["softwareVer"] = software_ver
         for key, value in (
             ("track", track),
             ("dockFwVer", dock_fw_ver),
-            # TWO PARAMETERS THE REFERENCE MISSED. `FirmwareRequest`
-            # declares six; samm-git/irobot-explore names four.
             ("dockFwVerSec", dock_fw_ver_sec),
             ("dockHwRev", dock_hw_rev),
         ):
@@ -607,9 +546,9 @@ class PrimeRestClient(CloudRestClient):
 
 
     async def get_firmware(self, sku: str | None = None) -> list[FirmwareItem]:
-        """get_firmware_raw()'s `firmware` list as FirmwareItem; an answer
-        without one is an empty list (1.0: here, formerly only on
-        PrimeRobot)."""
+        """Firmware releases for a model; an empty list when the catalogue has
+        none.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#look-for-new-firmware"""
         raw = await self.get_firmware_raw(sku)
         items = raw.get("firmware") if isinstance(raw, dict) else None
         if not isinstance(items, list):

@@ -1,6 +1,9 @@
-"""The statistics shadow (ro-stats) and its counter blocks.
+"""Lifetime counters of a robot (shadow `ro-stats`).
 
-Part of roombapy_prime.models; split out of robot_info.py (1.0)."""
+In every block `raw_nested` is a second block of the same name inside it, as
+sent; its meaning is not known.
+
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#counters"""
 from __future__ import annotations
 
 
@@ -26,33 +29,10 @@ __all__ = [
 
 @dataclass(frozen=True)
 class BbChgStats:
-    """CONFIRMED, REAL VALUES (chairstacker's raw_shadows.json
-    capture): lifetime charge-cycle counters. Real values seen: n_chg_ok=561,
-    n_chg_err=0 -- plausible for a device registered roughly 10 months
-    before the capture.
-
-    THE NESTED "bbchg" KEY (raw_nested below): the real payload has a
-    SECOND, same-named sub-object nested one level down
-    (state.reported.bbchg.bbchg), holding its OWN nChgOk/nChgErr -- both
-    0 in the one real capture seen so far. Purpose unconfirmed; kept raw
-    rather than dropped, since a sibling field (BbPauseStats.raw_nested)
-    shows this same nested-duplicate shape is NOT always just a zeroed-
-    out artifact elsewhere in this shadow -- possibly a "since last
-    reset"/session-scoped counter alongside the lifetime total, but
-    that's a hypothesis, not a confirmed fact."""
+    """Charges (`bbchg`)."""
 
     n_chg_ok: int | None = None
     n_chg_err: int | None = None
-    #: SIX MORE FIELDS THE MODEL DECLARES (app 3.0.0,
-    #: `model/stats/bbchg`): aborts, chgErr, nChatters, nKnockoffs,
-    #: nLithF, smberr. None appears in the one real capture -- the model
-    #: was built from that capture, so anything the robot did not send
-    #: could not be found this way.
-    #:
-    #: `chgErr` alongside `nChgErr` is worth noting: a count and
-    #: something else, not two spellings. Which is which is not
-    #: confirmed; the names suggest the last error code beside the
-    #: running total, but nothing here relies on that.
     aborts: int | None = None
     chg_err: int | None = None
     n_chatters: int | None = None
@@ -80,19 +60,8 @@ class BbChgStats:
 
 @dataclass(frozen=True)
 class BbChg3Stats:
-    """CONFIRMED, REAL VALUES (chairstacker): n_avail=285,
-    hours_on_dock=293109 -- units unconfirmed (if hours, an implausibly
-    large number for a ~10-month-old device; more likely a different,
-    finer-grained tick unit, or a counter that isn't literally "hours").
-
-    est_capacity/avg_minutes/n_lith_chrg/n_nimh_chrg are NOT present at
-    all in the one real capture seen (not null -- entirely absent keys)
-    -- included here anyway per this class's own cross-reference finding
-    (see StatsShadow's docstring): Classic's own "bbchg3" carries these
-    same field names, and Classic's own docs note this exact field can be
-    ABSENT ENTIRELY on some real robots (firmware/model-dependent). Kept
-    as optional fields for whichever future capture (different firmware/
-    SKU) might show them, rather than omitted and rediscovered later."""
+    """Charging and battery (`bbchg3`). On a Prime robot `hours_on_dock` does not
+    hold hours; it rises while the robot cleans."""
 
     n_avail: int | None = None
     hours_on_dock: int | None = None
@@ -100,9 +69,6 @@ class BbChg3Stats:
     avg_minutes: int | None = None
     n_lith_chrg: int | None = None
     n_nimh_chrg: int | None = None
-    #: ADDED (app 3.0.0, `model/stats/bbchg3`). Dock count, the seventh
-    #: field this model declares and the only one that was missing
-    #: outright rather than merely absent from the capture.
     n_docks: int | None = None
     raw_nested: dict[str, Any] | None = None
 
@@ -124,21 +90,13 @@ class BbChg3Stats:
 
 @dataclass(frozen=True)
 class BbMssnStats:
-    """CONFIRMED, REAL VALUES (chairstacker): lifetime
-    mission-outcome counters, and a strong internal-consistency check
-    that these are exactly what they appear to be: n_mssn_canceled (25)
-    + n_mssn_failed (4) + n_mssn_ok (247) = 276 = n_mssn, an exact match.
-    n_mssn (276) also matches ro-currentstate's cleanMissionStatus.nMssn
-    from the SAME capture -- cross-shadow consistency, not just internal."""
+    """Missions (`bbmssn`): all, cancelled, failed, finished. A Roomba Mini does
+    not count the finished ones."""
 
     n_mssn: int | None = None
     n_mssn_canceled: int | None = None
     n_mssn_failed: int | None = None
     n_mssn_ok: int | None = None
-    #: ADDED (app 3.0.0, `model/stats/bbmssn`). Average cycle and
-    #: average mission length in minutes -- the two non-counter fields
-    #: in an otherwise all-counter model, which is why the sum check
-    #: above still holds without them.
     avg_cycle_minutes: int | None = None
     avg_mission_minutes: int | None = None
     raw_nested: dict[str, Any] | None = None
@@ -160,16 +118,7 @@ class BbMssnStats:
 
 @dataclass(frozen=True)
 class BbPauseStats:
-    """CONFIRMED, REAL VALUES (chairstacker): a plain list
-    of ints, real value seen [1, 48, 48, 48, 48, 48, 48, 48, 48, 48] (10
-    entries) -- likely a histogram/duration-bucket array (10 buckets?)
-    rather than one entry per pause event; exact semantics unconfirmed.
-
-    Unlike BbChgStats/BbChg3Stats/BbMssnStats, this one's raw_nested
-    (bbpause.bbpause) is NOT all-zero in the real capture ([29, -1]) --
-    the clearest evidence so far that this nested duplicate shape isn't
-    simply a zeroed-out artifact everywhere in this shadow, whatever it
-    actually represents."""
+    """The last ten reasons for a pause (`bbpause`)."""
 
     pauses: list[int] = field(default_factory=list)
     raw_nested: dict[str, Any] | None = None
@@ -187,25 +136,12 @@ class BbPauseStats:
 
 @dataclass(frozen=True)
 class BbRstInfoStats:
-    """CONFIRMED, REAL VALUE (chairstacker): n_nav_rst=22
-    (navigation resets, lifetime). n_mob_rst/n_saf_rst/saf_causes are NOT
-    present at all in the one real capture seen -- kept as optional
-    fields on the same cross-reference basis as BbChg3Stats's absent
-    fields (Classic's own "bbrstinfo" has these same names; presence may
-    be firmware/model-dependent, not confirmed absent on every device)."""
+    """Restarts (`bbrstinfo`); `n_oom_rst` for lack of memory."""
 
     n_nav_rst: int | None = None
     n_mob_rst: int | None = None
     n_saf_rst: int | None = None
     saf_causes: Any | None = None
-    #: ADDED (app 3.0.0, `model/stats/bbrstinfo`). `causes` sits beside
-    #: the existing `safCauses`, and `nMapLoadRst`/`nOomRst` name two
-    #: reset kinds the model had no field for: map-load failure and
-    #: out-of-memory.
-    #:
-    #: An OOM reset counter is the interesting one -- it distinguishes
-    #: "the robot rebooted" from "the robot ran out of memory and
-    #: rebooted", which no other field here separates.
     causes: Any | None = None
     n_map_load_rst: int | None = None
     n_oom_rst: int | None = None
@@ -229,34 +165,8 @@ class BbRstInfoStats:
 
 @dataclass(frozen=True)
 class BbSysStats:
-    """POWERED-ON HOURS, not time since registration. Confirmed by two
-    field accounts with very different usage.
-
-    | account      | wall-clock | reported | gap        | robot was |
-    |--------------|-----------:|---------:|-----------:|-----------|
-    | chairstacker |     7368 h |   7354 h |     14 h   | rarely off |
-    | DaRealGuGu   |     9672 h |   4093 h |   5579 h   | off for months |
-
-    The hypothesis came from chairstacker, who could not test it since
-    his robot is rarely off; DaRealGuGu's account provided the other
-    end of the range. Both gaps match what each owner recalls of their
-    own downtime -- and if this counted wall-clock time, both gaps
-    would have to be near zero.
-
-    An earlier version of this note called chairstacker's 14 hours
-    "close enough to be believable" and stopped there. That was lazy:
-    14 hours is not rounding, it was a specific unexplained quantity,
-    and treating it as noise cost the finding a round.
-
-    PRACTICAL CONSEQUENCE: do NOT present this to users as "time since
-    you got the robot". It is an operating-hours meter, and on a robot
-    that has spent months unplugged the two differ by more than half.
-
-    NO APP READS IT. The Prime app does not subscribe to ro-stats at all
-    (`ShadowType.STATS` is defined and never used), and the Classic app
-    has no `bbsys` in its schema (APK research, 21 Oct 2026). Everything
-    known about it comes from field captures like the two above.
-    """
+    """How long the robot was switched on (`bbsys`). Not its age, and not the time
+    it cleaned."""
 
     hours: int | None = None
     minutes: int | None = None
@@ -271,24 +181,8 @@ class BbSysStats:
 
 @dataclass(frozen=True)
 class BbRunStats:
-    """(app 3.0.0, `model/stats/bbrun`) -- sixteen lifetime fault
-    and event counters, none of which this library could read before.
-
-    The largest of the blackbox models and the one closest to a wear
-    report: stalls per motor (main brush, side brush, drive, wheel),
-    cliff sensor triggers front and rear, pickups, slips, overtemps,
-    panics, and two dirt-detect counters (`nOpticalDD`, `nPiezoDD`)
-    that distinguish the two sensor kinds.
-
-    NOT FROM A CAPTURE. Unlike the models above, no real payload this
-    project holds has ever carried `bbrun` -- this comes from the app's
-    own declaration. The field names are the vendor's; what each one
-    counts is read off the name and not confirmed.
-
-    THE ONE CROSS-CHECK AVAILABLE: ha_roomba_plus reads Classic-tier
-    `bbrun` already and its field vocabulary matches -- the same blackbox subsystem over
-    a different transport, which is the pattern `bbchg3` and
-    `bbrstinfo` already showed."""
+    """Events while cleaning (`bbrun`): lifted, stuck, cliffs, blocked motors.
+    Seen on Classic robots only."""
 
     n_c_bump: int | None = None
     n_cliffs_f: int | None = None
@@ -335,14 +229,7 @@ class BbRunStats:
 
 @dataclass(frozen=True)
 class BbSwitchStats:
-    """(app 3.0.0, `model/stats/bbswitch`) -- eight lifetime button
-    and switch counters: Clean, Dock and Spot presses, bumper hits, lid
-    openings, lifts, drops, and a generic key count.
-
-    NOT FROM A CAPTURE; see BbRunStats. `nBumper` here and `nCBump` in
-    `bbrun` both look like bumper counts and are not confirmed to mean
-    the same thing -- they belong to different models, so nothing here
-    treats them as interchangeable."""
+    """Presses of the buttons and switches (`bbswitch`). Known from the app; not seen."""
 
     n_bumper: int | None = None
     n_clean: int | None = None
@@ -373,14 +260,7 @@ class BbSwitchStats:
 
 @dataclass(frozen=True)
 class BbNavStats:
-    """(app 3.0.0, `model/stats/bbnav`) -- four navigation figures:
-    average camera exposure and gain, motion-track quality, and a count
-    of good landmarks.
-
-    NOT FROM A CAPTURE; see BbRunStats. These are VSLAM health
-    indicators rather than user-facing counts -- `nGoodLmrks` in
-    particular says whether the robot can still localise, not how much
-    it has cleaned."""
+    """Quality of the camera navigation (`bbnav`). Seen on Classic robots only."""
 
     a_expo: int | None = None
     a_gain: int | None = None
@@ -403,14 +283,7 @@ class BbNavStats:
 
 @dataclass(frozen=True)
 class BbPanicStats:
-    """(app 3.0.0, `model/stats/bbpanic`) -- a single `panics`
-    field.
-
-    SHAPE DELIBERATELY PERMISSIVE. `bbpause` is the only structurally
-    comparable model with a real capture behind it, and its single
-    field turned out to carry a LIST, not a count -- so assuming an int
-    here would be assuming the opposite of the one nearby precedent.
-    `bbrun.nPanics` already provides a count if a count is wanted."""
+    """The block `bbpanic`. Known from the app; kept as sent."""
 
     panics: Any | None = None
     raw_nested: dict[str, Any] | None = None
@@ -424,33 +297,8 @@ class BbPanicStats:
 
 @dataclass(frozen=True)
 class MssnNavStats:
-    """(app 3.0.0, `model/stats/mssn_nav_stats`) -- seventeen
-    per-mission navigation diagnostics, and the only model here scoped
-    to a single mission rather than the robot's lifetime: it carries
-    its own `missionId`.
-
-    NOT FROM A CAPTURE; see BbRunStats. Most names do not resolve from
-    the name alone -- `kdp`, `sfkdp`, `nmc`, `nmmc`, `nrmc`, `reLc`,
-    `mpSt` are recorded as the vendor spells them rather than guessed
-    at. `h_drift`/`l_drift` and `h_squal`/`l_squal` pair high and low
-    variants of drift and signal quality; `lmk`/`gLmk` look like
-    landmark counts beside `bbnav.nGoodLmrks`.
-
-    THE CASING IS AMBIGUOUS, so both spellings are read.
-
-    An earlier note here claimed the mix of snake_case (`h_drift`,
-    `l_squal`) and camelCase (`plnErr`, `missionId`) was "not a
-    transcription slip -- the vendor's own field list does". The vendor's
-    field list does, but that proves less than it looks:
-    `message_center_models.dart` carries 53 fields in BOTH spellings,
-    camelCase for the Dart property and snake_case for the wire. Mixed
-    casing in one model is that pairing maintained incompletely.
-
-    Where the pairing means anything, SNAKE_CASE IS THE WIRE FORM. That
-    would make `plnErr` a Dart name whose wire key is `pln_err`. Nothing
-    here confirms it either way, and no capture contains this object at
-    all -- so each field is read under both spellings. Two dict lookups
-    against a permanent None."""
+    """Navigation during one mission (`mssnNavStats`). Seen on Classic robots only,
+    with keys in both spellings (`plnErr`, `l_drift`), so each is read in both."""
 
     mission_id: str | None = None
     n_mssn: int | None = None
@@ -502,36 +350,8 @@ class MssnNavStats:
 
 @dataclass(frozen=True)
 class StatsShadow:
-    """CONFIRMED LIVE, STRUCTURE AND REAL VALUES (
-    chairstacker's raw_shadows.json capture) -- complete key list AND
-    real values of the named "ro-stats" shadow, the second of the four
-    previously-unknown read-only shadows found via MQTTTopics.java.
-    Previously only key names were confirmed (every field typed `Any`);
-    see each bbX sub-class's own docstring for its specific real values
-    and the cross-validation that confirms they're genuinely lifetime
-    statistics, not arbitrary numbers (BbMssnStats's counters sum
-    exactly; BbSysStats's hour count matches the device's registration
-    age).
-
-    The "bb" prefix (bbchg, bbchg3, bbmssn, bbpause, bbrstinfo, bbsys) is
-    still unconfirmed by name, but "battery box"/blackbox-style lifetime
-    telemetry is a good fit for what's actually in each one now that real
-    values exist. CROSS-REFERENCE (still holds): "bbchg3" and
-    "bbrstinfo" both exist with the same field vocabulary on Classic
-    robots too (MISSIONSTORE_FIELD_REGISTRY.md) -- same underlying
-    blackbox telemetry subsystem, relayed over a different transport.
-
-    "unprocessedError" is a plain STRING (not an object as its name
-    might suggest) -- real value seen: "picea unknown fault code:2105".
-    Notable: "picea" appearing in a real backend string, consistent with
-    the Shenzhen Picea Robotics acquisition (Jan 2026) already reflected
-    in this project's own context notes.
-
-    Note "runtimestats" here is ALL-LOWERCASE, unlike ro-currentstate's
-    camelCase "runtimeStats" -- confirmed as two separate keys with
-    different casing (not a transcription error). Reuses
-    RuntimeStatsSummary (same hr/min shape, confirmed identical in the
-    real capture: {"hr": 7, "min": 57})."""
+    """Lifetime counters (shadow `ro-stats`).
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#counters"""
 
     bbchg: BbChgStats | None = None
     bbchg3: BbChg3Stats | None = None
@@ -539,38 +359,14 @@ class StatsShadow:
     bbpause: BbPauseStats | None = None
     bbrstinfo: BbRstInfoStats | None = None
     bbsys: BbSysStats | None = None
-    #: FIVE MORE THE VENDOR DECLARES AND THIS SHADOW NEVER READ.
-    #:
-    #: The six above were modelled from a real capture, so the list
-    #: stopped where that capture stopped. App 3.0.0 declares five more
-    #: under `model/stats/`: bbrun, bbswitch, bbnav, bbpanic and
-    #: mssn_nav_stats.
-    #:
-    #: None has ever appeared in a payload this project holds, which is
-    #: exactly why they were missing -- and also why nothing here claims
-    #: they will appear. If a robot sends them, they are now read
-    #: instead of dropped; if it does not, these stay None as before.
     bbrun: BbRunStats | None = None
     bbswitch: BbSwitchStats | None = None
     bbnav: BbNavStats | None = None
     bbpanic: BbPanicStats | None = None
     mssn_nav_stats: MssnNavStats | None = None
+    #: The key is in small letters here, unlike in `ro-currentstate`.
     runtimestats: RuntimeStatsSummary | None = None
-    #: A FAULT THE ROBOT ITSELF COULD NOT NAME.
-    #:
-    #: @jouwdan's Max 705 reported
-    #: `"picea unknown fault code:2105"` here while
-    #: `cleanMissionStatus.error` read 0 -- so the mission status was
-    #: clean and the stats shadow was not.
-    #:
-    #: Two things worth knowing. **"picea" is the app shell's own
-    #: vendor name**, not iRobot's, which places this string in the
-    #: platform layer rather than the robot's. And 2105 appears in
-    #: neither iRobot's 112-code catalogue nor ours -- the robot is
-    #: relaying a fault its own software stack could not resolve.
-    #:
-    #: Surfaced as the string it is. There is nothing to look up, and
-    #: turning it into None would hide the one place it appears.
+    #: A text of the robot about a fault it cannot name. There is no list for it.
     unprocessed_error: str | None = None
 
     @classmethod

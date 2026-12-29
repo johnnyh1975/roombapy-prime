@@ -896,21 +896,11 @@ class PrimeRobot:
         queue_maxsize: int = DEFAULT_WATCH_QUEUE_MAXSIZE,
         max_reconnect_backoff: float = DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS,
     ) -> AsyncIterator[ShadowResponse]:
-        """Watch the `dock/{reportType}/report` family.
+        """Reports of the dock: of all kinds, or of one `report_type`.
 
-        `dock/paddry/report` is confirmed live (chairstacker) and
-        parses into DockReport. With no `report_type` this subscribes
-        the whole family via a `+` wildcard, which is the only way to
-        find out whether a sibling like `charge` or `battery` exists --
-        the open question this method is built to answer.
-
-        Payloads parse with DockReport.from_json(); a `reportType` the
-        parser has not seen still comes through, with its fields
-        best-effort mapped and the rest reaching the caller as raw.
-
-        `evac/report` is a sibling one level up and is not covered here
-        -- use watch_raw_topic for it.
-        """
+        `DockReport.from_json(message.payload)` reads them. Reports about
+        emptying the bin come on another topic, see `watch_raw_topic()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#dock-reports"""
         if self._irbt_topic_prefix is None:
             raise RobotNotReadyError(
                 "watch_dock_reports() needs irbt_topic_prefix (from LoginResult) -- "
