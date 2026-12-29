@@ -655,7 +655,7 @@ A valuable cross-confirmation neither investigation alone
     Mechanism not further investigated; stored as an opaque int when
     present.
 
-    mission_id ("01KXXQM8XZEDJ24701JF121CCH" observed): CONFIRMED as a
+    mission_id ("01KXXQM8XZ0123456789ABCDEF" observed): CONFIRMED as a
     real ULID (Universally Unique Lexicographically Sortable
     Identifier), not just a plausible shape match -- rigorously
     verified against BOTH mission_ids seen across two live captures:

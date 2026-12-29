@@ -69,7 +69,7 @@ def test_the_recorded_i3_missions_fill_the_fields() -> None:
     newest, _, oldest = parse_mission_history(json.loads(_I3.read_text(encoding="utf-8")))
     assert (newest.end_error_code, newest.number_of_recharges, newest.initiator) == (0, 0, "localApp")
     assert (newest.wifi_bars_percent, newest.wifi_channel) == ({4: 0, 3: 0, 2: 75, 1: 25, 0: 0}, 11)
-    assert oldest.maps == [MissionMap("L1M_o6TbQ1m9WOaxG7n2vQ", "260824T071948")]
+    assert oldest.maps == [MissionMap("Example-Map_Id-000003A", "260824T071948")]
 
 
 def test_a_classic_mission_with_rooms_has_its_map_on_every_event() -> None:

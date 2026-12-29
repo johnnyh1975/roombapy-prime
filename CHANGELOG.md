@@ -63,6 +63,8 @@ What changed for a user of the library. What robots and the cloud send is in
   for a missing certificate says to set it, but only login and REST read it.
 - **`PolygonEvent`, `SubRoomEvent` and `PanoramaEvent`** read their map under each of
   its three names, like the other events.
+- **`paho-mqtt` 2.1 and `certifi` 2023.7.22** are the oldest versions allowed. paho 2.0
+  was named, but aiomqtt never worked with it.
 - **The tools:**
   - `verify-virtual-wall-write` sends nothing when `--p2mapv-id` is not the
     current version of the map. Its older list would have deleted every zone

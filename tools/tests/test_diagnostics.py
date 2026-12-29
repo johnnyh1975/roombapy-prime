@@ -568,14 +568,14 @@ def test_redact_aws_url_secrets_strips_signature_and_token_but_keeps_path() -> N
         "&X-Amz-Expires=3600"
         "&X-Amz-SignedHeaders=host"
         "&X-Amz-Security-Token=IQoJb3JpZ2luX2VjEN3abcdefghijklmnopqrstuvwxyz"
-        "&X-Amz-Signature=72e03b4e53b0c02c8c1027cd3493cbc421abd850348789d18388938660353d0e"
+        "&X-Amz-Signature=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     )
 
     redacted = redact_aws_url_secrets(url)
 
     assert "ASIAEXAMPLEKEY000000" not in redacted
     assert "IQoJb3JpZ2luX2VjEN3abcdefghijklmnopqrstuvwxyz" not in redacted
-    assert "72e03b4e53b0c02c8c1027cd3493cbc421abd850348789d18388938660353d0e" not in redacted
+    assert "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" not in redacted
     assert redacted.count("[REDACTED]") == 3
     # The base path -- genuinely useful for reverse engineering -- survives.
     assert "dload_livemap/BLID/p2mapv_geojson.tgz" in redacted

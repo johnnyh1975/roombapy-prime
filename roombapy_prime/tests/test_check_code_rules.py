@@ -20,7 +20,7 @@ def check():
 
 
 def test_the_repository_follows_its_rules(check, capsys):
-    assert check.main([]) == 0, capsys.readouterr().out
+    assert check.main() == 0, capsys.readouterr().out
 
 
 _LIBRARY = "roombapy_prime/account.py"
@@ -30,6 +30,9 @@ _TEST = "roombapy_prime/tests/test_x.py"
 @pytest.mark.parametrize(("path", "text", "rule"), [
     (_LIBRARY, "def f():\n" + "    x = 1\n" * 100, "long function"),
     (_LIBRARY, "try:\n    f()\nexcept Exception:  # noqa: BLE001\n    pass\n", "except Exception"),
+    (_LIBRARY, "try:\n    f()\nexcept:\n    pass\n", "except Exception"),
+    (_LIBRARY, "try:\n    f()\nexcept BaseException:\n    pass\n", "except Exception"),
+    (_LIBRARY, "try:\n    f()\nexcept (OSError, Exception):\n    pass\n", "except Exception"),
     (_LIBRARY, 'def f():\n    """Seen."""\n    """Not seen."""\n', "loose string"),
     ("roombapy_prime/models/x.py", "from ..rest import errors\n", "layers"),
     ("roombapy_prime/models/x.py", "from roombapy_prime.auth import login\n", "layers"),
@@ -41,6 +44,7 @@ _TEST = "roombapy_prime/tests/test_x.py"
     (_TEST, "client = PrimeRestClient.__new__(PrimeRestClient)\n", "constructor bypassed"),
     (_TEST, "text = inspect.getsource(auth)\n", "reads source"),
     (_TEST, "assert 'x' in login.__doc__\n", "reads source"),
+    (_TEST, "assert 'x' in inspect.getdoc(login)\n", "reads source"),
 ])
 def test_what_breaks_a_rule_is_found(check, path, text, rule):
     assert [name for _, name, _ in check.check_text(path, text)] == [rule]
@@ -50,6 +54,8 @@ def test_what_breaks_a_rule_is_found(check, path, text, rule):
     (_LIBRARY, "def f():\n" + "    x = 1\n" * 99),
     (_LIBRARY, "try:\n    f()\n# A caller's callback.\nexcept Exception:\n    pass\n"),
     (_LIBRARY, "try:\n    f()\nexcept Exception:  # noqa: BLE001 - a callback\n    pass\n"),
+    (_LIBRARY, "try:\n    f()\nexcept (OSError, ValueError):\n    pass\n"),
+    (_LIBRARY, "try:\n    f()\nexcept BaseException:\n    g()\n    raise\n"),
     (_LIBRARY, 'class C:\n    X = 1\n    """What X is."""\n'),
     ("roombapy_prime/rest/prime.py", "from ..models import P2MapData\nfrom .cloud import x\n"),
     ("roombapy_prime/prime_robot.py",

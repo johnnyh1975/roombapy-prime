@@ -2,31 +2,26 @@
 """Fail when the code breaks a rule about the code itself (AGENTS.md).
 
 - A function has at most 100 lines.
-- `except Exception` has a comment that says why.
+- `except Exception` has a comment that says why; so has every other way to
+  catch everything (a bare `except:`, `BaseException`, either in a tuple),
+  unless it ends by raising the same error again.
 - A text that is not the docstring is a comment, not a loose string.
 - Imports follow the layers of docs/ARCHITECTURE.md.
 - `PrimeRobot` gets no new method that only calls the REST client.
 - Tests build objects through their constructors and do not read source code
   or docstrings.
 
-Older code in tools/ breaks some of them. `code_rules_baseline.json` has the
-number for each file; it may only go down.
-
-Usage: python scripts/check_code_rules.py [--write-baseline]
+Usage: python scripts/check_code_rules.py
 """
 
 from __future__ import annotations
 
 import ast
-import json
 import re
-import sys
-from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BASELINE = Path(__file__).with_name("code_rules_baseline.json")
 LIBRARY = "roombapy_prime"
 MAX_LINES = 100
 
@@ -51,9 +46,7 @@ _REST_IN_ROBOT = {"get_household_id"}
 
 _FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
 _BYPASS = re.compile(r"\b(?:object|[A-Z]\w*)\.__new__\(")
-#: The parser contract asks a parser for its keys, to feed it any value there.
-_READS_SOURCE = re.compile(r"\bgetsource(?:lines)?\(|\.__doc__\b")
-_MAY_READ_SOURCE = {"roombapy_prime/tests/test_parser_contract.py"}
+_READS_SOURCE = re.compile(r"\bget(?:source(?:lines)?|doc|comments)\b|\.__doc__\b")
 #: Its examples break the rules on purpose.
 _OWN_TEST = "roombapy_prime/tests/test_check_code_rules.py"
 
@@ -68,11 +61,20 @@ def long_functions(tree: ast.Module) -> Iterator[Finding]:
                 yield node.lineno, "long function", f"{node.name}() has {lines} lines"
 
 
+def _catches_everything(caught: ast.expr | None) -> bool:
+    if caught is None:
+        return True
+    names = caught.elts if isinstance(caught, ast.Tuple) else [caught]
+    return any(isinstance(name, ast.Name) and name.id in ("Exception", "BaseException") for name in names)
+
+
 def silent_catches(tree: ast.Module, text: str) -> Iterator[Finding]:
     lines = text.splitlines()
     for node in ast.walk(tree):
-        if not (isinstance(node, ast.ExceptHandler) and isinstance(node.type, ast.Name)
-                and node.type.id == "Exception"):
+        if not (isinstance(node, ast.ExceptHandler) and _catches_everything(node.type)):
+            continue
+        last = node.body[-1]
+        if isinstance(last, ast.Raise) and last.exc is None:
             continue
         here = lines[node.lineno - 1].partition("#")[2]
         here = re.sub(r"^\s*noqa(?::\s*[A-Z]+\d+)?\s*-*\s*", "", here).strip()
@@ -137,7 +139,7 @@ def test_habits(text: str, path: str) -> Iterator[Finding]:
     for number, line in enumerate(text.splitlines(), 1):
         if _BYPASS.search(line):
             yield number, "constructor bypassed", line.strip()
-        if _READS_SOURCE.search(line) and path not in _MAY_READ_SOURCE:
+        if _READS_SOURCE.search(line):
             yield number, "reads source", line.strip()
 
 
@@ -155,40 +157,18 @@ def check_text(path: str, text: str) -> list[Finding]:
     return found
 
 
-def main(argv: list[str]) -> int:
-    found: dict[str, list[Finding]] = {}
+def main() -> int:
+    failed = False
     for folder in (LIBRARY, "tools", "examples"):
         for file in sorted((ROOT / folder).rglob("*.py")):
             path = file.relative_to(ROOT).as_posix()
-            if hits := check_text(path, file.read_text(encoding="utf-8")):
-                found[path] = hits
-    counts = {path: dict(sorted(Counter(rule for _, rule, _ in hits).items()))
-              for path, hits in found.items()}
-    if "--write-baseline" in argv:
-        BASELINE.write_text(json.dumps(counts, indent=2) + "\n", encoding="utf-8")
-        print(f"wrote {BASELINE.name}")
-        return 0
-
-    allowed = json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.exists() else {}
-    failed = False
-    for path, hits in found.items():
-        for rule, count in counts[path].items():
-            if count > allowed.get(path, {}).get(rule, 0):
+            for line, rule, what in check_text(path, file.read_text(encoding="utf-8")):
                 failed = True
-                print(f"{path}: {rule} ({count}, allowed {allowed.get(path, {}).get(rule, 0)})")
-                for line, name, what in hits:
-                    if name == rule:
-                        print(f"  {path}:{line}: {what}")
-    lower = [f"{path}: {rule}" for path, rules in allowed.items() for rule, count in rules.items()
-             if counts.get(path, {}).get(rule, 0) < count]
-    if lower:
-        print("fewer than the baseline, run with --write-baseline:", *lower, sep="\n  ")
-        failed = True
+                print(f"{path}:{line}: {rule}: {what}")
     if not failed:
-        left = sum(sum(rules.values()) for rules in counts.values())
-        print(f"OK: the code follows its rules ({left} older exceptions in the baseline).")
-    return failed
+        print("OK: the code follows its rules.")
+    return int(failed)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    raise SystemExit(main())

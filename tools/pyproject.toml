@@ -28,8 +28,10 @@ dependencies = [
 
 [project.optional-dependencies]
 test = [
-    "pytest>=8.0",
-    "pytest-asyncio>=0.24",
+    "pytest>=8.2",
+    # Older ones leave the tasks of a test pending, and the next test sees
+    # their log lines.
+    "pytest-asyncio>=1.1",
     "pytest-cov>=5.0",
 ]
 

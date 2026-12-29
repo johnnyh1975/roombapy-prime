@@ -15,7 +15,7 @@ class TestCleanScoreAgainstARealResponse:
         "high_traffic_enum": "normal",
         "last_updated_by": "batch_decay",
         "mission_last_cleaned": {
-            "missionId": "01KZ454SBQQ9Y9ZJ9XNQWK5V6G",
+            "missionId": "01KZ454SBQ0123456789ABCDEF",
             "nMssn": 56, "startTime": 1785772270,
         },
         "mission_last_unfinished": None,

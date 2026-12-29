@@ -3,7 +3,7 @@
     "pauseId": 0,
     "pmaps": [
       {
-        "0wOiGRFqRaKPJuVkOdwRtQ": "260824T091539"
+        "Example-Map_Id-000001A": "260824T091539"
       }
     ],
     "done": "ok",
@@ -17,11 +17,11 @@
     "pauseM": 0,
     "pmaps_robot": [
       {
-        "0wOiGRFqRaKPJuVkOdwRtQ": "260824T091539"
+        "Example-Map_Id-000001A": "260824T091539"
       }
     ],
     "timeline": {
-      "mission_id": "01M0SG8T2GGQRZE3PP05VF1CRS",
+      "mission_id": "01M0SG8T2G0123456789ABCDEF",
       "cmd": {
         "initiator": "localApp",
         "command": "start",
@@ -75,7 +75,7 @@
           },
           "layer_type": "deltas"
         },
-        "pmap_id": "0wOiGRFqRaKPJuVkOdwRtQ"
+        "pmap_id": "Example-Map_Id-000001A"
       }
     ],
     "evacs": 0,
@@ -91,7 +91,7 @@
     "chrgs": 0,
     "durationM": 10,
     "initiator": "localApp",
-    "missionId": "01M0SG8T2GGQRZE3PP05VF1CRS",
+    "missionId": "01M0SG8T2G0123456789ABCDEF",
     "wlBars": [
       0,
       0,
@@ -123,7 +123,7 @@
     "eDock": 0,
     "pmaps": [
       {
-        "eSc2UHnZRL2ybvwjS1xRpg": "260824T085743"
+        "Example-Map_Id-000002A": "260824T085743"
       }
     ],
     "timeline": {
@@ -161,7 +161,7 @@
           "ts": 1787561860
         }
       ],
-      "mission_id": "01M0SEYJGGDXVVPEKKPS3HZ3V8"
+      "mission_id": "01M0SEYJGG0123456789ABCDEF"
     },
     "startEndWlBars": [
       1,
@@ -172,7 +172,7 @@
     "evacs": 0,
     "pmaps_robot": [
       {
-        "eSc2UHnZRL2ybvwjS1xRpg": "260824T085743"
+        "Example-Map_Id-000002A": "260824T085743"
       }
     ],
     "chrgs": 0,
@@ -187,11 +187,11 @@
           }
         },
         "pmapv_id": "260824T085743",
-        "pmap_id": "eSc2UHnZRL2ybvwjS1xRpg"
+        "pmap_id": "Example-Map_Id-000002A"
       }
     ],
     "runM": 15,
-    "missionId": "01M0SEYJGGDXVVPEKKPS3HZ3V8",
+    "missionId": "01M0SEYJGG0123456789ABCDEF",
     "startTime": 1787560938,
     "initiator": "localApp",
     "wlBars": [
@@ -214,16 +214,16 @@
       "time": 1787553539
     },
     "done": "ok",
-    "missionId": "01M0S7WWTRY28WBGRVFJP6F3M7",
+    "missionId": "01M0S7WWTR0123456789ABCDEF",
     "startTime": 1787553543,
     "pmaps": [
       {
-        "L1M_o6TbQ1m9WOaxG7n2vQ": "260824T071948"
+        "Example-Map_Id-000003A": "260824T071948"
       }
     ],
     "pmaps_robot": [
       {
-        "L1M_o6TbQ1m9WOaxG7n2vQ": "260824T071947"
+        "Example-Map_Id-000003A": "260824T071947"
       }
     ],
     "durationM": 40,
@@ -259,7 +259,7 @@
           "type": "fin"
         }
       ],
-      "mission_id": "01M0S7WWTRY28WBGRVFJP6F3M7",
+      "mission_id": "01M0S7WWTR0123456789ABCDEF",
       "cmd": {
         "command": "start",
         "initiator": "localApp",
@@ -306,7 +306,7 @@
             "changes": {}
           }
         },
-        "pmap_id": "L1M_o6TbQ1m9WOaxG7n2vQ",
+        "pmap_id": "Example-Map_Id-000003A",
         "pmapv_id": "260824T071948"
       }
     ],

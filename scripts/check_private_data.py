@@ -19,7 +19,12 @@ history does not fail every run, and a new leak cannot hide behind it:
     passwords (`:1:<10 digits>:<16 characters>`)
   - e-mail addresses outside example domains and noreply addresses
   - AWS access keys (iRobot's cloud signs with them), GitHub tokens,
-    JWTs and bearer tokens
+    JWTs, bearer tokens, private keys and signed addresses
+  - coordinates, serial numbers, UUIDs, and the ids of missions and
+    Classic maps
+
+A file that is no text and has none of the known endings is a finding:
+nobody can say what is in it.
 
 WHICH LINES. `--base REV` compares against REV (CI passes the pushed
 range or the pull request's base); `--staged` checks what is about to
@@ -44,6 +49,7 @@ import subprocess
 import sys
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from pathlib import Path
 
 #: Files whose added lines are not checked: third-party text that names
 #: its authors, and nothing else.
@@ -103,6 +109,20 @@ _SECRETS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # The id of an account. A placeholder repeats one digit.
     ("Cognito id", re.compile(
         r"\b[a-z]{2}-[a-z]+-\d:(?!([0-9a-f])\1{7}-)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b")),
+    # A placeholder of these four has the digit runs named in _PLACEHOLDER_RUN.
+    ("UUID", re.compile(
+        r"(?i)(?<![0-9a-f:-])(?!([0-9a-f])\1{7}-)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![0-9a-f-])")),
+    ("mission id", re.compile(
+        r"\b01(?!\w*0123456789ABCDEF\b)(?=\w*[G-Z])[0-9A-HJKMNP-TV-Z]{24}\b")),
+    ("map id", re.compile(
+        r"(?i:map_?id\w*[\"']?\s*[:=]\s*[\"'])(?!Example)(?=[\w-]*[a-z])(?=[\w-]*[A-Z])[\w-]{22}(?=[\"'])")),
+    ("serial number", re.compile(
+        r"(?i:serial_?(?:no|num|number)?[\"']?\s*[:=]\s*[\"'])(?!\w*0{6})(?=\w*\d)[A-Z0-9]{10,}(?=[\"'])")),
+    ("coordinates", re.compile(
+        r"(?i)\b(?:lat|latitude|lon|lng|longitude)[\"']?\s*[:=]\s*[\"']?-?\d{1,3}\.\d{3,}")),
+    ("signed address", re.compile(
+        r"X-Amz-Signature=(?!(?:0123456789abcdef)+\b)(?!(?:deadbeef)+\b)[0-9a-f]{64}")),
+    ("private key", re.compile(r"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----")),
     ("bearer token", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/-]{24,}")),
 )
 
@@ -156,9 +176,13 @@ def added_lines(diff: str) -> Iterator[tuple[str, int, str]]:
     """(path, line number, text) for every line a unified diff adds."""
     path: str | None = None
     line = 0
-    for row in diff.splitlines():
+    # Not splitlines(): that also breaks at characters inside a line, and
+    # the rest of such a line would no longer start with "+".
+    for row in diff.split("\n"):
         if row.startswith("+++ "):
-            target = row[4:]
+            # A name with odd characters comes in quotes, one with a space
+            # is followed by a tab.
+            target = row[4:].rstrip("\t").strip('"')
             path = target[2:] if target.startswith("b/") else None
         elif row.startswith("@@"):
             match = re.search(r"\+(\d+)", row)
@@ -183,21 +207,40 @@ def find(lines: Iterable[tuple[str, int, str]]) -> list[Finding]:
 
 
 def _git(*args: str) -> str:
-    return subprocess.run(
-        ["git", *args], capture_output=True, text=True, check=True
-    ).stdout
+    done = subprocess.run(["git", "-c", "core.quotePath=off", *args], capture_output=True, check=True)
+    return done.stdout.decode("utf-8", "replace")
 
 
-def _all_lines() -> Iterator[tuple[str, int, str]]:
-    for path in _git("ls-files").splitlines():
+def _diff(*args: str) -> str:
+    # --text: a file in UTF-16 is binary to git. Without its zero bytes it reads.
+    return _git("diff", "--unified=0", "--no-color", "--text", *args).replace("\0", "")
+
+
+def decode(data: bytes) -> str | None:
+    """The text of a file; None when it is none."""
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16", "replace")
+    if b"\0" in data:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("latin-1")
+
+
+def _all_lines(unreadable: list[Finding]) -> Iterator[tuple[str, int, str]]:
+    for path in filter(None, _git("ls-files", "-z").split("\0")):
         if path.startswith(ALLOWED_PATHS) or path.endswith(_BINARY_SUFFIXES):
             continue
-        try:
-            with open(path, encoding="utf-8") as handle:
-                for number, text in enumerate(handle, start=1):
-                    yield path, number, text
-        except (OSError, UnicodeDecodeError):
+        # A link holds no lines, and a deleted file is not in the commit.
+        if not Path(path).is_file():
             continue
+        text = decode(Path(path).read_bytes())
+        if text is None:
+            unreadable.append(Finding(path, 1, "cannot be read as text"))
+            continue
+        for number, line in enumerate(text.split("\n"), start=1):
+            yield path, number, line
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -208,23 +251,24 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--all", action="store_true", help="check every tracked file")
     args = parser.parse_args(argv)
 
+    unreadable: list[Finding] = []
     if args.all:
-        lines: Iterable[tuple[str, int, str]] = _all_lines()
+        lines: Iterable[tuple[str, int, str]] = _all_lines(unreadable)
         what = "every tracked file"
     elif args.staged:
-        lines = added_lines(_git("diff", "--cached", "--unified=0", "--no-color"))
+        lines = added_lines(_diff("--cached"))
         what = "the staged changes"
     else:
         base = args.base or "origin/main"
         try:
-            diff = _git("diff", "--unified=0", "--no-color", f"{base}...HEAD")
+            diff = _diff(f"{base}...HEAD")
         except subprocess.CalledProcessError:
             print(f"::warning::{base} is not available; nothing was checked")
             return 0
         lines = added_lines(diff)
         what = f"lines added since {base}"
 
-    findings = find(lines)
+    findings = [*find(lines), *unreadable]
     if not findings:
         print(f"OK: no private data in {what}")
         return 0
@@ -234,7 +278,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         "\n  Use placeholders: 192.0.2.x for addresses, aa:bb:cc:dd:ee:ff for\n"
         "  MACs, 0123456789ABCDEF for robot ids, user@example.com for\n"
-        "  accounts. A third-party file that names its authors goes in\n"
+        "  accounts, 0123456789ABCDEF as the end of a mission id. A third-party file that names its authors goes in\n"
         "  ALLOWED_PATHS."
     )
     return 1

@@ -188,7 +188,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-3720+ tests for the library, and more for the tools. They compare what the
+3750+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. How the
 tests are checked themselves: [`docs/MUTATION_TESTING.md`](docs/MUTATION_TESTING.md).

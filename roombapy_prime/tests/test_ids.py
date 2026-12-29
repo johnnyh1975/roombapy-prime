@@ -1,8 +1,9 @@
 """ID validation, anchored on real IDs.
 
 The alphabet came from the firmware image; these two IDs came from a
-live diagnostics download (a mission ID and a config-entry ID). If the
-validator rejected either, the validator would be wrong, not the ID.
+live diagnostics download (a mission ID and a config-entry ID). Their
+first ten characters, the time, are as downloaded; the random rest is
+replaced. If the validator rejected either, the validator would be wrong.
 """
 
 from __future__ import annotations
@@ -10,8 +11,8 @@ from __future__ import annotations
 from roombapy_prime.ids import id_problem, is_valid_id, normalise_id
 
 # A real mission ID and a real config-entry ID from a live download.
-REAL_MISSION_ID = "01M0J6GZJRNEX8TG873FAYEKGF"
-REAL_ENTRY_ID = "01M051TEDT68KR7781TSQ0GK6V"
+REAL_MISSION_ID = "01M0J6GZJR0123456789ABCDEF"
+REAL_ENTRY_ID = "01M051TEDT0123456789ABCDEF"
 
 
 class TestAgainstRealIds:
@@ -93,7 +94,7 @@ class TestScopeIsMissionIdsOnly:
     """
 
     # From live diagnostics downloads.
-    REAL_P2MAP_IDS = ("DJkG17mVRx2lOkWefteHBg", "BLID-1758329350")
+    REAL_P2MAP_IDS = ("Example-Map_Id-000005A", "BLID-1758329350")
     REAL_P2MAPV_ID = "260607T091458"
 
     def test_map_ids_are_not_ulids_and_that_is_correct(self):
