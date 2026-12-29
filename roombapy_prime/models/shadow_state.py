@@ -455,102 +455,42 @@ class BinStatus:
 
 @dataclass(frozen=True)
 class CleanMissionStatus:
-    """CONFIRMED LIVE (chairstacker, real ro-currentstate payload).
-    "phase" is where charging state actually lives (observed value:
-    "charge") -- confirming the earlier hypothesis that a separate
-    isCharging-style boolean isn't part of this shadow; the real app's
-    own getIsCharging()/getIsFullyCharged() getters (see this class's
-    own module docstring) are plausibly derived FROM this field rather
-    than being a shadow key of their own. "operatingMode" (observed:
-    2) matches OperatingModeBitmask.VACUUMING exactly, independently
-    validating that enum against yet another real data point."""
+    """What the robot is doing now (`cleanMissionStatus`).
 
-    #: WHAT THIS FIELD IS: the robot's refuse-to-start reasons. A start
-    #: command can be declined, and `condNotReady` carries why -- gated
-    #: by `cap.oMode` (`get_conditional_start_refuse_errors` in the
-    #: firmware's connectivity broker).
-    #:
-    #: ELEMENT TYPE IS `int`, from the app-side deserializers
-    #: (`CleanMissionStatus.java` / `CleanMissionStatusData.java`): an
-    #: array of integer refuse-reason codes. An empty array means no
-    #: refuse condition is active, which is why every capture so far
-    #: has been `[]` -- nobody has caught a robot mid-refusal.
-    #:
-    #: TYPED BUT NOT NARROWED, and "not narrowed" needs qualifying:
-    #: `RobotReadinessState` in mission_control already names these
-    #: codes -- 75 is NO_VAC_WITH_PAD, 22 is MAP_VERSION_MISMATCH, and
-    #: a real robot reported 234. An earlier version of this comment
-    #: claimed the meanings were unknown, which was wrong in the file
-    #: next door.
-    #:
-    #: Still plain ints here rather than the enum, so an unrecognised
-    #: code survives instead of raising. A robot reporting a value the
-    #: table lacks should reach the caller as that value, not as an
-    #: exception -- callers wrap it with RobotReadinessState.name_for()
-    #: when they want a name.
-    #:
-    #: A withdrawn piece of evidence, recorded so it is not re-derived:
-    #: a `vector::_M_range_check` string sitting next to `condNotReady`
-    #: in the firmware image was briefly read as corroboration. It is
-    #: libstdc++'s generic out-of-bounds message for any `vector::at()`
-    #: anywhere in the binary -- string-blob proximity is compiler
-    #: layout, not a semantic link. The type claim rests on the app
-    #: deserializer alone, which is sufficient on its own.
+    `phase` says what it does, `cycle` whether a mission is open: `stop` with
+    `cycle` "clean" is a pause.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#status-now"""
+
+    #: Reasons why the robot refuses to start; empty when there is none.
+    #: Numbers of `RobotReadinessState`, or ones it does not know.
     cond_not_ready: list[int] = field(default_factory=list)
     cycle: str | None = None
     error: int | None = None
     initiator: str | None = None
     mission_id: str | None = None
     mission_start_time: int | None = None
-    #: `expireTm` and `rechrgTm`, both Long in `CleanMissionStatusData`
-    #: and neither read here.
-    #:
-    #: They answer a question nothing else can: a paused robot shows
-    #: `phase: "pause"` and no more, while `expire_time` says when that
-    #: pause lapses and `recharge_time` when it intends to resume after
-    #: charging. Classic surfaces both; Prime had the same numbers in
-    #: the same object and dropped them.
+    #: When a pause ends and when the robot continues after charging, in
+    #: seconds since 1970; 0 for none.
     expire_time: int | None = None
     recharge_time: int | None = None
-    #: THE SAME THREE QUANTITIES AS MINUTES, which the vendor declares
-    #: alongside the timestamps (`model/current_state/clean_mission_status`:
-    #: `mssnM`/`expireM`/`rechrgM` beside `mssnStrtTm`/`expireTm`/`rechrgTm`).
-    #:
-    #: Worth having both: the `*Tm` fields are absolute timestamps, so a
-    #: remaining-time display has to compute the difference and depends
-    #: on the robot's clock agreeing with the reader's. These are
-    #: already durations.
-    #:
-    #: WHETHER A ROBOT ACTUALLY FILLS THEM IS UNCONFIRMED -- no capture
-    #: this project holds contains any of the three, and the vendor
-    #: declaring a field is not the robot sending it. A caller wanting
-    #: remaining time should prefer these when present and fall back to
-    #: the timestamps, not the other way round.
+    #: The same as minutes. No robot has filled them so far.
     mission_minutes: int | None = None
     expire_minutes: int | None = None
     recharge_minutes: int | None = None
+    #: The robot's own mission counter.
     n_missions: int | None = None
+    #: Why the robot refuses to start; a Classic robot sends other numbers
+    #: than `RobotReadinessState` (see there).
     not_ready: int | None = None
     operating_mode: int | None = None
     phase: str | None = None
+    #: Cleaned so far, in square feet.
     sqft: int | None = None
 
     @property
     def error_text(self) -> dict[str, str] | None:
-        """iRobot's own title and explanation for `error`, or None.
-
-        **A LIBRARY THAT SURFACES ERRORS SHOULD NAME THEM.** This model
-        carried `error: 46` and every caller had to look it up
-        somewhere -- which meant asking the maintainers, because until
-        now nothing here could say what 46 means.
-
-        None for a code iRobot does not document, and that distinction
-        is worth keeping: @connormxy's 236 is in neither the app's
-        catalogue nor anywhere else, and a caller should be able to say
-        "error 236, undocumented" rather than "no error".
-
-        `@val` is left in place -- it is the robot's name in iRobot's
-        strings, and a caller that knows it can substitute.
+        """iRobot's title and explanation for `error`, or None for a number
+        it does not document. `@val` in the text stands for the robot's name.
         """
         return vendor_error(self.error)
 
@@ -559,10 +499,7 @@ class CleanMissionStatus:
         if not isinstance(data, dict):
             return cls()
         return cls(
-            # Filtered, not cast: the annotation says `list[int]`, and a
-            # robot sending something else should not silently become a
-            # lie about the type. A non-int entry is dropped and the
-            # rest survives.
+            # Only the entries that are numbers.
             cond_not_ready=[
                 v for v in _as_list(data.get("condNotReady"))
                 if isinstance(v, int) and not isinstance(v, bool)

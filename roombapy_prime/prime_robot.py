@@ -1277,17 +1277,11 @@ class PrimeRobot:
                 yield response
 
     async def request_mission_timeline(self) -> int:
-        """Asks the robot for its mission timeline and returns the id.
+        """Asks the robot for a mission report now and returns the number of the
+        request. The report arrives at `watch_mission_timeline()` with the
+        same `timeline_request_id`. Known from the app, not tried on a robot.
 
-        The report arrives on the watch topic carrying the same
-        `timelineRequestId`, so a caller that has a watcher running can
-        match the answer to its question rather than taking the next
-        thing that appears.
-
-        The counter starts at 1 and increments, as the app's does.
-        Reusing an id would make two requests indistinguishable, which
-        is the one thing this field exists to prevent.
-        """
+        Raises RobotNotReadyError without a topic prefix from the login."""
         self._timeline_request_id += 1
         request_id = self._timeline_request_id
         if self._irbt_topic_prefix is None:
@@ -1307,16 +1301,14 @@ class PrimeRobot:
         queue_maxsize: int = DEFAULT_WATCH_QUEUE_MAXSIZE,
         max_reconnect_backoff: float = DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS,
     ) -> AsyncIterator[ShadowResponse]:
-        """Yields this robot's `mission/timeline/report` messages.
+        """Yields what this robot reports about its mission while it runs.
+        Reads only.
 
-        Confirmed live: a running mission reports its events here, `fin`
-        and `pause` among them; `MissionTimelineReport.from_json()` reads
-        a message. Raises `RobotNotReadyError` without
-        `irbt_topic_prefix`.
-
-        Evidence and open questions:
-        docs/internal/EVIDENCE_TRAIL.md#prime_robotwatch_mission_timeline
-        """
+        `models.MissionTimelineReport.from_json(message.payload)` reads a
+        message; the mission is over when its `event` is `fin`. Reconnects on
+        its own. Raises RobotNotReadyError without a topic prefix from the
+        login.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#follow-it-live"""
         if self._irbt_topic_prefix is None:
             raise RobotNotReadyError(
                 "watch_mission_timeline() needs irbt_topic_prefix (from LoginResult) -- "

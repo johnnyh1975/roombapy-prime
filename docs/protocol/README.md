@@ -9,7 +9,7 @@ rest.
 |---|---|---|
 | `connection.md` | login, MQTT, topics, shadows | login: both; the rest: Prime |
 | [`commands.md`](commands.md) | commands, rooms and zones, cleaning parameters | Prime |
-| `missions.md` | mission history, timeline, result and status values | both, with their differences |
+| [`missions.md`](missions.md) | mission history, timeline, result and status values | both, with their differences |
 | `maps.md` | maps, the live map, map editing | both; Classic only reads its maps (`pmaps`) |
 | `settings.md` | settings, schedules, do not disturb | Prime; Classic only reads its automations |
 

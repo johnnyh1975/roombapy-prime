@@ -462,18 +462,9 @@ regenerated with `scripts/generate_vendor_errors_classic.py` from the extraction
 | `rest.get_mission_history(blid, *, max_reports=None, max_age=None, filter_type=None, exclusive_start_timestamp=None, supported_done_codes=None) -> Any` | 🟢 | **Returns a list of records**, not an object (annotated `dict` until 0.4.0; the Classic capture shows the list). Classic robots are asked with other parameter names — see [Classic robots (REST)](#classic-robots-rest). Query params all confirmed from source, including the comma-join for `supported_done_codes`. The app's own default call uses `filter_type="omit_quickly_canceled_not_scheduled"` and `supported_done_codes=["dndEnd", "returnHomeEnd"]` (from `base_roomba_config.json`) — not required, but a reasonable default if you want to match the app's own behavior. |
 
 
-```python
-from roombapy_prime.models import parse_mission_history
-
-# THIS RETURNS RAW JSON. Conversion is a separate step, and forgetting it
-# is not loud: `parse_mission_history()` produces typed entries, while the
-# raw dicts silently answer None to every attribute a consumer asks for.
-# A downstream importer read 0 of 46 missions this way for three releases.
-raw = await robot.get_mission_history(robot.blid, max_reports=10)
-entries = parse_mission_history(raw)  # -> list[MissionHistoryEntry]
-for e in entries:
-    print(e.mission_id, e.done_code, e.duration_m, e.square_feet_covered)
-```
+The answer is a plain list; `parse_mission_history()` turns it into objects. Examples for Prime
+and Classic robots, what every value means and what to do when one is missing:
+[missions.md](protocol/missions.md).
 
 ---
 
@@ -642,16 +633,7 @@ listed here so the decision is visible and reversible:
 | `ApproveMissionImages` | POST | Classic: `/v1/robots/{blid}/imageupload/approval`, no query | Approving sends iRobot the decrypted image keys: a release of photos from the owner's home. Not offered; see [Obstacle images](#obstacle-images-classic-10). (Reading the review is implemented on `ClassicRestClient`.) |
 
 
-`MissionHistoryEntry.done_code` is a `DoneCode` enum (19 values: `OK`,
-`STUCK`, `BATTERY`, `USER_END`, ...) — falls back to the raw string if
-the server ever returns a value this library doesn't know about yet, so
-it won't crash on new codes. `MissionHistoryEntry.timeline` is a
-`list[MissionTimelineEvent]` — all 20 possible sub-event types are
-typed (`RoomEvent`, `ZoneEvent`, `TravelEvent`, `PlanEvent`, `ErrorEvent`,
-and 15 more; see the model index below). Only the field matching the
-event's own `event_type` string is set on any given `MissionTimelineEvent`
-— the rest are `None`. The full, unaltered server response for each
-mission remains available via `MissionHistoryEntry.raw`.
+What the fields and events of a mission mean is in [missions.md](protocol/missions.md).
 
 ---
 
