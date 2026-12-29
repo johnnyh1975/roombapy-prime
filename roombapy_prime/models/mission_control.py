@@ -1,6 +1,7 @@
 """Mission commands: `RoutineCommand`, `Region` and `CommandParams`.
 
-What robots do with them is in docs/protocol/commands.md."""
+How to use them, and what robots do with them:
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -89,7 +90,8 @@ class RoutineCommand:
     `command_type` says, and the same can happen without `map_id`.
 
     `regions`, `params` and `id_multipolys` take the typed objects or
-    raw dicts. What a room command needs: docs/protocol/commands.md."""
+    raw dicts. Which fields a robot needs:
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#fields-of-a-room-command"""
 
     command_type: MissionCommandType
     asset_id: str
@@ -456,8 +458,8 @@ class CommandParams:
     """How a mission or a region is cleaned. Every field is optional; one
     that is None is not sent.
 
-    What the settings mean, as far as it is known, is in
-    docs/protocol/commands.md."""
+    Values and their meaning:
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#cleaning-parameters"""
 
     adaptive_cleaning: bool | None = None
     bin_pause: bool | None = None
@@ -629,7 +631,7 @@ class Region:
 
     region_id: str
     region_type: RegionType
-    #: Wire key `region_name`: the name of a zone. The map has none.
+    #: Wire key `region_name`: the name the mission timeline shows for a zone.
     region_label: str | None = None
     #: Wire key `region_type`, which is not this class's `region_type` (wire
     #: key `type`). Its purpose is unknown.

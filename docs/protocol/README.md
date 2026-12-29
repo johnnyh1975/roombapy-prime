@@ -19,16 +19,21 @@ is in the docstrings and in
 entries; it goes to `docs/archive/` once everything in it that still holds
 has been checked and moved.
 
-## An entry
+## How a file is built
 
-An entry says how things are now, in this order:
+A developer opens a file with a task or with something that does not work.
+The order follows that, as in [`commands.md`](commands.md):
 
-1. **The statement**, for example "Without `initiator` a room command has no
-   effect".
-2. **How sure it is**, with the markers of
-   [API_REFERENCE.md](../API_REFERENCE.md).
-3. **Where it comes from**: a recording, iRobot's app or a report, with
-   robot model and firmware where they are known.
+1. **What do you want to do?** A table of tasks that links to the sections.
+2. **The tasks**, each with an example. The test suite runs the examples
+   (`test_protocol_docs.py`), so they stay right.
+3. **When it goes wrong**: what you see, why, what to do.
+4. **Reference**: tables by attribute name, with the key on the wire. A
+   column says where a value is known from: *seen* on a robot or in its
+   recorded answers, *app* when it was only read in iRobot's app.
+5. **Where this comes from**, for contributors: robot model and firmware,
+   and what was tried without result.
 
-Corrected mistakes and earlier versions are left out; git has them. A dead
-end that somebody would otherwise try again gets one sentence.
+A file says how things are now. Corrected mistakes and earlier versions are
+left out; git has them. A dead end that somebody would otherwise try again
+gets one sentence in the last section.

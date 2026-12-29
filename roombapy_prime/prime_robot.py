@@ -818,12 +818,15 @@ class PrimeRobot:
         True means that the broker took the command, not that the robot
         did it; read the state to see that. A robot can also ignore every
         command until it is switched off and on: then its phase stays `run`
-        while the battery charges (docs/protocol/commands.md).
+        while the battery charges.
 
         The robot uses its own cleaning settings, not those of the
         account, which the app would send along.
 
-        Raises RobotNotReadyError without a topic prefix from the login."""
+        Raises RobotNotReadyError without a topic prefix from the login.
+
+        When a robot does not react:
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#when-it-goes-wrong"""
         if self._irbt_topic_prefix is None:
             raise RobotNotReadyError(
                 "send_simple_command() needs irbt_topic_prefix (from LoginResult) -- "
@@ -852,7 +855,8 @@ class PrimeRobot:
         did what was meant. `initiator` is always sent as "localApp".
 
         Raises RobotNotReadyError without a topic prefix from the login.
-        More on room commands: docs/protocol/commands.md."""
+        How to find room ids, and what to do when nothing happens:
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md"""
         if self._irbt_topic_prefix is None:
             raise RobotNotReadyError(
                 "send_routine_command_via_cmd_topic() needs irbt_topic_prefix (from LoginResult) "

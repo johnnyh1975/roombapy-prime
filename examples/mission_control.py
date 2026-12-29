@@ -12,10 +12,9 @@ interactive confirmation before sending anything, on purpose.
     python examples/mission_control.py start
     python examples/mission_control.py stop
 
-Available commands: start, stop, pause, resume, dock (the confirmed
-verb set — see prime_robot.py's send_simple_command() docstring for
-why this is a plain string, not an enum, and for the richer,
-region-aware command path).
+Available commands: start, stop, pause, resume, dock. To clean single
+rooms see clean_regions.py. When a robot does not react, see "When it goes
+wrong" in docs/protocol/commands.md.
 """
 
 import asyncio
@@ -57,10 +56,12 @@ async def main() -> None:
         robot = await account.prime_robot(blid)
         await robot.connect()
 
-        await robot.send_simple_command(command)
-        print(f"'{command}' published — this path doesn't wait for a server acknowledgment "
-              "(see send_simple_command()'s docstring for why), so watch/listen to the robot "
-              "itself to confirm it actually reacted.")
+        sent = await robot.send_simple_command(command)
+        if sent:
+            print(f"'{command}' delivered. That is not an answer of the robot: watch it to see "
+                  "whether it reacts.")
+        else:
+            print(f"'{command}' was not confirmed. The robot may not have got it.")
 
         await robot.disconnect()
 
