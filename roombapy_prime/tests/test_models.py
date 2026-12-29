@@ -1956,13 +1956,13 @@ def test_parse_user_households_from_real_live_response() -> None:
 
     result = parse_user_households([
         {
-            "household_id": "c4714a01-f6ad-4ace-b111-d326d83867a5",
-            "owner_cognito_id": "us-east-1:b06855a2-d0ed-45d8-a458-0ea4cecdacab",
+            "household_id": "22222222-2222-2222-2222-222222222222",
+            "owner_cognito_id": "us-east-1:11111111-1111-1111-1111-111111111111",
             "household_name": "#AUTO_GENERATED_HOUSEHOLD#",
             "has_precise_location": False,
             "household_robots": [
                 {
-                    "household_id": "c4714a01-f6ad-4ace-b111-d326d83867a5",
+                    "household_id": "22222222-2222-2222-2222-222222222222",
                     "entity_id": "robot#0123456789ABCDEF0123456789ABCDEF",
                     "robot_id": "0123456789ABCDEF0123456789ABCDEF",
                     "creation_timestamp": 1758328461,
@@ -1970,9 +1970,9 @@ def test_parse_user_households_from_real_live_response() -> None:
             ],
             "household_users": [
                 {
-                    "household_id": "c4714a01-f6ad-4ace-b111-d326d83867a5",
-                    "entity_id": "user#us-east-1:b06855a2-d0ed-45d8-a458-0ea4cecdacab",
-                    "cognito_id": "us-east-1:b06855a2-d0ed-45d8-a458-0ea4cecdacab",
+                    "household_id": "22222222-2222-2222-2222-222222222222",
+                    "entity_id": "user#us-east-1:11111111-1111-1111-1111-111111111111",
+                    "cognito_id": "us-east-1:11111111-1111-1111-1111-111111111111",
                     "creation_timestamp": 1604711200,
                 }
             ],
@@ -1981,12 +1981,12 @@ def test_parse_user_households_from_real_live_response() -> None:
 
     assert len(result) == 1
     h = result[0]
-    assert h.household_id == "c4714a01-f6ad-4ace-b111-d326d83867a5"
+    assert h.household_id == "22222222-2222-2222-2222-222222222222"
     assert h.household_name == "#AUTO_GENERATED_HOUSEHOLD#"
     assert len(h.household_robots) == 1
     assert h.household_robots[0].robot_id == "0123456789ABCDEF0123456789ABCDEF"
     assert len(h.household_users) == 1
-    assert h.household_users[0].cognito_id == "us-east-1:b06855a2-d0ed-45d8-a458-0ea4cecdacab"
+    assert h.household_users[0].cognito_id == "us-east-1:11111111-1111-1111-1111-111111111111"
 
 
 def test_border_feature_is_bare_feature_with_empty_properties_in_real_data() -> None:
@@ -3868,7 +3868,7 @@ class TestCleanScoreAgainstTheFirstRealResponse:
         "clean_scores": [{
             "active_p2mapv_id": "260802T081336.871",
             "p2map_id": "BLID-1785514071",
-            "smart_clean_id": "a93b5eb6-fc99-4356-a14a-84814b6bfdb4",
+            "smart_clean_id": "33333333-3333-3333-3333-333333333333",
             "mission_last_processed": {
                 "missionId": "01KZ1NMCAC5GAG47CX55JRN3VV",
                 "nMssn": 53, "startTime": 1785688895,

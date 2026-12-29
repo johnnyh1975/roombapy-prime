@@ -407,15 +407,6 @@ class TestTheBrokersReasonIsCarriedIntoTheError:
         assert "rc=4" in message
         assert "disconnect reason" not in message
 
-    def test_the_suback_warning_says_when_the_socket_looks_open(self) -> None:
-        import inspect
-
-        from roombapy_prime import mqtt_client
-
-        source = inspect.getsource(mqtt_client)
-        assert "the socket is" in source
-        assert "probably still open" in source
-
 
 # --- SUBSCRIBE before PUBLISH, and not twice -----------------------------
 
@@ -864,11 +855,14 @@ class TestSubscribeAndWaitOutcomes:
         warned about -- never raised (b3 onwards)."""
         client, _fake = _connected_client(fake=_FakeAioClient(suback=lambda _t: NEVER))
 
-        await client._subscribe_and_wait(["quiet/topic"], timeout=0.02)
+        topic = "$aws/things/0123456789ABCDEF/shadow/get/accepted"
+        await client._subscribe_and_wait([topic], timeout=0.02)
 
-        assert client.last_subscribe_unconfirmed == ["quiet/topic"]
+        assert client.last_subscribe_unconfirmed == [topic]
         assert client.subscribe_unconfirmed_count == 1
         assert "no SUBACK within" in caplog.text
+        assert "socket is probably still open" in caplog.text
+        assert "…CDEF" in caplog.text and "0123456789ABCDEF" not in caplog.text
 
 
 class TestALateSubackIsStillASuback:
@@ -1126,13 +1120,6 @@ class TestSubscribeAlsoRevivesADeadConnection:
 
         client.reconnect.assert_awaited_once()
         assert fake.subscribed == ["some/topic"]
-
-    def test_no_bare_assert_remains_in_the_module(self) -> None:
-        import inspect
-
-        from roombapy_prime import mqtt_client
-
-        assert "assert self._client is not None" not in inspect.getsource(mqtt_client)
 
 
 @pytest.mark.asyncio
@@ -2081,15 +2068,6 @@ class TestNoRobotIdInTheLog:
         )
         assert redact_topics(["a/things/0123456789ABCDEF/x"]) == ["a/things/…CDEF/x"]
         assert redact_topic("no/thing/here") == "no/thing/here"
-
-    def test_an_unanswered_subscribe_names_no_robot(self):
-        """The 'no SUBACK' warning lists its topics."""
-        import inspect
-
-        from roombapy_prime import mqtt_client
-
-        source = inspect.getsource(mqtt_client.PrimeMqttClient)
-        assert "timeout, redact_topics(unconfirmed)," in source
 
 
 class TestARobotsChannel:

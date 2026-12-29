@@ -16,7 +16,7 @@ import urllib.parse
 from dataclasses import dataclass, field
 from datetime import datetime
 from json.decoder import JSONDecodeError
-from typing import Any, NoReturn
+from typing import Any, NamedTuple, NoReturn
 
 import aiohttp
 
@@ -765,22 +765,11 @@ def _normalised_country(country_code: str) -> str:
     return str(country_code or "").strip().upper()
 
 
-async def login(
-    session: aiohttp.ClientSession,
-    username: str,
-    password: str,
-    country_code: str,
-    app_id: str = _APP_ID,
-    *,
-    request_timeout: float | None = DEFAULT_REQUEST_TIMEOUT,
-) -> LoginResult:
-    """Log in and return what the cloud says about the account.
-
-    Use `CloudAccount.login()`: it renews the login and shares it between robots.
-    Raises AuthError or a subclass. `request_timeout` is in seconds for each of
-    the three requests, None for no limit.
-    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#log-in"""
-    country_code = _normalised_country(country_code)
+async def _discover(
+    session: aiohttp.ClientSession, country_code: str, request_timeout: float | None
+) -> dict[str, Any]:
+    """The endpoints for a country, or those of the fallback country when it has no
+    login settings."""
     disc = await _get_discovery(session, country_code, request_timeout=request_timeout)
     if "gigya" not in disc and country_code != _FALLBACK_DISCOVERY_COUNTRY:
         _LOGGER.info(
@@ -796,7 +785,19 @@ async def login(
             f"iRobot's endpoint discovery has no login settings for country {country_code!r}",
             disc,
         )
+    return disc
 
+
+class _Endpoints(NamedTuple):
+    deployment: dict[str, Any]
+    gigya: dict[str, Any]
+    http_base: str
+    http_base_auth: str
+    mqtt: str
+
+
+def _read_endpoints(disc: dict[str, Any]) -> _Endpoints:
+    """What the login needs from the discovery answer; AuthError when it is missing."""
     try:
         deployment = disc["deployments"][disc["current_deployment"]]
         gigya_cfg = disc["gigya"]
@@ -818,14 +819,10 @@ async def login(
     http_base_auth = deployment.get("httpBaseAuth")
     if not http_base_auth:
         raise AuthError("No httpBaseAuth field found in discovery response", disc)
+    return _Endpoints(deployment, gigya_cfg, http_base, http_base_auth, mqtt_endpoint)
 
-    gigya_result = await _login_gigya(
-        session, gigya_cfg, username, password, request_timeout=request_timeout
-    )
-    login_result = await _login_irobot(
-        session, http_base, gigya_result, app_id, request_timeout=request_timeout
-    )
 
+def _read_tokens(login_result: dict[str, Any]) -> list[ConnectionToken]:
     tokens_raw = login_result.get("connection_tokens") or []
     if not isinstance(tokens_raw, list) or not all(isinstance(t, dict) for t in tokens_raw):
         raise AuthError("connection_tokens in iRobot login response is not a list of objects", login_result)
@@ -833,8 +830,10 @@ async def login(
         for key in ("client_id", "iot_token", "iot_signature", "iot_authorizer_name"):
             if key not in token:
                 raise AuthError(f"Missing '{key}' in an iRobot connection token", login_result)
-    connection_tokens = [ConnectionToken.from_json(t) for t in tokens_raw]
+    return [ConnectionToken.from_json(t) for t in tokens_raw]
 
+
+def _read_credentials(login_result: dict[str, Any]) -> CloudCredentials:
     creds_raw = login_result.get("credentials")
     if not creds_raw or not isinstance(creds_raw, dict):
         raise AuthError("No credentials in iRobot login response", login_result)
@@ -843,17 +842,52 @@ async def login(
     for key in ("CognitoId", "AccessKeyId", "SecretKey", "SessionToken"):
         if key not in creds_raw:
             raise AuthError(f"Missing '{key}' in iRobot credentials response", login_result)
-    credentials = CloudCredentials.from_json(creds_raw)
+    return CloudCredentials.from_json(creds_raw)
 
+
+def _read_robots(login_result: dict[str, Any]) -> dict[str, RobotLoginEntry]:
     raw_robots = login_result.get("robots") or {}
     if not isinstance(raw_robots, dict) or not all(isinstance(v, dict) for v in raw_robots.values()):
         raise AuthError("robots in iRobot login response is not an object of objects", login_result)
+    return {blid: RobotLoginEntry.from_json(v) for blid, v in raw_robots.items()}
+
+
+async def login(
+    session: aiohttp.ClientSession,
+    username: str,
+    password: str,
+    country_code: str,
+    app_id: str = _APP_ID,
+    *,
+    request_timeout: float | None = DEFAULT_REQUEST_TIMEOUT,
+) -> LoginResult:
+    """Log in and return what the cloud says about the account.
+
+    Use `CloudAccount.login()`: it renews the login and shares it between robots.
+    Raises AuthError or a subclass. `request_timeout` is in seconds for each of
+    the three requests, None for no limit.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#log-in"""
+    country_code = _normalised_country(country_code)
+    disc = await _discover(session, country_code, request_timeout)
+    endpoints = _read_endpoints(disc)
+    deployment, gigya_cfg = endpoints.deployment, endpoints.gigya
+
+    gigya_result = await _login_gigya(
+        session, gigya_cfg, username, password, request_timeout=request_timeout
+    )
+    login_result = await _login_irobot(
+        session, endpoints.http_base, gigya_result, app_id, request_timeout=request_timeout
+    )
+
+    # In this order, so that the first missing part names the error.
+    connection_tokens = _read_tokens(login_result)
+    credentials = _read_credentials(login_result)
     result = LoginResult(
-        mqtt_endpoint=mqtt_endpoint,
-        http_base=http_base,
-        http_base_auth=http_base_auth,
+        mqtt_endpoint=endpoints.mqtt,
+        http_base=endpoints.http_base,
+        http_base_auth=endpoints.http_base_auth,
         credentials=credentials,
-        robots={blid: RobotLoginEntry.from_json(v) for blid, v in raw_robots.items()},
+        robots=_read_robots(login_result),
         connection_tokens=connection_tokens,
         raw=login_result,
         deployment=deployment,

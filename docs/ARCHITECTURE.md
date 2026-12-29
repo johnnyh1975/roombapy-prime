@@ -60,7 +60,8 @@ known. `account.rest()` does not guess then.
 
 ## Layers
 
-An arrow means "imports". Nothing points upwards. A module may also use the
+An arrow means "imports". Nothing points upwards;
+`scripts/check_code_rules.py` checks it. A module may also use the
 layers further down directly; those arrows are left out.
 
 ```mermaid
@@ -217,10 +218,8 @@ its `RestError` in `rest/_transport.py`, whichever client sent it.
 ## Known weaknesses
 
 - `prime_robot.py`, `mqtt_client.py`, `auth.py` and `rest/prime.py` are
-  large, and much of their text is history rather than explanation.
+  large.
 - `PrimeRobot` still passes many REST calls through. They are deprecated;
   use the REST client.
-- Some REST calls return only the untyped answer: cleaning profiles, notifications and the shapes of Classic maps.
-- `account.generation()`, `rest()` and `prime_robot()` raise `KeyError` for
-  a robot that is not on the account, not a `CloudError`.
-- The import directions above are a rule that no check enforces yet.
+- Some REST calls return only the untyped answer: cleaning profiles,
+  notifications and the shapes of Classic maps.
