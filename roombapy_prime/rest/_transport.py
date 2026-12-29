@@ -71,17 +71,18 @@ def _raise_transport_error(exc: BaseException) -> NoReturn:
     if isinstance(exc, aiohttp.ClientConnectorError):
         _raise_clear_connection_error(exc)
     if isinstance(exc, aiohttp.ClientResponseError):
-        # The server answered; the answer was the problem.
+        # The server answered; the answer was the problem. `from None`, here and for
+        # InvalidURL: these errors show the address, which can be a signed one.
         message = f"iRobot's cloud answered unexpectedly: {exc.status} {exc.message}"
         if exc.status >= 400:
-            raise _http_error(exc.status, message, headers=exc.headers) from exc
-        raise RestError(message, status=exc.status) from exc
+            raise _http_error(exc.status, message, headers=exc.headers) from None
+        raise RestError(message, status=exc.status) from None
     raise RestConnectionError(
         "The connection to iRobot's cloud broke off mid-request "
         f"({type(exc).__name__}). This is usually temporary -- please try "
         "again in a few minutes.",
         reason=CloudErrorReason.CONNECTION_BROKEN,
-    ) from exc
+    ) from (None if isinstance(exc, aiohttp.InvalidURL) else exc)
 
 
 async def _parse_response(resp: aiohttp.ClientResponse) -> Any:
@@ -99,7 +100,8 @@ async def _parse_response(resp: aiohttp.ClientResponse) -> Any:
         return json.loads(text)
     except JSONDecodeError as exc:
         raise RestError(
-            f"Non-JSON response from {redact_url(resp.url)}: {text[:300]}", status=resp.status, raw_response=text
+            f"Non-JSON response from {redact_url(resp.url)} ({len(text)} characters, see raw_response)",
+            status=resp.status, raw_response=text,
         ) from exc
 
 

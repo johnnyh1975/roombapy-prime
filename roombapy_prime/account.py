@@ -15,6 +15,7 @@ from typing import Any, TypeVar
 import aiohttp
 
 from .auth import (
+    AuthCredentialsError,
     _APP_ID,
     DEFAULT_REQUEST_TIMEOUT,
     CloudCredentials,
@@ -245,6 +246,10 @@ class CloudAccount:
     #: their own would keep a locked account locked.
     FAILURE_REUSE_SECONDS = 30.0
 
+    #: The same for a refused login: a locked account or a wrong password. Each
+    #: attempt counts towards the lock, and a robot asks every minute.
+    REFUSAL_REUSE_SECONDS = 15 * 60.0
+
     async def _prime_relogin(self, blid: str) -> LoginResult:
         """A login with a fresh MQTT token for this robot: the current one if
         another robot has just logged in, else a new one."""
@@ -276,9 +281,12 @@ class CloudAccount:
 
     async def relogin(self) -> LoginResult:
         """Log in again now and return the new login. Clients do this on their
-        own on HTTP 403. Raises AuthError, for 30 seconds the same one again."""
+        own on HTTP 403. Raises AuthError, for 30 seconds the same one again.
+
+        After a refused login the robots and clients wait 15 minutes before they
+        try again; this call does not."""
         async with self._relogin_lock:
-            await self._login()
+            await self._login(asked_by_caller=True)
             return self._login_result
 
     def _attach(self, client: _ClientT) -> _ClientT:
@@ -298,12 +306,16 @@ class CloudAccount:
             await self._login()
             return self._login_result
 
-    async def _login(self) -> LoginResult:
+    async def _login(self, *, asked_by_caller: bool = False) -> LoginResult:
         """Log in, or raise the last failure again if it is recent. Call it with
         the lock held."""
-        now = time.monotonic()
-        if self._failure is not None and now - self._failure[0] < self.FAILURE_REUSE_SECONDS:
-            raise self._failure[1]
+        if self._failure is not None:
+            failed_at, failure = self._failure
+            refused = isinstance(failure, AuthCredentialsError) and not asked_by_caller
+            reuse = self.REFUSAL_REUSE_SECONDS if refused else self.FAILURE_REUSE_SECONDS
+            if time.monotonic() - failed_at < reuse:
+                # Without the old traceback, which would grow with each raise.
+                raise failure.with_traceback(None)
         try:
             result = await login(
                 self._session, self._username, self._password, self._country_code,

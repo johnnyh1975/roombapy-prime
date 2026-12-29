@@ -42,12 +42,14 @@ from ..models import (
 from ..models.enums_common import _enum_or_none
 from ._transport import _LOGGER, _path_segment
 from .errors import RestError
+from .._redact import mask_id
 from .cloud import (
     MISSION_HISTORY_DONE_CODES,
     MISSION_HISTORY_FILTER,
     CloudRestClient,
     _either,
 )
+from .content import _get_content
 
 
 class PrimeRestClient(CloudRestClient):
@@ -82,7 +84,7 @@ class PrimeRestClient(CloudRestClient):
         # So that callers only need to catch RestError.
         if not isinstance(data, dict):
             raise RestError(
-                f"map version {map_version} of map {map_id} is not an object "
+                f"map version {map_version} of map {mask_id(map_id)} is not an object "
                 f"({type(data).__name__})",
                 raw_response=str(data)[:300],
             )
@@ -467,7 +469,9 @@ class PrimeRestClient(CloudRestClient):
             if value is not None:
                 params[key] = value
 
-        return await self._request("GET", f"{base}?{urlencode(params)}")
+        return await _get_content(
+            self._session, f"{base}?{urlencode(params)}", self._request_timeout
+        )
 
 
     async def get_firmware(self, sku: str | None = None) -> list[FirmwareItem]:

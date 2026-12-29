@@ -4,14 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import json
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from roombapy_prime import CloudErrorReason, UnknownRobotError
 from roombapy_prime import account as account_module
 from roombapy_prime.account import CLASSIC, PRIME, CloudAccount
-from roombapy_prime.auth import CloudCredentials, ConnectionToken, LoginResult, RobotLoginEntry
+from roombapy_prime.auth import (
+    AuthCredentialsError,
+    CloudCredentials,
+    ConnectionToken,
+    LoginResult,
+    RobotLoginEntry,
+)
 from roombapy_prime.rest_client import ClassicRestClient, PrimeRestClient
 
 _CLASSIC_BLID = "CLASSIC1"
@@ -346,6 +352,37 @@ class TestOneLoginForEveryPrimeRobot:
         account._failure = (account._failure[0] - 31, account._failure[1])
         with patch.object(account_module, "login", AsyncMock(return_value=fresh)):
             assert await robot._relogin() is fresh
+
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("reason", [CloudErrorReason.ACCOUNT_LOCKED, CloudErrorReason.CREDENTIALS_REJECTED])
+    async def test_a_refused_login_is_not_tried_again_for_a_quarter_of_an_hour(self, reason) -> None:
+        """A robot with auto_refresh asks every minute; each attempt counts
+        towards the lock of the account."""
+        account = _account(_prime_login("old", expires_in=60))
+        robot = await account.prime_robot(_PRIME_BLID, auto_refresh=True)
+        refused = AuthCredentialsError("refused", reason=reason)
+        fake_login = AsyncMock(side_effect=refused)
+        clock = MagicMock(return_value=1000.0)
+
+        with patch.object(account_module, "login", fake_login), \
+                patch.object(account_module.time, "monotonic", clock):
+            for minute in range(15):
+                clock.return_value = 1000.0 + 60 * minute
+                with pytest.raises(AuthCredentialsError) as caught:
+                    await robot._relogin()
+                assert caught.value is refused
+            assert fake_login.await_count == 1
+
+            # Somebody who asks on purpose is not held back.
+            with pytest.raises(AuthCredentialsError):
+                await account.relogin()
+            assert fake_login.await_count == 2
+
+            clock.return_value += 15 * 60 + 1
+            with pytest.raises(AuthCredentialsError):
+                await robot._relogin()
+            assert fake_login.await_count == 3
 
 
 @pytest.mark.asyncio

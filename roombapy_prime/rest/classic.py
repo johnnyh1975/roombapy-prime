@@ -16,6 +16,7 @@ from ..models import (
     parse_mission_history,
 )
 
+from .._redact import mask_id
 from ._transport import _path_segment
 from . import cloud
 from .cloud import CloudRestClient, Relogin
@@ -274,7 +275,7 @@ class ClassicRestClient(CloudRestClient):
         data = await self._request("GET", url, query={"activeDetails": "2"})
         if not isinstance(data, dict) or not data:
             raise RestError(
-                f"UMF for pmap {pmap_id} version {version_id} is not a non-empty object "
+                f"UMF for pmap {mask_id(pmap_id)} version {version_id} is not a non-empty object "
                 f"({type(data).__name__}, {len(data) if isinstance(data, (dict, list)) else '-'} entries)",
                 raw_response=str(data)[:300],
             )

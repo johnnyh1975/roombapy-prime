@@ -2,6 +2,7 @@
 
 - mask_id(): a robot id as its last four characters.
 - redact_topic(): an MQTT topic with its robot id masked.
+- redact_ids(): a text with every long id in it masked.
 - redact_url(): a URL without its query and with long ids masked.
 - redact_secrets(): a copy of a JSON value with secret fields blanked.
 
@@ -35,6 +36,15 @@ def redact_topic(topic: object) -> str:
 def redact_topics(topics: Any) -> list[str]:
     """Several topics, each masked."""
     return [redact_topic(t) for t in topics]
+
+
+_LONG_ID = re.compile(r"(?<![0-9A-Za-z_-])(?=[A-Za-z_-]*\d)[0-9A-Za-z_-]{16,}(?![0-9A-Za-z_-])")
+
+
+def redact_ids(text: str) -> str:
+    """A text of another library with the ids in it masked: 16 or more letters and digits
+    with at least one digit, and the robot id of a topic however short."""
+    return _LONG_ID.sub(lambda m: mask_id(m.group(0)), redact_topic(text))
 
 
 #: A path segment that is an id: 16 or more letters and digits with at

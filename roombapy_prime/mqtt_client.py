@@ -29,6 +29,7 @@ from aiomqtt import MqttCodeError, MqttError
 from aiomqtt.exceptions import MqttConnectError
 
 from ._redact import mask_id as mask_id
+from ._redact import redact_ids
 from ._redact import redact_topic as redact_topic
 from ._redact import redact_topics as redact_topics
 from .errors import CloudError, CloudErrorReason
@@ -177,7 +178,8 @@ def _describe_disconnect(exc: BaseException | None) -> str | None:
 
 
 class _DebugOnlyLogger(logging.Logger):
-    """Passes on what paho and aiomqtt log, at DEBUG.
+    """Passes on what paho and aiomqtt log, at DEBUG and with ids masked: their lines
+    name topics and the client id in full.
 
     They log each reset of a connection as an error. This library reports drops
     itself, with the broker's reason."""
@@ -200,8 +202,9 @@ class _DebugOnlyLogger(logging.Logger):
         stacklevel: int = 1,
     ) -> None:
         if self._target.isEnabledFor(logging.DEBUG):
+            text = redact_ids(str(msg) % args if args else str(msg))
             self._target._log(  # noqa: SLF001
-                logging.DEBUG, msg, args, exc_info=exc_info, extra=extra,
+                logging.DEBUG, text, (), exc_info=exc_info, extra=extra,
                 stack_info=stack_info, stacklevel=stacklevel + 1,
             )
 
@@ -1048,7 +1051,7 @@ class PrimeMqttClient:
                 return await asyncio.wait_for(asyncio.shield(answered), timeout=timeout)
             except TimeoutError:
                 raise ShadowError(
-                    f"No response to {request.upper()} on {base} within {timeout}s",
+                    f"No response to {request.upper()} on {redact_topic(base)} within {timeout}s",
                     reason=CloudErrorReason.TIMEOUT,
                 ) from None
         finally:

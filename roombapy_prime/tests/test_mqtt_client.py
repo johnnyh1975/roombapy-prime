@@ -2001,6 +2001,30 @@ def test_paho_and_aiomqtt_log_at_debug_only(caplog: pytest.LogCaptureFixture) ->
 
 
 @pytest.mark.asyncio
+async def test_a_timeout_names_the_robot_by_its_last_four_characters() -> None:
+    client, _fake = _connected_client(blid="0123456789ABCDEF")
+    with pytest.raises(ShadowError) as caught:
+        await client.get_shadow(named="rw-settings", timeout=0.05)
+    assert "0123456789ABCDEF" not in str(caught.value)
+    assert "…CDEF/shadow/name/rw-settings" in str(caught.value)
+
+
+def test_what_paho_logs_has_its_ids_masked(caplog: pytest.LogCaptureFixture) -> None:
+    from roombapy_prime.mqtt_client import _DebugOnlyLogger
+
+    quiet = _DebugOnlyLogger(logging.getLogger("roombapy_prime.mqtt_client.paho"))
+    caplog.set_level(logging.DEBUG, logger="roombapy_prime")
+    quiet.debug("Sending PUBLISH (d%s), '%s', ... (%d bytes)", 0,
+                b"$aws/things/0123456789ABCDEF/shadow/name/rw-settings/get", 2)
+    quiet.debug("Sending CONNECT (c%d) client_id=%s", 1, b"app-0123456789ABCDEF-7")
+
+    assert [r.getMessage() for r in caplog.records] == [
+        "Sending PUBLISH (d0), 'b'$aws/things/…CDEF/shadow/name/rw-settings/get'', ... (2 bytes)",
+        "Sending CONNECT (c1) client_id=b'…EF-7'",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_the_client_hands_aiomqtt_the_quiet_logger() -> None:
     from roombapy_prime.mqtt_client import _DebugOnlyLogger
 

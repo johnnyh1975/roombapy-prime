@@ -42,6 +42,15 @@ What changed for a user of the library. What robots and the cloud send is in
   cloud answers, as well as a list.
 - **The error of `primary_blid()` for several robots masks their ids**, as
   every other error and log line does. The full ids are the keys of `robots`.
+- **A refused login is not repeated every minute.** With `auto_refresh=True` the
+  robots went on logging in after "account locked" or a wrong password, which
+  can keep the lock. They wait 15 minutes now; `account.relogin()` does not.
+- **Errors and log lines no longer show what they should not.** An unexpected
+  login answer is described and not quoted: it could hold passwords and tokens.
+  Errors of a download keep no signed address, "No response to GET" and the
+  debug lines of paho mask the robot id.
+- **`get_firmware()` sends no login.** The catalogue is public and on another
+  host than the account.
 - **The tools:**
   - `verify-virtual-wall-write` sends nothing when `--p2mapv-id` is not the
     current version of the map. Its older list would have deleted every zone
