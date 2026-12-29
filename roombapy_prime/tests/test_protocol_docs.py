@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import ast
+import io
 import json
 import re
+import tarfile
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -26,12 +28,14 @@ from roombapy_prime import (
 )
 from roombapy_prime import account as account_module
 from roombapy_prime.models import FavoriteV1, RoutineCommand, parse_mission_history
+from roombapy_prime.models.livemap import parse_livemap_message_data
 from roombapy_prime.models.mission_control import MissionCommandType
 from roombapy_prime.mqtt_client import PrimeMqttClient, ShadowResponse
 from roombapy_prime.prime_robot import PrimeRobot
 from roombapy_prime.rest import ClassicRestClient, PrimeRestClient
 
 _DOCS = Path(__file__).resolve().parents[2] / "docs" / "protocol"
+_CLASSIC_PMAPS = Path(__file__).parent / "fixtures" / "classic_pmaps_i3plus.json"
 _CLASSIC_HISTORY = Path(__file__).parent / "fixtures" / "classic_missionhistory_i3plus.json"
 
 # SYNTHETIC: the key names are those of a recorded answer, see
@@ -289,3 +293,156 @@ async def test_stay_connected_renews_through_the_account(monkeypatch: pytest.Mon
     connect.assert_awaited_once()
     assert scope["robot"]._relogin is not None
     await scope["robot"].disconnect()
+
+
+# SYNTHETIC maps, floor plan and answers: keys as in maps.md, rooms made up.
+_VERSION = "260719T200542.799"
+_SQUARE = [[0.0, 0.0], [2.0, 0.0], [2.0, 1.0], [0.0, 1.0], [0.0, 0.0]]
+
+
+def _zone(zone_id: str, zone_type: str) -> dict[str, Any]:
+    return {
+        "type": "Feature", "id": zone_id, "properties": {"type": zone_type},
+        "geometry": {"type": "Polygon", "coordinates": [_SQUARE]},
+    }
+
+
+def _floor_plan() -> bytes:
+    """An archive like the one `download_map_bundle()` returns."""
+    layers = {
+        "rooms": [{
+            "type": "Feature", "id": "11", "properties": {"name": "Kitchen"},
+            "geometry": {"type": "Polygon", "coordinates": [_SQUARE]},
+        }],
+        "policyZones": [_zone("3", "KeepOutZone"), _zone("4", "NoMopZone")],
+    }
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        for name, features in layers.items():
+            content = json.dumps({"type": "FeatureCollection", "features": features}).encode()
+            member = tarfile.TarInfo(f"{name}.geojson")
+            member.size = len(content)
+            archive.addfile(member, io.BytesIO(content))
+    return buffer.getvalue()
+
+
+def _map_rest(
+    monkeypatch: pytest.MonkeyPatch, answers: dict[str, Any]
+) -> tuple[PrimeRestClient, AsyncMock]:
+    """The real client; only the HTTP request is answered here, by the end of its path."""
+    rest = _account().prime_rest()
+
+    async def answer(method: str, url: str, **kwargs: Any) -> Any:
+        return next(value for end, value in answers.items() if url.endswith(end))
+
+    request = AsyncMock(side_effect=answer)
+    monkeypatch.setattr(rest, "_request", request)
+    monkeypatch.setattr(rest, "_download_unsigned", AsyncMock(return_value=_floor_plan()))
+    return rest, request
+
+
+_LINK = {"/geojson": {"map_url": "https://example.invalid/plan.tar.gz"}}
+
+
+@pytest.mark.asyncio
+async def test_list_maps_and_rooms_takes_the_names_of_the_version(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rest, _ = _map_rest(monkeypatch, {
+        "/v1/p2maps": _MAPS,
+        "/p2maps/MAP1": {**_MAPS[0], "user_p2mapv_id": _VERSION},
+        f"/versions/{_VERSION}": {"geojson_details": {"regions": [
+            {"id": "12", "name": "Corridor"}, {"id": "20", "name": "Rug"},
+        ]}},
+    })
+    await _run("List maps and rooms", "maps.md", rest=rest, blid=_BLID)
+    rooms = {"11": "Kitchen", "12": "Corridor", "20": "Rug"}
+    assert capsys.readouterr().out == f"Home {_VERSION} {rooms}\n"
+
+
+@pytest.mark.asyncio
+async def test_read_the_maps_of_a_classic_robot(capsys: pytest.CaptureFixture[str]) -> None:
+    pmaps = json.loads(_CLASSIC_PMAPS.read_text(encoding="utf-8"))
+    classic = MagicMock(spec=ClassicRestClient)
+    classic.get_pmaps = AsyncMock(return_value=pmaps)
+    # SYNTHETIC: only the keys the example reads.
+    classic.get_pmap_umf = AsyncMock(return_value={"maps": [{"points2d": [], "regions": []}]})
+    account = MagicMock()
+    account.classic_rest.return_value = classic
+    await _run("Read the maps of a Classic robot", "maps.md", account=account, blid=_BLID)
+    assert capsys.readouterr().out == "Dom {'1': 'Salon', '4': 'Kuchnia', '5': 'Hol'}\n"
+    classic.get_pmap_umf.assert_awaited_once_with(
+        _BLID, pmaps[0]["pmap_id"], pmaps[0]["active_pmapv_id"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_read_the_floor_plan_gives_the_outline_of_each_room(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rest, _ = _map_rest(monkeypatch, _LINK)
+    scope, _ = await _run(
+        "Read the floor plan", "maps.md", rest=rest, map_id="MAP1", version=_VERSION
+    )
+    assert [tuple(p) for p in scope["outlines"]["Kitchen"]] == [tuple(p) for p in _SQUARE]
+
+
+@pytest.mark.asyncio
+async def test_follow_the_robot_tells_positions_from_maps(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rest, _ = _map_rest(monkeypatch, {})
+
+    async def watch() -> AsyncIterator[Any]:
+        for message in (
+            {"pos_update": {"cur_path": [7, 1.0, 2.0, 0.5, 5, 1700000000]}},
+            {"map_update": {"livemap_url": "https://example.invalid/live.tar.gz"}},
+            {"map_update": {}},
+        ):
+            yield parse_livemap_message_data(message)
+
+    robot = MagicMock(spec=PrimeRobot)
+    robot.watch_live_map = watch
+    await _run("Follow the robot", "maps.md", robot=robot, rest=rest)
+    assert capsys.readouterr().out == (
+        "at (1.0, 2.0) facing 0.5\nnew map with ['policyZones', 'rooms']\n"
+    )
+
+
+@pytest.mark.asyncio
+async def test_find_dirty_rooms_takes_the_high_scores(monkeypatch: pytest.MonkeyPatch) -> None:
+    rest, _ = _map_rest(monkeypatch, {"/clean-score": {
+        "clean_score_ranges": [0.6],
+        "clean_scores": [{"p2map_id": "MAP1", "regions": [
+            {"region_id": "11", "clean_score": 0.0},
+            {"region_id": "12", "clean_score": 0.65},
+            {"region_id": "13"},
+        ]}],
+    }})
+    scope, _ = await _run("Find dirty rooms", "maps.md", rest=rest, map_id="MAP1")
+    assert scope["dirty"] == ["12"]
+
+
+@pytest.mark.asyncio
+async def test_rename_a_room_takes_the_new_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    rest, request = _map_rest(monkeypatch, {
+        "/versions": {"status": "success", "p2mapv_id": "NEW", "map_url": "https://example.invalid/n"},
+    })
+    scope, _ = await _run("Rename a room", "maps.md", rest=rest, map_id="MAP1", version=_VERSION)
+    assert scope["version"] == "NEW"
+    sent = json.dumps(request.await_args.kwargs["body"])
+    assert '"11"' in sent and '"Kitchen"' in sent
+
+
+@pytest.mark.asyncio
+async def test_change_keep_out_zones_sends_all_that_remain(monkeypatch: pytest.MonkeyPatch) -> None:
+    rest, request = _map_rest(monkeypatch, {
+        **_LINK, "/versions": {"status": "success", "p2mapv_id": "NEW"},
+    })
+    scope, _ = await _run(
+        "Change keep-out zones", "maps.md", rest=rest, map_id="MAP1", version=_VERSION
+    )
+    assert [wall.wall_id for wall in scope["walls"]] == ["3", "4"]
+    assert [wall.wall_id for wall in scope["remaining"]] == ["4"]
+    sent = request.await_args.kwargs["body"]["edit_cmd"]["params"]["virwall"]
+    assert sent[0] == 1 and len(sent) == 2

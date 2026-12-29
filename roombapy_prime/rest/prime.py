@@ -1,37 +1,7 @@
-"""PrimeRestClient -- p2maps REST client: map metadata, edit commands, live stream init.
+"""The cloud calls of Prime robots: maps, favorites, missions, schedules.
 
-STATUS: Field-exercised. The endpoint shapes came from Java source
-analysis (see docs/archive/FINDINGS_2026-07-11.md); they have since been
-run against real accounts by a dozen testers.
-
-CONFIRMED ON HARDWARE: map metadata and bundle reads, map editing
-(rename, split, merge -- the last two on a Combo 105), the firmware
-catalogue, favourites and schedules. The read surface is the
-best-attested part of this library.
-
-STILL UNRUN, and marked as such at each call site rather than here:
-p2map upload, and the services write path. A blanket claim at the top of
-the file that nothing has been executed was true when written and is
-badly misleading now -- individual doubts belong next to the individual
-calls, where a reader is deciding whether to trust one.
-
-Also: AWS SigV4 signing (see aws_sigv4.py) and `http_base_auth` instead
-of `http_base` -- both carried over from ha_roomba_plus's already-
-production cloud_api.py (a third, independent confirmation source
-alongside live tests and APK analysis). Previously, `auth_headers` here
-was a vague, never-populated passthrough dict -- that was simply
-modeled wrong, not just incomplete.
-
-Open questions, deliberately not guessed at:
-  - Whether p2maps needs SigV4 signing at all (vs. e.g. one of the
-    login tokens as a Bearer header) is an analogy assumption from
-    other /v1/ endpoints in the same cloud API family, not a fact
-    confirmed for p2maps itself.
-  - SigV4 for POST-with-body is MY extension of the original (which
-    only signs GET) -- see aws_sigv4.py's docstring.
-  - 403 -> reauth retry is carried over 1:1 from cloud_api.py's
-    _aws_get() (confirmed there for Classic REST endpoints), applied
-    here to p2maps for the first time.
+Get the client from `CloudAccount.prime_rest()`. Requests are signed with AWS
+SigV4; a 403 causes one new login and one more try.
 """
 from __future__ import annotations
 
@@ -80,142 +50,29 @@ class PrimeRestClient(CloudRestClient):
     Classic robots are confirmed to answer."""
 
     async def get_map_metadata(self, p2map_id: str) -> P2MapData:
-        """GET /v1/p2maps/{p2mapId}. Response
-        shape is now confirmed via P2MapData$$serializer -- p2map_id,
-        active_p2mapv_id, create_time, last_p2mapv_ts, state, visible,
-        name, user_orientation_rad. Previously returned raw JSON
-        ("response shape not modeled yet") -- now parsed into
-        P2MapData directly."""
+        """One map with its rooms. Use its `current_map_version` for the other calls.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#list-maps-and-rooms"""
         url = f"{self._http_base_auth}/v1/p2maps/{_path_segment(p2map_id)}"
         data = await self._request("GET", url)
         return P2MapData.from_json(data)
 
     async def get_active_map_versions(self, blid: str) -> list[dict[str, Any]]:
-        """GET /v1/p2maps?robotId={blid}&visible=true --
-        confirmed from P2MapAPIFetching$fetchActiveVersions$2 (this
-        inner coroutine class decompiled cleanly, unlike the three
-        fetchPersistentMap/fetchLatestPersistentMap/fetchMissionMap
-        equivalents, see PRIME_APP_GAP_ANALYSIS point C2).
-
-        The original assumption "at least
-        'mapId' and 'mapVersionId'" was WRONG -- a real live response
-        (chairstacker) shows the actual fields: `p2map_id`,
-        `entity_type`, `create_time`, `robot_id`, `sku`,
-        `active_p2mapv_id` (that's the map version ID),
-        `last_p2mapv_ts`, `state`, `visible`, `name`, `rooms_metadata`.
-        Still passed through here as raw JSON -- for a typed result
-        use models/robot_info.py::parse_active_map_versions() (NEW,
-        includes room metadata with reusable CommandParams presets per
-        operating mode)."""
+        """The maps of a robot as they were sent; `list_maps()` has them as objects.
+        An empty list when the answer is no list."""
         url = f"{self._http_base_auth}/v1/p2maps"
         data = await self._request("GET", url, query={"robotId": blid, "visible": "true"})
         return data if isinstance(data, list) else []
 
     async def get_map_version(self, map_id: str, map_version: str) -> dict[str, Any]:
-        """The map version document, which carries region names inline.
-
-        `GET /v1/p2maps/{id}/versions/{vid}` -- no suffix. Distinct from
-        `/geojson` (a presigned link to the bundle) and `/raw`.
-
-        THIS IS WHERE REGION NAMES LIVE, and it took four rounds with
-        @chairstacker to find because we were looking at two other
-        places:
-
-            rooms_metadata          rooms only, zones always None
-            bundle cleanZones       empty on his robot
-            geojson_details.regions **names for rooms AND zones**
-
-        Shape, from samm-git/irobot-explore's independent
-        reconstruction of the same protocol:
-
-            {"geojson_details": {"regions": [
-              {"id": "10", "name": "Living room", "region_type": "livingRoom"},
-              {"id": "11", "name": "Kitchen", "region_type": "kitchen"}
-            ]}}
-
-        Note `region_type` here is a ROOM CATEGORY (`kitchen`,
-        `livingRoom`), not the `rid`/`zid` distinction that
-        `Region.region_type` carries. Two different things under one
-        name.
-
-        CONFIRMED WORKING ON A REAL ROBOT (August 2026). The author of
-        samm-git/irobot-explore ran their `rooms` command against
-        firmware `p25-705+9.3.6+I3.8.149` and got room names back --
-        rid 10 through 16, "Living room", "Kitchen", "Entryway" and so
-        on. So the endpoint is live, whatever the app does or does not
-        call.
-
-        Their read is that this lives in ARM64 native blocks in the app,
-        which would explain the searches below coming back empty: a
-        DEX-and-Dart search does not reach into compiled ARM64.
-
-        WHAT THAT DOES NOT SETTLE: their output is ROOMS. Whether the
-        same document carries ZONES is still open -- and on the one
-        robot where zone names were actually chased down, they came
-        from the bundle's `cleanZones` layer instead. Two sources, and
-        no reason yet to think either is the only one.
-
-        `geojson_details` EXISTS IN NO APP VERSION WE HAVE CHECKED,
-        which now reads as a limit of the search rather than of the
-        protocol.
-        Zero hits across 3.0.0 (2 DEX + Dart snapshot) and 2.2.4 (8 DEX
-        + 21 native libraries), including camelCase and snake_case
-        spellings. So the shape below is samm-git's alone, and may be a
-        1.6.0-only response or a reading of one.
-
-        THE SUFFIX-LESS PATH DOES EXIST, in 2.2.4, under the OLD
-        naming:
-
-            /v1/{assetId}/pmaps/{mapId}/versions/{versionId}
-
-        Note `pmaps`, not `p2maps`, and an `assetId` prefix. That whole
-        generation is gone from 3.0.0 -- zero `pmaps` paths, zero
-        `active_details`. Only `p2maps` survived, so the URL this
-        method builds is a 3.0.0-shaped guess at a 2.2.4-shaped
-        endpoint.
-
-        AND 2.2.4 LOOKED UP REGION NAMES ONE AT A TIME:
-
-            P2MapInfoProvider.fetchRegionName(
-                assetId, mapId, mapVersion, regionId, regionType)
-
-            rid  = room     zid = zone     furniture_id = furniture
-
-        It calls `fetchMapMetadata` -- the same source we already read.
-        Which suggests region names were never in a separate document
-        at all: the app resolved them per region from metadata it had.
-
-        APP 3.0.0 DOES NOT CALL THIS. Checked against both DEX files:
-        no suffix-less `/versions/{vid}` request anywhere. The endpoint
-        comes from samm-git/irobot-explore's reconstruction of app
-        **1.6.0**.
-
-        Kept anyway, because "not in the app" is not "does not exist" --
-        a server routinely serves what a newer client stopped calling,
-        and this project has been wrong in that direction before
-        (`libapp.so`, unreadable twice then readable). A caller who
-        tries it either gets regions or gets a 404, and both are
-        answers.
-
-        `parse_map_version_regions()` tolerates a missing key rather
-        than assuming one.
-
-        AND THE FIELD NAME COLLIDES. `region_type` in the 1.6.0 shape
-        is documented as a room CATEGORY (`kitchen`, `livingRoom`). In
-        3.0.0 `region_type` is the `rid`/`zid`/`tid` distinction, and
-        the categories live in `p2_map_room_info.value` as
-        `IrobotP2MapRoomTypeValue`. Two different things under one name
-        across two app versions -- read whichever you get carefully.
-        """
+        """The document of a map version as it was sent, with the names of rooms and
+        zones; `get_map_region_names()` reads them. Raises RestError when the answer
+        is no object."""
         url = (
             f"{self._http_base_auth}/v1/p2maps/{_path_segment(map_id)}"
             f"/versions/{_path_segment(map_version)}"
         )
         data = await self._request("GET", url)
-        # AN ANSWER THAT IS NOT AN OBJECT RAISES RestError, as
-        # get_pmap_umf() does: dict() turned a list of pairs into a
-        # document and anything else into a TypeError, which passed every
-        # `except RestError` of a caller.
+        # So that callers only need to catch RestError.
         if not isinstance(data, dict):
             raise RestError(
                 f"map version {map_version} of map {map_id} is not an object "
@@ -225,71 +82,37 @@ class PrimeRestClient(CloudRestClient):
         return data
 
     async def get_map_region_names(self, map_id: str, map_version: str) -> dict[str, str]:
-        """Region id -> name for rooms and zones of one map version, read
-        from get_map_version()'s `geojson_details.regions` (1.0: here,
-        formerly only on PrimeRobot)."""
+        """{id: name} of the rooms and zones of a map version. Those without a name
+        are left out.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#list-maps-and-rooms"""
         return parse_map_version_regions(await self.get_map_version(map_id, map_version))
 
     async def get_map_region_ids(self, map_id: str, map_version: str) -> list[str]:
-        """The region ids of one map version, in the document's order
-        (1.0: here, formerly only on PrimeRobot)."""
+        """The id of every room and zone of a map version, named or not."""
         return parse_map_version_region_ids(await self.get_map_version(map_id, map_version))
 
     async def get_map_geojson_link(self, map_id: str, map_version: str) -> dict[str, Any]:
-        """The presigned download link of a map version's tar.gz bundle,
-        as the server sent it; `get_map_link()` returns it parsed.
-
-        This is how fetchPersistentMap/fetchLatestPersistentMap/
-        fetchMissionMap get their tar.gz map bundle (see PRIME_APP_GAP_ANALYSIS point C2, previously marked
-        as "not economically resolvable further" -- that was given up
-        too early, a broader source-code search for "/versions/" found
-        P2MapGeoJSONRequest.java directly):
-
-    Full evidence trail, correction history and open questions:
-    docs/internal/EVIDENCE_TRAIL.md#rest_clientget_map_geojson_link
-    """
+        """The link to the floor plan as it was sent, under `map_url`;
+        `get_map_link()` has it as an object."""
         url = f"{self._http_base_auth}/v1/p2maps/{_path_segment(map_id)}/versions/{_path_segment(map_version)}/geojson"
         return await self._request_object("GET", url, query={"response_type": "link"})
 
     async def get_map_link(self, map_id: str, map_version: str) -> MapLink:
-        """get_map_geojson_link(), parsed (1.0): the bundle's download URL
-        as a SignedUrl, which prints without its signature. Pass it to
-        download_map_bundle() as it is."""
+        """The link to the floor plan, for `download_map_bundle()`. `url` prints
+        without its signature, and is None when there was none.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#read-the-floor-plan"""
         return MapLink.from_json(await self.get_map_geojson_link(map_id, map_version))
 
     async def list_maps(self, blid: str) -> list[P2MapVersion]:
-        """get_active_map_versions(), parsed (1.0). Roomba+ parsed the
-        raw list by hand in three places, beside a parser that existed."""
+        """The maps of a robot.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#list-maps-and-rooms"""
         return parse_active_map_versions(await self.get_active_map_versions(blid))
 
     async def get_map_raw_link(
         self, map_id: str, map_version: str, response_type: str | None = "link"
     ) -> dict[str, Any]:
-        """The same map version in the vendor's RAW format rather than
-        GeoJSON.
-
-        `P2MapRawDataRequest` (app 3.0.0) is `get_map_geojson_link()`'s
-        sibling: identical URL shape with `/raw` where the other has
-        `/geojson`, and the same `response_type` query parameter and
-        `DesiredResponseType` enum behind it.
-
-        FOUND BY DIFFING THE APP'S SERVICE CHANNELS against this client,
-        not by reading. `_MapFetcherServiceChannel` lists
-        `fetchMapRawData` beside `fetchMapGeoJson`, and only one of the
-        two had ever been implemented -- the GeoJSON one, because that
-        is the one a bundle search turned up.
-
-        WHAT IS IN IT IS NOT KNOWN. Nobody here has fetched a raw map,
-        and the format is the vendor's own rather than GeoJSON, so the
-        contents are unmodelled and the response is passed through. It
-        is offered because the endpoint exists and the caller who needs
-        it should not have to rediscover the URL.
-
-        WHY IT MIGHT MATTER: the GeoJSON bundle is a rendering of the
-        map, and this project has repeatedly found fields present in the
-        SDK's own map model that the bundle does not carry -- the zone
-        detection flags, `p2_map_room_info.value`. If any of those are
-        reachable at all, this is the endpoint that would carry them."""
+        """The link to a map version in iRobot's own format. Nobody has read one yet,
+        so what it holds is not known."""
         url = (
             f"{self._http_base_auth}/v1/p2maps/{_path_segment(map_id)}"
             f"/versions/{_path_segment(map_version)}/raw"
@@ -298,66 +121,25 @@ class PrimeRestClient(CloudRestClient):
         return await self._request_object("GET", url, query=query)
 
     async def download_map_bundle(self, url: str | SignedUrl) -> bytes:
-        """Downloads the raw tar.gz map
-        bundle from a PRESIGNED URL (see get_map_geojson_link()).
+        """The floor plan behind a link, as bytes for `parse_map_bundle()`.
 
-        DELIBERATELY WITHOUT SigV4 signing -- confirmed from P2MapAPI.
-        MapUnpacker.fetchMapBundleContentHolder(P2MapIdentifier, URL):
-        the app opens the presigned URL directly
-        (`mapURL.openConnection()`), with no auth header of its own.
-        Presigned URLs (S3-style) typically carry their
-        authentication in their own query parameters -- additional
-        signing wouldn't just be unnecessary, it would overwrite/
-        corrupt the signature the server expects.
-
-        Returns the raw bytes (tar.gz archive) -- for unpacking and
-        parsing see models/map_bundle.py::parse_map_bundle(). Separate from
-        _request(), since this URL doesn't live under
-        self._http_base_auth (typically an S3 bucket or similar CDN
-        host) and therefore shouldn't go through this class's SigV4
-        signing scheme."""
+        The address is signed already, so it is fetched without the account's
+        signature."""
         return await self._download_unsigned(url, "map bundle")
 
     async def set_map_name(self, p2map_id: str, name: str) -> dict[str, Any]:
-        """POST /v1/p2maps/{p2mapId}/settings, body {"name": ...}.
-
-        Confirmed directly via
-        EditMapSettingsRequest$Command$SetName$$serializer's
-        <clinit> -- real field name is `name`, NOT `type` as
-        previously implemented. This was a genuine bug: sending
-        `{"type": name}` would very likely have been silently ignored
-        or rejected by the real server, not just an unconfirmed
-        guess that happened to work."""
+        """Renames a map."""
         return await self._post_settings(p2map_id, {"name": name})
 
     async def set_map_orientation(self, p2map_id: str, orientation_rad: float) -> dict[str, Any]:
-        """POST /v1/p2maps/{p2mapId}/settings, body {"user_orientation_rad": ...}.
-
-        Original clamps the angle into (-pi, pi] before sending (see
-        EditMapSettingsRequest$Command$SetUserPreferredOrientation$Companion
-        .clampRadians in FINDINGS) -- replicated here rather than trusting
-        the caller to have already done it.
-        """
+        """Turns a map in the app. The angle is brought into the range -pi to pi."""
         two_pi = 6.283185307179586
         pi = 3.141592653589793
         clamped = orientation_rad - (math.ceil((orientation_rad + pi) / two_pi) - 1) * 2 * pi
         return await self._post_settings(p2map_id, {"user_orientation_rad": clamped})
 
     async def delete_map(self, p2map_id: str) -> dict[str, Any]:
-        """Confirmed from
-        DeleteMapRequest.java: despite the name, NOT an HTTP DELETE,
-        but a "soft delete" via the same settings endpoint as
-        set_map_name()/set_map_orientation():
-
-            POST /v1/p2maps/{p2mapId}/settings?trigger_fast_updates=true
-            Body: {"visible": false}
-
-        Field name "visible" -- CONFIRMED (re-verification
-        pass) directly via DeleteMapRequest$Body$$serializer's
-        <clinit>: this is the class's only field, confirmed the same
-        way as the rest of this project's `$$serializer` findings, not
-        merely "found without a @SerialName, presumably" as this
-        docstring said before that specific check."""
+        """Hides a map: it sets `visible` to false, as the app does to delete one."""
         return await self._post_settings(p2map_id, {"visible": False})
 
     async def _post_settings(self, p2map_id: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -368,47 +150,12 @@ class PrimeRestClient(CloudRestClient):
         self, p2map_id: str, command: MapEditCommandV1,
         response_type: str | None = "link",
     ) -> dict[str, Any]:
-        """POST /v1/p2maps/{p2mapId}/versions -- the ACTUALLY ACTIVE edit path (see models/map_editing.py's V1
-        section and PRIME_APP_GAP_ANALYSIS): every single edit
-        operation in the app code calls requestEditV1(), never
-        requestEditV2(). Replaces the previous default assumption
-        (edit_map() = V2) -- the old path is now separately available
-        under edit_map_v2(), with a warning that it's unused code.
+        """Changes a map and returns the answer as it was sent; `edit_map_checked()`
+        reads it.
 
-        The request body envelope is now
-        confirmed via EditMapV1Request$Body$$serializer --
-        {"edit_cmd": {...the command's own fields...}, "response_type":
-        "..."}, not the previously-assumed flat structure. See
-        MapEditCommandV1's module docstring in models/map_editing.py for the full
-        story, including which parts remain unconfirmed (the
-        discriminator inside "edit_cmd", and SetRoomMetadata/
-        VirtualWall's own custom serializers). `response_type`'s
-        correct value for an EDIT (as opposed to the already-confirmed
-        "link"/"binary" values for FETCHING a map) is not confirmed --
-        left as a simple default here, honestly not verified.
-
-        Response shape not modeled -- raw JSON.
-
-        RESPONSE_TYPE IS NOW A PARAMETER, because it is
-        the least-verified part of this request and a real edit keeps
-        failing with HTTP 500.
-
-        Two field runs (DaRealGuGu) resent two untouched zones and got
-        a 500 both times -- once with a payload that had a genuine
-        extra point, and again after that was fixed. So the extra point
-        was a real deviation from the documented format but not the
-        cause.
-
-        "link" asks the server for a presigned download URL. That is
-        the confirmed value for FETCHING a map; for an EDIT it may well
-        be meaningless or actively wrong, which would fit a 500 (the
-        body parses, then something downstream cannot honour it).
-        Passing None omits the key entirely.
-
-        This is deliberately a parameter rather than a changed default:
-        nothing has confirmed what the right value is, and quietly
-        swapping one unverified guess for another would leave us
-        exactly as uninformed."""
+        `response_type` "link" asks for the address of the new floor plan; None leaves
+        it out.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#edit-commands"""
         url = f"{self._http_base_auth}/v1/p2maps/{_path_segment(p2map_id)}/versions"
         body: dict[str, Any] = {"edit_cmd": command.to_v1_command_body()}
         if response_type is not None:
@@ -418,14 +165,14 @@ class PrimeRestClient(CloudRestClient):
     async def edit_map_checked(
         self, p2map_id: str, command: MapEditCommandV1, response_type: str | None = "link"
     ) -> MapEditResult:
-        """edit_map(), its answer read as a MapEditResult (1.0: here,
-        formerly only on PrimeRobot)."""
+        """Changes a map. Check `is_error` of the answer: a refusal can come without
+        an exception.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#answer-to-an-edit"""
         return MapEditResult.from_json(await self.edit_map(p2map_id, command, response_type=response_type))
 
     async def get_live_map_stream(self, blid: str) -> LiveMapStreamInit:
-        """GET /v1/p2maps/livemap?robotId={blid} -> the MQTT topic to
-        subscribe on the already-open AWS IoT connection (see
-        mqtt_client.py's docstring and FINDINGS section 2)."""
+        """Asks the robot to send its live map for about another minute.
+        `PrimeRobot.watch_live_map()` does this by itself."""
         url = f"{self._http_base_auth}/v1/p2maps/livemap"
         data = await self._request("GET", url, query={"robotId": blid})
         return LiveMapStreamInit.from_json(data)
@@ -1252,72 +999,9 @@ RESOLVED (30 July 2026) -- and the earlier "not determinable"
         return await self._request_object("POST", url, body=body)
 
     async def get_clean_score_raw(self, p2map_id: str) -> Any:
-        """POST /v1/p2maps/clean-score -- a per-ROOM cleanliness value.
-
-RESPONSE WIRE KEYS CONFIRMED (APK, 2 August 2026) -- as
-        LITERALS in libdataModule.so, read out of jsonToCleanScoreData,
-        not from the Kotlin property names:
-
-            {
-              "clean_score_ranges": [0.0, ...],
-              "clean_scores": [{
-                "p2map_id", "active_p2mapv_id", "user_p2mapv_id",
-                "smart_clean_id", "mission_last_processed": {...},
-                "regions": [{
-                  "region_id", "clean_score", "updated_ts",
-                  "last_updated_by", "smart_clean_prefs"
-                }]
-              }]
-            }
-
-        THE WIRE IS snake_case; the Kotlin side is camelCase
-        (cleanScoreData, cleanScoreRegions, regionId, updatedTs). An
-        earlier draft of this docstring wrote the Kotlin names as if
-        they were the wire format -- the same confusion that once
-        produced 21 wrong wire keys in this library.
-
-        Ten of the thirteen keys are confirmed as literals. `p2map_id`,
-        `active_p2mapv_id` and `regions` resolve through shared
-        serialization constants rather than their own literals here, so
-        their spelling is inherited from confirmed uses elsewhere rather
-        than proven at this call site.
-
-        Range is fixed: CleanScoreConst.MIN_CLEAN_SCORE = 0.0f,
-        MAX_CLEAN_SCORE = 1.0f -- a float, so directly a percentage.
-
-        NOT a mission result. The values hang off pmapId/regionId and
-        `missionLastProcessed` only says how far the running value has
-        been carried -- it is accumulated state per room. This is the
-        data behind Smart Clean / "Dirt Detective".
-
-        GET WITH A QUERY PARAMETER, not a POST body -- and that came
-        from reading a second integration rather than from the APK.
-
-        The APK could not supply it: the call goes through
-        SmartCleanWrappedUseCase.fetchCleanScoreDataForMap() and across
-        the Djinni boundary, exactly as /v1/time-estimates did. An
-        earlier draft of this method guessed by analogy with that one --
-        POST with `{"robot_id": ...}` there, so POST with
-        `{"p2map_id": ...}` here. Plausible, and wrong.
-
-        a-mavrides/roomba_v4 sends `GET .../clean-score?p2map_id=<id>`
-        and, unlike its call to /v1/user/automations, actually CONSUMES
-        the response -- it reads clean_scores[].regions[].region_id and
-        smart_clean_prefs to derive per-room defaults. Code that reads
-        what it fetched is evidence the fetch works; code that swallows
-        errors and never looks is not.
-
-        Still one integration's usage rather than a protocol document,
-        so the check that calls this prints the request and the raw
-        response.
-
-        Returns the UNPARSED response. CleanScoreResponse.from_json()
-        parses it and is built from the confirmed keys above -- the
-        raw form stays available because a parsed result cannot
-        distinguish "the server sent nothing" from "we failed to read
-        what it sent", and this project has spent field rounds on
-        exactly that ambiguity.
-        """
+        """How dirty each room of a map is, as it was sent;
+        `CleanScoreResponse.from_json()` reads it. A high value means dirty.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#find-dirty-rooms"""
         url = f"{self._http_base_auth}/v1/p2maps/clean-score"
         return await self._request("GET", url, query={"p2map_id": p2map_id})
 

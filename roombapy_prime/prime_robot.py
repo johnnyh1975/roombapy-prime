@@ -57,24 +57,13 @@ from .rest import PrimeRestClient
 _LOGGER = logging.getLogger(__name__)
 
 
-#: Ten seconds, matching LiveMapKeepAliveConfig's own default. A margin
-#: before the stream lapses, not an interval.
+#: How long before the end of the live map stream it is asked for again.
 _LIVEMAP_REFRESH_WINDOW_S: float = 10.0
 
 
 class _StreamExpiry:
-    """Holds the live-map stream's expiry, as the robot reports it.
-
-    Every position message carries `update_expire_ts`. The app schedules
-    its next keep-alive at `expiration - now - refreshWindowMillis`, so
-    the ping lands shortly before the stream would lapse rather than at
-    a fixed cadence.
-
-    WRITTEN FROM THE MQTT CALLBACK, READ FROM THE KEEP-ALIVE TASK. Both
-    run on the same event loop -- the callback hands over via
-    call_soon_threadsafe -- so a plain attribute is enough and a lock
-    would only add a way to deadlock a background task.
-    """
+    """When the robot stops sending its live map, as it last said. Written and read
+    in the event loop, so it needs no lock."""
 
     def __init__(self) -> None:
         self._expires_at: datetime | None = None
@@ -83,17 +72,9 @@ class _StreamExpiry:
         self._expires_at = expires_at
 
     def next_delay(self, fallback: float) -> float:
-        """Seconds until the next ping should go out.
-
-        Falls back whenever the robot has not told us anything, and that
-        covers more than the first message: a robot that never sends the
-        field keeps the old fixed cadence rather than losing its stream.
-
-        Clamped at both ends. Zero would spin, and an expiry far in the
-        future would leave the stream unattended for hours if the robot
-        ever reported a bad one -- an hour is generous for something the
-        app treats in seconds.
-        """
+        """Seconds until the next request; `fallback` while the robot has not said
+        when it stops. Between a second and an hour, so that a wrong time neither
+        floods the server nor leaves the stream alone."""
         if self._expires_at is None:
             return fallback
         remaining = (
@@ -1390,37 +1371,19 @@ class PrimeRobot:
         self,
         *,
         queue_maxsize: int = DEFAULT_WATCH_QUEUE_MAXSIZE,
-        #: THE APP DOES NOT USE A FIXED INTERVAL. LiveMapKeepAlivePublisher
-        #: schedules relative to an expiration/refreshWindowMillis whose
-        #: value has not been reconstructed, so this is a stand-in.
-        #:
-        #: Ten seconds is almost certainly too aggressive: it is 8,640
-        #: REST calls per robot per day, running whether or not anything
-        #: is moving. scripts/check_request_budget.py in the integration
-        #: exists because of a bug of exactly that size, and it cannot
-        #: see this one -- it lives here, not in an entity.
-        #:
-        #: Not changed on a guess. Raising it without knowing the real
-        #: expiry would trade a cost problem for a stream that dies
-        #: mid-mission, which is worse.
         keep_alive_interval: float = 10.0,
     ) -> AsyncIterator[PositionUpdateMessage | MapUpdateMessage]:
-        """Yields the robot's live position and map updates while it
-        cleans, until the caller stops iterating.
+        """Positions and new floor plans while the robot drives, until the caller
+        stops.
 
-        CONFIRMED LIVE (jayjay13011, roombapy-prime
-        v0.1.11a6): both PositionUpdateMessage and MapUpdateMessage
-        deliveries via this exact method were verified against a real
-        capture with topic tracking -- previously this whole method had
-        never been live-tested successfully. See livemap_topic()'s own
-        docstring for the topic confirmation, and
-        models/livemap.py's PositionUpdateMessage/MapUpdateMessage for
-        the confirmed payload shapes (including operating_modes
-        genuinely varying, not a fixed constant -- see that module).
+        The robot sends only while it is asked to; this method asks before the time it
+        names runs out, and every `keep_alive_interval` seconds until it has named one.
+        Requests that fail are logged and repeated more slowly.
 
-    Full evidence trail, correction history and open questions:
-    docs/internal/EVIDENCE_TRAIL.md#prime_robotwatch_live_map
-    """
+        A caller that is too slow loses the oldest messages (`queue_maxsize`). A
+        message of an unknown shape raises ValueError. Raises RobotNotReadyError when
+        the login gave no topic prefix.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#follow-the-robot"""
         if self._irbt_topic_prefix is None:
             msg = (
                 "watch_live_map() needs irbt_topic_prefix (from LoginResult) -- "
@@ -1448,21 +1411,13 @@ class PrimeRobot:
             except ValueError as exc:
                 loop.call_soon_threadsafe(_put_with_backpressure, queue, exc, topic)
                 return
-            # The robot tells us how long its stream stays valid. Handing
-            # that to the keep-alive turns a fixed poll into a schedule
-            # the robot itself sets -- see _keep_alive_loop().
             expires = getattr(parsed, "expires_at", None)
             if expires is not None:
                 loop.call_soon_threadsafe(expiry.set_result_if_pending, expires)
             loop.call_soon_threadsafe(_put_with_backpressure, queue, parsed, topic)
 
         expiry = _StreamExpiry()
-        #: Set after a reconnect: ping now rather than at the next turn
-        #: of the loop (1.0.1). The app does the same
-        #: (`withKeepAliveOnReconnect`, app 3.4.1): the robot stops
-        #: publishing when the connection drops, and the resumed
-        #: subscription stays empty until somebody asks again -- up to a
-        #: whole keep-alive interval later.
+        # After a reconnect the robot only sends again once it is asked.
         reconnected = asyncio.Event()
 
         async def _wait_for_next_ping(delay: float) -> None:
@@ -1473,67 +1428,22 @@ class PrimeRobot:
             reconnected.clear()
 
         async def _keep_alive_loop() -> None:
-            # THE FIRST PING COMES BEFORE THE FIRST SLEEP, and that is a
-            # correction rather than a tidy-up.
-            #
-            # This loop used to sleep first. The subscription was in
-            # place, but nothing had asked the robot to publish -- so
-            # `watch_live_map()` sat in `await queue.get()` with an empty
-            # queue, producing no messages, no exception and no counter
-            # movement.
-            #
-            # If that first ping then FAILS, the except below logs a
-            # warning and carries on, so the state is permanent and
-            # completely silent: subscribed, waiting, forever. A field
-            # capture showed exactly that -- mid-mission, every live-map
-            # counter at zero, no error recorded anywhere
-            # (@chairstacker).
-            #
-            # `_ping_failures` is counted so the caller can tell "one
-            # hiccup" from "this has never worked". Continuing after a
-            # single failure is right; continuing after fifty is how a
-            # dead stream stays invisible.
             while True:
+                # Ask first, then wait: without a request nothing arrives.
                 backoff: float | None = None
                 try:
                     await self._rest.get_live_map_stream(self.blid)
                     self._live_map_ping_failures = 0
+                # Edge of a background task: whatever fails, the next try follows.
                 except Exception as exc:
                     self._live_map_ping_failures = (
                         self._live_map_ping_failures + 1
                     )
-                    # BACK OFF, AND ESPECIALLY ON 429.
-                    #
-                    # Retrying at the same cadence used to be the whole
-                    # behaviour, and against a rate limit it is the one
-                    # thing that cannot work: on a failure no message
-                    # arrives, so `expiry` is never set, so `next_delay`
-                    # falls back to `keep_alive_interval` -- ten seconds,
-                    # forever, at exactly the endpoint that just said
-                    # there were too many requests.
-                    #
-                    # It scales with robot count, which is why it stayed
-                    # invisible. @jpatchMC ran two Prime robots on one
-                    # account and got HTTP 429 from
-                    # /v1/p2maps/livemap?robotId=... twelve times a
-                    # minute between them. One robot's map and status
-                    # went quiet while the other kept working, commands
-                    # still went through on both -- those travel over
-                    # MQTT and never touch this endpoint -- and the only
-                    # sign was this warning repeating.
-                    #
-                    # He then reloaded the entries repeatedly to clear
-                    # it, which is what locked the account out. The
-                    # lockout was downstream of this.
                     status = getattr(exc, "status", None)
                     attempt = min(self._live_map_ping_failures, 6)
                     backoff = min(keep_alive_interval * (2 ** attempt), 300.0)
+                    # The limit counts for the whole account, so give other watchers room.
                     if status == 429:
-                        # A rate limit is a statement about the whole
-                        # account, not this robot: another watcher is
-                        # asking too, and both must give way or neither
-                        # recovers. Starting at a minute rather than at
-                        # the doubled interval reflects that.
                         backoff = min(max(backoff, 60.0), 300.0)
                     _LOGGER.warning(
                         "watch_live_map(): keep-alive ping failed (%d in a row, "
@@ -1543,28 +1453,7 @@ class PrimeRobot:
                         self._live_map_ping_failures, status or "?", backoff,
                         exc_info=True,
                     )
-                # PACED BY THE ROBOT, not by a constant.
-                #
-                # Each position message carries `update_expire_ts`: when
-                # the stream lapses unless asked again. The app pings a
-                # refresh window before that, defaulting to ten seconds
-                # -- a SAFETY MARGIN, not an interval.
-                #
-                # This loop polled at a flat ten seconds, which is the
-                # same number meaning something else entirely: 8,640
-                # REST calls per robot per day, running whether or not
-                # anything moves. With a one-minute validity window the
-                # same coverage costs about sixty.
-                #
-                # `keep_alive_interval` stays the fallback for as long as
-                # the robot has not said anything, and for robots that
-                # never send the field. Pacing on a guessed expiry would
-                # risk the stream lapsing mid-mission, and this project
-                # has just spent a week on one silent stream.
-                #
-                # A RECONNECT CUTS THE WAIT SHORT, but not a backoff: a
-                # failing or rate-limited ping is not asked again sooner
-                # because the connection came back.
+                # A reconnect ends the wait early, but not a back-off.
                 if backoff is not None:
                     await asyncio.sleep(backoff)
                     reconnected.clear()
@@ -1576,27 +1465,11 @@ class PrimeRobot:
         keep_alive_task = asyncio.ensure_future(_keep_alive_loop())
         try:
             while True:
-                # WATCH FOR THE DROP, NOT JUST FOR MESSAGES.
-                #
-                # This used to be a bare `await queue.get()`, and after
-                # the first reconnect the live map was permanently dead: an
-                # empty queue, and a keep-alive still reporting success
-                # because the REST ping is a different transport entirely.
-                # That is the shape @chairstacker reported -- every
-                # live-map counter at zero mid-mission with no error
-                # anywhere.
-                #
-                # THE SAME RESUME AS EVERY OTHER WATCHER since 0.5.0b1.
-                # This used to subscribe again after a drop and let the
-                # client reconnect lazily -- a second reconnect path next
-                # to _watch_topic()'s, without its lock, its relogin or
-                # its backoff, and one that also reconnected after
-                # robot.disconnect(). A reconnect
-                # restores this topic like every other persistent one.
                 get_task = asyncio.ensure_future(queue.get())
                 end_task = asyncio.ensure_future(self._mqtt.wait_for_disconnect(generation))
                 done = await _first_of(get_task, end_task)
 
+                # The connection dropped; asking over REST would still succeed.
                 if get_task not in done:
                     generation = await self._resume_after_end(
                         generation, topic, max_reconnect_backoff=60.0
