@@ -711,8 +711,7 @@ class LoginResult:
             raise AuthError(
                 f"This account has {len(self.robots)} robots, so there is no single obvious "
                 f"target -- please name one explicitly:\n{listed}\n"
-                "The full ids are the keys of `robots`; the command-line tools take one as "
-                "--blid or from ROOMBAPY_PRIME_BLID.",
+                "The full ids are the keys of `robots`.",
                 self.raw,
                 reason=CloudErrorReason.ROBOT_AMBIGUOUS,
             )

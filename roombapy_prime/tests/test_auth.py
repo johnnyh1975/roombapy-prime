@@ -1169,8 +1169,7 @@ class TestPrimaryBlidRefusesToGuess:
             self._result(A="one", B="two").primary_blid()
 
         message = str(exc.value)
-        assert "--blid" in message
-        assert "ROOMBAPY_PRIME_BLID" in message
+        assert "The full ids are the keys of `robots`" in message
 
     def test_no_robots_still_raises_its_own_error(self):
         from roombapy_prime.auth import AuthError
@@ -2112,7 +2111,7 @@ def test_primary_blid_lists_every_robot_with_name_and_sku() -> None:
     assert "…CDEF   Kitchen  (sku V185)" in text
     assert "…3210" in text
     assert "0123456789ABCDEF" not in text and "FEDCBA9876543210" not in text
-    assert "ROOMBAPY_PRIME_BLID" in text
+    assert "keys of `robots`" in text
     assert caught.value.raw_response == {"answer": 1}
 
 

@@ -26,6 +26,7 @@ import sys
 import uuid
 from typing import Any
 
+from roombapy_prime._redact import mask_id
 from roombapy_prime.auth import is_prime_sku
 from roombapy_prime_tools.diagnostics import Report
 from roombapy_prime.rest_client import ClassicRestClient, PrimeRestClient, RestError
@@ -303,9 +304,9 @@ async def reset_part_with_prime_body(
         prime_body = {"parts": [{"part_id": part_id, "counter": 0}]}
         print(f"\nPart {part_id} is at {field(part, 'counter')} % used.")
         print("Request, Prime body (what this test sends):")
-        print(f"  POST /v1/robots/{blid}/parts  {json.dumps(prime_body)}")
+        print(f"  POST /v1/robots/{mask_id(blid)}/parts  {json.dumps(prime_body)}")
         print("Fallback if it does nothing (the Classic body, confirmed on Classic):")
-        print(f'  POST /v1/robots/{blid}/parts  {{"parts":[{{"part_id":"{part_id}","counter":0}}]}}')
+        print(f'  POST /v1/robots/{mask_id(blid)}/parts  {{"parts":[{{"part_id":"{part_id}","counter":0}}]}}')
         if not confirm(f"Reset part {part_id} to NEW now? Only for a part you have replaced."):
             report.add("Reset", "SKIPPED", "declined -- nothing was sent")
             return

@@ -37,6 +37,7 @@ from ._cli import (
 from roombapy_prime.models import PolicyZoneFeature, parse_map_bundle
 from roombapy_prime.models.geometry import LineString, Polygon
 from roombapy_prime.models.map_editing import SetVirtualWallsV1, policy_zones_to_virtual_walls
+from roombapy_prime_tools._map_edit import INTERRUPTS, EditOutcome, send_edit
 from roombapy_prime_tools.diagnostics import Report
 
 _GEOMETRY_FIELDS = ("polygon", "geometry", "line")
@@ -65,9 +66,14 @@ async def _fetch_current_walls(
 
 
 async def _read_walls(robot: Any, report: Report, p2map_id: str, p2mapv_id: str) -> list[Any] | None:
-    if not await warn_if_map_version_is_stale(robot, p2map_id, p2mapv_id, report):
+    fresh = await warn_if_map_version_is_stale(robot, p2map_id, p2mapv_id, report)
+    if not fresh:
         # The old list would replace the current one: zones drawn since would be deleted.
-        print("\nNothing was sent: --p2mapv-id is not the current version of the map, see above.")
+        print(
+            "\nNothing was sent: --p2mapv-id is "
+            + ("not the current version of the map" if fresh is False else "perhaps not the current version")
+            + ", see above."
+        )
         return None
     print("\n== Reading current policy zones ==")
     check = "Reading current policy zones"
@@ -76,30 +82,38 @@ async def _read_walls(robot: Any, report: Report, p2map_id: str, p2mapv_id: str)
     except Exception as exc:  # noqa: BLE001 - whatever fails is the result
         report.add(check, "FAILED", f"{type(exc).__name__}: {exc}")
         return None
+    unknown = [f for f in features if _is_unknown(f)]
+    if unknown:
+        # What is sent replaces the whole list, so a zone that is left out is deleted.
+        kinds = ", ".join(sorted({repr(f.properties.zone_type) for f in unknown}))
+        report.add(check, "FAILED", f"{len(unknown)} zone(s) of an unknown kind or shape: {kinds}")
+        print("\nNothing was sent: it would delete the zones that cannot be read. Please report this.")
+        return None
     report.add(check, "OK", f"{len(features)} feature(s), {len(walls)} wall(s)")
     return walls
 
 
 async def warn_if_map_version_is_stale(
     robot: Any, p2map_id: str, p2mapv_id: str, report: Report
-) -> bool:
-    """False when the robot has a newer version of the map than the one given. The files of
-    an old version may be gone, which looks like a map without zones."""
+) -> bool | None:
+    """False when the robot has a newer version of the map than the one given, None when
+    that cannot be found out. The files of an old version may be gone, which looks like a
+    map without zones."""
     check = "Map version freshness"
     try:
         maps = await robot.get_active_map_versions()
     except Exception as exc:  # noqa: BLE001 - a check must not end the test
         report.add(check, "SKIPPED", f"{type(exc).__name__}: {exc}")
-        return True
+        return None
 
     entry = next((m for m in maps or [] if field(m, "p2map_id") == p2map_id), None)
     if entry is None:
         report.add(check, "SKIPPED", f"map {p2map_id!r} not in the active list")
-        return True
-    active = field(entry, "active_p2mapv_id")
+        return None
+    active = _current_version(entry)
     if not active:
         report.add(check, "SKIPPED", "robot reported no active version")
-        return True
+        return None
     if active == p2mapv_id:
         report.add(check, "OK", f"--p2mapv-id matches the active {active!r}")
         return True
@@ -110,6 +124,14 @@ async def warn_if_map_version_is_stale(
         f"Re-run with --p2mapv-id {active}",
     )
     return False
+
+
+def _current_version(entry: Any) -> str | None:
+    """Robots differ in which of the fields they fill."""
+    return (
+        field(entry, "active_p2mapv_id") or field(entry, "user_p2mapv_id")
+        or field(entry, "p2mapv_id")
+    )
 
 
 async def list_maps(username: str, password: str, country_code: str, blid: str) -> None:
@@ -125,7 +147,7 @@ async def list_maps(username: str, password: str, country_code: str, blid: str) 
     for m in maps:
         print(f"  name={field(m, 'name') or '(unnamed)'!r}")
         print(f"    --p2map-id  {field(m, 'p2map_id')}")
-        print(f"    --p2mapv-id {field(m, 'active_p2mapv_id')}")
+        print(f"    --p2mapv-id {_current_version(m)}")
     report.add("List maps", "OK", f"{len(maps)} map(s)")
     print(
         "\nCopy the two IDs of the map you want into:\n"
@@ -146,7 +168,7 @@ async def list_walls(
         print("No keep-out zones or virtual walls found on this map.")
         if not fresh:
             print(
-                "\nThis may be wrong: the version you passed is not the current one, see above.\n"
+                "\nThis may be wrong: the version you passed may not be the current one, see above.\n"
                 "Run it again with the active version."
             )
         return
@@ -163,6 +185,11 @@ async def list_walls(
         f"--p2map-id {p2map_id} --p2mapv-id {p2mapv_id} "
         "--i-understand-this-changes-real-map-zones"
     )
+
+
+def _is_unknown(feature: PolicyZoneFeature) -> bool:
+    """A zone the library cannot send. A doorway threshold has a command of its own."""
+    return feature.properties.zone_type != "Threshold" and not policy_zones_to_virtual_walls([feature])
 
 
 def _sent_as(feature: PolicyZoneFeature) -> str:
@@ -210,12 +237,11 @@ async def send_update_unchanged(
         for response_type in (None, "link", "binary"):
             label = f"response_type={response_type!r}" if response_type else "without response_type"
             print(f"\n-- {label} --")
-            try:
-                result = await robot.edit_map(p2map_id, command, response_type=response_type)
-            except Exception as exc:  # noqa: BLE001 - whatever fails is the result
-                report.add(f"edit_map() -- {label}", "FAILED", f"{type(exc).__name__}: {exc}")
+            outcome = await send_edit(robot, p2map_id, command, response_type=response_type)
+            if outcome.error:
+                report.add(f"edit_map() -- {label}", "FAILED", outcome.error)
                 continue
-            report.add(f"edit_map() -- {label}", "OK", f"response: {result!r}")
+            report.add(f"edit_map() -- {label}", "OK", f"response: {outcome.answer!r}")
             print("\nPlease look at the map in the iRobot app and compare the zones.")
             return
         print("\nThe server accepted none of the three forms. Please report this.")
@@ -224,45 +250,47 @@ async def send_update_unchanged(
 async def _send_change(
     robot: Any, report: Report, p2map_id: str, original: list[Any], changed: list[Any],
     check: str, question: str,
-) -> tuple[bool, Any]:
-    """Send a changed list: `(whether the map was changed, the server's answer)`."""
+) -> EditOutcome | None:
+    """Send a changed list. None when the map is as before; after a timeout it may be
+    changed, and the caller has to put it back."""
     print("\nThis message puts the map back, should anything go wrong:")
     _print_message(original)
     print("\nAbout to send:")
     _print_message(changed)
     if not confirm(f"\n{question}"):
         print("Aborted by user -- nothing sent.")
-        return False, None
-    try:
-        result = await robot.edit_map(p2map_id, SetVirtualWallsV1(walls=changed))
-    except Exception as exc:  # noqa: BLE001 - whatever fails is the result
-        report.add(check, "FAILED", f"{type(exc).__name__}: {exc}")
-        print("\nNothing was changed: a rejected edit leaves the map alone.")
-        return False, None
-    report.add(check, "OK", f"response: {result!r}")
-    return True, result
+        return None
+    outcome = await send_edit(robot, p2map_id, SetVirtualWallsV1(walls=changed))
+    if outcome.error is None:
+        report.add(check, "OK", f"response: {outcome.answer!r}")
+        return outcome
+    report.add(check, "FAILED", outcome.error)
+    if outcome.refused:
+        print("\nNothing was changed: a refused edit leaves the map alone.")
+        return None
+    print("\nThe map may have been changed all the same, so it is put back.")
+    return outcome
 
 
 async def _restore(
     robot: Any, report: Report, p2map_id: str, original: list[Any], damage: str
-) -> tuple[bool, Any]:
-    """Send the list as it was read at the start: `(whether it worked, the server's answer)`.
+) -> EditOutcome:
+    """Send the list as it was read at the start.
 
     Nobody is asked: the user agreed to a change that is undone. The map is not read again
     for this either, because that could fail."""
     print("\n== Restoring the original list ==")
-    try:
-        result = await robot.edit_map(p2map_id, SetVirtualWallsV1(walls=original))
-    except Exception as exc:  # noqa: BLE001 - the user must hear about it, whatever it is
-        report.add("Restore", "FAILED", f"{type(exc).__name__}: {exc}")
+    outcome = await send_edit(robot, p2map_id, SetVirtualWallsV1(walls=original))
+    if outcome.error:
+        report.add("Restore", "FAILED", outcome.error)
         print(
             f"\n*** {damage} ***\n"
             "\nThe message that puts it back is printed above. You can also correct the zone in "
             "the iRobot app; nothing else is damaged. Please report this."
         )
-        return False, None
-    report.add("Restore", "OK", f"response: {result!r}")
-    return True, result
+        return outcome
+    report.add("Restore", "OK", f"response: {outcome.answer!r}")
+    return outcome
 
 
 async def _count_walls(
@@ -281,12 +309,6 @@ async def _count_walls(
         return
     status = "OK" if len(walls) == expected else "UNEXPECTED"
     report.add(check, status, f"{len(walls)} wall(s), expected {expected}")
-
-
-def _new_version(result: Any) -> str | None:
-    """The version an edit made. The one from the command line still shows the map as it was
-    before."""
-    return result.get("p2mapv_id") if isinstance(result, dict) else None
 
 
 def _is_index(index: int, walls: list[Any]) -> bool:
@@ -317,24 +339,25 @@ async def send_drop_one_wall(
             return
 
         print(f"\n== Dropping wall {index} of {len(walls)} ==\nRemoving:  {walls[index]!r}")
-        changed, result = await _send_change(
+        changed = await _send_change(
             robot, report, p2map_id, walls, [w for i, w in enumerate(walls) if i != index],
             "Drop one wall",
             f"Send the list WITHOUT wall {index}? This really removes a zone from your map. It is "
             "put back immediately afterwards.",
         )
-        if not changed:
+        if changed is None:
+            return
+        try:
+            await _count_walls(
+                robot, report, p2map_id, changed.new_version, "Verify removal", len(walls) - 1
+            )
+        except INTERRUPTS:
+            print("\nInterrupted. The zone is put back first.")
+        restored = await _restore(robot, report, p2map_id, walls, "YOUR MAP IS MISSING ONE ZONE.")
+        if restored.error:
             return
         await _count_walls(
-            robot, report, p2map_id, _new_version(result), "Verify removal", len(walls) - 1
-        )
-        restored, answer = await _restore(
-            robot, report, p2map_id, walls, "YOUR MAP IS MISSING ONE ZONE."
-        )
-        if not restored:
-            return
-        await _count_walls(
-            robot, report, p2map_id, _new_version(answer), "Verify restore", len(walls)
+            robot, report, p2map_id, restored.new_version, "Verify restore", len(walls)
         )
         print("\nPlease look into the iRobot app: is the zone back in the right place?")
 
@@ -405,22 +428,23 @@ async def send_move_one_wall(
             report.add("Move one wall", "FAILED", f"not sent: {exc}")
             return
 
-        changed, _ = await _send_change(
+        changed = await _send_change(
             robot, report, p2map_id, walls, [moved if i == index else w for i, w in enumerate(walls)],
             "Move one wall",
             f"Move zone {index} by ({delta}, {delta})? It is moved back immediately afterwards.",
         )
-        if not changed:
+        if changed is None:
             return
         print(
             "\n*** LOOK AT THE MAP IN THE IROBOT APP NOW, BEFORE CONTINUING. ***\n"
             "\nDid the zone move, how far compared with its own width, and in which direction?"
         )
-        confirm("\nSeen it? Press Enter to restore the original position.")
-        restored, _ = await _restore(
-            robot, report, p2map_id, walls, "ONE ZONE IS IN THE WRONG PLACE."
-        )
-        if restored:
+        try:
+            confirm("\nSeen it? Press Enter to restore the original position.")
+        except INTERRUPTS:
+            print("\nInterrupted. The zone is moved back first.")
+        restored = await _restore(robot, report, p2map_id, walls, "ONE ZONE IS IN THE WRONG PLACE.")
+        if not restored.error:
             print("\nPlease look into the iRobot app: is the zone back where it was?")
 
 

@@ -156,7 +156,7 @@ async def run_session(
     _print_final_summary(results)
     print(
         "\nNext is one room without a favorite:\n"
-        f"  roombapy-prime-verify-region-commands --list-rooms --p2map-id MAP_ID --blid {blid}\n"
+        "  roombapy-prime-verify-region-commands --list-rooms --p2map-id MAP_ID --blid ROBOT_ID\n"
         "It prints how to go on."
     )
 

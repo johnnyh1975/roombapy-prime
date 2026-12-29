@@ -20,6 +20,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from roombapy_prime.models import Polygon, RoomCategory, RoomFeature, RoomFeatureProperties
+from roombapy_prime.rest_client import RestClientError
 from roombapy_prime_tools.verify_map_edit import (
     _TEST_SUFFIX,
     _fetch_bundle_rooms,
@@ -187,7 +188,14 @@ async def _edit(monkeypatch, answers: list[bool], responses=None, category: bool
     robot, report = AsyncMock(), Report()
     robot.edit_map.side_effect = responses or [{"status": "success"}] * 2
     given = iter(answers)
-    monkeypatch.setattr(tool, "confirm", lambda _prompt: next(given))
+
+    def confirm(_prompt):
+        answer = next(given)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(tool, "confirm", confirm)
     await tool._change_and_revert(robot, report, {}, edit)
     sent = [call.args[1] for call in robot.edit_map.await_args_list]
     return sent, {r.name: r.status for r in report.results}
@@ -215,9 +223,24 @@ async def test_a_no_sends_nothing(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_after_a_failed_change_nothing_is_set_back(monkeypatch) -> None:
-    sent, report = await _edit(monkeypatch, [True], responses=[RuntimeError("HTTP 500")])
+async def test_after_a_refused_change_nothing_is_set_back(monkeypatch) -> None:
+    sent, report = await _edit(monkeypatch, [True], responses=[RestClientError("HTTP 400", 400)])
     assert len(sent) == 1 and report == {"Change room name (test)": "FAILED"}
+
+
+@pytest.mark.asyncio
+async def test_without_an_answer_the_name_is_set_back(monkeypatch) -> None:
+    """The server may have made the change all the same."""
+    sent, report = await _edit(monkeypatch, [True, True], responses=[TimeoutError(), {}])
+    assert [command.name for command in sent] == [f"Kitchen{_TEST_SUFFIX}", "Kitchen"]
+    assert report == {"Change room name (test)": "FAILED", "Revert room name": "OK"}
+
+
+@pytest.mark.asyncio
+async def test_ctrl_c_while_looking_sets_the_name_back_first(monkeypatch) -> None:
+    sent, report = await _edit(monkeypatch, [True, KeyboardInterrupt(), True])
+    assert [command.name for command in sent] == [f"Kitchen{_TEST_SUFFIX}", "Kitchen"]
+    assert report["Revert room name"] == "OK"
 
 
 @pytest.mark.asyncio

@@ -20,6 +20,7 @@ from typing import Any
 import aiohttp
 
 from roombapy_prime_tools.diagnostics import Report, _redact_raw_capture, build_issue_url
+from roombapy_prime._redact import mask_id
 from roombapy_prime.auth import is_prime_sku, login
 from roombapy_prime.prime_factory import build_prime_robot
 from roombapy_prime.account import CloudAccount
@@ -44,8 +45,8 @@ def add_account_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--blid",
         default=os.environ.get("ROOMBAPY_PRIME_BLID"),
-        help="The exact target device -- never 'first device found'. Falls back to "
-        "ROOMBAPY_PRIME_BLID.",
+        help="The id of the robot; `roombapy-prime-validate --list-robots` prints it. Falls "
+        "back to ROOMBAPY_PRIME_BLID.",
     )
 
 
@@ -73,7 +74,7 @@ def save_and_share(
     if args.dump_config:
         with open(args.dump_config, "w", encoding="utf-8") as f:
             json.dump(
-                _redact_raw_capture(raw_capture, list(secrets)), f,
+                _redact_raw_capture(raw_capture, list(secrets), report.robot_ids), f,
                 indent=2, default=str, ensure_ascii=False,
             )
         print(f"Redacted raw responses saved to {args.dump_config}")
@@ -150,7 +151,7 @@ def pick_robot_interactively(login_result, target_blid: str | None) -> str | Non
             marker = "Prime/V4 -- this library can talk to it"
         else:
             marker = "not a known Prime SKU -- this library probably cannot talk to it"
-        print(f"  [{i}] {name!r}  sku={sku}  blid={blid}")
+        print(f"  [{i}] {name!r}  sku={sku}  id={mask_id(blid)}")
         print(f"      {marker}")
 
     default = prime_indexes[0] if len(prime_indexes) == 1 else None
@@ -171,8 +172,8 @@ def pick_robot_interactively(login_result, target_blid: str | None) -> str | Non
 
     chosen = entries[int(choice) - 1][0]
     print(
-        f"\nUsing {chosen}. To skip this prompt next time:\n"
-        f"  export ROOMBAPY_PRIME_BLID={chosen}\n"
+        f"\nUsing {mask_id(chosen)}. To skip this question next time, set ROOMBAPY_PRIME_BLID;\n"
+        "`roombapy-prime-validate --list-robots` prints the id.\n"
     )
     return chosen
 
@@ -181,7 +182,10 @@ def require_blid(args: argparse.Namespace) -> None:
     """Ends the tool when no robot was named. Not `required=True`, because some
     actions need none."""
     if not args.blid:
-        print("Aborted: --blid is required (or set the ROOMBAPY_PRIME_BLID env var).")
+        print(
+            "Aborted: this tool has to know which robot. Pass --blid or set ROOMBAPY_PRIME_BLID.\n"
+            "`roombapy-prime-validate --list-robots` prints the ids of your robots."
+        )
         sys.exit(1)
 
 
@@ -257,6 +261,7 @@ async def connected_robot(
         try:
             # One login: its robots are shown first, then the factory gets it.
             login_result = await login(session, username, password, country_code)
+            report.know_robots(login_result)
             chosen = pick_robot_interactively(login_result, blid)
             if chosen is None:
                 raise RuntimeError(
@@ -293,6 +298,7 @@ async def logged_in_cloud_clients(
         try:
             account = await CloudAccount.login(session, username, password, country_code)
             login_result = account.login_result
+            report.know_robots(login_result)
             chosen = pick_robot_interactively(login_result, blid)
             if chosen is None:
                 raise RuntimeError(
@@ -330,9 +336,9 @@ def _report_account_robots(login_result, target_blid: str, report: Report) -> No
         name = field(entry, "name", None) or "(unnamed)"
         sku = field(entry, "sku", None) or "?"
         robot_id = field(entry, "robot_id", None)
-        print(f"  {marker} {name!r}  sku={sku}  blid={entry_blid}")
+        print(f"  {marker} {name!r}  sku={sku}  id={mask_id(entry_blid)}")
         if robot_id and robot_id != entry_blid:
-            print(f"       robot_id={robot_id}  (differs from blid)")
+            print(f"       robot_id={mask_id(robot_id)}  (differs from the id)")
     print("  (-> marks the one this run targets)")
     report.add(
         "Account robots", "OK",

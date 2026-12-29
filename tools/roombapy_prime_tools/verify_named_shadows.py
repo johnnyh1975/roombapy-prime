@@ -23,6 +23,7 @@ from ._cli import (
     run_and_keep,
     save_and_share,
 )
+from roombapy_prime._redact import mask_id
 from roombapy_prime_tools.diagnostics import Report, redact_aws_url_secrets
 
 #: What can be changed, and what the robot only reports. None is the unnamed shadow.
@@ -100,7 +101,7 @@ def main() -> None:
 
     username, password = resolve_credentials(args)
 
-    print(f"\nTARGET DEVICE: {args.blid}")
+    print(f"\nTARGET DEVICE: {mask_id(args.blid)}")
     print("This run only reads shadows -- it never sends commands to this device.")
 
     code, result = run_and_keep(run(username, password, args.country_code, args.blid, args.delay_seconds))
