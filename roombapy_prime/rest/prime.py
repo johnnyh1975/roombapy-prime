@@ -42,7 +42,12 @@ from ..models import (
 from ..models.enums_common import _enum_or_none
 from ._transport import _LOGGER, _path_segment
 from .errors import RestError
-from .cloud import CloudRestClient, _either
+from .cloud import (
+    MISSION_HISTORY_DONE_CODES,
+    MISSION_HISTORY_FILTER,
+    CloudRestClient,
+    _either,
+)
 
 
 class PrimeRestClient(CloudRestClient):
@@ -279,16 +284,22 @@ class PrimeRestClient(CloudRestClient):
         return await self._request_object("PUT", url, query=query)
 
     async def get_missions(
-        self, blid: str, *, limit: int | None = None, before: int | None = None
+        self, blid: str, *, limit: int | None = None, before: int | None = None,
+        include_canceled: bool = False,
     ) -> list[MissionHistoryEntry]:
         """The missions of a Prime robot as objects, in the order of the answer.
 
         `limit` is how many. `before` is the `start_time` of a mission: only
         older ones come back.
+
+        Missions cancelled right after the start are left out, as in the app,
+        unless a schedule started them. `include_canceled=True` asks for them too.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#read-the-history"""
         return parse_mission_history(
             await self.get_mission_history(
-                blid, max_reports=limit, exclusive_start_timestamp=before
+                blid, max_reports=limit, exclusive_start_timestamp=before,
+                filter_type=None if include_canceled else MISSION_HISTORY_FILTER,
+                supported_done_codes=list(MISSION_HISTORY_DONE_CODES),
             )
         )
 
@@ -535,14 +546,14 @@ class PrimeRestClient(CloudRestClient):
             body["zone_id"] = zone_id
         return await self._request_object("POST", url, body=body)
 
-    async def get_clean_scores(self, p2map_id: str) -> CleanScoreResponse:
+    async def get_clean_score(self, p2map_id: str) -> CleanScoreResponse:
         """How dirty each room of a map is. A high value means dirty.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#find-dirty-rooms"""
         return CleanScoreResponse.from_json(await self.get_clean_score_raw(p2map_id))
 
     async def get_clean_score_raw(self, p2map_id: str) -> Any:
         """How dirty each room of a map is, as it was sent;
-        `get_clean_scores()` has it as an object. A high value means dirty.
+        `get_clean_score()` has it as an object. A high value means dirty.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#find-dirty-rooms"""
         url = f"{self._http_base_auth}/v1/p2maps/clean-score"
         return await self._request("GET", url, query={"p2map_id": p2map_id})

@@ -9,8 +9,8 @@ What changed for a user of the library. What robots and the cloud send is in
 ### Added
 
 - **More of a mission is read**, from Prime and Classic robots:
-  `MissionHistoryEntry` has `pause_id` (the error that ended the mission),
-  `number_of_recharges`, `initiator`, `wifi_bars`, `wifi_channel` and `maps`
+  `MissionHistoryEntry` has `end_error_code` (the error that ended the mission),
+  `number_of_recharges`, `initiator`, `wifi_bars_percent`, `wifi_channel` and `maps`
   (a list of the new `MissionMap`). Until now they were only in `raw`.
 - **Missions of Classic robots name their map.** The events of the timeline,
   the plan, the position and the command have `map_id` and `map_version`
@@ -21,9 +21,10 @@ What changed for a user of the library. What robots and the cloud send is in
   `schErr` are `DoneCode.STOPPED_EARLY`, `BATTERY_EMPTY` and `SCHEDULE_FAILED`.
   They compare equal to the text as before.
 - **Objects without a parser call.** `get_missions()` works the same for Prime
-  and Classic robots. New for Prime: `get_households()`, `get_clean_scores()`,
+  and Classic robots; missions cancelled right after the start only come with
+  `include_canceled=True`, as in the app. New for Prime: `get_households()`, `get_clean_score()`,
   `get_room_times()`. New for Classic: `list_maps()`, with the new classes
-  `ClassicMap` and `ClassicRoom`. The untyped calls stay.
+  `ClassicMap` and `ClassicRoom`; `map_version` is the version a room command needs. The untyped calls stay.
 - **`DockCapabilities.detergent`** and **`BinStatus.full`**. An X1 reports its
   detergent in `dock.cap`, where it was not read.
 
@@ -33,7 +34,12 @@ What changed for a user of the library. What robots and the cloud send is in
   the answer does not have and always said there was none.
 - **Without a topic prefix from the login, the error says what to do.** Eight
   calls name it in the same words now.
-- **A pad wash with 0 as amount or state reads 0**, not None.
+- **A pad wash with 0 as amount or state reads 0**, not None, and so does a
+  time of 0 of a timeline event.
+- **`PlanEvent` reads its map on Prime robots too** (`p2mapId`, `p2mapvId`), and
+  its type says that `upcoming` can hold objects, as robots send them.
+- **`parse_user_households()` takes a single household**, which is what the
+  cloud answers, as well as a list.
 - **The error of `primary_blid()` for several robots masks their ids**, as
   every other error and log line does. The full ids are the keys of `robots`.
 - **The tools:**

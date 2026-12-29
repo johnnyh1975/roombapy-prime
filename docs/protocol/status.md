@@ -253,7 +253,7 @@ block of the same name inside it, mostly zeros, meaning not known.
 | `bbchg3` | `n_avail`, `hours_on_dock` | not known on Prime; on Classic the second is hours on the dock | seen |
 | | `est_capacity`, `avg_minutes` | estimated capacity, average minutes | Classic |
 | | `n_docks`, `n_lith_chrg`, `n_nimh_chrg` | times docked, charges by kind of battery | app |
-| `bbpause` | `pauses` | the last ten reasons for a pause, numbers like [`pause_id`](missions.md); newest first on Classic | seen |
+| `bbpause` | `pauses` | the last ten reasons for a pause, numbers like [`end_error_code`](missions.md#fields-of-a-mission); newest first on Classic | seen |
 | `bbrstinfo` | `n_nav_rst` | restarts of the navigation | seen |
 | | `n_mob_rst`, `n_saf_rst`, `saf_causes`, `n_oom_rst`, `n_map_load_rst` | other restarts; `n_oom_rst` for lack of memory | Classic |
 | | `causes` | not known | app |

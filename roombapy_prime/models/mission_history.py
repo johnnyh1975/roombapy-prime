@@ -223,6 +223,15 @@ def _regions(value: Any) -> list[Region]:
     return [Region.from_json(r) for r in value if isinstance(r, dict)]
 
 
+def _wifi_bars(value: Any) -> dict[int, int] | None:
+    """`wlBars` by the number of bars. Robots send five shares, the strongest
+    first; what has another form is not known."""
+    shares = [_int(share) for share in _as_list(value)]
+    if len(shares) != 5 or None in shares:
+        return None
+    return {4 - place: share for place, share in enumerate(shares) if share is not None}
+
+
 def _map_id(data: dict[str, Any]) -> str | None:
     """The map of an event: `p2mapId` on Prime, `pmapId` on Classic robots."""
     return data.get("p2mapId") or data.get("pmapId") or data.get("mapId")
@@ -356,15 +365,16 @@ class MissionHistoryEntry:
     #: The number of the error that ended the mission (`pauseId`); 0 for none.
     #: It can be 0 although the mission ended `stuck`. Not `error_code`, which
     #: robots leave out.
-    pause_id: int | None = None
+    end_error_code: int | None = None
     #: How often the robot charged during the mission and went on.
     number_of_recharges: int | None = None
-    #: Who started the mission; `Initiator` has the names.
+    #: Who started the mission; `Initiator` has the names. None when the robot
+    #: did not say.
     initiator: str | None = None
-    #: How the Wi-Fi was during the mission: the share of time, in percent,
-    #: with 4, 3, 2, 1 and 0 bars. The strongest comes first.
-    wifi_bars: list[int] | None = None
-    #: 0 when not known; Prime robots have only sent 0.
+    #: How the Wi-Fi was during the mission: for each number of bars, 4 to 0,
+    #: the share of time in percent, such as `{4: 0, 3: 0, 2: 75, 1: 25, 0: 0}`.
+    wifi_bars_percent: dict[int, int] | None = None
+    #: None when not known; Prime robots have not named it so far.
     wifi_channel: int | None = None
     #: The maps the mission ran on. Room ids only count within one map.
     maps: list[MissionMap] = field(default_factory=list)
@@ -390,7 +400,6 @@ class MissionHistoryEntry:
             timeline_data.get("finEvents") if isinstance(timeline_data, dict) else timeline_data
         )
         initiator = data.get("initiator")
-        wifi_bars = data.get("wlBars")
         return cls(
             mission_id=data.get("missionId"),
             robot_id=data.get("robot_id"),
@@ -427,14 +436,12 @@ class MissionHistoryEntry:
             mission_number=data.get("nMssn") if isinstance(data.get("nMssn"), int) else None,
             odoa_features=OdoaFeatures.from_json(data.get("odoaFeats")),
             raw=data,
-            pause_id=_int(data.get("pauseId")),
+            end_error_code=_int(data.get("pauseId")),
             number_of_recharges=_int(data.get("chrgs")),
-            initiator=initiator if isinstance(initiator, str) else None,
-            wifi_bars=(
-                wifi_bars if isinstance(wifi_bars, list)
-                and all(_int(share) is not None for share in wifi_bars) else None
-            ),
-            wifi_channel=_int(data.get("wifiChannel")),
+            # Robots write "none" and channel 0 for "not known".
+            initiator=initiator if isinstance(initiator, str) and initiator != "none" else None,
+            wifi_bars_percent=_wifi_bars(data.get("wlBars")),
+            wifi_channel=_int(data.get("wifiChannel")) or None,
             maps=_mission_maps(data),
         )
 

@@ -175,7 +175,7 @@ Inherits: `CloudRestClient`.
 | `await .update_favorite(favorite_id: str, favorite: FavoriteV1) -> dict[str, Any]` | Replace a favorite. |
 | `await .delete_favorite(favorite_id: str) -> dict[str, Any]` | Delete a favorite. |
 | `await .order_favorite(favorite_id: str, *, insert_at: int \| None=None, insert_before: str \| None=None, insert_after: str \| None=None) -> dict[str, Any]` | Move a favorite in the list. |
-| `await .get_missions(blid: str, *, limit: int \| None=None, before: int \| None=None) -> list[MissionHistoryEntry]` | The missions of a Prime robot as objects, in the order of the answer. |
+| `await .get_missions(blid: str, *, limit: int \| None=None, before: int \| None=None, include_canceled: bool=False) -> list[MissionHistoryEntry]` | The missions of a Prime robot as objects, in the order of the answer. |
 | `await .get_mission_history(blid: str, *, max_reports: int \| None=None, max_age: int \| None=None, filter_type: str \| None=None, exclusive_start_timestamp: int \| None=None, supported_done_codes: list[str] \| None=None) -> Any` | The missions of a Prime robot, as the list iRobot sends. |
 | `await .get_schedules(household_id: str) -> SchedulesResponse` | The schedules of a household, in groups. |
 | `await .get_schedules_raw(household_id: str) -> Any` | The answer behind `get_schedules()`, unread. |
@@ -196,8 +196,8 @@ Inherits: `CloudRestClient`.
 | `await .poll_echo_value(blid: str) -> dict[str, Any]` | Does not make the robot chime, despite its name. |
 | `await .get_room_times(blid: str) -> TimeEstimates` | How long each room of a robot takes, for each combination of settings. |
 | `await .get_time_estimates(blid: str, smart_map_id: str \| None=None, region_id: str \| None=None, zone_id: str \| None=None) -> dict[str, Any]` | How long each room takes, for each combination of settings, as the cloud sent it. |
-| `await .get_clean_scores(p2map_id: str) -> CleanScoreResponse` | How dirty each room of a map is. |
-| `await .get_clean_score_raw(p2map_id: str) -> Any` | How dirty each room of a map is, as it was sent; `get_clean_scores()` has it as an object. |
+| `await .get_clean_score(p2map_id: str) -> CleanScoreResponse` | How dirty each room of a map is. |
+| `await .get_clean_score_raw(p2map_id: str) -> Any` | How dirty each room of a map is, as it was sent; `get_clean_score()` has it as an object. |
 | `await .reset_robot(blid: str, robot_password: str \| None=None, synchronous: bool \| None=None, send_wipe: bool \| None=None) -> dict[str, Any]` | Reset the robot. |
 | `await .get_notifications(blid: str, app_version: str='2.2.4') -> dict[str, Any]` | The messages of the app about a robot, as the cloud sent them: mostly surveys and advertising. |
 
@@ -209,7 +209,7 @@ Inherits: `CloudRestClient`.
 
 | Call | What it does |
 |---|---|
-| `await .get_missions(blid: str, *, limit: int \| None=None, before: int \| None=None) -> list[MissionHistoryEntry]` | The missions of a Classic robot as objects, newest first. |
+| `await .get_missions(blid: str, *, limit: int \| None=None, before: int \| None=None, include_canceled: bool=False) -> list[MissionHistoryEntry]` | The missions of a Classic robot as objects, newest first. |
 | `await .get_mission_history(blid: str, *, app_id: str \| None=None, filter_type: str \| None=MISSION_HISTORY_FILTER, supported_done_codes: Sequence[str] \| None=MISSION_HISTORY_DONE_CODES, count: int \| None=MISSION_HISTORY_COUNT, before: int \| None=None) -> Any` | The recent missions of a Classic robot, as the list iRobot sends. |
 | `await .get_mission_history_page(blid: str, *, before: int \| None=None, page_size: int \| None=MISSION_HISTORY_COUNT, filter_type: str \| None=MISSION_HISTORY_FILTER, supported_done_codes: Sequence[str] \| None=MISSION_HISTORY_DONE_CODES) -> Any` | One page of the missions of a Classic robot, newest first, as the list iRobot sends. |
 | `await .get_mission_image_review_raw(blid: str, mission_number: int, *, association_id: str \| None=None) -> Any` | The photos of a mission as the cloud sent them. |

@@ -16,7 +16,7 @@ class ClassicRoom:
     """A room or a zone of a `ClassicMap`. `region_type` is the kind of room,
     such as "living_room"; for the ids to clean see roombapy."""
 
-    region_id: str = ""
+    region_id: str | None = None
     name: str | None = None
     region_type: str | None = None
 
@@ -26,7 +26,7 @@ class ClassicRoom:
             return cls()
         region_id = data.get("id")
         return cls(
-            region_id="" if region_id is None else str(region_id),
+            region_id=None if region_id is None else str(region_id),
             name=data.get("name"),
             region_type=data.get("region_type"),
         )
@@ -36,8 +36,10 @@ class ClassicRoom:
 class ClassicMap:
     """A map of a Classic robot (`pmap`), with its rooms and zones.
 
-    `map_version` is the version in use, for `get_pmap_umf()`. `raw` is the
-    whole answer about this map.
+    `map_version` is the version to use, in a command as well as for
+    `get_pmap_umf()`: the last one a user made. The robot saves its own after
+    a mission, and the cloud can make that the active one; a command for rooms
+    fails with it. `raw` is the whole answer about this map.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#fields-of-a-classic-map"""
 
     map_id: str | None = None
@@ -50,6 +52,12 @@ class ClassicMap:
     create_time: int | None = None
     learning_percentage: int | None = None
     user_orientation_rad: float | None = None
+    #: The version the cloud calls active; it can be one the robot made.
+    active_map_version: str | None = None
+    #: The last version a user made, by drawing or naming rooms.
+    user_map_version: str | None = None
+    #: The last version the robot saved itself.
+    robot_map_version: str | None = None
     raw: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -58,9 +66,10 @@ class ClassicMap:
             return cls()
         details = _as_dict(data.get("active_pmapv_details"))
         header = _as_dict(details.get("map_header"))
+        version = _as_dict(details.get("active_pmapv"))
         return cls(
             map_id=data.get("pmap_id"),
-            map_version=data.get("active_pmapv_id"),
+            map_version=_version_to_use(data, version),
             name=header.get("name"),
             rooms=_rooms(details.get("regions")),
             zones=_rooms(details.get("zones")),
@@ -69,8 +78,32 @@ class ClassicMap:
             create_time=data.get("create_time"),
             learning_percentage=header.get("learning_percentage"),
             user_orientation_rad=header.get("user_orientation_rad"),
+            active_map_version=_active_version(data, version),
+            user_map_version=_user_version(data, version),
+            robot_map_version=data.get("robot_pmapv_id"),
             raw=data,
         )
+
+
+def _active_version(data: dict[str, Any], version: dict[str, Any]) -> str | None:
+    return version.get("pmapv_id") or data.get("active_pmapv_id")
+
+
+def _user_version(data: dict[str, Any], version: dict[str, Any]) -> str | None:
+    return data.get("user_pmapv_id") or version.get("last_user_pmapv_id")
+
+
+def _version_to_use(data: dict[str, Any], version: dict[str, Any]) -> str | None:
+    """The active version unless the robot made it, else the user's.
+
+    "cloud" as its maker on the robot's own version is the robot's upload,
+    processed by the cloud: the rooms a user drew are not on it."""
+    active = _active_version(data, version)
+    maker = version.get("creator")
+    robot_made = maker == "robot" or (maker == "cloud" and active == data.get("robot_pmapv_id"))
+    if active and not robot_made:
+        return active
+    return _user_version(data, version) or active
 
 
 def _rooms(value: Any) -> list[ClassicRoom]:

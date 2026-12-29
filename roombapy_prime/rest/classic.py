@@ -17,6 +17,7 @@ from ..models import (
 )
 
 from ._transport import _path_segment
+from . import cloud
 from .cloud import CloudRestClient, Relogin
 from .errors import RestError, RestHTTPError
 
@@ -32,8 +33,8 @@ class ClassicRestClient(CloudRestClient):
     app id of the login; the mission history needs it."""
 
     #: What the app asks the mission history for.
-    MISSION_HISTORY_FILTER = "omit_quickly_canceled_not_scheduled"
-    MISSION_HISTORY_DONE_CODES = ("dndEnd", "returnHomeEnd")
+    MISSION_HISTORY_FILTER = cloud.MISSION_HISTORY_FILTER
+    MISSION_HISTORY_DONE_CODES = cloud.MISSION_HISTORY_DONE_CODES
     MISSION_HISTORY_COUNT = 100
 
     def __init__(
@@ -52,7 +53,8 @@ class ClassicRestClient(CloudRestClient):
         self.app_id = app_id
 
     async def get_missions(
-        self, blid: str, *, limit: int | None = None, before: int | None = None
+        self, blid: str, *, limit: int | None = None, before: int | None = None,
+        include_canceled: bool = False,
     ) -> list[MissionHistoryEntry]:
         """The missions of a Classic robot as objects, newest first.
 
@@ -60,13 +62,18 @@ class ClassicRestClient(CloudRestClient):
         `before` is the `start_time` of a mission: only older ones come back,
         100 at most unless `limit` says otherwise. Treat an error with
         `before` as "no more missions".
+
+        Missions cancelled right after the start are left out, as in the app,
+        unless a schedule started them. `include_canceled=True` asks for them too.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#read-the-history"""
+        filter_type = None if include_canceled else self.MISSION_HISTORY_FILTER
         if limit is None and before is None:
-            answer = await self.get_mission_history(blid)
+            answer = await self.get_mission_history(blid, filter_type=filter_type)
         else:
             answer = await self.get_mission_history_page(
                 blid, before=before,
                 page_size=self.MISSION_HISTORY_COUNT if limit is None else limit,
+                filter_type=filter_type,
             )
         return parse_mission_history(answer)
 

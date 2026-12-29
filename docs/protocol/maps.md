@@ -65,6 +65,10 @@ for entry in await classic.list_maps(blid):
         walls, regions = part["points2d"], part["regions"]
 ```
 
+`map_version` is the one to use, here and in a command: the last version a user
+made. The robot saves its own after each mission, and on many robots the cloud
+makes that the active one. A command for rooms with it ends with error 224.
+
 `list_maps()` has the [names](#fields-of-a-classic-map), `get_pmap_umf()` the
 shapes, in metres. The shapes come as iRobot sends them; there are no classes for
 them.
@@ -116,7 +120,7 @@ down when the server refuses, and asks again after a lost connection.
 ## Find dirty rooms
 
 ```python
-answer = await rest.get_clean_scores(map_id)
+answer = await rest.get_clean_score(map_id)
 limit = answer.clean_score_ranges[0] if answer.clean_score_ranges else 0.7
 dirty = [
     region.region_id
@@ -237,7 +241,10 @@ A `ClassicMap`, from the answer of `/v1/{blid}/pmaps`. Seen on an i3+.
 | Attribute | Key | Is |
 |---|---|---|
 | `map_id` | `pmap_id` | the id, stays the same |
-| `map_version` | `active_pmapv_id` | the version in use |
+| `map_version` | from the three below | the version to use: the active one, unless the robot made it (`creator` in `active_pmapv_details.active_pmapv`), else the user's |
+| `active_map_version` | `active_pmapv_details.active_pmapv.pmapv_id`, `active_pmapv_id` | the version the cloud calls active |
+| `user_map_version` | `user_pmapv_id`, or `last_user_pmapv_id` in `active_pmapv` | the last version a user made |
+| `robot_map_version` | `robot_pmapv_id` | the last version the robot saved |
 | `name` | `active_pmapv_details.map_header.name` | the name in the app |
 | `rooms`, `zones` | `regions`, `zones` in `active_pmapv_details` | a `ClassicRoom` each, with `region_id` (`id`), `name` and `region_type` (the kind of room). No zone was in the recorded answer, so its keys are assumed to be those of a room |
 | `visible`, `state` | the same | shown in the app; `active` |

@@ -68,7 +68,7 @@ async def main() -> None:
 
             print(f"  {len(maps)} saved map(s)")
             for entry_map in maps:
-                rooms = ", ".join(room.name or room.region_id for room in entry_map.rooms)
+                rooms = ", ".join(room.name or room.region_id or "?" for room in entry_map.rooms)
                 print(f"    {entry_map.name or entry_map.map_id}: {rooms}")
 
             print(f"  last {len(missions)} mission(s)")

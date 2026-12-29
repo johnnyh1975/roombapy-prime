@@ -384,7 +384,7 @@ async def test_read_the_maps_of_a_classic_robot(capsys: pytest.CaptureFixture[st
     await _run("Read the maps of a Classic robot", "maps.md", account=account, blid=_BLID)
     assert capsys.readouterr().out == "Dom {'1': 'Salon', '4': 'Kuchnia', '5': 'Hol'}\n"
     classic.get_pmap_umf.assert_awaited_once_with(
-        _BLID, pmaps[0]["pmap_id"], pmaps[0]["active_pmapv_id"]
+        _BLID, pmaps[0]["pmap_id"], pmaps[0]["user_pmapv_id"]
     )
 
 
