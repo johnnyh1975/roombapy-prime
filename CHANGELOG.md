@@ -31,6 +31,8 @@ What changed for a user of the library. What robots and the cloud send is in
 
 - **`examples/schedules.py` finds the household.** It looked under a key that
   the answer does not have and always said there was none.
+- **Without a topic prefix from the login, the error says what to do.** Eight
+  calls name it in the same words now.
 - **A pad wash with 0 as amount or state reads 0**, not None.
 - **The error of `primary_blid()` for several robots masks their ids**, as
   every other error and log line does. The full ids are the keys of `robots`.

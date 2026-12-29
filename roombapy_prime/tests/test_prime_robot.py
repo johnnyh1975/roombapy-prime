@@ -754,7 +754,7 @@ async def test_watch_live_map_without_topic_prefix_raises_immediately() -> None:
     robot = PrimeRobot(blid="BLID123", mqtt_client=mqtt, rest_client=rest, irbt_topic_prefix=None)
 
     agen = robot.watch_live_map()
-    with pytest.raises(RuntimeError, match="irbt_topic_prefix"):
+    with pytest.raises(RuntimeError, match=r"^watch_live_map\(\) needs a topic prefix.* Log in again"):
         await agen.__anext__()
 
     mqtt.subscribe.assert_not_called()

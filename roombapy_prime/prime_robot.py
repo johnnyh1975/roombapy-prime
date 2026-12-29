@@ -443,6 +443,15 @@ class PrimeRobot:
         make a sound; to find it use `send_simple_command("find")`."""
         return await self._mqtt.update_shadow({"echo": value}, "rw-constatus", timeout)
 
+    def _require_topic_prefix(self, caller: str) -> str:
+        if self._irbt_topic_prefix is None:
+            raise RobotNotReadyError(
+                f"{caller}() needs a topic prefix, and the login gave none for this "
+                "robot. Log in again; a PrimeRobot built by hand takes it as "
+                "irbt_topic_prefix."
+            )
+        return self._irbt_topic_prefix
+
     async def send_simple_command(self, command: str, initiator: str = "localApp") -> bool:
         """Publishes a simple mission command: `start`, `stop`, `pause`,
         `resume`, `dock`, `find` or another `MissionCommandType` value.
@@ -460,12 +469,8 @@ class PrimeRobot:
 
         When a robot does not react:
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#when-it-goes-wrong"""
-        if self._irbt_topic_prefix is None:
-            raise RobotNotReadyError(
-                "send_simple_command() needs irbt_topic_prefix (from LoginResult) -- "
-                "missing here, so the correct topic can't be built."
-            )
-        return await self._mqtt.publish_cmd(self._irbt_topic_prefix, command, initiator)
+        prefix = self._require_topic_prefix("send_simple_command")
+        return await self._mqtt.publish_cmd(prefix, command, initiator)
 
     async def send_routine_command_via_cmd_topic(self, command: RoutineCommand) -> bool:
         """Publishes a command for rooms or zones. For the whole house use
@@ -490,31 +495,23 @@ class PrimeRobot:
         Raises RobotNotReadyError without a topic prefix from the login.
         How to find room ids, and what to do when nothing happens:
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md"""
-        if self._irbt_topic_prefix is None:
-            raise RobotNotReadyError(
-                "send_routine_command_via_cmd_topic() needs irbt_topic_prefix (from LoginResult) "
-                "-- missing here, so the correct topic can't be built."
-            )
+        prefix = self._require_topic_prefix("send_routine_command_via_cmd_topic")
         # A stored favorite says "rmtApp", the app that created it. Sent as it
         # is, the app's activity log would name the app for a start from here.
         # The robot does not check the value. Only the payload is changed:
         # the favorite keeps what the app recorded.
         payload = command.to_json()
         payload["initiator"] = "localApp"
-        return await self._mqtt.publish_cmd_payload(self._irbt_topic_prefix, payload)
+        return await self._mqtt.publish_cmd_payload(prefix, payload)
 
     async def send_umi_get_request(self, args: list[str], request_id: int = 1) -> None:
         """EXPERIMENTAL. Sends a request in the form of an older protocol
         (`{"do": "get", "args": [...], "id": n}`) on the command topic. No
         robot is known to answer it. For the position use
         `watch_live_map()`."""
-        if self._irbt_topic_prefix is None:
-            raise RobotNotReadyError(
-                "send_umi_get_request() needs irbt_topic_prefix (from LoginResult) -- "
-                "missing here, so the correct topic can't be built."
-            )
+        prefix = self._require_topic_prefix("send_umi_get_request")
         payload = {"do": "get", "args": args, "id": request_id}
-        await self._mqtt.publish_cmd_payload(self._irbt_topic_prefix, payload)
+        await self._mqtt.publish_cmd_payload(prefix, payload)
 
     # --- REST-based p2maps operations (already natively async) -------
 
@@ -867,15 +864,8 @@ class PrimeRobot:
         Raises RobotNotReadyError without a topic prefix from the login."""
         self._timeline_request_id += 1
         request_id = self._timeline_request_id
-        if self._irbt_topic_prefix is None:
-            # Same guard the watch_*() methods carry; this one was
-            # missing, so a robot constructed without a LoginResult
-            # would have sent the request to "None/things/...".
-            raise RobotNotReadyError(
-                "request_mission_timeline() needs irbt_topic_prefix (from LoginResult) -- "
-                "this was None."
-            )
-        await self._mqtt.request_mission_timeline(self._irbt_topic_prefix, request_id)
+        prefix = self._require_topic_prefix("request_mission_timeline")
+        await self._mqtt.request_mission_timeline(prefix, request_id)
         return request_id
 
     async def watch_mission_timeline(
@@ -892,12 +882,8 @@ class PrimeRobot:
         its own. Raises RobotNotReadyError without a topic prefix from the
         login.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#follow-it-live"""
-        if self._irbt_topic_prefix is None:
-            raise RobotNotReadyError(
-                "watch_mission_timeline() needs irbt_topic_prefix (from LoginResult) -- "
-                "this was None."
-            )
-        topic = self._mqtt.mission_timeline_topic(self._irbt_topic_prefix, report=True)
+        prefix = self._require_topic_prefix("watch_mission_timeline")
+        topic = self._mqtt.mission_timeline_topic(prefix, report=True)
         # See watch_state()'s equivalent comment -- aclosing() is required,
         # not a bare `async for`, for the inner generator's cleanup to run
         # reliably when THIS generator is closed.
@@ -921,12 +907,8 @@ class PrimeRobot:
         `DockReport.from_json(message.payload)` reads them. Reports about
         emptying the bin come on another topic, see `watch_raw_topic()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#dock-reports"""
-        if self._irbt_topic_prefix is None:
-            raise RobotNotReadyError(
-                "watch_dock_reports() needs irbt_topic_prefix (from LoginResult) -- "
-                "this was None."
-            )
-        topic = self._mqtt.dock_report_topic(self._irbt_topic_prefix, report_type)
+        prefix = self._require_topic_prefix("watch_dock_reports")
+        topic = self._mqtt.dock_report_topic(prefix, report_type)
         async with contextlib.aclosing(
             self._watch_topic(
                 topic, queue_maxsize=queue_maxsize, max_reconnect_backoff=max_reconnect_backoff
@@ -947,12 +929,8 @@ class PrimeRobot:
 
         Reconnects on its own, like the other watch_*() methods. Raises
         RobotNotReadyError without a topic prefix from the login."""
-        if self._irbt_topic_prefix is None:
-            raise RobotNotReadyError(
-                "watch_rejected_commands() needs irbt_topic_prefix (from LoginResult) -- "
-                "this was None."
-            )
-        topic = self._mqtt.rejected_report_topic(self._irbt_topic_prefix)
+        prefix = self._require_topic_prefix("watch_rejected_commands")
+        topic = self._mqtt.rejected_report_topic(prefix)
         async with contextlib.aclosing(
             self._watch_topic(
                 topic, queue_maxsize=queue_maxsize, max_reconnect_backoff=max_reconnect_backoff
@@ -1292,16 +1270,9 @@ class PrimeRobot:
         message of an unknown shape raises ValueError. Raises RobotNotReadyError when
         the login gave no topic prefix.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#follow-the-robot"""
-        if self._irbt_topic_prefix is None:
-            msg = (
-                "watch_live_map() needs irbt_topic_prefix (from LoginResult) -- "
-                "None means: the discovery response didn't contain the "
-                "(uncertain-named) field, or the field name was a wrong guess. See "
-                "auth.py's LoginResult docstring."
-            )
-            raise RobotNotReadyError(msg)
+        prefix = self._require_topic_prefix("watch_live_map")
 
-        topic = self._mqtt.livemap_topic(self._irbt_topic_prefix)
+        topic = self._mqtt.livemap_topic(prefix)
         queue: asyncio.Queue[PositionUpdateMessage | MapUpdateMessage | Exception] = asyncio.Queue(
             maxsize=queue_maxsize
         )
