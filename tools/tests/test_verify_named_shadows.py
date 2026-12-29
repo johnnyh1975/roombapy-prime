@@ -198,3 +198,12 @@ class TestRunOrchestration:
 
         assert isinstance(capture, dict)
         assert capture, "an empty capture would silently produce an empty dump file"
+
+    def test_it_does_not_connect_a_second_time(self):
+        """`connected_robot(connect_mqtt=True)` has connected and reported it."""
+        robot = self._robot()
+
+        report, _capture = self._run(robot)
+
+        robot.connect.assert_not_awaited()
+        assert "MQTT connection" not in [r.name for r in report.results]

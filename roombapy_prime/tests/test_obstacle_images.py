@@ -371,8 +371,10 @@ class TestBundle:
             oi.aes_cbc_decrypt(k[:16], iv, data)
         with pytest.raises(oi.ImageBundleError, match="whole AES blocks"):
             oi.aes_cbc_decrypt(k, iv, b"123")
-        with pytest.raises(oi.ImageBundleError):
-            oi.aes_cbc_decrypt(os.urandom(32), iv, data)
+        # A block that ends in 0 has no valid padding. A random wrong key would give
+        # a valid one by chance, once in 256 times.
+        with pytest.raises(oi.ImageBundleError, match="padding"):
+            oi.aes_cbc_decrypt(k, iv, _cbc(k, iv, bytes(16))[:16])
 
 
 _JPEG = b"\xff\xd8\xff\xe0" + b"jpeg body"

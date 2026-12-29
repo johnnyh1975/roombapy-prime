@@ -64,9 +64,6 @@ async def run(
     async with connected_robot(
         username, password, country_code, blid, connect_mqtt=True
     ) as (robot, report):
-        await robot.connect()
-        report.add("MQTT connection", "OK")
-
         print("\n== Shadows with settings ==")
         for name in KNOWN_SHADOWS:
             await _fetch_and_report(robot, name, report, raw_capture)

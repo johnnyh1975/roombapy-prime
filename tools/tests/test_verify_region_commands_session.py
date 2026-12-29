@@ -193,3 +193,20 @@ class TestRunSessionFlowControl:
             await mod.run_session("u", "p", "US", "BLID", "does-not-exist", 0, 2, 0)
 
         assert sends == []
+
+
+@pytest.mark.parametrize(("extra", "allowed"), [((), False), (("--i-know-the-robot-id-differs",), True)])
+def test_the_flag_for_another_robot_reaches_the_session(monkeypatch, extra, allowed):
+    from roombapy_prime_tools import verify_region_commands_session as tool
+
+    session = MagicMock()
+    monkeypatch.setattr(tool, "run_session", session)
+    monkeypatch.setattr(tool, "run_script", lambda _coro: 0)
+    monkeypatch.setattr(tool, "resolve_credentials", lambda _args: ("u", "p"))
+    monkeypatch.setattr("sys.argv", [
+        "tool", "--blid", "BLID", "--i-understand-this-will-move-my-robot",
+        "--i-understand-this-is-experimental-and-unconfirmed", *extra,
+    ])
+    with pytest.raises(SystemExit):
+        tool.main()
+    assert session.call_args.args[-1] is allowed

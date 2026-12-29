@@ -24,7 +24,7 @@ import pytest
 
 from roombapy_prime.auth import CloudCredentials
 from roombapy_prime.errors import CloudErrorReason, InvalidArgumentError, reason_for_status
-from roombapy_prime.models import HouseholdSchedule, ScheduleFrequency, ScheduleOptions
+from roombapy_prime.models import ClassicMap, HouseholdSchedule, ScheduleFrequency, ScheduleOptions
 from roombapy_prime.rest_client import (
     ClassicRestClient,
     CloudRestClient,
@@ -3412,6 +3412,7 @@ async def test_classic_get_missions_without_limit_asks_as_the_classic_app() -> N
     assert await client.get_missions("BLID1") == []
     assert await client.get_missions("BLID1", before=1780000000) == []
 
+    assert "BLID1" in session.calls[0].url + str(session.calls[0].params)
     assert "count" in session.calls[0].params and "maxReports" not in session.calls[0].params
     assert session.calls[1].params["maxReports"] == "100"
 
@@ -3425,6 +3426,7 @@ async def test_classic_list_maps_reads_the_recorded_answer() -> None:
 
     [found] = await client.list_maps("BLID1")
 
+    assert "/BLID1/" in session.calls[0].url
     assert (found.map_id, found.map_version) == ("D8MepS5KRD6DTWlG-g5IEw", "251229T165154")
     assert (found.name, found.state, found.visible) == ("Dom", "active", True)
     assert (found.learning_percentage, found.user_orientation_rad) == (100, 3.2012)
@@ -3434,6 +3436,12 @@ async def test_classic_list_maps_reads_the_recorded_answer() -> None:
     ]
     assert found.zones == []
     assert found.raw == recorded[0]
+
+
+def test_a_classic_map_has_its_zones() -> None:
+    """SYNTHETIC: the recorded map has no zone. The second has no id."""
+    found = ClassicMap.from_json({"active_pmapv_details": {"zones": [{"id": 7, "name": "Sofa"}, {}]}})
+    assert [(zone.region_id, zone.name) for zone in found.zones] == [("7", "Sofa"), ("", None)]
 
 
 @pytest.mark.asyncio

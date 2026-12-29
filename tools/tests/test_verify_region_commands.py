@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 
 import json
@@ -10,7 +11,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from roombapy_prime.models.mission_control import Region, RegionType
+from roombapy_prime.models import FavoriteV1
+from roombapy_prime.models.mission_control import (
+    MissionCommandType,
+    Region,
+    RegionType,
+    RoutineCommand,
+)
 from roombapy_prime_tools.verify_region_commands import _is_safe_command_def, _region_types
 
 
@@ -1490,6 +1497,10 @@ class TestTheListOfRooms:
         assert ["name='Hall'  [map]" in lines[0], "name='Bath'  [version]" in lines[1],
                 "name='Rug'  [bundle]" in lines[2]] == [True] * 3
 
+    def test_the_rooms_are_listed_when_the_files_cannot_be_read(self):
+        lines = self._lines([self._room("1", "rid")], None, {}, ["1", "2"])
+        assert len(lines) == 3 and "room_id='2'" in lines[1]
+
     def test_only_a_room_is_marked_as_deleted(self):
         """The map version lists rooms and no zones."""
         lines = self._lines([self._room("1", "rid"), self._room("100", "zid")], {}, {}, ["2"])
@@ -1500,6 +1511,71 @@ class TestTheListOfRooms:
         lines = self._lines([self._room("1", "rid")], {"109": "New rug"}, {}, ["1"])
         assert "room_id='109'" in lines[1] and "zid (from bundle)" in lines[1]
         assert "not in map metadata" in lines[1]
+
+
+class TestAFavoriteOfAnotherRobot:
+    """That robot would do nothing, which looks like a command that does not work."""
+
+    @pytest.fixture
+    def run(self, monkeypatch):
+        import contextlib
+
+        from roombapy_prime_tools import verify_region_commands as tool
+        from roombapy_prime_tools.diagnostics import Report
+
+        def _run(*arguments):
+            command = RoutineCommand(
+                command_type=MissionCommandType.START, asset_id="OTHER",
+                regions=[Region(region_id="1", region_type=RegionType.RID)],
+            )
+            robot = AsyncMock(blid="BLID")
+            robot.get_favorites.return_value = [
+                FavoriteV1(favorite_id="F1", name="Kitchen", command_defs=[command])
+            ]
+            robot.get_named_shadow.return_value = MagicMock(payload={})
+            robot.send_routine_command_via_cmd_topic.return_value = True
+
+            @contextlib.asynccontextmanager
+            async def connected(*_args, **_kwargs):
+                yield robot, Report()
+
+            monkeypatch.setattr(tool, "connected_robot", connected)
+            monkeypatch.setattr(tool, "confirm", lambda _prompt: True)
+            monkeypatch.setattr(tool, "resolve_credentials", lambda _args: ("u", "p"))
+            monkeypatch.setattr("sys.argv", [
+                "tool", "--blid", "BLID", "--watch-seconds", "0", *TestTheCommandLine.BOTH, *arguments,
+            ])
+            with pytest.raises(SystemExit) as stopped:
+                tool.main()
+            assert stopped.value.code == 0
+            return robot.send_routine_command_via_cmd_topic.await_count
+
+        return _run
+
+    @pytest.mark.parametrize("arguments", [
+        ("--send", "F1"), ("--send-with-initiator", "F1"), ("--send-enveloped", "F1"),
+        ("--send-modified", "F1", "--suction-level", "2"),
+    ], ids=lambda a: a[0])
+    def test_is_sent_only_with_the_flag_the_message_names(self, run, arguments):
+        assert run(*arguments) == 0
+        assert run(*arguments, "--i-know-the-robot-id-differs") == 1
+
+
+@pytest.mark.asyncio
+async def test_a_failed_watch_does_not_end_the_other():
+    from roombapy_prime_tools.verify_region_commands import _watch
+
+    seen = []
+
+    async def fails():
+        raise RuntimeError("no permission")
+
+    async def watches():
+        await asyncio.sleep(0.02)
+        seen.append("event")
+
+    await _watch([asyncio.create_task(fails()), asyncio.create_task(watches())], 1)
+    assert seen == ["event"]
 
 
 class TestTheCommandLine:
@@ -1564,4 +1640,4 @@ class TestTheCommandLine:
     def test_the_values_reach_the_right_place(self, run):
         called, _ = run("--send-modified", "F1", "--command-index", "1", "--suction-level", "3",
                         "--watch-seconds", "5", *self.BOTH)
-        assert called == [("send_stage_two", ("F1", 1, 3, 5))]
+        assert called == [("send_stage_two", ("F1", 1, 3, 5, False))]

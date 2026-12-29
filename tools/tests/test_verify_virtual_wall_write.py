@@ -185,6 +185,9 @@ def _walls_and_robot(count: int, shrink_after_first_read: bool = False):
 
     robot.download_map_bundle = AsyncMock(side_effect=_download)
     robot.edit_map = AsyncMock(return_value={"status": "success"})
+    robot.get_active_map_versions = AsyncMock(
+        return_value=[{"p2map_id": "MAP1", "active_p2mapv_id": "V1"}]
+    )
     return robot
 
 
@@ -247,6 +250,18 @@ def test_a_no_sends_nothing(step, arguments):
     robot = _walls_and_robot(3)
     _run(step, robot, *arguments, answer=False)
     assert _sent(robot) == []
+
+
+@pytest.mark.parametrize(("step", "arguments"), [
+    ("send_update_unchanged", ()), ("send_drop_one_wall", (0,)), ("send_move_one_wall", (0, None)),
+])
+def test_an_old_map_version_is_not_sent_back(step, arguments):
+    """Its list replaces the current one, so a zone drawn since would be deleted."""
+    robot = _walls_and_robot(3)
+    robot.get_active_map_versions.return_value = [{"p2map_id": "MAP1", "active_p2mapv_id": "V2"}]
+    report = _run(step, robot, *arguments)
+    assert _sent(robot) == []
+    assert report["Map version freshness"] == "FAILED"
 
 
 @pytest.mark.parametrize(("step", "arguments"), [
@@ -435,6 +450,12 @@ def test_the_verify_read_uses_the_returned_version():
     _run_drop(robot)
     versions = [c.args[1] for c in robot.get_map_geojson_link.await_args_list]
     assert versions[:2] == ["V1", "NEW-VERSION"]
+
+
+def test_without_a_new_version_the_restore_is_not_called_verified():
+    """The version from the command line holds all zones, whatever the restore did."""
+    robot = _walls_and_robot(3)
+    assert _run_drop(robot)["Verify restore"] == "SKIPPED"
 
 
 def test_a_doorway_threshold_does_not_shift_the_kinds_in_the_list(capsys):

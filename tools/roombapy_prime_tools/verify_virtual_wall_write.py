@@ -65,6 +65,10 @@ async def _fetch_current_walls(
 
 
 async def _read_walls(robot: Any, report: Report, p2map_id: str, p2mapv_id: str) -> list[Any] | None:
+    if not await warn_if_map_version_is_stale(robot, p2map_id, p2mapv_id, report):
+        # The old list would replace the current one: zones drawn since would be deleted.
+        print("\nNothing was sent: --p2mapv-id is not the current version of the map, see above.")
+        return None
     print("\n== Reading current policy zones ==")
     check = "Reading current policy zones"
     try:
@@ -330,7 +334,7 @@ async def send_drop_one_wall(
         if not restored:
             return
         await _count_walls(
-            robot, report, p2map_id, _new_version(answer) or p2mapv_id, "Verify restore", len(walls)
+            robot, report, p2map_id, _new_version(answer), "Verify restore", len(walls)
         )
         print("\nPlease look into the iRobot app: is the zone back in the right place?")
 

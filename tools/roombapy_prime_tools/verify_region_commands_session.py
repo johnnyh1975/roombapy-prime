@@ -195,6 +195,10 @@ def main() -> None:
     parser.add_argument("--suction-level", type=int, default=2, help="For the third form (default: 2).")
     parser.add_argument("--watch-seconds", type=int, default=60)
     parser.add_argument(
+        "--i-know-the-robot-id-differs", action="store_true",
+        help="Send a favorite although it belongs to another robot of the account.",
+    )
+    parser.add_argument(
         "--i-understand-this-will-move-my-robot", action="store_true", dest="confirmed_move",
     )
     parser.add_argument(
@@ -217,6 +221,7 @@ def main() -> None:
         run_session(
             username, password, args.country_code, args.blid,
             args.favorite_id, args.command_index, args.suction_level, args.watch_seconds,
+            args.i_know_the_robot_id_differs,
         )
     ))
 

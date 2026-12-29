@@ -513,12 +513,13 @@ async def _watch(watches: list[asyncio.Task[None]], seconds: int) -> None:
     print(f"\n== Watching for {seconds}s ==")
     print("(Ctrl+C ends the watch; the command has been sent either way)")
     try:
-        async with asyncio.timeout(seconds):
-            await asyncio.gather(*watches)
-    except (TimeoutError, KeyboardInterrupt):
+        # Not gather(): there one watch that fails ends the others.
+        done, _ = await asyncio.wait(watches, timeout=seconds)
+        for task in done:
+            if error := task.exception():
+                _LOGGER.error("A watch ended early", exc_info=error)
+    except KeyboardInterrupt:
         pass
-    except Exception:  # noqa: BLE001 - what was seen so far is still worth printing
-        _LOGGER.exception("The watch ended early")
     finally:
         for task in watches:
             task.cancel()
@@ -756,6 +757,7 @@ def _region_lines(
     lines: list[str] = []
     known_ids: set[str] = set()
     listed = {str(r) for r in version_ids}
+    zone_names = zone_names or {}
     for room in rooms:
         rid = str(room.room_id)
         known_ids.add(rid)
@@ -806,12 +808,12 @@ def _refuse_drawn_zone(command: Any) -> bool:
 async def _send_favorite(
     username: str, password: str, country_code: str, blid: str,
     favorite_id: str, command_index: int, watch_seconds: int,
-    build: Callable[[Any], tuple[Any, str]], check_first: bool = False,
+    build: Callable[[Any], tuple[Any, str]], any_robot: bool = False,
 ) -> None:
     """Send a stored command in the form that `build` gives it.
 
     `build` returns the command and what was changed, or None and why there is nothing
-    to send."""
+    to send. `any_robot` also sends a favorite that belongs to another robot."""
     async with connected_robot(
         username, password, country_code, blid, connect_mqtt=True
     ) as (robot, report):
@@ -822,9 +824,10 @@ async def _send_favorite(
         favorite, original = found
         if _refuse_drawn_zone(original):
             return
-        if check_first and not await run_session_preflight_checks(
+        right_robot = await run_session_preflight_checks(
             robot, original, favorite_id, command_index, report
-        ):
+        )
+        if not right_robot and not any_robot:
             print("\nAborted: the favorite belongs to another robot, see above. Nothing was sent.")
             return
 
@@ -843,17 +846,20 @@ async def _send_favorite(
 async def send_stage_one(
     username: str, password: str, country_code: str, blid: str,
     favorite_id: str, command_index: int, watch_seconds: int,
+    any_robot: bool = False,
 ) -> None:
     """Stage 1: a stored favorite as it is, with its own id."""
     await _send_favorite(
         username, password, country_code, blid, favorite_id, command_index, watch_seconds,
         lambda original: (build_stage_one_command(original, favorite_id), "as stored, with its favorite_id"),
+        any_robot,
     )
 
 
 async def send_stage_one_with_initiator(
     username: str, password: str, country_code: str, blid: str,
     favorite_id: str, command_index: int, watch_seconds: int,
+    any_robot: bool = False,
 ) -> None:
     """Stage 1b: stage 1 with an initiator, and nothing else changed. A favorite is stored
     without one, and the first robot to try both reacted only to this form."""
@@ -868,13 +874,14 @@ async def send_stage_one_with_initiator(
 
     await _send_favorite(
         username, password, country_code, blid, favorite_id, command_index, watch_seconds,
-        build, check_first=True,
+        build, any_robot,
     )
 
 
 async def send_stage_one_c(
     username: str, password: str, country_code: str, blid: str,
     favorite_id: str, command_index: int, envelope_style: str, watch_seconds: int,
+    any_robot: bool = False,
 ) -> None:
     """Stage 1c: stage 1b inside an envelope, which robots do not react to."""
     def build(original: Any) -> tuple[Any, str]:
@@ -887,12 +894,14 @@ async def send_stage_one_c(
 
     await _send_favorite(
         username, password, country_code, blid, favorite_id, command_index, watch_seconds, build,
+        any_robot,
     )
 
 
 async def send_stage_two(
     username: str, password: str, country_code: str, blid: str,
     favorite_id: str, command_index: int, suction_level: int, watch_seconds: int,
+    any_robot: bool = False,
 ) -> None:
     """Stage 2: stage 1b with another suction level."""
     def build(original: Any) -> tuple[Any, str]:
@@ -904,6 +913,7 @@ async def send_stage_two(
 
     await _send_favorite(
         username, password, country_code, blid, favorite_id, command_index, watch_seconds, build,
+        any_robot,
     )
 
 
@@ -1056,6 +1066,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--watch-seconds", type=int, default=60,
         help="How long to watch after sending (default: 60, 0 for not at all).",
     )
+    parser.add_argument(
+        "--i-know-the-robot-id-differs", action="store_true",
+        help="Send a favorite although it belongs to another robot of the account.",
+    )
     parser.add_argument("--i-understand-this-will-move-my-robot", action="store_true")
     parser.add_argument("--i-understand-this-is-experimental-and-unconfirmed", action="store_true")
     parser.add_argument("--i-acknowledge-this-is-the-highest-risk-tier", action="store_true")
@@ -1090,18 +1104,19 @@ def _action(args: argparse.Namespace, username: str, password: str) -> Coroutine
     """What the user asked for. When there are several, the first in this order."""
     account = (username, password, args.country_code, args.blid)
     index, watch = args.command_index, args.watch_seconds
+    any_robot = args.i_know_the_robot_id_differs
     if args.list_favorites:
         return list_favorites(*account)
     if args.list_rooms:
         return list_rooms(*account, args.p2map_id)
     if args.send:
-        return send_stage_one(*account, args.send, index, watch)
+        return send_stage_one(*account, args.send, index, watch, any_robot)
     if args.send_with_initiator:
-        return send_stage_one_with_initiator(*account, args.send_with_initiator, index, watch)
+        return send_stage_one_with_initiator(*account, args.send_with_initiator, index, watch, any_robot)
     if args.send_enveloped:
-        return send_stage_one_c(*account, args.send_enveloped, index, args.envelope_style, watch)
+        return send_stage_one_c(*account, args.send_enveloped, index, args.envelope_style, watch, any_robot)
     if args.send_modified:
-        return send_stage_two(*account, args.send_modified, index, args.suction_level, watch)
+        return send_stage_two(*account, args.send_modified, index, args.suction_level, watch, any_robot)
     if args.send_region:
         return send_stage_three(*account, args.p2map_id, args.room_id, args.region_type, watch)
     points = _parse_polygon_points(args.polygon_points) or []
