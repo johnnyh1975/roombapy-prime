@@ -19,7 +19,7 @@ robot generations:
 
 One login per account serves every robot on it (`CloudAccount`).
 
-> **Status: v1.1.1.** Used by the Home Assistant integration
+> **Status: v1.2.0.** Used by the Home Assistant integration
 > [Roomba+](https://github.com/johnnyh1975/ha_roomba_plus) and tried on the
 > robots of about a dozen owners.
 
