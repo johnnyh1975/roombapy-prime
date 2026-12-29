@@ -23,6 +23,7 @@ as the rules here. The full text is there; change it only there.
 | Command-line tools (own package; some move a robot) and their tests | `tools/` |
 | Runnable examples | `examples/` |
 | Repository checks | `scripts/check_*.py` |
+| How the parts fit together, with diagrams | `docs/ARCHITECTURE.md` |
 | Guide to the API | `docs/API_REFERENCE.md` |
 | Signatures, generated | `docs/reference/api.md` |
 | Where each finding comes from | `docs/internal/EVIDENCE_TRAIL.md` |

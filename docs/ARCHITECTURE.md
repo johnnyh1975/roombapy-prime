@@ -1,0 +1,226 @@
+# Architecture
+
+The map of the library for anyone changing it: which parts there are, who
+may use whom, and what happens from login to a robot's answer. It is kept
+short. What each method does is in [API_REFERENCE.md](API_REFERENCE.md),
+the working rules are in [AGENTS.md](../AGENTS.md).
+
+## Overview
+
+An application logs in once per iRobot account and gets a `CloudAccount`.
+The account hands out everything else.
+
+```mermaid
+flowchart TB
+    app["Your application<br/>for example Roomba+"]
+
+    subgraph lib["roombapy-prime"]
+        account["CloudAccount<br/>one login for all robots"]
+        robot["PrimeRobot<br/>one per Prime robot"]
+        mqtt["PrimeMqttClient<br/>one connection per client id"]
+        prest["PrimeRestClient"]
+        crest["ClassicRestClient"]
+    end
+
+    subgraph cloud["iRobot's cloud"]
+        login["Discovery and login"]
+        iot["AWS IoT<br/>MQTT over WebSocket"]
+        api["REST API<br/>signed with AWS SigV4"]
+    end
+
+    prime(["Prime robot"])
+    classic(["Classic robot"])
+    local["roombapy<br/>a different library"]
+
+    app --> account
+    account --> login
+    account --> robot
+    account --> prest
+    account --> crest
+    robot --> mqtt
+    robot --> prest
+    mqtt <--> iot
+    prest --> api
+    crest --> api
+    iot <--> prime
+    app -.-> local
+    local <-. "local network" .-> classic
+```
+
+| | Prime | Classic |
+|---|---|---|
+| Live state and commands | `PrimeRobot`, over MQTT | not here: roombapy, on the local network |
+| Maps, missions, favorites, schedules | `PrimeRestClient` | `ClassicRestClient` |
+| Built by | `await account.prime_robot(blid)`, `account.prime_rest()` | `account.classic_rest()` |
+
+There is no common robot class for both generations, on purpose: it would
+carry methods that fail at runtime for one of them. `account.generation()`
+says which one a robot is, from its SKU, and `None` when the SKU is not
+known. `account.rest()` does not guess then.
+
+## Layers
+
+An arrow means "imports". Nothing points upwards. A module may also use the
+layers further down directly; those arrows are left out.
+
+```mermaid
+flowchart TB
+    subgraph entry["Entry"]
+        A["account"]
+        F["prime_factory<br/>builds a PrimeRobot"]
+    end
+    subgraph device["Robot"]
+        R["prime_robot"]
+    end
+    subgraph transport["Transport"]
+        M["mqtt_client"]
+        S["rest/<br/>prime, classic, cloud, content"]
+    end
+    subgraph base["Login"]
+        U["auth"]
+    end
+    subgraph data["Data"]
+        D["models/"]
+    end
+    E["errors, _redact<br/>used by the layers above"]
+
+    A --> F
+    A --> R
+    F --> R
+    R --> M
+    R --> S
+    R --> D
+    M --> U
+    S --> U
+    S --> D
+    U --> E
+    D -->|"_redact only"| E
+```
+
+- **`models/` knows no transport.** A model takes a decoded answer and
+  returns a typed object. It opens no connection, so a recorded answer is
+  enough to test it.
+- **`mqtt_client` knows no models.** It delivers a `ShadowResponse` with a
+  topic and a payload. The caller applies the model, except for the live
+  map, which `PrimeRobot.watch_live_map()` parses itself.
+- **`errors` imports nothing from the library.**
+- Beside the layers stand `content` and `obstacle_images` (downloads from
+  addresses of their own), `aws_sigv4` (the signature) and the tables from
+  iRobot's app: `vendor_reference`, `vendor_errors`,
+  `vendor_errors_classic`.
+- `rest_client`, `diagnostics` and the class `PrimeFactory` only keep old
+  callers going. New code does not go there.
+- `tools/` is a package of its own. It uses the library; the library never
+  imports it.
+
+## From login to a robot's answer
+
+```mermaid
+sequenceDiagram
+    participant App as Application
+    participant Acc as CloudAccount
+    participant Cloud as iRobot login
+    participant Bot as PrimeRobot
+    participant IoT as AWS IoT
+
+    App->>Acc: login(session, username, password, country)
+    Acc->>Cloud: discovery, Gigya login, iRobot login
+    Cloud-->>Acc: robots, MQTT tokens, AWS credentials
+    App->>Acc: prime_robot(blid, auto_refresh=True)
+    Acc-->>App: PrimeRobot
+    App->>Bot: connect()
+    Bot->>IoT: open the connection with the token
+    App->>Bot: get_state()
+    Bot->>IoT: request on the shadow topic
+    IoT-->>Bot: answer
+    Bot-->>App: ShadowResponse
+    App->>Bot: watch_state()
+    Bot->>IoT: subscribe
+    loop until the caller stops
+        IoT-->>Bot: report
+        Bot-->>App: ShadowResponse
+    end
+```
+
+A robot is reached over two kinds of topic:
+
+| Topic | For |
+|---|---|
+| `$aws/things/{blid}/shadow…` | state and settings, unnamed or named shadow |
+| `{prefix}/things/{blid}/…` | commands (`cmd`), live map, mission timeline, dock reports, rejected commands |
+
+The prefix comes with the login. The broker's confirmation of a command
+means that it was delivered, not that the robot did what was meant: a
+command without regions cleans the whole house.
+
+## Staying connected
+
+An MQTT token lasts about an hour, and AWS IoT drops the older of two
+connections with the same client id. Three rules follow from that.
+
+**One login for everyone.** Clients and robots log in again through the
+account, one at a time. Whoever asks while a login runs gets its result. A
+failed login answers for `FAILURE_REUSE_SECONDS`, because each attempt on
+a locked account extends the lock.
+
+**One connection per client id.** Robots with the same token share a
+`PrimeMqttClient`; each holds a `RobotChannel` of it. The connection closes
+with the last robot.
+
+**One repair at a time.** Token renewal and reconnecting run under the lock
+of the shared connection (`ConnectionShare`).
+
+```mermaid
+flowchart TB
+    due["Token is about to expire"] --> lock
+    drop["Connection dropped"] --> lock
+    lock["Wait for the connection's lock"] --> check{"Already repaired<br/>by another robot<br/>or watcher?"}
+    check -- yes --> go["Carry on with<br/>the new connection"]
+    check -- no --> token{"Token due?"}
+    token -- yes --> relogin["Fresh token<br/>from the account"]
+    token -- no --> reconnect["Reconnect with<br/>the same token"]
+    relogin --> reconnect2["Reconnect with<br/>the new token"]
+    reconnect --> ok{"Connected?"}
+    reconnect2 --> ok
+    ok -- yes --> go
+    ok -- "no: wait, then again" --> check
+```
+
+The `watch_*()` methods go through this without their caller noticing: the
+loop gets its next message once the connection is back. After
+`disconnect()` nothing reconnects until `connect()` is called again.
+Renewal ahead of expiry needs `auto_refresh=True`.
+
+A REST client that gets HTTP 403 asks the account for a new login and sends
+the request once more. The REST client inside a `PrimeRobot` does so only
+with `auto_refresh=True`.
+
+## Errors
+
+What goes wrong with iRobot's cloud is a `CloudError` with a `reason` from
+the fixed set `CloudErrorReason`. The class says which part failed: login
+(`AuthError`), REST (`RestError`) or MQTT (`ShadowError`,
+`SubscriptionRejectedError`). The library states the reason; the
+application says it in its user's language. A failed request becomes
+its `RestError` in `rest/_transport.py`, whichever client sent it.
+
+## Where to put something new
+
+| New | Goes to |
+|---|---|
+| A field in an answer | the model in `models/`, with a recorded answer as its test |
+| A REST call | `rest/prime.py` or `rest/classic.py`, `rest/cloud.py` if both have it; it returns a model |
+| An MQTT topic | topic and publishing in `mqtt_client.py`, the method for callers in `prime_robot.py` |
+| A cause of failure | `CloudErrorReason`; names are added, never changed |
+| A command-line check | `tools/` |
+
+## Known weaknesses
+
+- `prime_robot.py`, `mqtt_client.py`, `auth.py` and `rest/prime.py` are
+  large, and much of their text is history rather than explanation.
+- `PrimeRobot` still passes many REST calls through. They are deprecated;
+  use the REST client.
+- Several REST calls return the untyped answer.
+- `account.generation()`, `rest()` and `prime_robot()` raise `KeyError` for
+  a robot that is not on the account, not a `CloudError`.
+- The import directions above are a rule that no check enforces yet.
