@@ -1,0 +1,310 @@
+# Missions: history, timeline and status
+
+How to find out what a robot did, which rooms it cleaned, why it stopped and
+what it is doing now.
+
+**Applies to:** the history: Prime and Classic robots, with the differences
+named below. The live timeline and the status: Prime robots; a Classic robot
+reports its status on the local network
+([roombapy](https://github.com/pschmitt/roombapy)).
+
+| I want to … | |
+|---|---|
+| read the last missions of a Prime robot | [Read the history](#read-the-history) |
+| read the last missions of a Classic robot | [Classic robots](#read-the-history-of-a-classic-robot) |
+| know whether a mission finished | [Did it finish?](#did-it-finish) |
+| know which rooms were cleaned | [Rooms of a mission](#rooms-of-a-mission) |
+| follow a mission while it runs | [Follow it live](#follow-it-live) |
+| find out why a value is missing or odd | [When it goes wrong](#when-it-goes-wrong) |
+| look up a value | [Reference](#reference) |
+
+`account`, `rest` and `robot` come from the
+[start of commands.md](commands.md); reading the history needs no connected
+robot. A complete program is
+[`examples/favorites_and_history.py`](../../examples/favorites_and_history.py).
+
+## Read the history
+
+```python
+from roombapy_prime.models import parse_mission_history
+
+answer = await rest.get_mission_history(blid, max_reports=10)
+missions = parse_mission_history(answer)
+for mission in missions:
+    print(mission.start_time, mission.done_code, mission.duration_m, "min",
+          mission.square_feet_covered, "sq ft")
+```
+
+The call returns iRobot's list as it is. `parse_mission_history()` turns it
+into objects; without it every attribute is missing. Times are seconds since
+1970, in UTC.
+
+## Read the history of a Classic robot
+
+```python
+from roombapy_prime.models import parse_mission_history
+
+classic = account.classic_rest()
+answer = await classic.get_mission_history_page(blid, page_size=10)
+missions = parse_mission_history(answer)
+older = await classic.get_mission_history_page(
+    blid, page_size=10, before=missions[-1].start_time
+)
+```
+
+The same parser reads both kinds. Use `get_mission_history_page()` to go back
+in time: in `get_mission_history()` the server ignores `count` and `before`.
+Treat an error on a later page as "no more missions".
+
+## Did it finish?
+
+```python
+from roombapy_prime.models import DoneCode
+
+mission = missions[0]
+finished = mission.done_code == DoneCode.OK
+stopped_by_user = mission.done_raw == "usrEnd"
+errors = [event.error.value for event in mission.timeline if event.error]
+```
+
+`done_code` says how it ended, `done_raw` more exactly. The errors are in the
+timeline; `error_code` was empty even on missions that got stuck. All values:
+[below](#how-a-mission-ended).
+
+## Rooms of a mission
+
+```python
+from roombapy_prime.models import RoomStatus
+
+events = sorted(mission.timeline, key=lambda event: event.start_time or 0)
+visits = [event.room for event in events if event.room]
+cleaned = {
+    room.region_id for room in visits
+    if room.status in (RoomStatus.FINISHED, RoomStatus.FINISHED_WITH_MORE_PASSES)
+}
+```
+
+Sort first: the newest event usually comes first, and not strictly. A room can
+appear several times, once for each pass or visit.
+
+## Follow it live
+
+```python
+from roombapy_prime.models import MissionTimelineReport
+
+async for message in robot.watch_mission_timeline():
+    report = MissionTimelineReport.from_json(message.payload)
+    now = report.event[0].event_type if report.event else None
+    print(now, "after", len(report.fin_events), "earlier events")
+    if now == "fin":
+        break
+```
+
+`event` holds the current event. `fin_events` holds everything before it and
+is sent in full with every message. The robot reports when something changes;
+`await robot.request_mission_timeline()` asks for a report now (read from the
+app, not tried yet).
+
+For the state at one moment read `ro-currentstate`, as in
+[commands.md](commands.md#see-what-the-robot-does).
+
+## When it goes wrong
+
+| What you see | Why | What to do |
+|---|---|---|
+| every attribute is missing | the list was not parsed | `parse_mission_history()` |
+| `mission_id` is None | some Combo robots leave it out (seen on p25 firmware 10.7.1) | `mission.raw["timeline"]["mission_id"]` has it |
+| the minutes do not add up | time for washing pads, emptying the bin and driving is not in `minutes_running`; it can be far shorter than `duration_m` | show `duration_m` as the length of the mission |
+| a mission of 0 minutes with an area | only the bin was emptied: `command.command` is `evac`, and a Roomba Mini repeats the area of the mission before | leave it out of statistics |
+| a room of 10 sq ft that cleaned 129 | `area` is not reliable as the size of a room; a Roomba Mini sends 10 for all | use `total_area` for what was cleaned |
+| a room with an area of millions | seen once on a cancelled visit | ignore a `total_area` far above the mission's own area |
+| `total_area` and `status` are None | the visit was still open when the robot reported it | not an error |
+| `number_of_dirt_detects` is None | Prime robots do not send it; Classic robots do | show "unknown", not 0 |
+| `command.map_id` is None on a Classic robot | it uses the key `pmap_id` | `mission.raw["cmd"].get("pmap_id")` |
+| the history is empty | the filter left them out, or no mission is recent enough | ask without `filter_type` |
+
+## Reference
+
+*Seen* means: seen on a robot or in its recorded answers. *App* means: read
+from iRobot's app and not seen on a robot.
+
+### Fields of a mission
+
+| Attribute | Key | Is | Known from |
+|---|---|---|---|
+| `mission_id` | `missionId` | id; its first 10 characters hold the start time (ULID) | seen |
+| `mission_number` | `nMssn` | the robot's own counter | seen |
+| `start_time`, `timestamp` | `startTime`, `timestamp` | start and end, seconds since 1970 | seen |
+| `duration_m` | `durationM` | minutes from start to end | seen |
+| `minutes_running`, `minutes_paused`, `minutes_charging` | `runM`, `pauseM`, `chrgM` | minutes cleaning, paused, charging | seen |
+| `minutes_done` | `doneM` | always 0 so far | seen |
+| `square_feet_covered` | `sqft` | cleaned area, square feet | seen |
+| `o_mode_stats` | `oModeStats` | minutes and area per mode, `vac` or `vacmop`; the area was 0 on Combo robots | seen on Prime |
+| `number_of_evacuations` | `evacs` | how often the bin was emptied | seen |
+| `docked_at_start`, `ended_on_dock` | `dockedAtStart`, `eDock` | on the dock at the start (yes/no) and at the end (0 or 1) | seen |
+| `command` | `cmd` | the command it was started with | seen |
+| `timeline` | `timeline.finEvents` | [events](#timeline-events) | seen |
+| `odoa_features` | `odoaFeats` | objects seen by a Classic camera robot | app |
+| `coverage_strategy`, `rank_overlap`, `pad_category` | `covStrat`, `rankOverlap`, `padCategory` | no meaning known; Classic sends `rankOverlap` as a number | app |
+
+Only in `raw`: `pauseId` (on Classic the number of the error that ended the
+mission, 0 for none), `chrgs` (how often it charged in between), `initiator`,
+`softwareVer`, `wifiChannel`, `wlBars`.
+
+### How a mission ended
+
+| `done` | Means | Known from |
+|---|---|---|
+| `ok` | finished | seen |
+| `cncl` | cancelled; `done_raw` is `usrEnd` when the user did it | seen |
+| `stuck` | got stuck | seen |
+| `inc` | stopped before it was finished; arrives as text, `DoneCode` has no member | seen |
+| `full` | the bin was full | seen on Classic |
+| `bat`, `schErr` | battery empty; could not start as scheduled; arrive as text | seen on Classic |
+| `dndEnd`, `returnHomeEnd`, `timeboxEnd`, `busy` | the app counts them as finished | app |
+| `usrSlp`, `plcDoc`, `usrEnd`, `usrSpt`, `batcncl` | the app counts them as cancelled | app; `usrEnd` seen in `done_raw` |
+
+Leave `supported_done_codes` out, or send `dndEnd,returnHomeEnd` as the apps
+do: it tells the server which newer codes the caller knows.
+
+### Who started it
+
+`command.initiator`: `localApp` and `rmtApp` are apps (Roomba+ sends the
+first), `schedule` and `cloud` a schedule, `manual` the button on the robot.
+`Initiator` lists 26 values, among them `alexa`, `google`, `siri`, `matter`
+and `dockBtn`; most are known from the app only.
+
+### Timeline events
+
+`event_type` says which attribute is set. An event without an attribute only
+has its time. `start_time` is when it began, `end_time` when it ended; an open
+event has none. Events can overlap.
+
+| `event_type` | Attribute | Is | Known from |
+|---|---|---|---|
+| `start`, `fin` | | begin and end of the mission; `fin` only in `event` | seen |
+| `travel` | `travel` | drives to a room, a zone or the dock | seen |
+| `room`, `zone` | `room`, `zone` | cleans there | seen |
+| `reloc` | `relocalizing` | finds its position | seen |
+| `disc`, `traversal` | `discovery`, `traversal` | drives through a room | seen |
+| `cmd` | `command` | a command during the mission: pause, resume, skip, dock | seen |
+| `pause` | | paused; also what a `stop` command causes | seen |
+| `charge` | | charges | seen |
+| `evac` | `evac` | empties the bin | seen |
+| `padWash` | `pad_wash` | washes the pads | seen |
+| `error` | `error` | `value` is the number of the error | seen |
+| `kidnap`, `oClean` | | picked up; cleans without rooms | seen |
+| `plan`, `poly`, `subRoom`, `refill`, `padDry`, `wetOut`, `waypoint`, `panorama`, `liveView` | the same name in Python's style; `poly` is `polygon` | | app |
+
+`future_events` of a live report would hold what the robot still plans. No
+robot has sent it.
+
+### Status of a room or zone
+
+`RoomStatus` names the numbers, for zones too.
+
+| Number | Means | Known from |
+|---|---|---|
+| 0 | finished | seen |
+| 1 | this pass is finished, another follows | seen |
+| 2 | partly cleaned | app |
+| 3 | partly cleaned, skipped | seen on Classic |
+| 4 | the robot was picked up | app |
+| 5 | the user ended it | seen |
+| 6 | the robot gave up; also a room still open at the end | seen |
+| 7 | skipped | seen |
+| 8 | skipped, comes back later | app |
+
+`pass_count` counts from 0 or 1, depending on the robot. `coverage`,
+`pass_area` and `con_passes` were not in any recording of a Prime robot.
+
+### Why it drives somewhere
+
+`travel.reason` is only sent for drives to the dock. `TravelReason` has all
+names. **A drive to the dock is not the end of a mission.**
+
+| Number | Means | Known from |
+|---|---|---|
+| 0 | charges and continues | seen |
+| 1 | mission ended | seen |
+| 2 | empties the bin; a Roomba Mini also sends it at the normal end | seen |
+| 6 | the user ended it | seen |
+| 11 | washes the pads and continues | seen |
+| others | `TravelReason` | app |
+
+`travel.status`: 0 arrived, 1 failed (both seen); 2 to 4 are known from the
+app (`TravelStatus`).
+
+### Pads and bin
+
+`pad_wash.pad_wash_state` and `evac.state` are numbers of `DockState`: 601 is
+"washed", 600 and 300 are "unknown" and still come from normal runs.
+`pad_wash.reason` was always 0, although the app knows three reasons
+(`PadWashReason`). The amount of water was always 0 and arrives as None.
+
+### Status now
+
+`clean_mission_status` in `ro-currentstate`:
+
+| `phase` | Means | Known from |
+|---|---|---|
+| `run` | cleans | seen |
+| `stop` | paused while `cycle` is `clean`, otherwise stopped | seen |
+| `charge` | on the dock, charging or full | seen |
+| `evac`, `padWash` | empties the bin, washes the pads | seen |
+| `hmUsrDock`, `hmPostMsn` | drives home: sent by the user, or done | seen |
+| `hmMidMsn`, `stuck` | drives home to continue later; stuck | seen on Classic |
+
+| Attribute | Is |
+|---|---|
+| `error`, `error_text` | the number, and iRobot's text for it; None when iRobot has none |
+| `not_ready`, `cond_not_ready` | [why it refuses to start](commands.md#why-a-robot-refuses-to-start) |
+| `operating_mode` | [what it is doing](commands.md#operating-mode-in-answers) |
+| `expire_time`, `recharge_time` | when a pause ends, when it continues after charging; seconds since 1970, 0 for none. Seen on Classic, not on Prime |
+| `mission_minutes`, `expire_minutes`, `recharge_minutes` | the same as minutes; always 0 on Classic, not seen on Prime |
+
+The app shows an error differently for each task, for example washing or
+emptying. `FaultScene.scene_for(command, cycle, phase)` names the task for the
+five tasks of the dock.
+
+### Topics
+
+| Topic | For | Known from |
+|---|---|---|
+| `{prefix}/things/{blid}/mission/timeline/report` | the live timeline | seen |
+| `{prefix}/things/{blid}/mission/timeline/request` | asks for a report; the answer carries the same `timelineRequestId` | app |
+
+## Where this comes from
+
+For contributors: what the statements above rest on, and what was already
+tried.
+
+- **Prime**: 32 missions of a Roomba Mini (firmware ss-mini 2.9.4), two Combo
+  robots (p25-415 and p25-515, 10.7.1) and one more robot (p25-705, 9.3.6),
+  recorded by users of Roomba+
+  ([its recordings](https://github.com/johnnyh1975/ha_roomba_plus/tree/main/tests/fixtures/recordings)).
+  The live timeline: a capture of a running Combo mission.
+- **Errors and room status 6**: 49 missions of a Y351020. `error_code` was
+  empty on all of them, although 16 ended `stuck`; the timelines held 111
+  errors, 93 of them 48.
+- **`stuck` and `inc` on Prime**: 32 missions of a 405 Combo, 14 and 6 of them.
+- **Classic**: an i3+ ([recording](../../roombapy_prime/tests/fixtures/classic_missionhistory_i3plus.json)),
+  and paging measured on a Roomba 980 and an i7: 10 asked, 10 returned, the
+  next page only older ones. Page sizes other than 10 were not measured.
+- **Which codes the app counts as finished or cancelled**:
+  `isMissionHistorySuccess` and `isMissionHistoryCancelled` in app 3.0.0.
+  Firmware 3.8.126 has the same six for cancelled.
+- **`DoneCode.BATTERY`, `EMPTY`, `INCOMPLETE`, `NONE_`, `SCHEDULE_ERROR` and
+  `USER_REBOOT`** come from names in an old app. No robot, app 3.0.0 or
+  firmware 3.8.126 has them; no need to search again. They stay because the
+  public API does not lose names within 1.x.
+- **`CoverageStrategy`**: its values are names from the app's code. App 3.0.0
+  does not contain them.
+- **The answer is a plain list.** The app declares no object around it; the
+  keys `missions` and `history` are read only in case that changes.
+- **`end_time`** was the same for every event of a mission, its end, in one
+  older Classic answer.
+- **Map versions in events** (`260719T174414.994`) are the time of the last
+  localisation. They change from event to event on an unchanged map.
+- **`map_version` 99998 and 99999** in the app are markers for the kind of
+  map, not versions. Not seen on a robot.

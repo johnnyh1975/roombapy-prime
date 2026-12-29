@@ -75,29 +75,17 @@ class ClassicRestClient(CloudRestClient):
         count: int | None = MISSION_HISTORY_COUNT,
         before: int | None = None,
     ) -> Any:
-        """GET /v1/{blid}/missionhistory with the Classic parameters --
-        `count` and `before` (a start time, for paging), where the Prime
-        app sends `maxReports` and `exclusiveStartTimestamp`.
+        """The recent missions of a Classic robot, as the list iRobot sends.
+        `models.parse_mission_history()` turns it into objects.
 
-        The query is built in Classic's own order -- app_id, filterType,
-        supportedDoneCodes, count, before -- so the request is the same
-        on the wire, not merely the same set of keys.
+        The defaults are the request of the Classic app. None leaves a key
+        out; `app_id` is this client's own unless another is passed.
 
-        THE DEFAULTS ARE THE CLASSIC APP'S, so `get_mission_history(blid)`
-        is the request ha_roomba_plus sent: its filter, its two done
-        codes, 100 records, and the account's `app_id` (this client's
-        own, unless another is passed). Pass None to leave a key out.
-
-        `count` AND `before` DO NOTHING. Measured on a Roomba 980
-        (R980040) and an i7 (i755840): 10 asked, every mission of the
-        cloud's recent window returned (33 and 67); `before` answered
-        with that same window again. The request is kept as it is
-        because it is the one ha_roomba_plus has always sent for its
-        regular refresh. To page, use get_mission_history_page().
-
-        Returns a LIST of mission records (see
-        tests/fixtures/classic_missionhistory_i3plus.json), as-is."""
+        The server ignores `count` and `before`: it always returns all recent
+        missions. To go further back use `get_mission_history_page()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#read-the-history-of-a-classic-robot"""
         url = f"{self._http_base_auth}/v1/{_path_segment(blid)}/missionhistory"
+        # In the Classic app's own order, so that the request is the same.
         query: dict[str, str] = {}
         app_id = app_id if app_id is not None else self.app_id
         if app_id is not None:
@@ -121,32 +109,16 @@ class ClassicRestClient(CloudRestClient):
         filter_type: str | None = MISSION_HISTORY_FILTER,
         supported_done_codes: Sequence[str] | None = MISSION_HISTORY_DONE_CODES,
     ) -> Any:
-        """GET /v1/{blid}/missionhistory with the parameters that page on
-        a Classic robot. NEW IN 0.4.0b3.
+        """One page of the missions of a Classic robot, newest first, as the
+        list iRobot sends.
 
-        `page_size` is sent as `maxReports`, `before` (a mission start
-        time; only older missions come back) as `exclusiveStartTimestamp`
-        -- the names from `FetchMissionHistoryRequest`, as
-        PrimeRestClient.get_mission_history() sends them. No `app_id`:
-        the measurements below sent none. (The Roomba Home app 3.0.0 does
-        not page at all: it asks with `app_id` and `maxAge=10`.)
-
-        MEASURED ON TWO CLASSIC GENERATIONS with
-        `roombapy-prime-verify-classic-cloud`: a Roomba 980 (R980040) and
-        an i7 (i755840). Both returned exactly 10 records for 10 asked,
-        then, from the oldest start time, 10 older ones with none
-        repeated -- and the same fields as get_mission_history(). The
-        Classic parameters did neither (see get_mission_history()).
-
-        NOT MEASURED: a page size other than 10. The default is 100, the
-        Classic app's own count. A caller that pages should treat an
-        error as "no further pages" rather than as a failed refresh.
-
-        Returns a LIST of mission records, as-is."""
+        `before` is a mission's start time (seconds since 1970): only older
+        missions come back. `page_size` was tried with 10 only. Treat an
+        error on a later page as "no more missions".
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#read-the-history-of-a-classic-robot"""
         url = f"{self._http_base_auth}/v1/{_path_segment(blid)}/missionhistory"
-        # PrimeRestClient.get_mission_history()'s order: maxReports,
-        # filterType, exclusiveStartTimestamp, supportedDoneCodes -- the
-        # request the measurements made, not merely the same keys.
+        # In the order of PrimeRestClient.get_mission_history(): the request
+        # that was measured on Classic robots.
         query: dict[str, str] = {}
         if page_size is not None:
             query["maxReports"] = str(page_size)

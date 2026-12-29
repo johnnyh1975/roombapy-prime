@@ -614,32 +614,17 @@ class PrimeRestClient(CloudRestClient):
         exclusive_start_timestamp: int | None = None,
         supported_done_codes: list[str] | None = None,
     ) -> Any:
-        """GET /v1/{blid}/missionhistory --
-        CONFIRMED from FetchMissionHistoryRequest.java
-        (httpMethod = "GET", urlString = "/v1/" + robotId +
-        "/missionhistory"). Matches the endpoint of the same name in
-        ha_roomba_plus' cloud_api.py for Classic devices -- Prime uses
-        the same URL pattern.
+        """The missions of a Prime robot, as the list iRobot sends.
+        `models.parse_mission_history()` turns it into objects.
 
-        Query parameters all confirmed (camelCase, Kotlin property name
-        = wire name, no @SerialName found): maxReports, maxAge,
-        filterType, exclusiveStartTimestamp, supportedDoneCodes (list
-        joined with commas -- confirmed from
-        ProvisioningErrorConstants.LAST_ERROR_INTERNAL_LINE_DELIMITER =
-        ","). Response shape NOW modeled --
-        models/mission_history.py::parse_mission_history() converts this method's
-        result into a list of typed MissionHistoryEntry objects
-        (analogous to parse_map_bundle() -- a separate, optional step
-        rather than automatic conversion here).
+        `max_reports` limits the number of missions,
+        `exclusive_start_timestamp` returns only those that started before it
+        (seconds since 1970). `filter_type` and `supported_done_codes` are
+        what the app sends: "omit_quickly_canceled_not_scheduled" and
+        ["dndEnd", "returnHomeEnd"]. `max_age` is known from the app only.
 
-        The Classic app asks the same endpoint with different parameter
-        names -- see ClassicRestClient.get_mission_history().
-
-        THE RESPONSE IS A LIST of mission records, not an object. This
-        was annotated `dict[str, Any]` until 0.4.0; the Classic capture
-        in tests/fixtures (irobot_missionhistory_i3plus.json) is a list,
-        and ha_roomba_plus once lost every cloud refresh to a caller that
-        believed the annotation. Returned as-is."""
+        For a Classic robot use `ClassicRestClient`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md"""
         url = f"{self._http_base_auth}/v1/{_path_segment(blid)}/missionhistory"
         query: dict[str, str] = {}
         if max_reports is not None:
