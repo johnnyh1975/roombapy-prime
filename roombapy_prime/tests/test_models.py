@@ -5299,6 +5299,16 @@ class TestTheDockCapabilitiesThatWereMissing:
         assert dock.cap.fluid_refill == 1
         assert dock.fr_state == 3
 
+    def test_what_the_dock_of_an_x1_can_do(self):
+        """`dock.cap` as an X1 (x185040) reported it, Roomba+ issue 286."""
+        from roombapy_prime.models.robot_info import DockCapabilities
+
+        cap = DockCapabilities.from_json(
+            {"evac": 1, "fr": 2, "pw": 3, "pwo": 1, "pd": 3, "detergent": 1}
+        )
+
+        assert cap.detergent == 1
+
 
 class TestDetergentIsReadWhereItArrives:
     """`_initDockCap` builds `detergent` alongside evac/pd/pw/pwo/fr,
@@ -7810,6 +7820,7 @@ _SHADOW_KEYS = [
     (SoftwareStatusShadow, 'parcelDeploymentId', 'parcel_deployment_id'),
     (SoftwareStatusShadow, 'parcelDeploymentState', 'parcel_deployment_state'),
     (BinStatus, 'present', 'present'),
+    (BinStatus, 'full', 'full'),
     (CleanMissionStatus, 'condNotReady', 'cond_not_ready', [7]),
     (CleanMissionStatus, 'cycle', 'cycle'),
     (CleanMissionStatus, 'error', 'error'),
@@ -7831,6 +7842,7 @@ _SHADOW_KEYS = [
     (DockCapabilities, 'pw', 'pad_wash'),
     (DockCapabilities, 'pwo', 'pad_wash_or'),
     (DockCapabilities, 'fr', 'fluid_refill'),
+    (DockCapabilities, 'detergent', 'detergent'),
     (DockStatus, 'error', 'error'),
     (DockStatus, 'fwVer', 'fw_version'),
     (DockStatus, 'detergent', 'detergent'),

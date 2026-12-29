@@ -22,6 +22,8 @@ This file only tracks what changed from a user's point of view.
 - **Names for three endings of a mission** that robots send: `inc`, `bat` and
   `schErr` are `DoneCode.STOPPED_EARLY`, `BATTERY_EMPTY` and `SCHEDULE_FAILED`.
   They compare equal to the text as before.
+- **`DockCapabilities.detergent`** and **`BinStatus.full`**. An X1 reports its
+  detergent in `dock.cap`, where it was not read.
 
 ### Fixed
 
