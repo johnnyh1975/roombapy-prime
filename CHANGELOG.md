@@ -6,6 +6,8 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-29
+
 ### Added
 
 - **More of a mission is read**, from Prime and Classic robots:
