@@ -387,121 +387,29 @@ class PrimeRestClient(CloudRestClient):
         return await self._request("GET", url, query=query)
 
     async def get_schedules(self, household_id: str) -> SchedulesResponse:
-        """GET /v1/households/{householdId}/settings/schedule --
-        CONFIRMED from SchedulesCommonRequest/
-        FetchSchedulesRequest (httpMethod = "GET", urlString without a
-        householdScheduleId suffix). The
-        response shape (SchedulesResponse -> household_schedules ->
-        SchedulesList) is now confirmed via SchedulesResponse$$serializer/
-        SchedulesList$$serializer -- previously the class names had
-        been found but not their fields, so this returned raw JSON.
-        Now parsed directly."""
+        """The schedules of a household, in groups.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#read-the-schedule"""
         url = f"{self._http_base_auth}/v1/households/{_path_segment(household_id)}/settings/schedule"
         data = await self._request("GET", url)
         return SchedulesResponse.from_json(data)
 
     async def get_schedules_raw(self, household_id: str) -> Any:
-        """Same endpoint as get_schedules(), but returns the UNPARSED
-        response. Added for field diagnosis, same reasoning as
-        get_favorites_raw().
-
-        WHY THIS WAS NEEDED. A tester whose app shows three schedules
-        was told by this library that he has none. Every layer between
-        the server and him -- SchedulesResponse.from_json(), which drops
-        anything not under "household_schedules", and the reporting tool
-        above it -- could produce that same empty answer, and a parsed
-        result cannot distinguish "the server sent nothing" from "we
-        failed to read what it sent". Two field rounds were spent on
-        that ambiguity.
-
-        Diagnostic use only; the library's normal path uses
-        get_schedules()."""
+        """The answer behind `get_schedules()`, unread. Use it when the app shows
+        schedules and `get_schedules()` none."""
         url = f"{self._http_base_auth}/v1/households/{_path_segment(household_id)}/settings/schedule"
         return await self._request("GET", url)
 
     async def delete_schedule(self, household_id: str, household_schedule_id: str) -> dict[str, Any]:
-        """DELETE /v1/households/{householdId}/settings/schedule/{id} --
-        CONFIRMED from DeleteSchedulesRequest (httpMethod = "DELETE").
-
-        THE OUTER ID, AND THE RESPONSE OFFERS TWO. A create response
-        carries `household_schedule_id` at the top and a `schedule_id`
-        nested inside `schedules[]` -- the second is the first plus a
-        robot suffix, and both look equally like "the id of this
-        schedule"::
-
-            household_schedule_id  hh_irbt.hh.<uuid>_<token>_s
-            schedules[0].schedule_id  hh_irbt.hh.<uuid>_<token>_s_K452
-
-        The nested one returns HTTP 500 here. Field-confirmed by
-        @Nguyen on a Combo: deleting by the outer id succeeded and was
-        verified with `get_schedules()` either side; the suffixed one
-        failed every time.
-
-        A 500 rather than a 404 is what makes this expensive to work
-        out -- it reads like a server fault rather than a wrong
-        argument, which is why the parameter is named for the field it
-        wants."""
+        """Deletes a group of schedules by its `household_schedule_id`. The
+        `schedule_id` inside looks alike and gives HTTP 500.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#add-or-delete-a-schedule"""
         url = f"{self._http_base_auth}/v1/households/{_path_segment(household_id)}/settings/schedule/{_path_segment(household_schedule_id)}"
         return await self._request_object("DELETE", url)
 
     async def create_schedules(self, household_id: str, schedules: list[ScheduleOptions]) -> dict[str, Any]:
-        """POST /v1/households/{householdId}/settings/schedule --
-        CONFIRMED (CreateSchedulesRequest.<init> sets
-        httpMethod = "POST" directly, androguard bytecode inspection --
-        previously only assumed). Field structure also confirmed, see
-        models/schedules_dnd.py::ScheduleOptions.
-
-        THE BODY NESTS EACH SCHEDULE, and getting that wrong is what
-        returned AspenError.InternalError on every attempt for four
-        field rounds.
-
-        CreateSchedulesRequest.getHttpBody() serialises a
-        ScheduleListUpdate whose entries are HouseholdScheduleUpdate
-        objects, built as `HouseholdScheduleUpdate(options, null)`. With
-        the @SerialName annotations from both $$serializers that is:
-
-            {"schedules": [{"options": {...}}]}
-
-        WITHOUT `schedule_id`, and that distinction was itself corrected
-        during the analysis. The constructor does receive null, so the
-        first reading was "sent explicitly as null". But both elements
-        are registered with isOptional=true and default null, and
-        CreateSchedulesRequest uses Json.Default -- no encodeDefaults --
-        so write$Self skips the field entirely. (P2MapsRequest sets
-        encodeDefaults=true; this one does not.)
-
-        Sending `"schedule_id": null` and omitting the key are not the
-        same thing to a server, and this library would have written the
-        null.
-
-        The top-level key was right all along. What was missing is the
-        `options` wrapper: this used to put the ScheduleOptions straight
-        into the array, so the server found `name`, `commands`,
-        `frequency` where it expected `{options, schedule_id}`. A
-        structural mismatch like that produces a 500 rather than a 400 --
-        which is exactly what came back, with no field named, four
-        times.
-
-        WHY UPDATE WAS NEVER AFFECTED: update_schedules() takes
-        HouseholdSchedule objects, and HouseholdSchedule.to_json()
-        already emits {schedule_id, options}. So toggling a schedule
-        worked in the field while creating one never did, from the same
-        module -- the two paths happened to disagree about a shape only
-        one of them had confirmed.
-
-        ONE SCHEDULE PER CALL. The signature takes a list and the body
-        is an array, so this reads as a batch create. It is not: with two
-        entries the server answers HTTP 200 and keeps only the LAST one,
-        silently. @Nguyen sent "Sat/Sun deep clean" and "Wed spot
-        vacuum" together on a Combo, got a 200, and `get_schedules()`
-        came back with one household_schedule_id holding only the
-        second. Calling this once per schedule created both correctly.
-
-        A warning is logged rather than an exception raised: the
-        endpoint accepts the request, and refusing it here would break
-        any caller that happens to pass one item in a list built
-        elsewhere. But a 200 that drops data is worse than an error, so
-        it does not pass unremarked."""
+        """Adds a schedule. ONE PER CALL: of several the server keeps only the last,
+        without an error. Build it from an existing one.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#add-or-delete-a-schedule"""
         if len(schedules) > 1:
             _LOGGER.warning(
                 "create_schedules(): %d schedules in one call. The server "
@@ -516,125 +424,34 @@ class PrimeRestClient(CloudRestClient):
     async def update_schedules(
         self, household_id: str, household_schedule_id: str, schedules: list[HouseholdSchedule]
     ) -> dict[str, Any]:
-        """PUT /v1/households/{householdId}/settings/schedule/{id} --
-        CONFIRMED (UpdateSchedulesRequest.<init> sets
-        httpMethod = "PUT" directly -- previously only assumed). Field
-        structure confirmed, see models/schedules_dnd.py::HouseholdSchedule."""
+        """Replaces the entries of a group. Send ALL of them, changed or not.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-schedule"""
         url = f"{self._http_base_auth}/v1/households/{_path_segment(household_id)}/settings/schedule/{_path_segment(household_schedule_id)}"
         return await self._request_object("PUT", url, body={"schedules": [s.to_json() for s in schedules]})
 
     async def get_user_households(self) -> dict[str, Any]:
-        """GET /v1/user/households --
-        HTTP method was pure REST convention (this endpoint isn't
-        called anywhere by app version 2.2.4 -- the constant
-        HOUSEHOLDS_TEMPLATE exists, but no request class uses it).
-        STILL LIVE CONFIRMED (chairstacker): works
-        flawlessly, returns a real, clearly structured response --
-        "unused in the current app code" here actually just meant
-        "this version doesn't need it", not "the server no longer
-        supports it".
-
-        Response shape confirmed: household_id, owner_cognito_id,
-        household_name (observed: "#AUTO_GENERATED_HOUSEHOLD#"),
-        has_precise_location, household_robots, household_users. For a
-        typed result use models/robot_info.py::parse_user_households()."""
+        """The household as it was sent. `PrimeRobot.get_household_id()` gives the id
+        that schedules and quiet times need."""
         url = f"{self._http_base_auth}/v1/user/households"
         return await self._request_object("GET", url)
 
     async def get_dnd_settings(self, household_id: str) -> DNDStatusResponse:
-        """GET /v1/households/{householdId}/settings/dnd --
-        CONFIRMED from DNDGetRequest (httpMethod
-        = "GET"). Response shape confirmed --
-        models/schedules_dnd.py::DNDStatusResponse. IMPORTANT: see
-        DNDStatusResponse's docstring for the distinction from the
-        separate DNDSchedule class family.
-
-        Actually parsed into DNDStatusResponse
-        now -- same architectural gap as get_robot_parts()/
-        get_serial_number_data(), see get_robot_parts()'s docstring."""
+        """The quiet times of a household.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#set-quiet-times"""
         url = f"{self._http_base_auth}/v1/households/{_path_segment(household_id)}/settings/dnd"
         data = await self._request("GET", url)
         return DNDStatusResponse.from_json(data)
 
     async def get_dnd_settings_raw(self, household_id: str) -> Any:
-        """Same endpoint as get_dnd_settings(), UNPARSED.
-
-        WHY THIS EXISTS. Quiet hours are the last unbuilt feature of the
-        V4/Prime line, and the reason is not that nobody has asked --
-        it is that nobody has ever seen a populated response. On three
-        separate accounts DNDStatusResponse comes back with `status`
-        empty and every other field None, because none of those users
-        has quiet hours configured.
-
-        So this library's DND model is four fields with no populated
-        example behind any of them, and set_dnd_settings()'s own
-        docstring admits the write body was "not further investigated".
-        The one live write attempt returned HTTP 400 -- from a check
-        that resent an empty settings object, which is what you get for
-        writing a shape you have never read.
-
-        Raw rather than parsed for the same reason as
-        get_schedules_raw(): a parsed result cannot distinguish "the
-        server sent nothing" from "we failed to read what it sent", and
-        the first real response is exactly the one that must not be
-        filtered through assumptions.
-
-        Read-only. Nothing is sent."""
+        """The answer behind `get_dnd_settings()`, unread."""
         url = f"{self._http_base_auth}/v1/households/{_path_segment(household_id)}/settings/dnd"
         return await self._request("GET", url)
 
     async def set_dnd_settings(self, household_id: str, settings: dict[str, Any]) -> dict[str, Any]:
-        """PUT /v1/households/{householdId}/settings/dnd -- CONFIRMED
-        from DNDPutRequest (httpMethod = "PUT").
-
-        BODY FORMAT CONFIRMED (APK, 2 August 2026), where this docstring
-        previously said "not further investigated". DNDPutRequest
-        serialises a DNDSchedule directly:
-
-            Json.Default.encodeToString(DNDSchedule.serializer(), body)
-
-        No envelope, no nesting, no discriminator -- and Json.Default,
-        so defaults are omitted rather than sent as null.
-
-        DNDSchedule is a SEALED CLASS with exactly two mutually
-        exclusive variants:
-
-            {"dailyStart": int, "dailyEnd": int}   quiet hours every day
-            {"endsAt": long}                       quiet until one moment
-
-        Build the body with models/schedules_dnd.py::DNDDailySchedule
-        or ::DNDEndsAt. Never both: the app's own type system makes
-        that impossible, and it is the shape the one live attempt sent
-        before returning HTTP 400.
-
-        Still a dict here rather than a typed parameter, because the
-        two variants have no common base worth inventing for a
-        two-field body -- but the two models exist and their to_json()
-        produces exactly what belongs on the wire.
-
-        BOTH VARIANTS ARE GONE FROM APP 3.0.0. A structural diff of
-        2.2.4 against 3.0.0 lists `DNDSchedule$DailySchedule` and
-        `DNDSchedule$EndsAt` under `only_224`, and neither appears among
-        3.0.0's serialisable classes. The 3.0.0 report still names this
-        endpoint and this structure -- by citing the 2.2.4 work, not by
-        re-deriving it.
-
-        WHAT THAT DOES AND DOES NOT MEAN. What a client stopped shipping
-        is a fact about that client; the endpoint is the server's, and
-        it has no reason to break older clients. This project holds the
-        counter-example in `ScheduleOptions`, where a field arrived on
-        real schedules while appearing nowhere in 2.2.4 -- the server
-        was ahead of the app then.
-
-        So the body shape stands, and the confidence behind it is one
-        step weaker than it reads: confirmed in 2.2.4, absent in 3.0.0,
-        never sent successfully by anyone. The one live attempt returned
-        HTTP 400, and it sent both variants at once -- which the sealed
-        class forbids and this docstring says to avoid, so that failure
-        does not test the shape.
-
-        A SINGLE SUCCESSFUL WRITE WOULD SETTLE IT, and nothing short of
-        one will."""
+        """Sets the quiet times. `settings` is `DNDDailySchedule(...).to_json()` or
+        `DNDEndsAt(...).to_json()`, never both. The form is from the app; nobody has
+        done it successfully yet.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#set-quiet-times"""
         url = f"{self._http_base_auth}/v1/households/{_path_segment(household_id)}/settings/dnd"
         return await self._request_object("PUT", url, body=settings)
 

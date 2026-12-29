@@ -1,6 +1,6 @@
 """Households, their users and robots.
 
-Part of roombapy_prime.models; split out of robot_info.py (1.0)."""
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#read-the-schedule"""
 from __future__ import annotations
 
 
@@ -18,15 +18,13 @@ __all__ = [
 
 @dataclass(frozen=True)
 class HouseholdRobot:
-    """Confirmed (real live response): household_id, entity_id
-    (format "robot#{robot_id}"), robot_id, creation_timestamp."""
+    """A robot of a household. `robot_id` can differ from the id used everywhere else
+    (BLID); `PrimeRobot.robot_id` has it. `entity_id` is `robot#{robot_id}`."""
 
     household_id: str | None = None
     entity_id: str | None = None
     robot_id: str | None = None
     creation_timestamp: int | None = None
-    #: `robot_pmap_sharing` -- whether this robot's maps are shared
-    #: with the household. Declared and unread.
     pmap_sharing: bool | None = None
 
     @classmethod
@@ -44,8 +42,7 @@ class HouseholdRobot:
 
 @dataclass(frozen=True)
 class HouseholdUser:
-    """Confirmed (real live response): household_id, entity_id
-    (format "user#{cognito_id}"), cognito_id, creation_timestamp."""
+    """A user of a household. `entity_id` is `user#{cognito_id}`."""
 
     household_id: str | None = None
     entity_id: str | None = None
@@ -66,11 +63,8 @@ class HouseholdUser:
 
 @dataclass(frozen=True)
 class Household:
-    """Confirmed (real live response, get_user_households()):
-    household_id, owner_cognito_id, household_name (observed value
-    "#AUTO_GENERATED_HOUSEHOLD#" -- suggests most users never manually
-    assign a household name), has_precise_location, household_robots,
-    household_users."""
+    """A household. Schedules and quiet times belong to it. Without a name given by
+    the user, `household_name` is "#AUTO_GENERATED_HOUSEHOLD#"."""
 
     household_id: str | None = None
     owner_cognito_id: str | None = None
@@ -94,6 +88,5 @@ class Household:
 
 
 def parse_user_households(data: list[dict[str, Any]] | None) -> list[Household]:
-    """Converts the raw get_user_households() response into a list of
-    typed Household objects."""
+    """A list of households as objects; empty for anything that is no list."""
     return [Household.from_json(entry) for entry in _as_list(data)]

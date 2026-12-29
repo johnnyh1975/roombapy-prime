@@ -141,7 +141,7 @@ list is in [`UPGRADING-1.0.md`](UPGRADING-1.0.md).
 | `robot.get_state(timeout=8.0) -> ShadowResponse` | 🟢 | The unnamed shadow: identity and capabilities (`ClassicShadowState`). Battery and mission state are in `ro-currentstate`. |
 | `robot.get_settings(timeout=8.0) -> ShadowResponse` | 🟢 | The named `"rw-settings"` shadow — only responds on SMART-tier devices, per binary analysis. |
 | `robot.get_named_shadow(name, timeout=8.0) -> ShadowResponse` | 🟢 | Any named shadow. Which one holds what, and its model: [Shadows](protocol/connection.md#shadows). |
-| `robot.set_setting(key, value, timeout=8.0) -> ShadowResponse` | 🟢 **confirmed live** (one setting end-to-end) | Writes into the `rw-settings` shadow. `childLock` is confirmed all the way through — the change appeared in the iRobot app and the robot announced it audibly. `ecoCharge`, `noAutoPasses` and `vacHigh` write and read back cleanly but have no easily observable effect, so their real-world behaviour is untested. **`schedHold` is accepted but does nothing**, and APK analysis now explains why: the field appears exactly once in iRobot's Prime app, with no serialisation annotation and no consumer across 3801 classes. It is inherited plumbing. Prime pauses schedules by setting `enabled` on each one instead. **One key, one value is the vendor's own write shape** (`RobotServiceHandler.updateSetting`), and dotted keys such as `padWetness.padPlate` are addressed directly — the read-modify-write advice this project carried described the older app. Notably, this project's cross-check against the classic shadow flagged that divergence before anyone looked in the app, which makes it a usable signal rather than a curiosity. |
+| `robot.set_setting(key, value, timeout=8.0) -> ShadowResponse` | 🟢 | Changes one setting; read it back. Keys, values and what was seen to work: [`protocol/settings.md`](protocol/settings.md#settings). |
 | `robot.watch_state(named=None, *, queue_maxsize=100) -> AsyncIterator[ShadowResponse]` | 🟢 | Yields what differs between the wanted and the reported state of one shadow. Battery and other values a robot only reports never appear; for those use `watch_named_shadows_updates()`. |
 | `robot.watch_named_shadows_updates(*, queue_maxsize=100) -> AsyncIterator[ShadowResponse]` | 🟢 | Yields every accepted update of every named shadow; `message.topic` names it. [Example](protocol/connection.md#watch-for-changes). |
 
@@ -221,21 +221,17 @@ all signatures are in [`reference/api.md`](reference/api.md).
 
 ## Schedules
 
-| Method | Confidence | Notes |
-|---|---|---|
-| `rest.get_schedules(household_id) -> SchedulesResponse` | 🟢 | Now returns a parsed `SchedulesResponse` (→ list of `SchedulesList` → list of schedules), confirmed via bytecode — previously raw JSON. |
-| `rest.create_schedules(household_id, schedules: list[ScheduleOptions]) -> dict` | 🟢 | POST, confirmed from bytecode. Never called against a real server -- `roombapy-prime-verify-schedule-write` doesn't attempt this specifically (only `update_schedules()`, see below), since creating a brand-new schedule risks causing new, unexpected future activity, a worse risk direction than that script's own two stages. |
-| `rest.update_schedules(household_id, household_schedule_id, schedules: list[HouseholdSchedule]) -> dict` | 🟢 | PUT, confirmed. **CONFIRMED WORKING LIVE** (chairstacker) — both an unchanged resend and a real `enabled=False` toggle genuinely took effect (the real app's own Automations screen doesn't always refresh in real time, but `get_schedules()` itself reflects the change immediately). `roombapy-prime-verify-schedule-write` implements the staged test package that confirmed this (see README) -- stage 1 resends an existing household's own schedules unchanged, stage 2 disables one specific schedule. |
-| `rest.delete_schedule(household_id, household_schedule_id) -> dict` | 🟢 | DELETE. |
+[`protocol/settings.md`](protocol/settings.md#read-the-schedule) shows how to
+read, change, add and delete them, and which of the two ids goes where.
 
-`ScheduleOptions` covers `frequency` (`ScheduleFrequency`: `ONCE`,
-`WEEKLY`, `BI_WEEKLY`, `MONTHLY`), `start`/`end` (`ScheduleTime`),
-`commands`/`end_commands` (🔴 assumed `list[RoutineCommand]` by strong
-analogy to favorites, not generically confirmable from bytecode), and
-`enabled`/`deleted`.
+**Applies to:** Prime robots.
 
-`household_id` isn't returned directly from login — try
-`rest.get_user_households()` (below) or your account's app to find it.
+| Task | Calls |
+|---|---|
+| read | `rest.get_schedules(household_id)`; the id is `robot.get_household_id()` |
+| turn on or off, change | `rest.update_schedules()`, with every entry of the group |
+| add, delete | `rest.create_schedules()`, one per call; `rest.delete_schedule()` |
+| the same as the robot has it | the shadow `rw-schedule`, `ScheduleShadow` |
 
 ---
 
@@ -408,10 +404,7 @@ regenerated with `scripts/generate_vendor_errors_classic.py` from the extraction
 
 | Method | Confidence | Notes |
 |---|---|---|
-| `rest.get_user_households() -> dict` | 🔴 | Implemented despite being dead code in the current app version — the endpoint likely still exists server-side even though nothing in the app calls it. HTTP method is REST convention, not confirmed from a request class like everything else here. Response entries can be parsed further via `HouseholdSetting.from_json()`/`HouseholdSettingOptions.from_json()` (the latter — household demographic info, adult/kid/pet counts — confirmed via bytecode, session 48). |
-| `robot.get_household_id() -> str \| None` | 🟢 | Convenience wrapper around `get_user_households()` — finds the household_id of the household containing THIS robot (matched by `blid`), handling both possible response shapes (a single household dict per that method's own confirmed docstring, or a list per `parse_user_households()`'s own type hint — never reconciled against a real multi-household account). Returns `None` if no match, never raises for a simple "not found". |
-| `rest.get_dnd_settings(household_id) -> DNDStatusResponse` | 🟢 | Now returns a parsed `DNDStatusResponse` directly (previously raw JSON despite the model existing since the ninth session). |
-| `rest.set_dnd_settings(household_id, settings: dict) -> dict` | 🟢 (method), 🔴 (body shape) | |
+| settings, households and quiet times | | [`protocol/settings.md`](protocol/settings.md) |
 | `rest.get_cleaning_profiles(asset_id, p2map_id=None) -> dict` | 🟢 (query params, session 38), 🔴 (response envelope) | Query params corrected via direct bytecode read: `robotId`/`includeSmart`/`p2map_id` (not the previously-guessed `asset_id`/`p2map_id`) — `p2map_id` now optional, matching real branching logic. Response envelope itself still unconfirmed (only the per-entry `CleaningProfile.from_json()` shape is) — `DEEP`/`LIGHT`/`NORMAL`/`SMART`, each with its own `CommandParams`. |
 | `rest.get_default_routines(p2map_id) -> RoutinesDefaultsResponse` | 🟢 | Auto-generated per-map cleaning suggestions. Now returns a parsed `RoutinesDefaultsResponse` (also captures `routine_builder_defaults`, previously not exposed at all), confirmed via bytecode. |
 | `rest.get_robot_parts(blid) -> RobotPartsInfo` | 🟢 | Consumable part status (filter/brush/battery wear, unconfirmed which). Confirmed from `res/raw/base_roomba_config.json` (a primary-source config file bundled in the APK), not decompiled logic — see `docs/internal/base_roomba_config_REFERENCE.json`. Now returns a parsed `RobotPartsInfo` directly. |
@@ -844,46 +837,5 @@ about it.
 
 ## Settings vocabulary
 
-`base_roomba_config.json` lists 47 `namedShadow: "rw-settings"` commands total. As of the 32nd
-session, a real `get_settings()` response (chairstacker) confirmed the actual field names for
-most of the settings below — `models.RobotSettings.from_json()` now covers them. Apply it to
-`response.payload["state"]["reported"]` (same nesting as `get_state()`).
-
-| commandId (write-side, still unconfirmed) | Confirmed field on `RobotSettings` |
-|---|---|
-| `SetChildLock` | `child_lock` (wire: `childLock`) |
-| `SetAudioVolumePattern` | `audio_volume` (wire: `audio.volume`) |
-| `SetAutoEvacFrequency` | `autoevac_freq` (wire: `autoevacFreq`) |
-| `SetRobotLanguageV2` | `languages_raw` (wire: `langs2` — left as raw dict, nested language-list structure) |
-| `SetMapUploadAllowedCommand` | `map_upload_allowed` (wire: `mapUploadAllowed`) |
-| `SetPadWashReturn` / `SetPadWashWetoutFrequency` / `SetPadDryDuration` | `pad_wash_return`/`pad_wash_area_interval`/`pad_wash_time_interval`/`pad_dry_duration`/`pad_dry_allowed`/`pad_wash_allowed` (wire: `pwReturn`/`pwAreaInterval`/`pwTimeInterval`/`padDryDur`/`padDryAllowed`/`padWashAllowed`) |
-| — (app 3.2.0, ShadowField each) | `spray_mode` (wire: `sprayMode`, `SprayMode` ignore/avoid/clean), `dry_debris_mode` (wire: `dryDMode`, `DryDebrisMode` disabled/boost), `sanitization_mode` (wire: `sanitizationMode`, `SanitizationMode`). Capabilities beside them: `CapabilityFlags.water_spray`, `.dry_debris_mode`, `.sanitize`, `.seal_force`, `.default_capabilities`, `DigiCap.sanitize_tabs`. Not seen on a robot yet. |
-| — (no matching commandId found, present anyway) | `timezone`, `country`, `cloud_env`, `sched_hold`, `evac_allowed`, `name` (the robot's own name), `svc_deployment_id` |
-
-Read-side confirmed via `CommandParams` reuse (same wire keys as mission commands):
-`carpet_boost`, `eco_charge`, `no_auto_passes`, `scrub` (wire `swScrub`), `suction_level`,
-`two_pass`, `vac_high`, `pad_wetness` (via `PadWetnessParam.from_json()`, now implemented).
-
-**Still genuinely unconfirmed** — these commandIds exist in the config file, but no field matching
-them showed up in the one real settings response seen so far (a single device won't necessarily
-have every setting active, e.g. `SetDetergentCleaningSolution` only applies to detergent-capable
-models):
-
-| commandId | Likely purpose |
-|---|---|
-| `SetChargingLightRightPattern` | Dock/charging light pattern |
-| `SetDisplayLight` | Robot display brightness/behavior |
-| `SetDemoMode` | In-store demo mode |
-| `SetBinTypeDetect` | Bin-type auto-detection toggle |
-| `SetDetergentCleaningSolution` | Mopping detergent/solution setting |
-| `PMapLearningAllowed` / `PMapContinuousLearningAllowed` | Map-learning permission toggles |
-| `SetNavStrategyCommand` | Navigation strategy selection |
-| `WifiDeviceLocalizationAllowed` / `BleDeviceLocalizationAllowed` | "Find my robot" via phone permission toggles |
-| `TileScanModeAllowed` | Related to floor-tile-based navigation, unconfirmed |
-| `SetAQIScale` | Air quality index scale (air-purifying models) |
-| `SetAssetSetting` / `SetSmartHomeSettings` / `SetPrecheck` | Generic/catch-all setting buckets, purpose unclear from name alone |
-| `ImgUpload` | Image upload permission/trigger |
-
-None of these have a known JSON field name or value type — only the `commandId` string and the
-fact that they route through `rw-settings` are confirmed. Implementing any of these means finding
-the actual `desired`-state field name each one writes, which wasn't part of this pass.
+Every setting with its key, its values and what writing it does:
+[`protocol/settings.md`](protocol/settings.md#settings).

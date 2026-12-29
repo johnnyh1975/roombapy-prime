@@ -399,125 +399,20 @@ class PrimeRobot:
         return await self._mqtt.get_shadow(name, timeout)
 
     async def set_setting(self, key: str, value: object, timeout: float = 8.0) -> ShadowResponse:
-        """Writes to the "rw-settings" shadow. Only meaningful on
-        SMART tier -- on EPHEMERAL, presumably the same timeout as
-        get_settings(), never tested.
+        """Changes one setting, by its key on the wire: `set_setting("childLock",
+        True)`. A key with a dot, such as `padWetness.padPlate`, is sent as it is.
 
-        CONFIRMED WORKING END TO END for childLock (DaRealGuGu, real
-        device): write accepted, read-back confirmed, the change showed
-        up in the iRobot app, and the robot made an audible
-        announcement. That is the first setting whose PHYSICAL effect
-        is confirmed rather than only its acceptance. ecoCharge,
-        noAutoPasses and vacHigh were also written and read back
-        successfully; their real-world effect is untested because none
-        is readily observable.
+        The answer says that the cloud took the change. Read it back with
+        `get_settings()`; and a stored value can still have no effect, `schedHold` for
+        one. Raises ShadowError.
 
-        KNOWN EXCEPTION -- schedHold: the write is accepted and the
-        read-back confirms it, but the schedule STAYS ACTIVE in the
-        app. Writing schedHold here is not the mechanism the app itself
-        uses to pause a schedule.
-
-        AND THE FIRMWARE SAYS WHY. On Prime, `schedHold` appears
-        exactly ONCE in the whole root filesystem: as an entry in the
-        connectivity broker's key table. Not in `systemApp`, not in
-        `everest-server`, not persisted anywhere. The broker's own
-        scheduler path uses different identifiers entirely
-        (`create_schedule_command`, `rw-schedule`, `cleanSchedule2`)
-        and `schedHold` appears in none of them.
-
-        So the value is stored and echoed and nothing reads it. That is
-        the whole explanation, and it took a field observation plus a
-        firmware read to get there.
-
-        CLASSIC IS THE OPPOSITE, which is worth knowing before anyone
-        generalises this. There `schedHold` has a full handler in the
-        `scheduler` binary -- type check, value check, its own log line
-        on acceptance ("schedHold set to %d"), persisted to the
-        schedule keystore and reloaded at boot -- and the consumer sits
-        in the trigger path, between the throttle checks and the point
-        where a mission would start ("Scheduler is on hold"). It works
-        there.
-
-        Worth knowing how that was caught: this project's own
-        cross-check against the classic/unnamed shadow's schedHold
-        FLAGGED the mismatch (rw-settings said True while classic still
-        said False) BEFORE the tester looked in the app -- and the app
-        then confirmed it. Two sources disagreeing turned out to mean
-        "the write did not really take", which makes that cross-check a
-        genuine signal rather than a curiosity. Disabling moved both
-        sources in step, so the divergence is specific to enabling.
-
-        Uses the same generic shadow-write mechanism
-        trigger_echo_via_shadow() already confirmed works at the
-        transport level (a real, accepted update/delta response, not
-        just "no error") -- the "rw-" prefix on this shadow's own name
-        (as opposed to the four "ro-" shadows) is itself a real signal
-        it's meant to be writable, consistent with that result.
-
-        Example: set_setting("carpetBoost", True) to enable the real,
-        sensor-driven "boost suction when carpet detected" feature
-        (confirmed via iRobot's own public product documentation --
-        NOT the three-way Auto/Performance/Eco selector some app code
-        suggests, which is confirmed dead code, see
-        CarpetBoostSettings's own docstring in models/mission_control.py).
-
-        WHAT IS NOT YET CONFIRMED for any individual key: whether
-        writing it actually changes the robot's real behavior, the way
-        writing rw-constatus's "echo" field was confirmed to accept
-        the write but NOT trigger the expected chime (see
-        trigger_echo_via_shadow()'s own entry in docs/internal/EVIDENCE_TRAIL.md). A successful
-        ShadowResponse here confirms the WRITE itself worked, not that
-        the underlying feature actually changed -- checking the real
-        app's own settings screen (or observing the actual behavior)
-        after calling this is the only way to confirm a real effect."""
-        # ONE KEY, ONE VALUE -- CONFIRMED AS THE VENDOR'S OWN SHAPE.
-        #
-        # `RobotServiceHandler.settingFromKey(keyPath)` in app 3.0.0 is a
-        # switch over 24 individual keys, each returning its own Setting,
-        # and `updateSetting(keyPath, value, assetId)` writes exactly
-        # that pair. This method already did it that way; the analysis
-        # confirms it rather than changing it.
-        #
-        # DOTTED KEYS ARE ADDRESSED DIRECTLY. `padWetness.padPlate` and
-        # the five `langs2.*` keys appear in that switch with their dots
-        # intact -- the app targets the sub-key, it does not read the
-        # whole map, change one entry and write it back.
-        #
-        # That retires the read-modify-write advice this project carried
-        # for `padWetness`: it described the OLD app's behaviour.
-        #
-        # WHAT IT DOES NOT RETIRE, BUT DOES NARROW: this project carried
-        # the caveat that a region's params override the global value
-        # during a mission, and named `CommandParams.copyWith` as the
-        # mechanism.
-        #
-        # THAT MECHANISM IS GONE IN 3.0. `CommandParams.copyWith` has no
-        # counterpart there, and `fillBlanksWith` and
-        # `onlyUserModifiableParams` -- the other two halves of the
-        # merge -- appear nowhere in the extracted surface at all
-        # (1636 Kotlin files, 1193 Dart files, count-checked; the six
-        # surviving `copyWith` methods sit on unrelated models). Two
-        # separate command builders now, neither of which merges.
-        #
-        # WHAT REMAINS is narrower and still real: `params` is OPTIONAL
-        # at region level (`addElement("params", true)`), so a command
-        # MAY carry per-region parameters, and those describe that
-        # region. A global setting is outranked only by a command that
-        # actually sends them -- not by the mere existence of regions.
-        #
-        # So a global wetness control is tenable, provided the command
-        # sending it does not carry region-specific params of its own.
+        Keys, values and what was seen to work:
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#settings"""
         return await self._mqtt.update_shadow({key: value}, "rw-settings", timeout)
 
     async def trigger_echo_via_shadow(self, value: object = True, timeout: float = 8.0) -> ShadowResponse:
-        """DISPROVEN (chairstacker, real device test) --
-        writing to "rw-constatus"'s "echo" field does NOT trigger the
-        "find my robot" chime. Kept for what it does confirm (see
-        below), not as a working locate mechanism.
-
-    Full evidence trail, correction history and open questions:
-    docs/internal/EVIDENCE_TRAIL.md#prime_robottrigger_echo_via_shadow
-    """
+        """Writes `echo` to the shadow `rw-constatus`. The robot takes it and does NOT
+        make a sound; to find it use `send_simple_command("find")`."""
         return await self._mqtt.update_shadow({"echo": value}, "rw-constatus", timeout)
 
     async def send_simple_command(self, command: str, initiator: str = "localApp") -> bool:
@@ -806,46 +701,8 @@ class PrimeRobot:
         return await self._rest.delete_schedule(household_id, household_schedule_id)
 
     async def get_household_id(self) -> str | None:
-        """Convenience wrapper: finds the household_id of the
-        household that contains THIS robot (matched by
-        HouseholdRobot.robot_id == self.blid), without the caller
-        needing to know the response shape.
-
-        Response shape handled defensively on purpose: get_user_households()'s
-        own docstring describes a CONFIRMED real response with
-        household_id/owner_cognito_id/etc. as TOP-LEVEL keys (a single
-        household, not a list) -- but parse_user_households() (this
-        module's own models) expects `list[dict] | None`. These two
-        haven't been reconciled against a real multi-household account,
-        so this method accepts either shape rather than assuming one:
-        a bare dict (single household) or a list of dicts (multiple
-        households, or a wrapping structure).
-
-        Returns None if no household contains a robot matching this
-        blid (including the case where the account genuinely has none) --
-        never raises for a simple "not found".
-
-        This used to
-        compare only `robot.robot_id == self.blid`, i.e. it silently
-        assumed those two identifiers are the same value. On one real
-        account they are not -- a 16-character BLID
-        ("0123456789ABCDEF") alongside a 32-character robot_id
-        ("FEDCBA9876543210FEDCBA9876543210"), with the robot's own map
-        id carrying the robot_id's prefix rather than the BLID's. On
-        another account they are identical, so the assumption held
-        everywhere it had been tested.
-
-        The consequence was not an error but a silent None, which then
-        made every household-scoped operation -- schedule writes above
-        all -- fail on that account for reasons that would have looked
-        like anything except an identifier mismatch.
-
-        Now matches against self.robot_id -- the value the LOGIN
-        response gives for this BLID -- falling back to the BLID itself.
-        A first attempt at this compared against a `blid` attribute on
-        the household robot entries; that was useless, because those
-        entries carry only robot_id and never had such a field. The
-        identifier we need was in the login response all along."""
+        """The id of the household this robot belongs to, for schedules and quiet times.
+        None when no household lists it."""
         from .models import parse_user_households
 
         raw = await self._rest.get_user_households()

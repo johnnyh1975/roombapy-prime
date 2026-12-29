@@ -1926,7 +1926,7 @@ def test_robot_serial_info_from_real_live_response() -> None:
 
     result = RobotSerialInfo.from_json({
         "RobotID": "0123456789ABCDEF0123456789ABCDEF",
-        "SerialNumber": "G185020H250311N105749",
+        "SerialNumber": "G185020H000000N000000",
         "built_as_sku": "g185020",
         "family_variant": "g1",
         "is_raas": False,
@@ -1934,14 +1934,14 @@ def test_robot_serial_info_from_real_live_response() -> None:
         "is_smartcare": False,
         "min_utc_reg_date": 1758240000,
         "name": "House_Bot",
-        "serial_history": [{"serial_number": "G185020H250311N105749", "effective_from": 1741727474}],
+        "serial_history": [{"serial_number": "G185020H000000N000000", "effective_from": 1741727474}],
         "sku": "g185020",
         "series": "G1",
         "family": "Roomba Combo",
     })
 
     assert result.robot_id == "0123456789ABCDEF0123456789ABCDEF"
-    assert result.serial_number == "G185020H250311N105749"
+    assert result.serial_number == "G185020H000000N000000"
     assert result.name == "House_Bot"
     assert result.family == "Roomba Combo"
     assert result.series == "G1"
@@ -2363,7 +2363,7 @@ def test_robot_serial_info_from_json() -> None:
     info = RobotSerialInfo.from_json(
         {
             "RobotID": "BLID123",
-            "SerialNumber": "G185020H250311N105749",
+            "SerialNumber": "G185020H000000N000000",
             "built_as_sku": "g185020",
             "family_variant": "g1",
             "is_raas": False,
@@ -2374,12 +2374,12 @@ def test_robot_serial_info_from_json() -> None:
             "sku": "g185020",
             "series": "G1",
             "family": "Roomba Combo",
-            "serial_history": [{"serial_number": "G185020H250311N105749", "effective_from": 1741727474}],
+            "serial_history": [{"serial_number": "G185020H000000N000000", "effective_from": 1741727474}],
         }
     )
 
     assert info.robot_id == "BLID123"
-    assert info.serial_number == "G185020H250311N105749"
+    assert info.serial_number == "G185020H000000N000000"
     assert info.name == "House_Bot"
     assert info.family == "Roomba Combo"
     assert info.series == "G1"
@@ -3048,7 +3048,7 @@ def test_config_info_shadow_from_real_live_capture() -> None:
         {
             "hwPartsRev": {
                 "aoaSerialNo": "", "fan": "", "imuPartNo": "", "lrDrv": "", "mobBlid": "",
-                "mobBrd": 0, "navSerialNo": "G185020H250311N105749", "ui": "", "wlan0HwAddr": "",
+                "mobBrd": 0, "navSerialNo": "G185020H000000N000000", "ui": "", "wlan0HwAddr": "",
             },
             "nsmip": 2,
             "passwordHash": "abc123",
@@ -3056,7 +3056,7 @@ def test_config_info_shadow_from_real_live_capture() -> None:
         }
     )
 
-    assert config.hw_parts_rev.nav_serial_no == "G185020H250311N105749"
+    assert config.hw_parts_rev.nav_serial_no == "G185020H000000N000000"
     assert config.hw_parts_rev.mob_board == 0
     assert config.hw_parts_rev.fan == ""
     assert config.password_hash == "abc123"

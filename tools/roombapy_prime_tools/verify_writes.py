@@ -691,7 +691,7 @@ _SETTING_PROBES: tuple[tuple[str, str, str], ...] = (
     # `product_profile.json` carries eleven setting types and neither is
     # among them; the picker lists live in the Dart layer, unreadable.
     # Sets this project once quoted per series are in no reachable
-    # source -- see docs/internal/SETTING_VALUE_SETS.md.
+    # source -- see docs/protocol/settings.md.
     # THREE OF THESE HINTS WERE WRONG, and one of them misled a tester
     # into reporting a bug that was not there.
     #

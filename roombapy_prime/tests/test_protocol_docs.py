@@ -446,3 +446,118 @@ async def test_change_keep_out_zones_sends_all_that_remain(monkeypatch: pytest.M
     assert [wall.wall_id for wall in scope["remaining"]] == ["4"]
     sent = request.await_args.kwargs["body"]["edit_cmd"]["params"]["virwall"]
     assert sent[0] == 1 and len(sent) == 2
+
+
+def _settings_robot(reported: dict[str, Any]) -> tuple[PrimeRobot, AsyncMock]:
+    """A robot whose shadows report this and keep what is written."""
+    mqtt = MagicMock(spec=PrimeMqttClient)
+
+    async def read(*args: Any) -> ShadowResponse:
+        return ShadowResponse(topic="t", payload={"state": {"reported": reported}})
+
+    async def write(desired: dict[str, Any], *args: Any) -> ShadowResponse:
+        reported.update(desired)
+        return ShadowResponse(topic="t", payload={"state": {"desired": desired}})
+
+    mqtt.get_shadow = AsyncMock(side_effect=read)
+    mqtt.update_shadow = AsyncMock(side_effect=write)
+    robot = PrimeRobot(blid=_BLID, mqtt_client=mqtt, rest_client=MagicMock(spec=PrimeRestClient))
+    return robot, mqtt.update_shadow
+
+
+@pytest.mark.asyncio
+async def test_read_the_settings(capsys: pytest.CaptureFixture[str]) -> None:
+    robot, _ = _settings_robot({"name": "Rosie", "childLock": False, "audio": {"volume": 0}})
+    await _run("Read the settings", "settings.md", robot=robot)
+    assert capsys.readouterr().out == "Rosie False 0\n"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("reported", "written", "printed"), [
+    ({"childLock": False}, True, "stored\n"), ({}, None, ""),
+])
+async def test_change_a_setting_only_where_the_robot_has_it(
+    reported: dict[str, Any], written: bool | None, printed: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    robot, update = _settings_robot(reported)
+    await _run("Change a setting", "settings.md", robot=robot)
+    assert capsys.readouterr().out == printed
+    assert [call.args[:2] for call in update.await_args_list] == (
+        [({"childLock": written}, "rw-settings")] if written is not None else []
+    )
+
+
+@pytest.mark.asyncio
+async def test_ask_what_a_robot_can_do(capsys: pytest.CaptureFixture[str]) -> None:
+    robot, _ = _settings_robot({"cap": {"dSpot": 1, "autoevac": 2}})
+    await _run("Ask what a robot can do", "settings.md", robot=robot)
+    assert capsys.readouterr().out == "can clean a spot: 1\nemptying at the dock, level: 2\n"
+
+
+# SYNTHETIC: two schedules of one group, keys as in settings.md.
+_GROUP = "hh_irbt.hh.0_a_s"
+
+
+def _schedule(name: str, day: int, suffix: str) -> dict[str, Any]:
+    return {"schedule_id": f"{_GROUP}_{suffix}", "options": {
+        "robot_id": _BLID, "name": name, "frequency": "WEEKLY", "enabled": True,
+        "start": {"day": [day], "hour": 9, "min": 0},
+        "commands": [{"command": {"command": "start"}}], "is_smart_clean_fav": False,
+    }}
+
+
+def _household_robot(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any], AsyncMock]:
+    rest, request = _map_rest(monkeypatch, {
+        "/v1/user/households": {"household_id": "HOME", "household_robots": [{"robot_id": _BLID}]},
+        "/households/HOME/settings/dnd": {},
+        "/settings/schedule": {"household_schedule_id": _GROUP, "household_schedules": [{
+            "household_schedule_id": _GROUP,
+            "schedules": [_schedule("Hall", 0, "K1"), _schedule("Kitchen", 1, "K2")],
+        }]},
+        f"/settings/schedule/{_GROUP}": {},
+    })
+    robot = PrimeRobot(blid=_BLID, mqtt_client=MagicMock(spec=PrimeMqttClient), rest_client=rest)
+    return {"robot": robot, "rest": rest}, request
+
+
+@pytest.mark.asyncio
+async def test_read_the_schedule_counts_from_sunday(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    names, _ = _household_robot(monkeypatch)
+    await _run("Read the schedule", "settings.md", **names)
+    assert capsys.readouterr().out == "Hall True ['Sun'] 9 0\nKitchen True ['Mon'] 9 0\n"
+
+
+@pytest.mark.asyncio
+async def test_change_a_schedule_sends_the_whole_group(monkeypatch: pytest.MonkeyPatch) -> None:
+    names, request = _household_robot(monkeypatch)
+    await _run("Change a schedule", "settings.md", **names)
+    changed = _schedule("Hall", 0, "K1")
+    changed["options"]["enabled"] = False
+    assert request.await_args.args[0] == "PUT"
+    assert request.await_args.kwargs["body"] == {
+        "schedules": [changed, _schedule("Kitchen", 1, "K2")]
+    }
+
+
+@pytest.mark.asyncio
+async def test_add_a_schedule_and_delete_it_by_the_id_of_the_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    names, request = _household_robot(monkeypatch)
+    await _run("Add or delete a schedule", "settings.md", **names)
+    created, deleted = request.await_args_list[-2:]
+    new = _schedule("Saturday", 6, "K1")["options"]
+    assert (created.args[0], created.kwargs["body"]) == ("POST", {"schedules": [{"options": new}]})
+    assert deleted.args[0] == "DELETE"
+    assert deleted.args[1].endswith(f"/{_GROUP}")
+
+
+@pytest.mark.asyncio
+async def test_set_quiet_times_sends_minutes(monkeypatch: pytest.MonkeyPatch) -> None:
+    names, request = _household_robot(monkeypatch)
+    await _run("Set quiet times", "settings.md", **names)
+    assert request.await_args.args[0] == "PUT"
+    assert request.await_args.kwargs["body"] == {"dailyStart": 1320, "dailyEnd": 450}

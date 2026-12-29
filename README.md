@@ -229,7 +229,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-3580+ tests for the library, plus 650 for the command-line tools —
+3600+ tests for the library, plus 650 for the command-line tools —
 structural checks against decompiled source, property tests of the
 parsers (a hundred times as many examples every night), mutation testing
 before a release ([`docs/MUTATION_TESTING.md`](docs/MUTATION_TESTING.md)),
@@ -553,7 +553,6 @@ Everything else — the session-by-session reverse-engineering trail
 (`docs/archive/`) — is background material, not needed to use the
 library. See the comment at the top of each folder's files for what's
 there and why.
-- [Setting value sets](docs/internal/SETTING_VALUE_SETS.md) — why four of the six writable settings cannot have a picker
 - [APK 3.0.0 findings](docs/internal/APK_3_0_0_FINDINGS.md) — what iRobot's own app corrected, and what was deliberately left alone
 
 ## Credits

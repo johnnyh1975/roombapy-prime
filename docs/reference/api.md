@@ -96,8 +96,8 @@ A Prime robot over the cloud.
 | `await .get_state(timeout: float=8.0) -> ShadowResponse` | Read the unnamed shadow: identity and capabilities of the robot. |
 | `await .get_settings(timeout: float=8.0) -> ShadowResponse` | Read the settings, the shadow `rw-settings`. |
 | `await .get_named_shadow(name: str, timeout: float=8.0) -> ShadowResponse` | Read a shadow by name, see `NamedShadow`. |
-| `await .set_setting(key: str, value: object, timeout: float=8.0) -> ShadowResponse` | Writes to the "rw-settings" shadow. |
-| `await .trigger_echo_via_shadow(value: object=True, timeout: float=8.0) -> ShadowResponse` | DISPROVEN (chairstacker, real device test) -- writing to "rw-constatus"'s "echo" field does NOT trigger the "find my robot" chime. |
+| `await .set_setting(key: str, value: object, timeout: float=8.0) -> ShadowResponse` | Changes one setting, by its key on the wire: `set_setting("childLock", True)`. |
+| `await .trigger_echo_via_shadow(value: object=True, timeout: float=8.0) -> ShadowResponse` | Writes `echo` to the shadow `rw-constatus`. |
 | `await .send_simple_command(command: str, initiator: str='localApp') -> bool` | Publishes a simple mission command: `start`, `stop`, `pause`, `resume`, `dock`, `find` or another `MissionCommandType` value. |
 | `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Publishes a command for rooms or zones. |
 | `await .send_umi_get_request(args: list[str], request_id: int=1) -> None` | EXPERIMENTAL. |
@@ -115,7 +115,7 @@ A Prime robot over the cloud.
 | `await .create_schedules(household_id: str, schedules: list[ScheduleOptions]) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().create_schedules(...). |
 | `await .update_schedules(household_id: str, household_schedule_id: str, schedules: list[HouseholdSchedule]) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().update_schedules(...). |
 | `await .delete_schedule(household_id: str, household_schedule_id: str) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().delete_schedule(...). |
-| `await .get_household_id() -> str \| None` | Convenience wrapper: finds the household_id of the household that contains THIS robot (matched by HouseholdRobot.robot_id == self.blid), without the caller ... |
+| `await .get_household_id() -> str \| None` | The id of the household this robot belongs to, for schedules and quiet times. |
 | `await .get_dnd_settings(household_id: str) -> DNDStatusResponse` | **Deprecated:** use account.prime_rest().get_dnd_settings(household_id). |
 | `await .set_dnd_settings(household_id: str, settings: dict[str, Any]) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().set_dnd_settings(...). |
 | `await .get_robot_parts() -> RobotPartsInfo` | **Deprecated:** use account.prime_rest().get_robot_parts(blid). |
@@ -143,7 +143,7 @@ The signed REST surface of iRobot's cloud, shared by both robot generations -- t
 | `await .get_parts_catalog(sku: str, language: str='en-US', country: str='US') -> PartsCatalog` | The parts catalogue for a model: names, care guides, shop links, joined to get_robot_parts()'s counters on `part_id`. |
 | `await .get_parts_catalog_raw(sku: str, language: str='en-US', country: str='US') -> Any` | GET content-prod.iot.irobotapi.com/v2/{language}/{country}/{sku}/parts, unparsed. |
 | `await .get_favorites_raw(app_edition: str \| None='1') -> list[dict[str, Any]]` | Same endpoint as get_favorites(), but returns the UNPARSED response. |
-| `await .get_automations_raw() -> Any` | GET /v1/user/automations -- third-party triggers and geofencing. |
+| `await .get_automations_raw() -> Any` | Rules of other services and places ("when I leave, start"), no schedules. |
 | `await .get_associated_robots_raw() -> Any` | GET /v1/user/associations/robots -- the robots associated with the account, unparsed. |
 
 ### `PrimeRestClient`
@@ -176,15 +176,15 @@ Inherits: `CloudRestClient`.
 | `await .delete_favorite(favorite_id: str) -> dict[str, Any]` | DELETE /v1/user/favorites/{favoriteId}?app_edition=1 -- CONFIRMED (DeleteFavoriteRequest, httpMethod = "DELETE"). |
 | `await .order_favorite(favorite_id: str, *, insert_at: int \| None=None, insert_before: str \| None=None, insert_after: str \| None=None) -> dict[str, Any]` | PUT /v1/user/favorites/{favoriteId}/order?app_edition=1 -- CONFIRMED (OrderFavoriteRequest, httpMethod = "PUT"). |
 | `await .get_mission_history(blid: str, *, max_reports: int \| None=None, max_age: int \| None=None, filter_type: str \| None=None, exclusive_start_timestamp: int \| None=None, supported_done_codes: list[str] \| None=None) -> Any` | The missions of a Prime robot, as the list iRobot sends. |
-| `await .get_schedules(household_id: str) -> SchedulesResponse` | GET /v1/households/{householdId}/settings/schedule -- CONFIRMED from SchedulesCommonRequest/ FetchSchedulesRequest (httpMethod = "GET", urlString without a ... |
-| `await .get_schedules_raw(household_id: str) -> Any` | Same endpoint as get_schedules(), but returns the UNPARSED response. |
-| `await .delete_schedule(household_id: str, household_schedule_id: str) -> dict[str, Any]` | DELETE /v1/households/{householdId}/settings/schedule/{id} -- CONFIRMED from DeleteSchedulesRequest (httpMethod = "DELETE"). |
-| `await .create_schedules(household_id: str, schedules: list[ScheduleOptions]) -> dict[str, Any]` | POST /v1/households/{householdId}/settings/schedule -- CONFIRMED (CreateSchedulesRequest.<init> sets httpMethod = "POST" directly, androguard bytecode ... |
-| `await .update_schedules(household_id: str, household_schedule_id: str, schedules: list[HouseholdSchedule]) -> dict[str, Any]` | PUT /v1/households/{householdId}/settings/schedule/{id} -- CONFIRMED (UpdateSchedulesRequest.<init> sets httpMethod = "PUT" directly -- previously only ... |
-| `await .get_user_households() -> dict[str, Any]` | GET /v1/user/households -- HTTP method was pure REST convention (this endpoint isn't called anywhere by app version 2.2.4 -- the constant ... |
-| `await .get_dnd_settings(household_id: str) -> DNDStatusResponse` | GET /v1/households/{householdId}/settings/dnd -- CONFIRMED from DNDGetRequest (httpMethod = "GET"). |
-| `await .get_dnd_settings_raw(household_id: str) -> Any` | Same endpoint as get_dnd_settings(), UNPARSED. |
-| `await .set_dnd_settings(household_id: str, settings: dict[str, Any]) -> dict[str, Any]` | PUT /v1/households/{householdId}/settings/dnd -- CONFIRMED from DNDPutRequest (httpMethod = "PUT"). |
+| `await .get_schedules(household_id: str) -> SchedulesResponse` | The schedules of a household, in groups. |
+| `await .get_schedules_raw(household_id: str) -> Any` | The answer behind `get_schedules()`, unread. |
+| `await .delete_schedule(household_id: str, household_schedule_id: str) -> dict[str, Any]` | Deletes a group of schedules by its `household_schedule_id`. |
+| `await .create_schedules(household_id: str, schedules: list[ScheduleOptions]) -> dict[str, Any]` | Adds a schedule. |
+| `await .update_schedules(household_id: str, household_schedule_id: str, schedules: list[HouseholdSchedule]) -> dict[str, Any]` | Replaces the entries of a group. |
+| `await .get_user_households() -> dict[str, Any]` | The household as it was sent. |
+| `await .get_dnd_settings(household_id: str) -> DNDStatusResponse` | The quiet times of a household. |
+| `await .get_dnd_settings_raw(household_id: str) -> Any` | The answer behind `get_dnd_settings()`, unread. |
+| `await .set_dnd_settings(household_id: str, settings: dict[str, Any]) -> dict[str, Any]` | Sets the quiet times. |
 | `await .get_cleaning_profiles(asset_id: str, p2map_id: str \| None=None) -> dict[str, Any]` | GET /v1/profiles -- CONFIRMED from CleaningProfileRequest (httpMethod = "GET"). |
 | `await .get_default_routines(p2map_id: str) -> RoutinesDefaultsResponse` | GET /v1/p2maps/{p2mapId}/routines/defaults -- Automatically generated cleaning suggestions per map (e.g. "whole home", "kitchen only"). |
 | `await .get_firmware_raw(sku: str \| None=None, software_ver: str \| None=None, track: str \| None=None, dock_fw_ver: str \| None=None, dock_fw_ver_sec: str \| None=None, dock_hw_rev: str \| None=None) -> Any` | Available firmware releases, from `GET /v2/firmware`. |
