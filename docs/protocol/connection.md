@@ -266,10 +266,11 @@ their names sound like Prime.
 | `$aws/things/{blid}/shadow/…` | the unnamed shadow | seen |
 | `$aws/things/{blid}/shadow/name/{name}/…` | a named shadow; ends in `get`, `update`, `update/accepted`, `update/delta` | seen |
 | `{prefix}/things/{blid}/cmd` | [commands](commands.md) | seen |
-| `{prefix}/things/{blid}/rejected/report` | commands the robot refused | seen |
-| `{prefix}/things/{blid}/mission/timeline/report` | the [mission](missions.md#follow-it-live) | seen |
+| `{prefix}/things/{blid}/rejected/report` | commands the robot refused | app |
+| `{prefix}/things/{blid}/mission/timeline/report` | the [mission](missions.md#follow-it-live); `…/request` asks for it | seen |
 | `{prefix}/things/{blid}/livemap/update` | position and map | seen |
-| `{prefix}/things/{blid}/dock/{type}/report` | what the dock does | seen for `paddry` |
+| `{prefix}/things/{blid}/dock/{type}/report` | what the dock does; `type` is `paddry`, `padwash` or `refill` | `paddry` seen, the others in the robot's firmware |
+| `{prefix}/things/{blid}/evac/report` | emptying of the bin; only through `watch_raw_topic()` | the robot's firmware |
 
 `prefix` belongs to the part of iRobot's cloud a robot lives in
 (`svcDeplId`), not to the account: `v011-irbthbu` for `v011`. Two robots of one account can
@@ -320,5 +321,12 @@ subscribes to a topic both directly and with `+` gets it twice.
 - **Tried without result:** a `User-Agent` header changes nothing. Setting `echo`
   in `rw-constatus` does not make the robot chime. Subscribing to `#` below
   `$aws` breaks the connection.
+- **Dock topics:** the list of subscriptions in firmware 3.8.126 has these four
+  and no others, so there is none for charging. The app 3.0.0 uses none of
+  them.
+- **Local connection of a Prime robot:** firmware p25-705+9.3.6 still opens one
+  while Wi-Fi is being set up over Bluetooth (reported by the author of
+  irobot-explore). It needs the password from the cloud login. The apps since
+  3.0.0 do not use it, nor does this library.
 - **Open:** whether the 900 series answers named shadows; it did not on
   the one tried. Whether `na-irbtfeatures` exists. Whether a robot's prefix can change during a session.
