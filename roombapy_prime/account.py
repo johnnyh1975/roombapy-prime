@@ -25,7 +25,7 @@ from .auth import (
     login,
 )
 from ._redact import mask_id
-from .errors import InvalidArgumentError
+from .errors import InvalidArgumentError, UnknownRobotError
 from .mqtt_client import PrimeMqttClient
 from .prime_factory import build_prime_robot
 from .prime_robot import PrimeRobot
@@ -131,10 +131,10 @@ class CloudAccount:
 
     def generation(self, blid: str) -> str | None:
         """"prime", "classic", or None when the model is not known. Do not take
-        None for either. Raises KeyError for a robot of another account."""
+        None for either. Raises UnknownRobotError for a robot of another account."""
         entry = self.robots.get(blid)
         if entry is None:
-            raise KeyError(f"{mask_id(blid)} is not a robot on this account")
+            raise UnknownRobotError(f"{mask_id(blid)} is not a robot on this account")
         if is_prime_sku(entry.sku):
             return PRIME
         if is_classic_sku(entry.sku):

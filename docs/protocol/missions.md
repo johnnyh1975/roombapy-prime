@@ -167,9 +167,9 @@ Only in `raw`: `softwareVer`, `startEndWlBars` (bars at the start and the end),
 | `ok` | finished | seen |
 | `cncl` | cancelled; `done_raw` is `usrEnd` when the user did it | seen |
 | `stuck` | got stuck | seen |
-| `inc` | stopped before it was finished; arrives as text, `DoneCode` has no member | seen |
+| `inc` | stopped before it was finished (`DoneCode.STOPPED_EARLY`) | seen |
 | `full` | the bin was full | seen on Classic |
-| `bat`, `schErr` | battery empty; could not start as scheduled; arrive as text | seen on Classic |
+| `bat`, `schErr` | battery empty; could not start as scheduled (`DoneCode.BATTERY_EMPTY`, `SCHEDULE_FAILED`) | seen on Classic |
 | `dndEnd`, `returnHomeEnd`, `timeboxEnd`, `busy` | the app counts them as finished | app |
 | `usrSlp`, `plcDoc`, `usrEnd`, `usrSpt`, `batcncl` | the app counts them as cancelled | app; `usrEnd` seen in `done_raw` |
 

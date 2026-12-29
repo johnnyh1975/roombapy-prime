@@ -20,7 +20,7 @@ from typing import Any, NoReturn
 
 import aiohttp
 
-from ._redact import redact_secrets
+from ._redact import mask_id, redact_secrets
 from .errors import CloudError, CloudErrorReason, reason_for_status
 
 _LOGGER = logging.getLogger(__name__)
@@ -704,14 +704,15 @@ class LoginResult:
             )
         if len(self.robots) > 1:
             listed = "\n".join(
-                f"  --blid {blid}   {getattr(entry, 'name', None) or '(unnamed)'}"
+                f"  {mask_id(blid)}   {getattr(entry, 'name', None) or '(unnamed)'}"
                 f"  (sku {getattr(entry, 'sku', None) or '?'})"
                 for blid, entry in self.robots.items()
             )
             raise AuthError(
                 f"This account has {len(self.robots)} robots, so there is no single obvious "
                 f"target -- please name one explicitly:\n{listed}\n"
-                "Set --blid, or the ROOMBAPY_PRIME_BLID environment variable.",
+                "The full ids are the keys of `robots`; the command-line tools take one as "
+                "--blid or from ROOMBAPY_PRIME_BLID.",
                 self.raw,
                 reason=CloudErrorReason.ROBOT_AMBIGUOUS,
             )

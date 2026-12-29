@@ -30,6 +30,8 @@ async def main() -> None:
 
     async with aiohttp.ClientSession() as session:
         account = await CloudAccount.login(session, username, password, country_code)
+        for robot_id, entry in account.robots.items():
+            print(f"On this account: {entry.name}, id {robot_id}")
         # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
         blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
         robot = await account.prime_robot(blid)

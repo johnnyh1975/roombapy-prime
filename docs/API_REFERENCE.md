@@ -96,7 +96,7 @@ robot and stay connected, with examples: [connection.md](protocol/connection.md)
 | `account.login_result.conflicted_robots -> tuple[str, ...]`, `.conflicted_user_count -> int \| None`, `.has_ownership_conflict() -> bool` | 🟡 (known from the Classic app, not seen in an answer) Robots owned by **another account**, and how many accounts are involved. Report the count, not the ids. `()` / `None` when the answer has no such field. |
 | `await account.get_associated_robots_raw() -> Any` | 🟡 (0.7.1; host and signing inferred, not yet called live) | `GET /v1/user/associations/robots`, unparsed — the list the **Prime app** shows its devices from. Works on a login with no robots, which is what it is for: telling "the account has none" from "the login did not return them". `count_associated_robots(answer) -> int \| None` counts it without assuming a shape (`None`, never 0, when the shape does not say). A robot listed only here has no deployment or password from the login and cannot be connected. Also on every REST client. |
 | `account.login_result.irbt_topic_prefix_for(blid) -> str \| None` | The topic prefix for **this robot**, which can differ from the account's; see [Topics](protocol/connection.md#topics). `account.prime_robot()` uses it; `robot.svc_deployment_id` holds the robot's deployment. |
-| `account.generation(blid) -> "prime" \| "classic" \| None` | From the SKU. `None` means **unknown** — the SKU tables are incomplete — and is not guessed. `KeyError` for a BLID not on the account. |
+| `account.generation(blid) -> "prime" \| "classic" \| None` | From the SKU. `None` means **unknown** — the SKU tables are incomplete — and is not guessed. `UnknownRobotError` (also a `KeyError`) for a BLID not on the account. |
 | `account.rest(blid)` | `ClassicRestClient` or `PrimeRestClient` for that robot's generation; `ValueError` when it is unknown. `account.classic_rest()` / `account.prime_rest()` when you know better. |
 | `await account.prime_robot(blid, *, auto_refresh=False, allow_classic=False)` | A `PrimeRobot` from this login, no second one, with the account's app id and request timeout. Refuses a Classic robot unless `allow_classic=True`. Robots of one token [share one MQTT connection](protocol/connection.md#several-robots-several-programs); it closes with the last of them. |
 | `await account.relogin()` | A fresh login now. |
@@ -657,6 +657,7 @@ translation needs rides along as an attribute, never inside the message:
 | `too_many_sessions` | Too many active app sessions | `AuthRateLimitedError` |
 | `no_robots` | The login listed no robots. Since 0.7.1 the message adds, by count, any ownership conflict the login reports | `AuthError` from `primary_blid()` |
 | `robot_ambiguous` | Several robots and none named | `AuthError` from `primary_blid()` |
+| `robot_unknown` | The account has no robot with this id | `UnknownRobotError` from `account.generation()` and the calls that use it |
 | `request_refused` | HTTP 4xx other than 429. `status` | `RestClientError`, `AuthError` |
 | `rate_limited` | HTTP 429. `retry_after` on REST | `RestRateLimitedError`, `AuthError` |
 | `server_error` | HTTP 5xx. `status` | `RestServerError`, `AuthError` |

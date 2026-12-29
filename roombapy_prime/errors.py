@@ -44,6 +44,9 @@ class CloudErrorReason(StrEnum):
     ROBOT_AMBIGUOUS = "robot_ambiguous"
     """Several robots on the account and none was named."""
 
+    ROBOT_UNKNOWN = "robot_unknown"
+    """The account has no robot with this id."""
+
     # ── the answer ────────────────────────────────────────────────────
     REQUEST_REFUSED = "request_refused"
     """HTTP 4xx other than 429: the request itself was refused. `status`."""
@@ -106,6 +109,15 @@ class RobotNotReadyError(CloudError, RuntimeError, ValueError):
     Also a RuntimeError and a ValueError, for callers that catch those."""
 
     reason = CloudErrorReason.RESPONSE_MALFORMED
+
+
+class UnknownRobotError(CloudError, KeyError):
+    """The account has no robot with this id. Also a KeyError."""
+
+    reason = CloudErrorReason.ROBOT_UNKNOWN
+
+    #: KeyError would show the message in quotes.
+    __str__ = Exception.__str__
 
 
 class InvalidArgumentError(CloudError, ValueError):

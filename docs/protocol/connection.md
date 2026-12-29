@@ -158,7 +158,8 @@ connection per client id: a second one throws out the first. Therefore:
 | `SSL_LOCAL_TRUST_STORE` | this computer has no usable root certificates; common with Python from python.org on a Mac | run `Install Certificates.command`, or point `SSL_CERT_FILE` at the file `python -m certifi` prints; waiting does not help |
 | `SSL_CERTIFICATE_EXPIRED` | iRobot's certificate has expired | wait some hours |
 | `NO_ROBOTS` | the account has none, or they belong to another account | look at `login_result.has_ownership_conflict()` |
-| `ROBOT_AMBIGUOUS` | several robots, none named | pass the id |
+| `ROBOT_AMBIGUOUS` | several robots, none named | pass the id, a key of `account.robots` |
+| `ROBOT_UNKNOWN` | the account has no robot with this id | use a key of `account.robots` |
 | `NOT_CONNECTED` | `connect()` was not called | call it |
 | `TIMEOUT` on a shadow | the robot has no such shadow, or the answer was lost; the two look the same | ask once more, then go on without it |
 | `SUBSCRIPTION_REJECTED` | the cloud does not let this account listen there; Classic robots built with `allow_classic=True` do this | do without that watch |

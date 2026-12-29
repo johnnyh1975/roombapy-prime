@@ -53,7 +53,13 @@ from .prime_factory import PrimeFactory
 from .prime_robot import PrimeRobot
 from .ids import id_problem, is_valid_id, normalise_id
 from .account import CloudAccount
-from .errors import CloudError, CloudErrorReason, InvalidArgumentError, RobotNotReadyError
+from .errors import (
+    CloudError,
+    CloudErrorReason,
+    InvalidArgumentError,
+    RobotNotReadyError,
+    UnknownRobotError,
+)
 from .rest import (
     ClassicRestClient,
     CloudRestClient,
@@ -69,7 +75,7 @@ from .rest import (
     count_associated_robots,
 )
 
-__version__ = "1.2.0"
+__version__ = "1.1.1"
 
 __all__ = [
     "sku_generation",
@@ -107,6 +113,7 @@ __all__ = [
     "RestSSLError",
     "RestTimeoutError",
     "RobotLoginEntry",
+    "UnknownRobotError",
     "RobotNotReadyError",
     "count_associated_robots",
     "ShadowConnectionError",
