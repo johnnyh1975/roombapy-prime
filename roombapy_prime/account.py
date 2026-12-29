@@ -309,6 +309,7 @@ class CloudAccount:
                 self._session, self._username, self._password, self._country_code,
                 app_id=self.app_id, request_timeout=self.request_timeout,
             )
+        # Kept for the next caller, and raised.
         except Exception as exc:
             self._failure = (time.monotonic(), exc)
             raise

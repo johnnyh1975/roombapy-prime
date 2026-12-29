@@ -49,7 +49,7 @@ tests on Python 3.11 to 3.14; code has to work on all of them.
    code, comments or docstrings (`inspect.getsource`, `__doc__`). A rule
    about the code itself goes into a `scripts/check_*.py`.
 3. **Build objects through their constructors in tests**, never with
-   `__new__` (`test_suite_rules.py`).
+   `__new__` (`scripts/check_code_rules.py`, which also checks rules 2 and 11).
 4. **An answer is read once, in `models/`.** Callers get attributes, not
    wire keys. A field a caller needs becomes a typed field; `raw` is for
    what nobody has needed yet. A new REST call that returns data returns

@@ -1,0 +1,65 @@
+{
+  "tools/roombapy_prime_tools/_cli.py": {
+    "except Exception": 1
+  },
+  "tools/roombapy_prime_tools/diagnostics.py": {
+    "except Exception": 5,
+    "long function": 2
+  },
+  "tools/roombapy_prime_tools/name_clean_zone.py": {
+    "except Exception": 1
+  },
+  "tools/roombapy_prime_tools/verify_favorite_write.py": {
+    "except Exception": 1
+  },
+  "tools/roombapy_prime_tools/verify_local_channel.py": {
+    "long function": 1
+  },
+  "tools/roombapy_prime_tools/verify_map_edit.py": {
+    "except Exception": 7,
+    "long function": 2
+  },
+  "tools/roombapy_prime_tools/verify_mission_commands.py": {
+    "except Exception": 2
+  },
+  "tools/roombapy_prime_tools/verify_mission_timeline.py": {
+    "except Exception": 4,
+    "long function": 2
+  },
+  "tools/roombapy_prime_tools/verify_named_shadows.py": {
+    "except Exception": 1
+  },
+  "tools/roombapy_prime_tools/verify_region_commands.py": {
+    "except Exception": 6,
+    "long function": 4
+  },
+  "tools/roombapy_prime_tools/verify_region_commands_session.py": {
+    "long function": 1
+  },
+  "tools/roombapy_prime_tools/verify_settings_write.py": {
+    "except Exception": 1
+  },
+  "tools/roombapy_prime_tools/verify_shared_connection.py": {
+    "except Exception": 3
+  },
+  "tools/roombapy_prime_tools/verify_virtual_wall_write.py": {
+    "except Exception": 11,
+    "long function": 4
+  },
+  "tools/roombapy_prime_tools/verify_writes.py": {
+    "except Exception": 9,
+    "long function": 2
+  },
+  "tools/tests/test_verify_local_channel.py": {
+    "reads source": 7
+  },
+  "tools/tests/test_verify_region_commands.py": {
+    "reads source": 1
+  },
+  "tools/tests/test_verify_virtual_wall_write.py": {
+    "reads source": 4
+  },
+  "tools/tests/test_verify_writes.py": {
+    "reads source": 16
+  }
+}

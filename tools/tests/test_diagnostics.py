@@ -620,7 +620,7 @@ def test_extract_first_id_finds_confirmed_household_id_field() -> None:
 
     real_households = [
         {
-            "household_id": "c4714a01-f6ad-4ace-b111-d326d83867a5",
+            "household_id": "22222222-2222-2222-2222-222222222222",
             "owner_cognito_id": "us-east-1:abc",
             "household_robots": [],
             "household_users": [],
@@ -628,7 +628,7 @@ def test_extract_first_id_finds_confirmed_household_id_field() -> None:
     ]
     result = _extract_first_id(real_households, ["household_id", "householdId", "id"])
 
-    assert result == "c4714a01-f6ad-4ace-b111-d326d83867a5"
+    assert result == "22222222-2222-2222-2222-222222222222"
 
 
 class TestPrintFinalSummary:

@@ -838,6 +838,29 @@ async def test_watch_live_map_pings_again_right_after_a_reconnect() -> None:
 
 
 @pytest.mark.asyncio
+async def test_watch_live_map_counts_failed_requests_in_a_row_and_goes_on(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """One hiccup and "this has never worked" are told apart, and a success
+    starts the count again."""
+    robot, _mqtt, rest = _robot_with_mocks()
+    rest.get_live_map_stream = AsyncMock(
+        side_effect=[OSError("one"), OSError("two"), None, OSError("three"), *[None] * 1000]
+    )
+    agen = robot.watch_live_map(keep_alive_interval=0.001)
+    next_task = asyncio.ensure_future(agen.__anext__())
+    await _wait_until(lambda: rest.get_live_map_stream.await_count >= 5)
+
+    next_task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await next_task
+    await agen.aclose()
+
+    counts = [r.args[0] for r in caplog.records if "keep-alive ping failed" in r.msg]
+    assert counts == [1, 2, 1]
+
+
+@pytest.mark.asyncio
 async def test_watch_live_map_yields_map_update_message() -> None:
     robot, mqtt, rest = _robot_with_mocks()
     captured: dict = {}
@@ -1701,56 +1724,6 @@ class TestWrapperSignaturesMatchTheRestClient:
         )
 
 
-class TestLiveMapKeepAlivePingsBeforeSleeping:
-    """The loop used to sleep first.
-
-    The subscription was in place but nothing had asked the robot to
-    publish, so `watch_live_map()` sat in `await queue.get()` on an
-    empty queue -- no messages, no exception, no counter movement. And
-    if the first ping then failed, the handler logged a warning and
-    carried on, making the state permanent and completely silent.
-
-    A field capture showed exactly that: mid-mission, every live-map
-    counter at zero, no error recorded anywhere.
-    """
-
-    def _loop_source(self):
-        import inspect
-
-        from roombapy_prime.prime_robot import PrimeRobot
-
-        return inspect.getsource(PrimeRobot.watch_live_map)
-
-    def test_the_ping_comes_before_the_sleep(self):
-        src = self._loop_source()
-        body = src[src.index("_keep_alive_loop"):]
-        ping = body.index("await self._rest.get_live_map_stream(self.blid)")
-        # MATCHED LOOSELY, ON PURPOSE. This asserted on the exact text
-        # `await asyncio.sleep(expiry.next_delay(` and broke when a
-        # backoff branch made the call multi-line -- a passing behaviour
-        # failing a test that only ever cared about the ORDER of two
-        # statements. The pacing expression is allowed to change; the
-        # ping coming first is what this guards.
-        sleep = body.index("asyncio.sleep(")
-        assert ping < sleep, "the loop sleeps before asking the robot to publish"
-
-    def test_consecutive_failures_are_counted(self):
-        """One hiccup and "this has never worked" have to be
-        distinguishable -- continuing after a single failure is right,
-        continuing after fifty is how a dead stream stays invisible."""
-        src = self._loop_source()
-        assert "_live_map_ping_failures" in src
-        assert "self._live_map_ping_failures = 0" in src
-
-    def test_a_success_resets_the_counter(self):
-        """Otherwise a robot that recovers still looks broken."""
-        src = self._loop_source()
-        body = src[src.index("_keep_alive_loop"):]
-        reset = body.index("self._live_map_ping_failures = 0")
-        increment = body.index("self._live_map_ping_failures + 1")
-        assert reset < increment, "the reset must sit on the success path"
-
-
 class TestKeepAliveIsPacedByTheRobot:
     """Every position message carries `update_expire_ts`: when the
     stream lapses unless asked again.
@@ -2085,63 +2058,6 @@ class TestAnIdleRobotDoesNotAnswerATimelineRequest:
         import asyncio
 
         assert asyncio.run(robot.request_mission_timeline()) == 1
-
-
-class TestFrequentDropsAreNamedWithoutClaimingACause:
-    """Drops are normal and recover. @ratpic83 force-quit the iRobot app
-    on every phone in the household and they continued — roughly 82 and
-    55 minutes apart, which reads like a session lifetime rather than a
-    race — while his robot ran a full job and docked correctly.
-
-    So eviction is one cause to rule out, not the explanation. What
-    still points at it is FREQUENCY: a session lifetime does not expire
-    every few seconds.
-
-    The first version of this message told users to close the app as
-    though that were the answer. It was written the day before his data
-    arrived.
-    """
-
-    def test_three_drops_in_five_minutes_is_the_threshold(self):
-        """Two could be one bad minute. Three is a pattern, and the
-        remedy costs the reader nothing to try."""
-        import inspect
-
-        from roombapy_prime import prime_robot
-
-        source = inspect.getsource(prime_robot)
-
-        assert "len(recent) >= 3" in source
-        assert "300.0" in source
-
-    def test_the_recovery_is_logged_at_the_level_of_the_problem(self):
-        """The drop is WARNING and the recovery used to be INFO, so at
-        default level a user saw the failure and never the fix. That is
-        what sent @ratpic83 looking for a dead reconnect."""
-        import inspect
-
-        from roombapy_prime import prime_robot
-
-        source = inspect.getsource(prime_robot)
-        idx = source.find("MQTT reconnected, watch resumed")
-        assert idx > 0
-
-        # The nearest _LOGGER call BEFORE the message, rather than
-        # anything within 400 characters: comments in between used to
-        # move the match, so an unrelated edit could fail this test
-        # while the log level was still correct.
-        preceding = source[:idx]
-        last_call = max(
-            preceding.rfind("_LOGGER.warning("),
-            preceding.rfind("_LOGGER.info("),
-            preceding.rfind("_LOGGER.debug("),
-            preceding.rfind("_LOGGER.exception("),
-        )
-        assert preceding[last_call:].startswith("_LOGGER.warning("), (
-            "the recovery message must be WARNING: the drop is warned "
-            "about, so a user at default level would otherwise see the "
-            "failure and never the fix"
-        )
 
 
 class TestRatpic83sFiftyFiveMinuteClock:
@@ -2501,26 +2417,6 @@ async def test_a_kept_passthrough_warns_with_its_replacement_and_still_answers(n
     assert f"PrimeRobot.{name}()" in str(caught[0].message)
     target = "get_map_version" if name == "get_map_region_names" else name
     getattr(rest, target).assert_awaited_once()
-
-
-def test_prime_robot_keeps_exactly_the_rest_passthroughs_ha_roomba_plus_uses() -> None:
-    """Every method on PrimeRobot that still calls the REST client is in
-    _KEPT_WITH_WARNING, apart from get_household_id (a lookup over the
-    households, not a passthrough) and watch_live_map (MQTT; it pings the
-    REST stream endpoint to keep it alive)."""
-    import ast
-    import inspect
-
-    from roombapy_prime import prime_robot
-
-    tree = ast.parse(inspect.getsource(prime_robot))
-    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "PrimeRobot")
-    calling_rest = {
-        f.name for f in cls.body
-        if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and not f.name.startswith("_") and "self._rest." in ast.unparse(f)
-    }
-    assert calling_rest - {"get_household_id", "watch_live_map"} == set(_KEPT_WITH_WARNING)
 
 
 # --- The refresh loop's boundaries and messages, and what the watchers pass --

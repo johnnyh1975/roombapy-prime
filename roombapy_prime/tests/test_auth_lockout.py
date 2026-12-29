@@ -16,8 +16,8 @@ because of too many attempts. AuthCredentialsError produces zero: Home
 Assistant stops and asks.
 
 So the detection below changes the MESSAGE, not the class. These tests
-guard the detection; the classification is asserted at the end so a
-future well-meaning change has to argue with the measurement first.
+guard the detection; the class of a whole login is checked in test_auth.py
+(test_a_gigya_lockout_is_account_locked_not_credentials_rejected).
 """
 from __future__ import annotations
 
@@ -73,23 +73,6 @@ class TestLockoutIsNotBadCredentials:
         """
         assert not issubclass(AuthRateLimitedError, AuthCredentialsError)
         assert not issubclass(AuthCredentialsError, AuthRateLimitedError)
-
-    def test_a_lockout_is_still_a_credentials_error(self) -> None:
-        """Guard the decision, not just the detection.
-
-        Reclassifying this to AuthRateLimitedError turns zero automatic
-        retries into 11 per config entry in ten minutes -- against an
-        account locked for too many attempts. If this test ever fails,
-        read the comment in _login_gigya() before changing it back.
-        """
-        import inspect
-
-        from roombapy_prime import auth
-
-        source = inspect.getsource(auth._login_gigya)
-        lockout_branch = source.split("_is_temporary_lockout")[1]
-        raised = lockout_branch.split("raise ")[1].split("(")[0]
-        assert raised == "AuthCredentialsError", raised
 
 
 if __name__ == "__main__":

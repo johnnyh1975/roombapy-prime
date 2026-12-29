@@ -139,6 +139,7 @@ def _abandon(client: aiomqtt.Client) -> None:
         return
     try:
         paho_client.disconnect()
+    # Nobody waits for the end of this connection.
     except Exception:  # noqa: BLE001
         _LOGGER.debug("roombapy-prime: could not close an abandoned connection", exc_info=True)
 
@@ -212,6 +213,7 @@ _BACKGROUND: set[asyncio.Task[Any]] = set()
 async def _close_quietly(client: aiomqtt.Client) -> None:
     try:
         await client.__aexit__(None, None, None)
+    # Nobody waits for the end of this connection.
     except Exception:  # noqa: BLE001
         _LOGGER.debug("roombapy-prime: could not close a discarded connection", exc_info=True)
 
@@ -794,6 +796,7 @@ class PrimeMqttClient:
         for cb in self._pending.pop(topic, []):
             try:
                 cb(response)
+            # A caller's callback must not end the connection.
             except Exception:  # noqa: BLE001
                 _LOGGER.exception(
                     "roombapy-prime: a shadow callback raised for %s -- "
@@ -807,6 +810,7 @@ class PrimeMqttClient:
                 for cb in list(cbs):
                     try:
                         cb(response)
+                    # As above.
                     except Exception:  # noqa: BLE001
                         _LOGGER.exception(
                             "roombapy-prime: a watcher raised for %s -- "

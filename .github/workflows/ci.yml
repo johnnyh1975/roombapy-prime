@@ -54,6 +54,9 @@ jobs:
       - name: Check the library text for development history
         run: python scripts/check_history_markers.py
 
+      - name: Check the rules about the code itself
+        run: python scripts/check_code_rules.py
+
       # In CI since 0.6.0. It existed from 0.3.0 and was run by hand,
       # which is how 0.5.0 shipped with it failing on an enum nobody
       # had declared.

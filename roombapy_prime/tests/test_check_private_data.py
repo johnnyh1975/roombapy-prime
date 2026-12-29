@@ -34,6 +34,7 @@ def _guard():
     "host = " + "192.168" + ".1.50",
     "key=" + "ASIA" + "U3IU" + "YSB7" + "OJ4J" + "SPFJ",
     '"password": ":1:' + "1712" + "345678" + ':' + "AbCdEfGhIjKlMnOp" + '"',
+    "us-east-1" + ":4c1d2e3f" + "-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
     '"robot_id": "' + "4C1D2E3F" + "4A5B6C7D" + "8E9F0A1B" + "2C3D4E5F" + '"',
 ])
 def test_a_real_looking_value_is_caught(line: str) -> None:

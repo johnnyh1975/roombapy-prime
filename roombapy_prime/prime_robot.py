@@ -83,6 +83,33 @@ class _StreamExpiry:
         return min(max(remaining, 1.0), 3600.0)
 
 
+def _live_map_receiver(
+    queue: asyncio.Queue[PositionUpdateMessage | MapUpdateMessage | Exception],
+    expiry: _StreamExpiry, topic: str,
+) -> Callable[[ShadowResponse], None]:
+    """The callback of the live map topic: reads a message and puts it, or the
+    error, into `queue`. Called in the event loop it will be read in."""
+    loop = asyncio.get_running_loop()
+
+    def on_message(response: ShadowResponse) -> None:
+        item: PositionUpdateMessage | MapUpdateMessage | Exception
+        if not isinstance(response.payload, dict):
+            item = ValueError(
+                f"Expected JSON object on livemap topic, got: {response.payload!r}"
+            )
+        else:
+            try:
+                item = parse_livemap_message_data(response.payload)
+            except ValueError as exc:
+                item = exc
+        expires = getattr(item, "expires_at", None)
+        if expires is not None:
+            loop.call_soon_threadsafe(expiry.set_result_if_pending, expires)
+        loop.call_soon_threadsafe(_put_with_backpressure, queue, item, topic)
+
+    return on_message
+
+
 async def _first_of(*tasks: asyncio.Future[Any]) -> set[asyncio.Future[Any]]:
     """Wait for the first task, then cancel the others and wait for their end.
 
@@ -357,6 +384,7 @@ class PrimeRobot:
                         mask_id(self.blid), self._REFRESH_RETRY_SECONDS,
                     )
                     await asyncio.sleep(self._REFRESH_RETRY_SECONDS)
+            # Edge of a background task: whatever fails, the next try follows.
             except Exception as exc:  # noqa: BLE001
                 # Expected now and then, so no traceback.
                 if isinstance(exc, TimeoutError) or "timed out" in str(exc).lower():
@@ -1100,6 +1128,7 @@ class PrimeRobot:
                     else:
                         await mqtt.reconnect(if_generation=current)
                     timing.connecting += _time.monotonic() - started
+                # Edge of a background task: whatever fails, the next try follows.
                 except Exception as exc:  # noqa: BLE001
                     timing.connecting += _time.monotonic() - started
                     if mqtt.closed:
@@ -1200,11 +1229,51 @@ class PrimeRobot:
             backoff = min(backoff * 2, max_reconnect_backoff)
             try:
                 await mqtt.reconnect(if_generation=generation)
+            # Edge of a background task: whatever fails, the next try follows.
             except Exception as exc:  # noqa: BLE001
                 _LOGGER.warning(
                     "roombapy-prime: MQTT reconnect attempt failed (%s)", exc
                 )
                 return
+
+    async def _keep_live_map_alive(
+        self, expiry: _StreamExpiry, reconnected: asyncio.Event, interval: float
+    ) -> None:
+        """Ask the robot for its live map, again and again, until cancelled."""
+        while True:
+            # Ask first, then wait: without a request nothing arrives.
+            backoff: float | None = None
+            try:
+                await self._rest.get_live_map_stream(self.blid)
+                self._live_map_ping_failures = 0
+            # Edge of a background task: whatever fails, the next try follows.
+            except Exception as exc:
+                self._live_map_ping_failures += 1
+                status = getattr(exc, "status", None)
+                attempt = min(self._live_map_ping_failures, 6)
+                backoff = min(interval * (2 ** attempt), 300.0)
+                # The limit counts for the whole account, so give other watchers room.
+                if status == 429:
+                    backoff = min(max(backoff, 60.0), 300.0)
+                _LOGGER.warning(
+                    "watch_live_map(): keep-alive ping failed (%d in a row, "
+                    "HTTP %s), retrying in %.0fs -- the robot only publishes "
+                    "while these pings succeed, so a run of failures means a "
+                    "silent, empty stream rather than a slow one",
+                    self._live_map_ping_failures, status or "?", backoff,
+                    exc_info=True,
+                )
+            # A reconnect ends the wait early, but not a back-off.
+            if backoff is not None:
+                await asyncio.sleep(backoff)
+            else:
+                try:
+                    await asyncio.wait_for(
+                        reconnected.wait(), timeout=expiry.next_delay(interval)
+                    )
+                except TimeoutError:
+                    pass
+            reconnected.clear()
 
     async def watch_live_map(
         self,
@@ -1233,75 +1302,19 @@ class PrimeRobot:
             raise RobotNotReadyError(msg)
 
         topic = self._mqtt.livemap_topic(self._irbt_topic_prefix)
-        loop = asyncio.get_running_loop()
         queue: asyncio.Queue[PositionUpdateMessage | MapUpdateMessage | Exception] = asyncio.Queue(
             maxsize=queue_maxsize
         )
-
-        def _on_livemap_message(response: ShadowResponse) -> None:
-            if not isinstance(response.payload, dict):
-                error = ValueError(
-                    f"Expected JSON object on livemap topic, got: {response.payload!r}"
-                )
-                loop.call_soon_threadsafe(_put_with_backpressure, queue, error, topic)
-                return
-            try:
-                parsed = parse_livemap_message_data(response.payload)
-            except ValueError as exc:
-                loop.call_soon_threadsafe(_put_with_backpressure, queue, exc, topic)
-                return
-            expires = getattr(parsed, "expires_at", None)
-            if expires is not None:
-                loop.call_soon_threadsafe(expiry.set_result_if_pending, expires)
-            loop.call_soon_threadsafe(_put_with_backpressure, queue, parsed, topic)
-
         expiry = _StreamExpiry()
         # After a reconnect the robot only sends again once it is asked.
         reconnected = asyncio.Event()
+        on_message = _live_map_receiver(queue, expiry, topic)
 
-        async def _wait_for_next_ping(delay: float) -> None:
-            try:
-                await asyncio.wait_for(reconnected.wait(), timeout=delay)
-            except TimeoutError:
-                pass
-            reconnected.clear()
-
-        async def _keep_alive_loop() -> None:
-            while True:
-                # Ask first, then wait: without a request nothing arrives.
-                backoff: float | None = None
-                try:
-                    await self._rest.get_live_map_stream(self.blid)
-                    self._live_map_ping_failures = 0
-                # Edge of a background task: whatever fails, the next try follows.
-                except Exception as exc:
-                    self._live_map_ping_failures = (
-                        self._live_map_ping_failures + 1
-                    )
-                    status = getattr(exc, "status", None)
-                    attempt = min(self._live_map_ping_failures, 6)
-                    backoff = min(keep_alive_interval * (2 ** attempt), 300.0)
-                    # The limit counts for the whole account, so give other watchers room.
-                    if status == 429:
-                        backoff = min(max(backoff, 60.0), 300.0)
-                    _LOGGER.warning(
-                        "watch_live_map(): keep-alive ping failed (%d in a row, "
-                        "HTTP %s), retrying in %.0fs -- the robot only publishes "
-                        "while these pings succeed, so a run of failures means a "
-                        "silent, empty stream rather than a slow one",
-                        self._live_map_ping_failures, status or "?", backoff,
-                        exc_info=True,
-                    )
-                # A reconnect ends the wait early, but not a back-off.
-                if backoff is not None:
-                    await asyncio.sleep(backoff)
-                    reconnected.clear()
-                else:
-                    await _wait_for_next_ping(expiry.next_delay(keep_alive_interval))
-
-        await self._mqtt.subscribe(topic, _on_livemap_message)
+        await self._mqtt.subscribe(topic, on_message)
         generation = self._mqtt.generation
-        keep_alive_task = asyncio.ensure_future(_keep_alive_loop())
+        keep_alive_task = asyncio.ensure_future(
+            self._keep_live_map_alive(expiry, reconnected, keep_alive_interval)
+        )
         try:
             while True:
                 get_task = asyncio.ensure_future(queue.get())
@@ -1323,4 +1336,4 @@ class PrimeRobot:
         finally:
             keep_alive_task.cancel()
             await asyncio.wait({keep_alive_task})
-            await self._mqtt.unsubscribe(topic, _on_livemap_message)
+            await self._mqtt.unsubscribe(topic, on_message)
