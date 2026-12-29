@@ -7,7 +7,7 @@ rest.
 
 | File | Holds | Applies to |
 |---|---|---|
-| `connection.md` | login, MQTT, topics, shadows | login: both; the rest: Prime |
+| [`connection.md`](connection.md) | login, choice of the robot, MQTT, topics, shadows | login: both; the rest: Prime |
 | [`commands.md`](commands.md) | commands, rooms and zones, cleaning parameters | Prime |
 | [`missions.md`](missions.md) | mission history, timeline, result and status values | both, with their differences |
 | `maps.md` | maps, the live map, map editing | both; Classic only reads its maps (`pmaps`) |

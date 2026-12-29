@@ -14,28 +14,28 @@ docstring and the README; the guide with examples is
 
 | Name | Kind | What it is |
 |---|---|---|
-| `AuthConnectionError` | exception | Could not establish a connection at all (DNS failure, connection refused, network unreachable). |
-| `AuthCredentialsError` | exception | The login attempt itself was rejected -- wrong username/password (Gigya) or the login was otherwise refused by iRobot's backend post-Gigya-success. |
-| `AuthError` | exception | Raised for any failure in the discovery/Gigya/login chain, with the offending stage's raw response attached where available. |
-| `AuthRateLimitedError` | exception | iRobot's backend rejected the login due to too many active app sessions/tokens (the real, confirmed "mqtt slot" failure mode. |
-| `AuthSSLError` | exception | TLS/certificate verification failure. |
-| `AuthTimeoutError` | exception | Request was sent but no response came back in time. |
+| `AuthConnectionError` | exception | No connection (reason CONNECTION_FAILED), or it broke off before the answer was complete (CONNECTION_BROKEN). |
+| `AuthCredentialsError` | exception | The login was refused: wrong user name or password, or, with the reason ACCOUNT_LOCKED, a locked account. |
+| `AuthError` | exception | The login failed. |
+| `AuthRateLimitedError` | exception | Too many programs use this account. |
+| `AuthSSLError` | exception | iRobot's certificate could not be checked. |
+| `AuthTimeoutError` | exception | iRobot's cloud did not answer in time. |
 | `CLASSIC_SKU_PREFIXES` | constant |  |
 | `ClassicRestClient` | class | The cloud calls of Classic robots (900 series, i/s/j series). |
-| `CloudAccount` | class | An iRobot account after login. |
-| `CloudCredentials` | dataclass | AWS Cognito credentials for signing REST calls (AWS SigV4) -- separate from ConnectionToken, which is for the AWS IoT MQTT Custom Authorizer path. |
+| `CloudAccount` | class | An iRobot account after login, for Prime and Classic robots. |
+| `CloudCredentials` | dataclass | AWS keys from the login that sign the REST requests of both generations. |
 | `CloudError` | exception | Base of every error raised for iRobot's cloud -- login, REST, MQTT. |
 | `CloudErrorReason` | enum | Why a CloudError was raised. |
 | `CloudRestClient` | class | The signed REST surface of iRobot's cloud, shared by both robot generations -- the base of PrimeRestClient and ClassicRestClient. |
-| `ConnectionToken` | dataclass | One entry from the login response's connection_tokens list — everything needed to open an AWS IoT Custom Authorizer connection. |
+| `ConnectionToken` | dataclass | What opens an MQTT connection, for the robots in `devices`. |
 | `count_associated_robots` | function | How many robots an answer of get_associated_robots_raw() lists, or None when its shape does not say. |
 | `id_problem` | function | None if `value` is a valid ID, else a short reason. |
-| `InvalidArgumentError` | exception | A call's argument cannot be sent (1.0). |
-| `is_classic_sku` | function | True for Classic-generation SKUs, from SkuUtils.java's table. |
-| `is_prime_sku` | function | True for V4/Prime-generation SKUs. |
+| `InvalidArgumentError` | exception | An argument cannot be sent. |
+| `is_classic_sku` | function | Whether this is known to be a Classic robot. |
+| `is_prime_sku` | function | Whether this is known to be a Prime robot. |
 | `is_valid_id` | function | True if `value` is a well-formed 26-char Crockford base32 ID. |
-| `login` | async function | Run the full discovery -> Gigya -> iRobot cloud login chain. |
-| `LoginResult` | dataclass | Everything extracted from a successful login — the raw response is kept too, since callers may want fields this class doesn't explicitly model (e.g. ... |
+| `login` | async function | Log in and return what the cloud says about the account. |
+| `LoginResult` | dataclass | What a login returned: the robots, their MQTT tokens, the keys for REST and the addresses. |
 | `normalise_id` | function | Uppercase an ID for comparison. |
 | `PRIME_SKU_PREFIXES` | constant |  |
 | `PrimeFactory` | class | DEPRECATED (1.0): use CloudAccount.login() and account.prime_robot(). |
@@ -49,35 +49,35 @@ docstring and the README; the guide with examples is
 | `RestServerError` | exception | 5xx: the problem is on iRobot's side. |
 | `RestSSLError` | exception | TLS/certificate verification failure. |
 | `RestTimeoutError` | exception | Request was sent but no response came back in time. |
-| `RobotLoginEntry` | dataclass | One robot of `LoginResult.robots`, keyed there by BLID. |
-| `RobotNotReadyError` | exception | The robot object lacks something a call needs from the login -- the robot topic prefix, above all (1.0). |
+| `RobotLoginEntry` | dataclass | One robot of the account, from `LoginResult.robots`. |
+| `RobotNotReadyError` | exception | The login did not give what this call needs, usually the topic prefix. |
 | `ShadowConnectionError` | exception | Could not establish the connection at all -- DNS failure, connection refused, or a socket-level timeout (paho-mqtt's connect() raises all of these as plain ... |
 | `ShadowError` | exception | Raised when a shadow operation is rejected or times out. |
 | `ShadowResponse` | dataclass |  |
 | `ShadowSSLError` | exception | TLS/certificate verification failure. |
-| `sku_generation` | function | "prime", "classic", "dock", or "unknown". |
+| `sku_generation` | function | "prime", "classic", "dock" or "unknown". |
 | `SubscriptionRejectedError` | exception | Raised when the broker's own SUBACK reason code says a subscribe() call was REJECTED (MQTT's 0x80 failure code, typically an IoT-policy/ACL denial in AWS ... |
 
 ## Clients
 
 ### `CloudAccount`
 
-An iRobot account after login.
+An iRobot account after login, for Prime and Classic robots.
 
 | Call | What it does |
 |---|---|
-| `await .close() -> None` | Disconnects every robot this account built and closes their shared connections (1.0). |
-| `await CloudAccount.login(session: aiohttp.ClientSession, username: str, password: str, country_code: str, *, app_id: str=DEFAULT_APP_ID, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT) -> CloudAccount` | Logs in once and returns the account. |
-| `.login_result -> LoginResult` (property) | The current login -- replaced whenever the account relogs. |
-| `.robots -> dict[str, RobotLoginEntry]` (property) | Every robot on the account, keyed by BLID. |
-| `.generation(blid: str) -> str \| None` | PRIME, CLASSIC, or None when the SKU is in neither table. |
-| `.classic_rest() -> ClassicRestClient` | A Classic REST client on this account's session and login. |
-| `.prime_rest() -> PrimeRestClient` | A Prime REST client on this account's session and login. |
-| `await .get_associated_robots_raw() -> Any` | The account's robot associations, as the Prime app lists them -- see CloudRestClient.get_associated_robots_raw(). |
-| `.rest(blid: str) -> ClassicRestClient \| PrimeRestClient` | The REST client for this robot's generation. |
-| `await .prime_robot(blid: str, *, auto_refresh: bool=False, allow_classic: bool=False) -> PrimeRobot` | A PrimeRobot for this BLID, built from this account's login -- no second login. |
-| `await .ensure_mqtt_token(blid: str, min_remaining: float=PRIME_TOKEN_FRESH_SECONDS) -> LoginResult` | The login, made again first if the MQTT token for `blid` has less than `min_remaining` seconds left (1.0). |
-| `await .relogin() -> LoginResult` | Logs in again now, with the same app id, and returns the new login. |
+| `await .close() -> None` | Disconnect every robot of this account. |
+| `await CloudAccount.login(session: aiohttp.ClientSession, username: str, password: str, country_code: str, *, app_id: str=DEFAULT_APP_ID, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT) -> CloudAccount` | Log in and return the account. |
+| `.login_result -> LoginResult` (property) | The current login. |
+| `.robots -> dict[str, RobotLoginEntry]` (property) | The robots of the account by id (BLID). |
+| `.generation(blid: str) -> str \| None` | "prime", "classic", or None when the model is not known. |
+| `.classic_rest() -> ClassicRestClient` | A REST client for the account's Classic robots. |
+| `.prime_rest() -> PrimeRestClient` | A REST client for the account's Prime robots. |
+| `await .get_associated_robots_raw() -> Any` | The robots of the account as the Prime app lists them, unparsed. |
+| `.rest(blid: str) -> ClassicRestClient \| PrimeRestClient` | The REST client that fits this robot. |
+| `await .prime_robot(blid: str, *, auto_refresh: bool=False, allow_classic: bool=False) -> PrimeRobot` | A robot to connect to over the cloud. |
+| `await .ensure_mqtt_token(blid: str, min_remaining: float=PRIME_TOKEN_FRESH_SECONDS) -> LoginResult` | The login, renewed first if the MQTT token of this robot has less than `min_remaining` seconds left. |
+| `await .relogin() -> LoginResult` | Log in again now and return the new login. |
 
 ### `PrimeRobot`
 
@@ -219,15 +219,15 @@ Inherits: `CloudRestClient`.
 
 ### `LoginResult`
 
-Everything extracted from a successful login — the raw response is kept too, since callers may want fields this class doesn't explicitly model (e.g. ...
+What a login returned: the robots, their MQTT tokens, the keys for REST and the addresses.
 
 | Call | What it does |
 |---|---|
-| `.has_ownership_conflict() -> bool` | True when the login reports robots owned by another account: `conflicted_robots` names one, or `conflicted_user_count` is above zero. |
-| `.primary_token() -> ConnectionToken` |  |
-| `.token_for_blid(blid: str) -> ConnectionToken` | Finds the connection_tokens entry whose devices list actually covers this blid, falling back to primary_token() if none match. |
-| `.irbt_topic_prefix_for(blid: str) -> str \| None` | The irbt topic prefix for this robot (0.8.3), as the Prime app resolves it. |
-| `.primary_blid() -> str` | The BLID to use when the caller didn't name one. |
+| `.has_ownership_conflict() -> bool` | Whether the login names robots owned by another account. |
+| `.primary_token() -> ConnectionToken` | The first MQTT token. |
+| `.token_for_blid(blid: str) -> ConnectionToken` | The MQTT token that covers this robot, else the first one. |
+| `.irbt_topic_prefix_for(blid: str) -> str \| None` | The topic prefix for this robot, or None when the login gave none. |
+| `.primary_blid() -> str` | The id of the account's only robot. |
 
 ### `PrimeFactory`
 

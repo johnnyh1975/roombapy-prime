@@ -1,36 +1,10 @@
-"""The one base every error from iRobot's cloud derives from, and why it
-was raised.
+"""The errors of iRobot's cloud: login, REST and MQTT.
 
-WHY IT EXISTS (0.4.0). Login failures (auth.AuthError), REST failures
-(rest_client.RestError) and MQTT/shadow failures (mqtt_client.ShadowError,
-SubscriptionRejectedError) grew as separate hierarchies, each rooted
-directly in Exception. A caller that only needs "the cloud did not
-answer as hoped" had to name all of them, and a caller that forgot one
-let it escape -- ha_roomba_plus' own Classic cloud client worked around
-that with a vocabulary of its own.
-
-CloudError sits above all of them. It changes no existing `except`:
-every class keeps its name, its own subclasses and its position
-relative to the others.
-
-WHY `reason` (0.4.0). The class says which part failed; it does not say
-what to tell a person. AuthSSLError alone covers three causes with three
-different pieces of advice -- the machine's own certificate store, an
-expired certificate on iRobot's side, or neither known -- and until now
-only the English message told them apart. A caller showing the error in
-another language had nothing to translate from but that English text,
-and ha_roomba_plus passed it into its German, French and Polish messages
-as it was.
-
-`reason` is the answer to translate from: a fixed name from a closed
-set, CloudErrorReason. The library does not translate; it states the
-cause, and the application says it in its user's language. The English
-message stays, for logs. Data a translation needs rides along as
-attributes, never inside the message: `status` on REST errors,
-`retry_after` on RestRateLimitedError.
-
-The names are part of the interface. Renaming one breaks every
-translation keyed on it, so a name is added, never changed.
+All derive from `CloudError`. The class says which part failed, `reason` says
+why: a fixed name an application can translate. The message is English and
+meant for logs. The names are part of the interface; new ones may come, none
+is changed.
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#errors
 """
 from __future__ import annotations
 
@@ -96,15 +70,13 @@ class CloudErrorReason(StrEnum):
     """The device shadow refused a read or a write."""
 
     UNKNOWN = "unknown"
-    """Never raised by this library -- every raise names its cause, and a
-    test holds it to that. The value an error gets when code elsewhere
-    constructs one without saying why."""
+    """Not raised by this library. For an error built elsewhere without a
+    reason."""
 
 
 def reason_for_status(status: int) -> CloudErrorReason:
     """The reason for an HTTP answer with this status, the same way for
-    login and REST: 429, other 4xx, 5xx -- and anything below 400 is an
-    answer that arrived in a shape nobody expected."""
+    login and REST. Below 400 an answer arrived, but not a usable one."""
     if status == 429:
         return CloudErrorReason.RATE_LIMITED
     if 400 <= status < 500:
@@ -130,18 +102,13 @@ class CloudError(Exception):
 
 
 class RobotNotReadyError(CloudError, RuntimeError, ValueError):
-    """The robot object lacks something a call needs from the login --
-    the robot topic prefix, above all (1.0).
-
-    Until 1.0 these were plain RuntimeError (the command calls) or
-    ValueError (the timeline and report watchers), and an application
-    catching CloudError let them through. It is both, so either
-    `except` keeps working."""
+    """The login did not give what this call needs, usually the topic prefix.
+    Also a RuntimeError and a ValueError, for callers that catch those."""
 
     reason = CloudErrorReason.RESPONSE_MALFORMED
 
 
 class InvalidArgumentError(CloudError, ValueError):
-    """A call's argument cannot be sent (1.0). Still a ValueError."""
+    """An argument cannot be sent. Also a ValueError."""
 
     reason = CloudErrorReason.REQUEST_REFUSED

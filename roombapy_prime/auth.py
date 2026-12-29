@@ -1,32 +1,9 @@
-"""
-roombapy_prime.auth — Gigya login → iRobot cloud login → Custom Authorizer
-connection tokens.
+"""The login: iRobot's discovery, Gigya, then iRobot's cloud.
 
-Extracted and cleaned up from validated, live-tested standalone scripts
-(stage1-4, smart_tier_shadow_check.py). Originally confirmed only
-against Classic-protocol accounts:
-  - one EPHEMERAL-tier robot (900-series, Classic app account)
-  - two SMART-tier robots (i7-series, Classic app account)
-Native binary analysis of the Prime app (liblegacyCore.so) confirmed the
-same field names (connection_tokens, iot_token, iot_signature,
-iot_authorizer_name, client_id, robots) as a hypothesis at the time.
-
-UPDATE (v0.1.2a0, 2026-07-13): this full chain (Discovery -> Gigya ->
-iRobot auth) is now live-confirmed against a real Prime/V4 account
-(chairstacker, Roomba 405/SKU G185020), and again independently against
-a second, different account (jadestar1864, same SKU, different
-household) -- see CHANGELOG.md for both. The hypothesis above is
-resolved: this is not just plausible, it works.
-
-Token lifetime is short (~1 hour) — callers should re-run the full login
-flow rather than trying to refresh in place; there's no known refresh
-endpoint, only re-login.
-
-Also has: CloudCredentials + http_base_auth, carried over from
-ha_roomba_plus's already-production cloud_api.py (a third, independent
-confirmation source alongside live tests and APK analysis) -- see the
-CloudCredentials docstring for details and the limits of this
-carry-over.
+Prime and Classic accounts log in the same way. A login lasts about an hour
+and can only be replaced by a new one. Applications use `CloudAccount`, which
+does that.
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md
 """
 from __future__ import annotations
 
@@ -51,40 +28,12 @@ _LOGGER = logging.getLogger(__name__)
 _USER_AGENT_APP = "iRobot/7.16.2.140449 CFNetwork/1568.100.1.2.1 Darwin/24.0.0"
 _APP_ID = "roombapy-prime"
 
-#: Seconds one HTTP request to iRobot's cloud may take, from sending it to
-#: having read the whole answer. Per request, not per call chain: a login
-#: is three requests, and each gets this much.
-#:
-#: NEW IN 0.4.0. Until then the library set no limit and relied on the
-#: caller's session -- and aiohttp sets none by default, so a server that
-#: accepted a request and never answered held the caller forever.
-#: ha_roomba_plus protected itself with its own asyncio.timeout(30) around
-#: a whole refresh; every other caller was unprotected.
-#:
-#: None disables the limit. Every entry point takes `request_timeout`.
+#: Seconds one HTTP request may take until its answer is read. A login makes
+#: three. aiohttp itself sets no limit.
 DEFAULT_REQUEST_TIMEOUT: float = 30.0
 
-# 
-# the full login chain (discovery -> Gigya -> iRobot cloud login) is
-# genuinely sequential -- each step needs the previous one's output, so it
-# can't be parallelized. But the discovery step itself
-# (disc-prod.iot.irobotapi.com/v1/discover/endpoints?country_code=...)
-# depends ONLY on country_code -- no username, password, or any other
-# per-user data goes into the request, and the response describes static
-# service infrastructure (deployment endpoints, Gigya app config), not
-# anything user- or session-specific. Caching it is a fundamentally
-# different, much lower-risk kind of caching than caching credentials
-# would be: nothing sensitive is stored, and it helps EVERY login this
-# process makes (not just a one-time config-flow-to-setup handoff) --
-# including ha_roomba_plus's own known duplicate-login pattern during
-# initial onboarding (config flow validates, then async_setup_entry logs
-# in again immediately after), where this cache removes one of the two
-# now-redundant discovery round-trips essentially for free.
-# In-memory only, keyed by country_code, with a conservative TTL --
-# deliberately not indefinite, since this is inherently guessing that
-# iRobot's own infrastructure config doesn't change; a bounded TTL means
-# a real change is picked up within an hour rather than requiring a
-# process restart.
+# By country. An hour, so that a change on iRobot's side is noticed without
+# a restart.
 _DISCOVERY_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _DISCOVERY_CACHE_TTL_SECONDS = 3600.0
 
@@ -95,11 +44,8 @@ async def _get_discovery(
     *,
     request_timeout: float | None = DEFAULT_REQUEST_TIMEOUT,
 ) -> dict[str, Any]:
-    """Fetches (or returns a cached copy of) the discovery response for
-    this country_code. See _DISCOVERY_CACHE's own comment for why this
-    specific response is safe to cache (no per-user data in or out) and
-    why that makes it a fundamentally different, lower-risk decision
-    than caching login credentials would be."""
+    """The discovery answer for this country, from the cache when it is
+    younger than an hour. Neither request nor answer holds user data."""
     cached = _DISCOVERY_CACHE.get(country_code)
     if cached is not None:
         fetched_at, response = cached
@@ -116,17 +62,14 @@ async def _get_discovery(
                     )
                 disc = await resp.json()
     except aiohttp.ContentTypeError as exc:
-        # An answer, just not JSON -- a response problem, not a broken
-        # connection, so it must not read like one.
         raise AuthError(f"Endpoint discovery answered with {exc.message!r}, not JSON") from exc
     except JSONDecodeError as exc:
         raise AuthError("Endpoint discovery answered with invalid JSON") from exc
     except (aiohttp.ClientError, TimeoutError) as exc:
         _raise_transport_error(exc)
 
-    # Checked HERE, before it is cached: a non-object would otherwise
-    # sit in the cache for an hour and fail every login in that hour
-    # with a TypeError deep in login().
+    # Checked before it is cached, or a bad answer would fail every login of
+    # the next hour.
     if not isinstance(disc, dict):
         raise AuthError(f"Endpoint discovery answered with {type(disc).__name__}, not an object", disc)
     _DISCOVERY_CACHE[country_code] = (time.monotonic(), disc)
@@ -134,22 +77,11 @@ async def _get_discovery(
 
 
 class AuthError(CloudError):
-    """Raised for any failure in the discovery/Gigya/login chain, with
-    the offending stage's raw response attached where available.
+    """The login failed. `reason` says why; the subclasses name the causes an
+    application usually treats differently.
 
-    Subclassed below (ha_roomba_plus translation-key
-    prep) into more specific categories -- callers that only care
-    about "something failed" can keep catching AuthError itself
-    (every subclass IS-A AuthError), while callers that need to map
-    to different user-facing messages/translation keys (e.g.
-    ha_roomba_plus's config_flow.py: "invalid_cloud_credentials" vs
-    "cannot_connect") can catch the specific subclass instead of
-    string-matching the message text -- fragile, and exactly what
-    this change avoids.
-
-    A PLAIN AuthError is a response-shape problem (see
-    AuthCredentialsError), so that is its reason unless a raise names
-    another."""
+    A plain AuthError means that an answer had an unexpected shape.
+    `raw_response` is that answer, with passwords and tokens removed."""
 
     reason: CloudErrorReason = CloudErrorReason.RESPONSE_MALFORMED
 
@@ -157,76 +89,49 @@ class AuthError(CloudError):
         self, message: str, raw_response: Any = None, *, reason: CloudErrorReason | None = None
     ) -> None:
         super().__init__(message, reason=reason)
-        # REDACTED ON THE WAY IN (0.9.6): the stage's answer is attached
-        # for debugging, and the login answer carries every robot's
-        # password and the AWS session. Whoever prints `raw_response`
-        # gets the shape and the harmless values, never those.
         self.raw_response = redact_secrets(raw_response)
 
 
 class AuthCredentialsError(AuthError):
-    """The login attempt itself was rejected -- wrong username/password
-    (Gigya) or the login was otherwise refused by iRobot's backend
-    post-Gigya-success. NOT raised for the "mqtt slot" rate-limit case
-    (see AuthRateLimitedError) or for malformed/incomplete responses
-    (those stay a plain AuthError -- they indicate a response-shape
-    problem, not something a user did wrong)."""
+    """The login was refused: wrong user name or password, or, with the
+    reason ACCOUNT_LOCKED, a locked account. Do not retry on your own."""
 
     reason: CloudErrorReason = CloudErrorReason.CREDENTIALS_REJECTED
 
 
 class AuthRateLimitedError(AuthError):
-    """iRobot's backend rejected the login due to too many active app
-    sessions/tokens (the real, confirmed "mqtt slot" failure mode --
-    see _login_irobot()). Distinct from AuthCredentialsError: telling
-    someone to re-check their password when the actual fix is "close
-    the iRobot app and try again" would be actively misleading."""
+    """Too many programs use this account. Closing the iRobot app helps, a
+    new password does not."""
 
     reason: CloudErrorReason = CloudErrorReason.TOO_MANY_SESSIONS
 
 
 class AuthSSLError(AuthError):
-    """TLS/certificate verification failure -- see
-    _raise_clear_ssl_error(). `reason` says which of three causes."""
+    """iRobot's certificate could not be checked. `reason` tells a problem of
+    this computer from an expired certificate."""
 
     reason: CloudErrorReason = CloudErrorReason.SSL_UNVERIFIED
 
 
 class AuthConnectionError(AuthError):
-    """Could not establish a connection at all (DNS failure, connection
-    refused, network unreachable) -- see _raise_clear_connection_error().
-    Deliberately does NOT claim to know whether this is iRobot's fault
-    or the caller's own network, unlike AuthSSLError's confident
-    "definitely temporary, definitely not you" framing -- that
-    confidence isn't justified here.
-
-    `reason` is CONNECTION_BROKEN when a connection was made and broke
-    off mid-answer, CONNECTION_FAILED when none was made."""
+    """No connection (reason CONNECTION_FAILED), or it broke off before the
+    answer was complete (CONNECTION_BROKEN). The cause may be iRobot's side or the
+    local network."""
 
     reason: CloudErrorReason = CloudErrorReason.CONNECTION_FAILED
 
 
 class AuthTimeoutError(AuthError):
-    """Request was sent but no response came back in time -- see
-    _raise_clear_timeout_error()."""
+    """iRobot's cloud did not answer in time."""
 
     reason: CloudErrorReason = CloudErrorReason.TIMEOUT
 
 
 def _raise_transport_error(exc: BaseException) -> NoReturn:
-    """Maps ANY failure of a login request to its AuthError.
+    """Raise the AuthError for any failure of a login request.
 
-    NEW IN 0.4.0. Each stage used to catch three aiohttp errors --
-    ClientSSLError, ServerTimeoutError, ClientConnectorError -- and let
-    everything else escape as raw aiohttp or asyncio. Measured against a
-    local server, a connection dropped mid-answer came through as
-    aiohttp.ServerDisconnectedError and a timeout from the caller's
-    session as a bare TimeoutError: neither is an AuthError, so neither
-    is a CloudError, and `except CloudError` missed both.
-
-    Order matters: ClientSSLError is a ClientConnectorError, and
-    aiohttp.ServerTimeoutError is a TimeoutError.
-    """
+    The order matters: ClientSSLError is a ClientConnectorError, and aiohttp's
+    ServerTimeoutError is a TimeoutError."""
     if isinstance(exc, aiohttp.ClientSSLError):
         _raise_clear_ssl_error(exc)
     if isinstance(exc, TimeoutError):
@@ -234,7 +139,6 @@ def _raise_transport_error(exc: BaseException) -> NoReturn:
     if isinstance(exc, aiohttp.ClientConnectorError):
         _raise_clear_connection_error(exc)
     if isinstance(exc, aiohttp.ClientResponseError):
-        # The server answered; the answer was the problem.
         raise AuthError(
             f"iRobot's cloud answered unexpectedly: {exc.status} {exc.message}",
             reason=reason_for_status(exc.status),
@@ -248,27 +152,15 @@ def _raise_transport_error(exc: BaseException) -> NoReturn:
 
 
 def _ssl_diagnosis(exc: BaseException) -> tuple[CloudErrorReason, str]:
-    """Which of three certificate problems this is, and what to say
-    about it -- for login, REST and MQTT alike.
+    """The reason for a certificate problem, and a text saying what to do.
+    Login, REST and MQTT all use it.
 
-    SHARED SINCE 0.4.0. Login diagnosed the cause (below); REST and MQTT
-    raised one fixed message instead, "almost always a temporary problem
-    on iRobot's servers ... not something wrong with your setup" -- the
-    claim login dropped after a field report showed it wrong for a local
-    trust-store problem, where waiting fixes nothing. One diagnosis now,
-    and `reason` carries its answer.
-
-    Full evidence trail, correction history and open questions:
-    docs/internal/EVIDENCE_TRAIL.md#auth_raise_clear_ssl_error
-    """
+    There is no option to skip the check: it would open every connection to an
+    attacker in between."""
     reason = _ssl_verify_reason(exc)
-    # THE PYTHON THAT IS RUNNING, not a fixed one. The path named 3.13
-    # whatever ran it; the first tester to hit this on a Mac had 3.14.
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
-    # CERTIFI ONLY HELPS WHEN SOMETHING READS IT. The login and REST
-    # requests use Python's default SSL context, which does not look at
-    # certifi -- so "pip install --upgrade certifi" alone changed
-    # nothing. Pointing SSL_CERT_FILE at its bundle does.
+    # Python does not read certifi on its own, so installing it is not
+    # enough: SSL_CERT_FILE has to point at it.
     certifi_fix = (
         "  pip install --upgrade certifi\n"
         '  export SSL_CERT_FILE="$(python -m certifi)"'
@@ -312,26 +204,17 @@ def _ssl_diagnosis(exc: BaseException) -> tuple[CloudErrorReason, str]:
 
 
 def _raise_clear_ssl_error(exc: aiohttp.ClientSSLError) -> NoReturn:
-    """Re-raise an aiohttp SSL/certificate failure as a clear
-    AuthSSLError instead of letting the raw aiohttp exception bubble
-    up as an opaque "unknown error occurred" -- see _ssl_diagnosis()."""
+    """Raise the AuthSSLError for a certificate failure."""
     reason, message = _ssl_diagnosis(exc)
     raise AuthSSLError(message, reason=reason) from exc
 
 
 def _ssl_verify_reason(exc: BaseException) -> str | None:
-    """Digs OpenSSL's own verify_message out of the exception chain --
-    the single most informative field for telling a local trust-store
-    problem apart from a genuinely bad server certificate. Returns None
-    rather than guessing if the chain doesn't carry one."""
+    """OpenSSL's own message from the chain of exceptions, or None."""
     import ssl  # noqa: PLC0415
 
-    # NEVER str() the aiohttp exception itself: ClientSSLError.__str__
-    # dereferences its connection_key, which is None when the exception
-    # was constructed directly (as our own tests do, and as some aiohttp
-    # paths do too) -- stringifying it raises AttributeError from inside
-    # the error handler. Found the hard way. We walk args/causes and
-    # collect only the strings, which is safe regardless.
+    # Never str() the aiohttp exception itself: ClientSSLError.__str__ raises
+    # when it has no connection key. Only its arguments and causes are read.
     seen: set[int] = set()
     stack: list[BaseException | None] = [exc]
     texts: list[str] = []
@@ -355,14 +238,7 @@ def _ssl_verify_reason(exc: BaseException) -> str | None:
 
 
 def _raise_clear_connection_error(exc: aiohttp.ClientConnectorError) -> NoReturn:
-    """Re-raise a connection failure (DNS, connection refused, network
-    unreachable) as a clear AuthConnectionError.
-
-    Unlike _raise_clear_ssl_error(), deliberately
-    does NOT claim confident fault attribution -- a ClientConnectorError
-    genuinely could be either iRobot's servers being unreachable or the
-    caller's own network/DNS being down, and there's no way to tell
-    which from this exception alone."""
+    """Raise the AuthConnectionError for a connection that was not made."""
     raise AuthConnectionError(
         "Could not connect to iRobot's cloud servers. This could be a "
         "temporary problem with iRobot's servers, or with your own "
@@ -372,12 +248,7 @@ def _raise_clear_connection_error(exc: aiohttp.ClientConnectorError) -> NoReturn
 
 
 def _raise_clear_timeout_error(exc: BaseException) -> NoReturn:
-    """Re-raise a request timeout as a clear AuthTimeoutError.
-
-    Accepts BaseException rather than a specific
-    timeout type since both aiohttp.ServerTimeoutError and plain
-    asyncio.TimeoutError are plausible here depending on exactly where
-    the timeout occurs -- the message is the same either way."""
+    """Raise the AuthTimeoutError for a request without an answer."""
     raise AuthTimeoutError(
         "iRobot's cloud servers took too long to respond. This is "
         "usually temporary -- please try again in a few minutes."
@@ -386,35 +257,8 @@ def _raise_clear_timeout_error(exc: BaseException) -> NoReturn:
 
 @dataclass(frozen=True)
 class CloudCredentials:
-    """AWS Cognito credentials for signing REST calls (AWS SigV4) --
-    separate from ConnectionToken, which is for the AWS IoT MQTT
-    Custom Authorizer path. Two independent credential sets from the
-    same login response (under the "credentials" key).
-
-    Field names (AccessKeyId, SecretKey, SessionToken, CognitoId,
-    Expiration) carried over 1:1 from ha_roomba_plus's already-
-    production cloud_api.py -- used there since version 3.x to sign
-    the Classic-protocol REST endpoints (/v1/{blid}/pmaps,
-    /v1/{blid}/missionhistory, etc.). That's a third, independent
-    confirmation source (alongside live tests and APK analysis) --
-    BUT: never tested against a p2maps endpoint or a Prime/V4 account,
-    only against the Classic REST endpoints. Whether Prime needs the
-    same signing at all is a carry-over assumption (see rest_client.py),
-    not a confirmed fact.
-
-    Expiration is an ISO-8601 string ("2026-07-10T17:29:39+00:00"),
-    NOT a Unix-epoch int like ConnectionToken.expires -- a different
-    format convention for the same login response payload, carried
-    over unchanged from the original code.
-
-    secret_key/session_token are now `repr=False`
-    -- a genuine, pre-existing gap found while adding a similarly
-    credential-bearing new model (RobotLoginEntry). Without this, the
-    default dataclass repr would print the full secret key/session
-    token in plain text on any accidental print()/log/exception
-    traceback involving this object -- exactly the kind of thing this
-    project has otherwise been careful about (e.g. never logging full
-    tokens elsewhere), just missed here until now."""
+    """AWS keys from the login that sign the REST requests of both generations.
+    MQTT uses ConnectionToken instead."""
 
     access_key_id: str
     secret_key: str = field(repr=False)
@@ -430,8 +274,6 @@ class CloudCredentials:
             try:
                 expiration = datetime.fromisoformat(expiration_raw)
             except (TypeError, ValueError):
-                # TypeError: an expiry that is no text; it was not caught
-                # and failed the login it only annotates.
                 expiration = None
         return cls(
             access_key_id=data["AccessKeyId"],
@@ -443,35 +285,16 @@ class CloudCredentials:
 
     @property
     def region(self) -> str:
-        """Extracted from CognitoId (format "region:uuid") -- confirmed
-        pattern from cloud_api.py's _aws_get()."""
+        """The AWS region, the part of `cognito_id` before the colon."""
         return self.cognito_id.split(":")[0]
 
 
 @dataclass(frozen=True)
 class ConnectionToken:
-    """One entry from the login response's connection_tokens list —
-    everything needed to open an AWS IoT Custom Authorizer connection.
+    """What opens an MQTT connection, for the robots in `devices`.
 
-    Confirmation levels differ by field, deliberately reflected below:
-      - client_id, iot_token, iot_signature, iot_authorizer_name: confirmed
-        both in live-captured responses AND as literal strings in Prime's
-        native library (liblegacyCore.so). Required — a KeyError here
-        means something is fundamentally wrong with the response shape,
-        not a minor field difference.
-      - expires, devices: confirmed present in live-captured Classic/
-        EPHEMERAL responses, but never specifically searched for/found
-        as native strings in Prime's binary the way the other four were.
-        Treated defensively here (.get() with a safe default) rather
-        than required, since a Prime/V4 response's exact shape for these
-        two fields hasn't been verified — don't let a missing/differently
-        -shaped field here be fatal for something otherwise usable.
-
-    iot_token/iot_signature are now `repr=False`
-    -- same fix, same reason as CloudCredentials' secret_key/
-    session_token (see that class' docstring). These are genuine
-    connection credentials and shouldn't appear in a default repr.
-    """
+    `expires` is in epoch seconds, None when the login did not say.
+    `client_id` is given by the cloud and has to be used as it is."""
 
     client_id: str
     iot_token: str = field(repr=False)
@@ -492,11 +315,7 @@ class ConnectionToken:
         )
 
     def seconds_until_expiry(self, now: float | None = None) -> float | None:
-        """None if expires is unknown (see the class docstring for why
-        that field is defensive rather than required) -- callers that
-        want to proactively refresh (see mqtt_client.py's
-        seconds_until_token_refresh_due()) must treat None as "can't
-        schedule a refresh", not as "never expires"."""
+        """Seconds left, negative once expired. None means unknown, not "never"."""
         if self.expires is None:
             return None
         current = now if now is not None else time.time()
@@ -505,9 +324,7 @@ class ConnectionToken:
 
 @dataclass(frozen=True)
 class RobotCapabilities:
-    """CONFIRMED via
-    Robot$Capabilities$$serializer's <clinit>: binFullDetect, addOnHw,
-    oMode, pose, ota, multiPass. Nested inside RobotLoginEntry.cap."""
+    """What the robot's hardware and firmware can do (`cap`)."""
 
     bin_full_detect: Any | None = None
     add_on_hw: Any | None = None
@@ -530,39 +347,25 @@ class RobotCapabilities:
 
 @dataclass(frozen=True)
 class RobotDigitalCapabilities:
-    """CONFIRMED via
-    Robot$DigitalCapabilities$$serializer's <clinit>: smartClean.
-    Nested inside RobotLoginEntry.digi_cap."""
+    """What the app offers for this robot (`digiCap`). Depends on the model,
+    not on the firmware. None when the login does not say."""
 
     smart_clean: Any | None = None
-    #: THE OTHER TWELVE. `digiCap` carries thirteen flags in app 3.0.0
-    #: and this class read one.
-    #:
-    #: They are what makes a feature model-dependent rather than
-    #: firmware-dependent, and several answer questions this project has
-    #: asked the hard way:
-    #:
-    #:   cwia               "Clean While Away" -- whether presence-based
-    #:                      cleaning exists on THIS robot at all
-    #:   ddAutomation       Dirt Detective, the vendor's own demand
-    #:                      cleaning
-    #:   cte                cleaning time estimates -- whether asking
-    #:                      for them is worth a call
-    #:   thresholds         doorway thresholds in map editing
-    #:   kozRecommendations suggested keep-out zones
-    #:
-    #: Typed as the DTO types them: Boolean except `appVer`,
-    #: `cleaningProfiles` and `smartClean`, which are Integer.
     app_ver: int | None = None
     cleaning_profiles: int | None = None
+    #: Wire key `cte`: whether time estimates are worth asking for.
     cleaning_time_estimates: bool | None = None
+    #: Wire key `cwia`: cleaning when nobody is at home.
     clean_while_away: bool | None = None
+    #: Wire key `ddAutomation`.
     dirt_detective_automation: bool | None = None
     digital_spot: bool | None = None
+    #: Suggested keep-out zones.
     koz_recommendations: bool | None = None
     matter: bool | None = None
     perspective_3d_map: bool | None = None
     pet_furniture: bool | None = None
+    #: Doorway thresholds in the map editor.
     thresholds: bool | None = None
     timeline: bool | None = None
 
@@ -585,89 +388,9 @@ class RobotDigitalCapabilities:
         )
 
 
-# Which SKU prefixes identify a V4/Prime-generation robot.
-#
-# MOVED HERE FROM ha_roomba_plus. This is protocol
-# knowledge, not integration knowledge -- the diagnostic tools need it
-# just as much, and two copies would drift. ha_roomba_plus imports it
-# from here now.
-#
-# TWO characters, and both the lower and upper bound matter.
-#
-# One is too few: SkuUtils.java's table uses "R" for BOTH generations --
-# R285020 (Prime) against R980020 and R111840 (Classic). That pair sits
-# on a real tester's account, so a single-letter check would eventually
-# set up a local-capable robot as cloud-only.
-#
-# Three is too many, and this is the part that took field data to see.
-# The APK table lists ONE default SKU per platform, not the variants
-# actually sold. At three characters, four of this project's five
-# Classic field robots fall outside it:
-#
-#     i755840 (i7+) -> i75, table has i71
-#     i355640 (i3+) -> i35, table has i31
-#     S955840 (s9+) -> S95, table has s91
-#     m613840 (m6)  -> m61, matches
-#
-# At two characters all four match, and the Prime and Classic sets stay
-# disjoint -- verified, no collisions in either direction.
-#
-# Original three-character reasoning, kept because it is still why one
-# character is wrong:
-# SkuUtils.java's own platform table shows "R" and "Q" are each used by
-# BOTH generations -- R285020 (Prime) vs. R980020 (Classic, a real test
-# unit in this project) and R111840 (Classic); Q352020 (Prime) vs. "q"
-# as a known Classic prefix. A single-letter check would eventually
-# classify a real Classic robot as Prime, which is the worse failure:
-# it would silently set a local-capable device up as cloud-only rather
-# than failing loudly.
-#
-# Field-confirmed by a real device: G18 (chairstacker, jadestar1864),
-# N18 (DaRealGuGu -- whose account also holds an R98 classic Roomba 980,
-# exactly the pair this check has to tell apart), Y41 (arielgr, sku
-# Y414040). The rest come from SkuUtils.java's table directly and have
-# not been seen in the field.
-# FOUR PREFIXES ADDED FROM APP 3.0.0, which carries a table this list
-# predates.
-#
-# `ProductMode::getModeBySku` maps eighteen two-character SKU prefixes to
-# UI variants -- the same prefix logic as `SkuUtils.java`, but current.
-# Four of its entries were missing here:
-#
-#     U1  robot_205_vac        W2  robot_715_vac
-#     V1  robot_615_combo      Z1  robot_875
-#
-# WHY THAT MATTERED: `is_prime_sku()` returning False routes a robot
-# down the path for devices this library does not know, and for a Prime
-# robot that means being set up as something it is not. The docstring
-# already warns that False is not a Classic confirmation; these four
-# were cases where it silently was one.
-#
-# COLLISION-CHECKED BEFORE ADDING, because the whole two-character
-# design rests on the Prime and Classic sets staying disjoint: none of
-# U1/V1/W2/Z1 appears among the Classic prefixes, and the assertion
-# below still holds.
-#
-# NONE FIELD-CONFIRMED. Like most of the entries above they come from a
-# vendor table, not from a robot. The 3.0.0 table is the newer of the
-# two sources, which is the whole reason to prefer it here.
-#
-# FIVE MORE FROM APP 3.2.0 (0.6.0), and this time from the whole table.
-#
-# 3.2.0's `ProductMode` has twenty-three modes, each with exactly one
-# two-character prefix. The four above came from reading eighteen of
-# them; five were missing all along and two of those are new models:
-#
-#     Q4  robot_115_vac        W3  robot_725_combo   (new in 3.2.0)
-#     Q5  robot_125_vac        Z2  robot_925         (new in 3.2.0)
-#     F2  robot_mini2
-#
-# They are written with two characters because two is all the app
-# checks and no SKU of these models has been seen to give a third.
-# Collision-checked like the four before them, and
-# PRIME_PRODUCT_MODES below now asserts that every mode's prefix is
-# in this set -- the gap that let five slip through is a test failure
-# now, not a reading exercise.
+#: Models known to be Prime. Compared by the first two characters: "R" alone
+#: is used by both generations, and three characters miss variants that are
+#: sold. The entries keep the length of their source.
 PRIME_SKU_PREFIXES: frozenset[str] = frozenset(
     "G18 G28 N18 N28 Q35 Y35 Y41 L12 K15 R28 W15 X18 X28 F15 "
     "U10 V10 W20 Z10 Q4 Q5 F2 W3 Z2".split()
@@ -676,23 +399,15 @@ PRIME_SKU_PREFIXES: frozenset[str] = frozenset(
 
 @dataclass(frozen=True)
 class PrimeProductMode:
-    """One entry of the Prime app's model table (`ProductMode`, 3.2.0).
+    """One model of the Prime app 3.2.0.
 
-    `mode` is the app's own name (`robot_725_combo`), `sku_prefix` the
-    two characters it matches, `model_name` the About-Device text the
-    app shows for it (en_US) and `product_name` the fixed English
-    product name it uses elsewhere (`CommonUtils.getProductName`).
+    `mode` is the app's internal name, `sku_prefix` the two characters it
+    looks for, `model_name` the text of its About page and `product_name` the
+    short name. The two names are iRobot's and do not always agree: the
+    About page of `robot_875` says "Max 810 Series".
 
-    THE TWO NAMES DISAGREE, and both are the vendor's. About-Device says
-    "Roomba® Max 810 Series Combo Robot" for `robot_875`, whose product
-    name is "Roomba® 875"; it gives the 504 Vac the 705 Vac's text and
-    calls both 115s the "110 Series". Neither is corrected here.
-
-    `robot_615_combo` (V1) has no About-Device text: the app asks
-    `getProductName` instead, which tells a 615 (V16, V184) from a 675
-    (V10, V185, V186, V187) by a longer prefix and calls anything else
-    "Robot (classic)". `prime_product_mode()` resolves that for you.
-    """
+    `robot_615_combo` has no names here because it stands for two products;
+    `prime_product_mode()` tells them apart."""
 
     mode: str
     sku_prefix: str
@@ -700,11 +415,8 @@ class PrimeProductMode:
     product_name: str | None
 
 
-#: App 3.2.0's `ProductMode` table, in the app's order (`getModeBySku`
-#: takes the first match). Transcribed from the decoded Dart snapshot:
-#: modes and prefixes from the enum's constants, model names from
-#: `about_device_utils.dart::getModelBySku` and the en_US locale,
-#: product names from `common_utils.dart::getProductName`.
+#: The model table of the Prime app 3.2.0, in the app's order; the first match
+#: counts.
 PRIME_PRODUCT_MODES: tuple[PrimeProductMode, ...] = (
     PrimeProductMode("robot_105_vac", "Q3", "Roomba® 105 Series Vac Robot", "Roomba® 105"),
     PrimeProductMode("robot_105_combo", "Y3", "Roomba® 105 Series Combo Robot", "Roomba® 105"),
@@ -739,25 +451,16 @@ PRIME_PRODUCT_MODES: tuple[PrimeProductMode, ...] = (
     PrimeProductMode("robot_925", "Z2", "Roomba® 925 Series Robot", "Roomba® Elite 925"),
 )
 
-#: `ProductMode.isRobot615Sku` / `isRobot675Sku`: the only prefixes in
-#: the app longer than two characters, and the only way it tells the
-#: two models behind `robot_615_combo` apart.
+#: How the app tells the two products behind `robot_615_combo` apart.
 _PRIME_615_PREFIXES: tuple[str, ...] = ("V16", "V184")
 _PRIME_675_PREFIXES: tuple[str, ...] = ("V10", "V185", "V186", "V187")
 
 
 def prime_product_mode(sku: str | None) -> PrimeProductMode | None:
-    """The app's model entry for a SKU, or None.
+    """The app's entry for a SKU, or None for a model it does not know.
 
-    Matches the first two characters, upper-cased as is_prime_sku()
-    does (the app compares case-sensitively; Prime SKUs come upper-case,
-    so the two only differ for input the app never sees).
-
-    For `robot_615_combo` the returned entry carries the 615 or 675
-    product name when the longer prefix says which, and None otherwise
-    -- where the app would say "Robot (classic)", which is wrong for a
-    robot this function has just recognised as Prime.
-    """
+    For `robot_615_combo` the product name is that of the 615 or the 675 when
+    the SKU tells, else None."""
     if not sku:
         return None
     upper = sku.upper()
@@ -773,121 +476,45 @@ def prime_product_mode(sku: str | None) -> PrimeProductMode | None:
     return None
 
 
-# The Classic side of the same table, for the question is_prime_sku()
-# cannot answer.
-#
-# WHY BOTH ARE NEEDED. is_prime_sku() returning False means "not known
-# to be Prime" -- never "confirmed Classic". Anything treating that as a
-# Classic confirmation misreads it, and a caller filtering with
-# `not is_prime_sku(...)` silently routes an unrecognised Prime robot
-# down the local path.
-#
-# A single-letter check cannot close that gap either: SkuUtils.java's
-# table uses "R" for BOTH generations -- R285020 (Prime, EnhancedCombo-
-# NextPlus) against R980020 and R111840 (Classic). That is precisely
-# the pair a real tester's account contains.
-#
-# Platform names in comments are SkuUtils.java's own. The Classic/Prime
-# split is NOT explicit in the decompiled source: it is read off the
-# naming scheme, where the Essential/Enhanced/Max/Combo families are
-# the Prime generation. Solid, but an inference rather than a fact.
+#: Models known to be Classic, compared by the first two characters. "Platform"
+#: is the name in the table of the Classic app, which lists one SKU for each; the others
+#: were added from models that are sold. A match is reliable, a missing one
+#: proves nothing.
 CLASSIC_SKU_PREFIXES: frozenset[str] = frozenset(
     (
-        "R98 "   # DEFAULT_SKU fallback (R980020); also the real 980 test unit
-        "R11 "   # Atlantis
-        "i11 "   # Eva
-        "i31 "   # Daredevil
-        "i71 "   # Lewis
-        "j71 "   # Sapphire
-        "j91 "   # Ruby
-        "m61 "   # SanMarino
-        "s91 "   # Soho
-        "x01 "   # Stingray
-        "a21 "   # AirbenderLite
-        "p11 "   # AirbenderPro
-        #
-        # BELOW THIS LINE: product families NOT in SkuUtils.java, added
-        # from the shipped product range. The APK lists one default SKU
-        # per internal platform, and iRobot sold considerably more
-        # variants than that -- i8 was already confirmed missing by a
-        # real device (veronoicc, i857640) before this list was widened.
-        #
-        # Safe to be generous here for two reasons. Classic is a closed
-        # generation: iRobot has moved to the Prime line, so this set
-        # will not grow further. And every entry below was checked
-        # against PRIME_SKU_PREFIXES first. That collision is exactly
-        # the kind this list must not create.
-        "i45 "   # i4/i4+ (retail variant)
-        "i55 "   # i5/i5+ Combo
-        "i65 "   # i6+ (Amazon exclusive)
-        "i85 "   # i8/i8+ — confirmed by a real device (veronoicc, i857640)
-        "j55 "   # j5/j5+ Combo
-        "j65 "   # j6/j6+
+        "R98 "   # 980, seen
+        "R11 "   # platform Atlantis
+        "i11 "   # platform Eva
+        "i31 "   # i3, platform Daredevil
+        "i71 "   # i7, platform Lewis
+        "j71 "   # j7, platform Sapphire
+        "j91 "   # j9, platform Ruby
+        "m61 "   # m6, platform SanMarino
+        "s91 "   # s9, platform Soho
+        "x01 "   # platform Stingray
+        "a21 "   # platform AirbenderLite
+        "p11 "   # platform AirbenderPro
+        "i45 "   # i4
+        "i55 "   # i5
+        "i65 "   # i6+
+        "i85 "   # i8, seen (i857640)
+        "j55 "   # j5
+        "j65 "   # j6
         "e51 "   # e5
-        "e61 "   # e6 (retail variant)
-        #
-        # THE COMBO j-SERIES STARTS WITH "c", NOT "j" (0.7.1). Both from
-        # real devices on the Classic local connection; matching is on
-        # two characters, so each covers its whole family (C7*, C9*).
-        # Missing, an unknown SKU took the Prime path: a Combo j9+ added
-        # from the account was set up cloud-only, and neither model
-        # appeared in the integration's local robot list.
-        "c75 "   # Combo j7+ -- a real device (c755020)
-        "c97 "   # Combo j9+ -- a real device (c975860, firmware stingray)
-        #
-        # THE 600 SERIES (0.8.3), from two real devices (tankdeer, R694020;
-        # egold555, R671020). Matching is on two characters, so this entry
-        # covers every R6* SKU.
-        # Missing, it was "unknown" and took the Prime path from the
-        # account: commands reached it, but it has only the unnamed
-        # Classic-format shadow and no ro-currentstate, so its state
-        # never changed. No Prime SKU starts with "R6".
-        "R69 "   # Roomba 690/694 and the rest of the 600 series (R6*)
-        #
-        # THE j8+ (0.9.1), from a real device (j855020, firmware
-        # sapphire 24.29.3 -- the j7's platform). Unknown, it took the
-        # Prime path from the account: set up cloud-only, without the
-        # local connection a j7 gets. No Prime SKU starts with "J8".
-        "j85 "   # Roomba j8/j8+
-        #
-        # THE VAC AND COMBO ESSENTIAL (0.9.3), "Congo" in iRobot Home
-        # 7.18 (SkuType CongoVacuum ^[Qq]0, CongoCombo ^[Yy]0). They
-        # were listed as Prime from app code nobody had checked on a
-        # robot, and the Prime app's own model table (3.2.0) has neither.
-        # Three real Combo Essentials (gloopy-purple-liquid, y014020,
-        # firmware congo 1.1.22) ran on the built-in integration's local
-        # connection; set up as Prime, the cloud broker refused every
-        # status subscription, so their state never changed.
-        "q01 "   # Roomba Vac Essential (CongoVacuum)
-        "y01"    # Roomba Combo Essential (CongoCombo) -- three real devices
+        "e61 "   # e6
+        "c75 "   # Combo j7+, seen (c755020)
+        "c97 "   # Combo j9+, seen (c975860)
+        "R69 "   # 600 series, seen (R694020, R671020)
+        "j85 "   # j8, seen (j855020)
+        "q01 "   # Vac Essential
+        "y01"    # Combo Essential, seen (y014020)
     ).split()
 )
 
-# INCOMPLETE BY CONSTRUCTION, and callers must treat it that way.
-# SkuUtils.java lists ONE default SKU per platform, not the variants
-# actually sold. Every Classic robot in this project's own field-test
-# fleet except one falls outside it:
-#
-#     i755840, i755640  (i7+)     -> i75, table has i71
-#     i857640           (i8+)     -> i85, no entry at all
-#     i355640           (i3+)     -> i35, table has i31
-#     R980040           (980)     -> R98, matches
-#
-# So "not in this table" is NOT evidence of Prime. The table is useful
-# for the opposite direction only: a match is a reliable Classic
-# confirmation. Anything filtering on it must let unknown SKUs through,
-# or four out of five real testers would have been locked out.
-#
-# Docks, neither Classic nor Prime robots. Listed so an accessory SKU is
-# never mistaken for a robot of unknown generation.
+#: Docks, so that one is not taken for an unknown robot.
 DOCK_SKU_PREFIXES: frozenset[str] = frozenset("481 482 483".split())
 
 
-# Matching happens on two characters; the tables above stay three where
-# a source gave three, so the platform each entry came from remains
-# identifiable. The five from app 3.2.0 have two, because the app's table
-# does. Derived here rather than written out twice, because two
-# hand-maintained copies of the same list is how they drift apart.
 _PRIME_PREFIXES_2: frozenset[str] = frozenset(p[:2].upper() for p in PRIME_SKU_PREFIXES)
 _CLASSIC_PREFIXES_2: frozenset[str] = frozenset(c[:2].upper() for c in CLASSIC_SKU_PREFIXES)
 
@@ -898,9 +525,7 @@ if _PRIME_PREFIXES_2 & _CLASSIC_PREFIXES_2:  # pragma: no cover - guarded by a t
         "enough to tell the generations apart."
     )
 
-# The app's model table and the generation check must not drift apart
-# again: a model the app knows and is_prime_sku() does not is a Prime
-# robot routed down the path for unknown devices. (Five did, until 0.6.0.)
+# A model the app knows must count as Prime.
 if {m.sku_prefix for m in PRIME_PRODUCT_MODES} - _PRIME_PREFIXES_2:  # pragma: no cover
     raise AssertionError(
         "ProductMode prefixes missing from PRIME_SKU_PREFIXES: "
@@ -909,43 +534,22 @@ if {m.sku_prefix for m in PRIME_PRODUCT_MODES} - _PRIME_PREFIXES_2:  # pragma: n
 
 
 def is_prime_sku(sku: str | None) -> bool:
-    """True for V4/Prime-generation SKUs.
-
-    Returns False for anything unrecognised, deliberately: an unknown
-    SKU is not evidence of Prime, and the table above is explicitly
-    incomplete for platforms nobody has field-tested. Callers should
-    read False as "not known to be Prime", not "confirmed Classic"."""
+    """Whether this is known to be a Prime robot. False also means "unknown";
+    `sku_generation()` tells the two apart."""
     return sku is not None and sku[:2].upper() in _PRIME_PREFIXES_2
 
 
 def is_classic_sku(sku: str | None) -> bool:
-    """True for Classic-generation SKUs, from SkuUtils.java's table.
-
-    The counterpart to is_prime_sku(), and NOT its inverse -- there are
-    three answers here, not two:
-
-        is_prime_sku()    True  -> Prime
-        is_classic_sku()  True  -> Classic
-        both False              -> UNKNOWN, and that is a real answer
-
-    Unknown is the one worth handling deliberately. A caller that
-    filters with `not is_prime_sku(...)` treats unknown as Classic, and
-    will quietly route a Prime robot from a model nobody has catalogued
-    down the local-MQTT path -- which cannot work, and fails in a place
-    far from the cause.
-
-    Prefix matching is three characters because a single letter is
-    genuinely ambiguous: "R" is Prime in R285020 and Classic in
-    R980020.
-    """
+    """Whether this is known to be a Classic robot. False also means
+    "unknown"; `sku_generation()` tells the two apart."""
     return sku is not None and sku[:2].upper() in _CLASSIC_PREFIXES_2
 
 
 def sku_generation(sku: str | None) -> str:
-    """"prime", "classic", "dock", or "unknown".
+    """"prime", "classic", "dock" or "unknown".
 
-    Exists so callers stop having to combine two booleans and get the
-    unknown case right by accident. Prefer this in new code."""
+    Handle "unknown" as its own case: the tables do not hold every model.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#prime-classic-or-unknown"""
     if not sku:
         return "unknown"
     prefix = sku[:2].upper()
@@ -960,22 +564,11 @@ def sku_generation(sku: str | None) -> str:
 
 @dataclass(frozen=True)
 class RobotLoginEntry:
-    """One robot of `LoginResult.robots`, keyed there by BLID.
+    """One robot of the account, from `LoginResult.robots`.
 
-    CONFIRMED via `Robot$$serializer`'s `<clinit>`:
-    id, password, sku, softwareVer, name, cap (RobotCapabilities),
-    digiCap (RobotDigitalCapabilities), svcDeplId, user_cert.
-
-    `cap`/`digiCap` matching the exact top-level keys already seen in
-    real `get_state()` capture data (chairstacker's account) is a nice
-    independent cross-check that this is genuinely the same concept.
-
-    SECURITY NOTE: `password`/`user_cert` are genuine credential
-    material for this specific robot (distinct from the account-level
-    CloudCredentials/ConnectionToken) -- both marked `repr=False`,
-    as CloudCredentials/ConnectionToken are, for the same reason (a default dataclass
-    repr would otherwise print them in plain text on any accidental
-    print()/log/traceback)."""
+    `password` and `user_cert` are secrets of this robot. They are left out of
+    the repr; keep them out of logs as well. A Classic robot's `password` is the
+    one for its local connection."""
 
     robot_id: str | None = None
     password: str | None = field(default=None, repr=False)
@@ -1006,20 +599,10 @@ class RobotLoginEntry:
 
 @dataclass(frozen=True)
 class GigyaSession:
-    """The Gigya login the iRobot login was made with. NEW IN 1.0.
+    """The Gigya login behind the iRobot login.
 
-    NOT PART OF THE STABLE API. It exists for the obstacle-image
-    registration (obstacle_images), which has not run against a robot
-    yet, and changes with it: import it from `roombapy_prime.auth`.
-
-    The Classic app sends this tuple again, as `gigya` {uid, signature,
-    timestamp, dataCenter}, when it registers an app key for the
-    obstacle images (obstacle_images.py). `data_center` is the
-    discovery's Gigya `datacenter_domain` -- that the app sends the same
-    value is an inference, not seen on the wire.
-
-    Everything but the data centre is kept out of repr: the uid names
-    the account and the signature proves the login."""
+    Not part of the stable API: it exists for `obstacle_images`, which has not run
+    against a robot. Its values prove the login and are left out of the repr."""
 
     uid: str = field(repr=False)
     signature: str = field(repr=False)
@@ -1029,13 +612,12 @@ class GigyaSession:
 
 @dataclass(frozen=True)
 class LoginResult:
-    """Everything extracted from a successful login — the raw response
-    is kept too, since callers may want fields this class doesn't
-    explicitly model (e.g. per-robot capability/state data).
+    """What a login returned: the robots, their MQTT tokens, the keys for REST
+    and the addresses.
 
-    Full evidence trail, correction history and open questions:
-    docs/internal/EVIDENCE_TRAIL.md#authloginresult
-    """
+    `raw` is the whole answer and holds every secret of the account. It is left
+    out of the repr; do not log it.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#the-login"""
 
     mqtt_endpoint: str
     http_base: str
@@ -1043,104 +625,47 @@ class LoginResult:
     credentials: CloudCredentials
     robots: dict[str, RobotLoginEntry]
     connection_tokens: list[ConnectionToken]
-    # repr=False SINCE 0.4.0: `raw` is the whole login response, and it
-    # carries every robot's password, the AWS SecretKey and SessionToken
-    # and the IoT tokens -- all of which the typed fields above keep out
-    # of their own repr. Printed as part of this object, `raw` put them
-    # all back: any `%r` in a log line, any pytest failure showing the
-    # object, any diagnostics dump. ha_roomba_plus once shipped a robot
-    # password into user logs exactly this way.
+    #: The whole answer, with every secret in it.
     raw: dict[str, Any] = field(repr=False)
+    #: The current deployment of the discovery answer: addresses and prefixes.
     deployment: dict[str, Any] = field(default_factory=dict)
-    """The raw discovery-response deployment object
-    (`disc["deployments"][disc["current_deployment"]]`) -- previously a
-    local variable inside login(), discarded after use, meaning there was
-    no way to inspect it even when irbt_topic_prefix/iot_topic_prefix
-    guessing turned out wrong. A live test (chairstacker) confirmed
-    exactly that: both guessed keys came back missing. Captured here so
-    diagnostics.py can report the actual keys present, closing the loop
-    instead of guessing again without evidence."""
+    #: The account's prefix. A robot may have another one:
+    #: `irbt_topic_prefix_for()`.
     irbt_topic_prefix: str | None = None
     iot_topic_prefix: str | None = None
+    #: Every deployment of the discovery answer, by id such as `v011`.
     deployments: dict[str, Any] = field(default_factory=dict, repr=False)
-    """Every deployment the discovery response lists
-    (`disc["deployments"]`), keyed by id (`v007`, `v011`, ...). Holds
-    endpoints and topic prefixes, no account data. See
-    irbt_topic_prefix_for()."""
+    #: Not part of the stable API, see GigyaSession.
     gigya: GigyaSession | None = field(default=None, repr=False)
-    """NEW IN 1.0. The Gigya login behind this one; see GigyaSession.
-    Outside the stable API like GigyaSession: it may change with the
-    obstacle-image registration."""
+    #: Ids of robots that belong to another account. Known from the Classic app,
+    #: not seen in an answer. Report their number, not the ids.
     conflicted_robots: tuple[str, ...] = ()
-    """Robot ids the login names as owned by ANOTHER
-    account, from the response's `conflicted_robots`.
-
-    WHERE IT COMES FROM. The Classic app 7.18.0 reads this field from
-    the `/v2/login` answer as a list of strings (`parseLoginResponse`,
-    `setConflictedRobots`) and offers the user to take the robots over;
-    only after a yes does it log in again with
-    `assume_robot_ownership: "1"`. The Prime app 3.2.0 ignores the
-    field. That a robot listed here is missing from `robots` is the
-    obvious purpose of the field, but it has not been seen on a real
-    answer yet -- this library sends `"0"`, as the Classic app does
-    before anyone confirms.
-
-    Ids are kept as they came, for a caller that wants to match them;
-    report the COUNT, not the ids, wherever the output may be shared.
-    Empty when the field is missing or not a list of strings."""
+    #: How many other accounts are involved, None when not said.
     conflicted_user_count: int | None = None
-    """How many other accounts claim robots of this one,
-    from `conflicted_user_count` (the Classic app's
-    `setNumberOfConflictingAccounts`). None when the field is missing
-    or not a whole number."""
 
     def has_ownership_conflict(self) -> bool:
-        """True when the login reports robots owned by another account:
-        `conflicted_robots` names one, or `conflicted_user_count` is
-        above zero."""
+        """Whether the login names robots owned by another account."""
         return bool(self.conflicted_robots) or (self.conflicted_user_count or 0) > 0
 
     def primary_token(self) -> ConnectionToken:
+        """The first MQTT token. Raises AuthError when there is none."""
         if not self.connection_tokens:
             raise AuthError("Login succeeded but no connection_tokens were returned", self.raw)
         return self.connection_tokens[0]
 
     def token_for_blid(self, blid: str) -> ConnectionToken:
-        """Finds the connection_tokens entry whose devices list actually
-        covers this blid, falling back to primary_token() if none match.
-
-        This matters for multi-robot accounts: connection_tokens[0]
-        isn't necessarily the token for the robot the caller cares
-        about. Both real fixtures captured so far have exactly one
-        token covering exactly one device, so this distinction has
-        never actually been exercised against real data -- multi-robot
-        accounts are plausible but unconfirmed."""
+        """The MQTT token that covers this robot, else the first one."""
         for token in self.connection_tokens:
             if blid in token.devices:
                 return token
         return self.primary_token()
 
     def irbt_topic_prefix_for(self, blid: str) -> str | None:
-        """The irbt topic prefix for this robot (0.8.3), as the Prime app
-        resolves it.
+        """The topic prefix for this robot, or None when the login gave none.
 
-        PER ROBOT, NOT PER ACCOUNT. The prefix used to come from the
-        discovery response's CURRENT deployment alone. The Prime app
-        3.0.0 resolves irbt topics through a prefix holder per
-        deployment (`perimeter/mqtt/TopicResolver`), maps each robot to
-        its deployment by the login answer's `svcDeplId`
-        (`AssetDeploymentMap`, 3.2.0), and falls back to the base prefix
-        only when a robot has no mapping, logging that the topic "may be
-        wrong". @ecovictor75's Combo 105 (FR) was moved to `v011` at the
-        end of October 2026 while the current deployment still said
-        `v007-irbthbu`: commands were acknowledged and ignored, and under
-        `v011-irbthbu` the same `start` started a mission at once.
-
-        The robot's deployment as the discovery response lists it, when
-        it has an `irbtTopics`; the account prefix otherwise. A robot
-        whose deployment the discovery does not list is logged as a
-        warning, as the app does: the prefix may be wrong for it.
-        """
+        It comes from the robot's own deployment. When the discovery does not list
+        that one, the account's prefix is returned and a warning logged: under a
+        wrong prefix commands are confirmed and ignored."""
         prefix = self.irbt_topic_prefix
         entry = self.robots.get(blid)
         robot_depl = getattr(entry, "svc_deployment_id", None)
@@ -1166,23 +691,10 @@ class LoginResult:
         return prefix
 
     def primary_blid(self) -> str:
-        """The BLID to use when the caller didn't name one.
+        """The id of the account's only robot.
 
-        RAISES on a multi-robot account (real field
-        report). This used to return next(iter(self.robots)) -- the
-        first key of a dict, which is arbitrary. On an account with two
-        robots it silently picked one and told nobody.
-
-        That is exactly what happened: a tester's region-command tests
-        went to the wrong robot for an entire session. The integration,
-        which asks for a specific BLID, was talking to the right one
-        the whole time -- so the two tools disagreed about which robot
-        was "the" robot, and nothing said so.
-
-        A wrong-but-plausible default is worse than an error here: the
-        command still sends, the robot still does nothing, and the
-        result looks like a protocol mystery instead of a
-        misconfiguration."""
+        Raises AuthError when there are none (NO_ROBOTS) or several
+        (ROBOT_AMBIGUOUS), and names them in the message."""
         if not self.robots:
             raise AuthError(
                 "Login succeeded but no robots were returned"
@@ -1207,26 +719,23 @@ class LoginResult:
 
 
 def _parse_conflicted_robots(value: Any) -> tuple[str, ...]:
-    """`conflicted_robots` as the Classic app reads it: a list of
-    strings. Anything else is no conflict reported, not an error -- the
-    field is optional, and a login must not fail over a hint."""
+    """The ids in a list of strings, else empty: a login must not fail over
+    a hint."""
     if not isinstance(value, list):
         return ()
     return tuple(item for item in value if isinstance(item, str) and item)
 
 
 def _parse_conflicted_user_count(value: Any) -> int | None:
-    """`conflicted_user_count` as a whole number of zero or more, or
-    None. A bool is not a count, although Python calls it an int."""
+    """A whole number from zero up, else None. A bool is not a count."""
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return None
     return value
 
 
 def _ownership_hint(conflicted_robots: tuple[str, ...], conflicted_user_count: int | None) -> str:
-    """The sentence an error or log line adds when the login reports an
-    ownership conflict, empty otherwise. COUNTS ONLY: these messages
-    end up in issues, and robot ids identify a household's devices."""
+    """The sentence for an error or a log line, empty without a conflict.
+    Counts only, because these texts end up in public issues."""
     if not conflicted_robots and not (conflicted_user_count or 0) > 0:
         return ""
     parts = []
@@ -1245,21 +754,13 @@ def _discovery_url(country_code: str) -> str:
     return f"https://disc-prod.iot.irobotapi.com/v1/discover/endpoints?country_code={country_code}"
 
 
-#: The country asked when a country's discovery carries no login settings.
-#:
-#: iRobot's discovery answers its `gigya` block only for the countries it
-#: serves. Checked on 30 Nov 2026: AU, NZ, US, CA, BR, the EU, GB, JP, KR,
-#: IN, ZA and others all get `us1.gigya.com` (RU gets `eu1`), and every
-#: one gets the same deployments. NC, VU, SB, FJ, NF, PF, CN, an unknown
-#: code and a lower-case one get the deployments without `gigya`, and the
-#: login stopped there. An account made in a served country works from
-#: anywhere, so the login settings of the US are the ones to use.
+#: Asked when the discovery has no login settings for a country. Accounts of
+#: served countries work with those of the US.
 _FALLBACK_DISCOVERY_COUNTRY = "US"
 
 
 def _normalised_country(country_code: str) -> str:
-    """A country code as the discovery reads it: `au` and `AU ` get no
-    login settings, `AU` does."""
+    """The country code in capitals; the discovery knows no others."""
     return str(country_code or "").strip().upper()
 
 
@@ -1272,23 +773,15 @@ async def login(
     *,
     request_timeout: float | None = DEFAULT_REQUEST_TIMEOUT,
 ) -> LoginResult:
-    """Run the full discovery -> Gigya -> iRobot cloud login chain.
+    """Log in and return what the cloud says about the account.
 
-    Raises AuthError at whichever stage fails, with that stage's raw
-    response attached for diagnostics. Since 0.4.0 that holds for every
-    failure: a transport problem aiohttp reports in any form, and a
-    stage that takes longer than `request_timeout` seconds, are
-    AuthError subclasses too (see _raise_transport_error()).
-
-    The discovery step is now served from an
-    in-memory cache when a recent-enough one exists for this
-    country_code -- see _get_discovery()'s own docstring for why this
-    specific response (unlike credentials) is safe to cache at all.
-    """
+    Use `CloudAccount.login()`: it renews the login and shares it between robots.
+    Raises AuthError or a subclass. `request_timeout` is in seconds for each of
+    the three requests, None for no limit.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#log-in"""
     country_code = _normalised_country(country_code)
     disc = await _get_discovery(session, country_code, request_timeout=request_timeout)
     if "gigya" not in disc and country_code != _FALLBACK_DISCOVERY_COUNTRY:
-        # A country iRobot does not serve (_FALLBACK_DISCOVERY_COUNTRY).
         _LOGGER.info(
             "iRobot's endpoint discovery has no login settings for country %r; "
             "using those of %s",
@@ -1308,10 +801,6 @@ async def login(
         gigya_cfg = disc["gigya"]
     except (KeyError, TypeError) as exc:
         raise AuthError(f"Unexpected discovery response shape, missing {exc}", disc) from exc
-    # EVERY SHAPE PROBLEM IS AN AuthError (0.4.0). The key lookups below
-    # were unchecked: a discovery without `httpBase`, or with a `gigya`
-    # block missing its api key, failed with a bare KeyError -- not an
-    # AuthError, so past every `except AuthError` and `except CloudError`.
     if not isinstance(deployment, dict) or not isinstance(gigya_cfg, dict):
         raise AuthError("Unexpected discovery response shape: deployment or gigya is not an object", disc)
     for key in ("datacenter_domain", "api_key"):
@@ -1342,16 +831,14 @@ async def login(
     for token in tokens_raw:
         for key in ("client_id", "iot_token", "iot_signature", "iot_authorizer_name"):
             if key not in token:
-                # A bare KeyError here passed every `except AuthError`.
                 raise AuthError(f"Missing '{key}' in an iRobot connection token", login_result)
     connection_tokens = [ConnectionToken.from_json(t) for t in tokens_raw]
 
-    # Validate-at-the-gate (lesson from ha_roomba_plus's cloud_api.py):
-    # a response missing credentials should fail loudly here, not with
-    # a confusing KeyError deep inside a later REST call.
     creds_raw = login_result.get("credentials")
     if not creds_raw or not isinstance(creds_raw, dict):
         raise AuthError("No credentials in iRobot login response", login_result)
+    # Checked here, so that a missing key fails the login and not a REST call
+    # later on.
     for key in ("CognitoId", "AccessKeyId", "SecretKey", "SessionToken"):
         if key not in creds_raw:
             raise AuthError(f"Missing '{key}' in iRobot credentials response", login_result)
@@ -1369,41 +856,8 @@ async def login(
         connection_tokens=connection_tokens,
         raw=login_result,
         deployment=deployment,
-        # NAMES CONFIRMED TWICE OVER, so the "best-guess" note that used
-        # to sit here is gone: `irbtTopics` / `iotTopics`, plural
-        # "Topics", not "TopicPrefix" as originally guessed. First from
-        # @chairstacker's capture, then independently from the app's own
-        # service-discovery response
-        # (`GET /v1/robot/discover/{blid}` -> `{"iotTopics": "$aws",
-        # "irbtTopics": "v028-irbthbu"}`).
-        #
-        # STILL .get() RATHER THAN A GATE, but for a different reason
-        # than before. The name is no longer uncertain -- the VALUE is
-        # legitimately optional. It is deployment-dependent (v028, v029
-        # and v030 all seen in the wild), and the vendor's own app
-        # carries error causes for both being empty
-        # (`kEmptyIoTTopicPrefix`, `kEmptyIRBTTopicPrefix`), which is
-        # iRobot saying the same thing: expected at runtime, and
-        # sometimes absent.
-        #
-        # WHAT ITS ABSENCE COSTS, because it is not obvious from here:
-        # two topics -- and only two -- are built from it,
-        # `watch_live_map()` and `watch_mission_timeline()`. Both raise
-        # immediately when it is None, their retry loops back off to
-        # five minutes, and everything else keeps working because the
-        # shadow uses `$aws` and needs no prefix. The symptom is a live
-        # map that updates every few minutes instead of every few
-        # seconds, with no error anywhere a user can see
-        # (@chairstacker: every live-map counter at zero mid-mission,
-        # mission timeline empty).
-        #
-        # The two prefixes are NOT interchangeable. `$aws/things/{name}/`
-        # is reserved by AWS IoT for Shadow and Jobs; rrtp, timeline and
-        # cmd live under the irbt prefix. Publishing rrtp under `$aws`
-        # is a policy violation, and AWS answers one with SUBACK 0x80 or
-        # by closing the connection silently -- which reads like "the
-        # robot does not answer" and has already cost one round of field
-        # testing.
+        # May be missing. Shadows work without it; commands, live map and
+        # mission timeline then raise RobotNotReadyError.
         irbt_topic_prefix=deployment.get("irbtTopics"),
         iot_topic_prefix=deployment.get("iotTopics"),
         deployments=(
@@ -1427,28 +881,14 @@ async def login(
     return result
 
 
-#: Gigya's lockout code. 403041 is "Account temporarily locked out" in
-#: Gigya's published error table; 403042 next to it is a genuinely wrong
-#: password, which must keep asking for one.
-#:
-#: NUMBER FIRST, TEXT AS A FALLBACK. The code is stable and the message
-#: is localised -- an account whose Gigya profile is not English would
-#: return the same 403041 with words this cannot match. The text check
-#: exists only for the case where a future response carries wording and
-#: no code we recognise, and it is deliberately narrow: "locked" alone
-#: would also catch a phrase like "account locked permanently", which is
-#: not a wait-and-retry situation.
+#: The login service's code for a locked account. The phrases are for answers
+#: without it; the code comes first because the text is translated.
 _GIGYA_LOCKOUT_CODE = 403041
 _GIGYA_LOCKOUT_PHRASES = ("temporarily locked", "locked out")
 
 
 def _is_temporary_lockout(result: dict[str, object], message: str) -> bool:
-    """Whether Gigya refused this login because the account is locked.
-
-    Not because the password is wrong -- see the caller for why the
-    difference decides whether Home Assistant asks the owner to type it
-    again.
-    """
+    """Whether the login service refused because the account is locked."""
     if result.get("errorCode") == _GIGYA_LOCKOUT_CODE:
         return True
     lowered = message.lower()
@@ -1499,38 +939,9 @@ async def _login_gigya(
     if result.get("errorCode", 0) != 0:
         message = str(result.get("errorMessage", result))
 
-        # A LOCKOUT IS DETECTED AND SAID PLAINLY -- BUT IT STAYS A
-        # CREDENTIALS ERROR, and that is the opposite of what it looks
-        # like it should be.
-        #
-        # The obvious move is AuthRateLimitedError: a lockout is not a
-        # wrong password, it clears by itself, and the class exists.
-        # That was written, measured, and withdrawn.
-        #
-        # WHAT THE MEASUREMENT SAID. AuthRateLimitedError reaches Home
-        # Assistant as ConfigEntryNotReady, which retries on
-        # `2 ** min(tries, 4) * 5` seconds -- 5, 10, 20, 40, then 80
-        # forever. That is **11 login attempts per config entry in ten
-        # minutes**, and an account with two robots has two entries: 22
-        # attempts against an account that is locked *because of* too
-        # many attempts. AuthCredentialsError produces **zero**: Home
-        # Assistant stops and opens a reauth dialog.
-        #
-        # So the well-meaning fix would have hammered exactly the
-        # counter it was meant to relieve, and the harm scales with the
-        # number of robots -- the same thing that triggers the lockout
-        # in the first place.
-        #
-        # WHAT IS FIXED IS THE WORDING. @jpatchMC's log carried the real
-        # reason, but Home Assistant framed it as authentication needing
-        # attention, so he reset his password several times to rule out
-        # a wrong one -- each reset another attempt against a locked
-        # account. The message now says not to, in its first clause,
-        # where it survives truncation.
-        #
-        # WHAT WOULD ACTUALLY FIX THE CAUSE is one login shared across
-        # the config entries of one account rather than one per entry.
-        # See ha_roomba_plus's __init__.py, where the multiplier lives.
+        # Not AuthRateLimitedError, although it clears by itself: an application
+        # retries that one, and every attempt can extend the lock. The text
+        # starts with what to do, because log lines get cut.
         if _is_temporary_lockout(result, message):
             raise AuthCredentialsError(
                 "Do not re-enter your password: this account is "
@@ -1551,8 +962,6 @@ async def _login_gigya(
             "timestamp": result["signatureTimestamp"],
         }
     except KeyError as exc:
-        # Accepted, but without what the next stage needs -- a response
-        # problem, and until 0.4.0 a bare KeyError.
         raise AuthError(f"Gigya login response is missing {exc}", result) from exc
 
 
@@ -1579,9 +988,7 @@ async def _login_irobot(
             "timestamp": gigya["timestamp"],
             "uid": gigya["uid"],
         },
-        # Confirmed already present in cloud_api.py's existing payload —
-        # this is what makes connection_tokens appear in the response at
-        # all; omitting it silently drops the whole Custom Authorizer path.
+        # Without this the answer holds no connection tokens.
         "multiple_authorizer_token_support": True,
         "push_info": {
             "platform": "APNS",
@@ -1610,12 +1017,6 @@ async def _login_irobot(
 
     if result.get("errorCode"):
         msg = result.get("errorMessage") or str(result)
-        # Known, real failure mode -- carried over 1:1 from cloud_api.py
-        # (confirmed there for the same /v2/login endpoint). Its own
-        # category (AuthRateLimitedError), not AuthCredentialsError --
-        # telling someone to re-check their password when the actual
-        # fix is "close the iRobot app and try again" would be
-        # actively misleading.
         if "mqtt slot" in msg.lower():
             raise AuthRateLimitedError(
                 f"Cloud auth rate-limited. Close the iRobot app and try again. ({msg})", result

@@ -71,7 +71,7 @@ One login per account serves every robot on it (`CloudAccount`).
 ## Features
 
 - **Login & session** — account login (Gigya + AWS Custom Authorizer), automatic MQTT token refresh
-- **Live state** — current robot status, one-shot (`get_state()`) or continuous (`watch_state()`); battery percentage and charging/dock state are confirmed live via the named shadow `ro-currentstate` (`CurrentStateShadow`) — a separate, older `RobotStatusV2` parser also exists but is unconfirmed to appear anywhere (see the confidence table)
+- **Live state** — read it once (`get_named_shadow()`) or be told of changes (`watch_named_shadows_updates()`); battery, dock and mission state are in `ro-currentstate` (`CurrentStateShadow`), see [connection.md](docs/protocol/connection.md)
 - **Mission control** — start/stop/pause/resume/dock via `send_simple_command()`, confirmed working live against a real robot; rooms and zones via `send_routine_command_via_cmd_topic()`
 - **Favorites** — list, create, update, delete, reorder saved cleaning routines
 - **Maps** — read map metadata and active versions, edit rooms/zones/furniture/virtual walls, watch the live map while cleaning, download+unpack the full map bundle
@@ -166,11 +166,11 @@ async def main():
             robot = await account.prime_robot("0123456789ABCDEF", auto_refresh=True)
             await robot.connect()
 
-            state = await robot.get_state()
-            print(state.payload)
+            state = await robot.get_named_shadow("ro-currentstate")
+            print(state.payload)  # battery, dock, mission
 
-            async for delta in robot.watch_state():  # runs until cancelled
-                print(delta.payload)
+            async for update in robot.watch_named_shadows_updates():  # until cancelled
+                print(update.topic, update.payload)
 
 asyncio.run(main())
 ```
@@ -230,7 +230,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-3530+ tests for the library, plus 650 for the command-line tools —
+3550+ tests for the library, plus 650 for the command-line tools —
 structural checks against decompiled source, property tests of the
 parsers (a hundred times as many examples every night), mutation testing
 before a release ([`docs/MUTATION_TESTING.md`](docs/MUTATION_TESTING.md)),

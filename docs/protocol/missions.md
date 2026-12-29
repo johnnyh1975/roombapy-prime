@@ -102,8 +102,9 @@ async for message in robot.watch_mission_timeline():
 
 `event` holds the current event. `fin_events` holds everything before it and
 is sent in full with every message. The robot reports when something changes;
-`await robot.request_mission_timeline()` asks for a report now (read from the
-app, not tried yet).
+`await robot.request_mission_timeline()` asks for a report now. An idle robot
+took the request and sent nothing within 35 seconds; during a mission it has
+not been tried.
 
 For the state at one moment read `ro-currentstate`, as in
 [commands.md](commands.md#see-what-the-robot-does).
@@ -272,7 +273,7 @@ five tasks of the dock.
 | Topic | For | Known from |
 |---|---|---|
 | `{prefix}/things/{blid}/mission/timeline/report` | the live timeline | seen |
-| `{prefix}/things/{blid}/mission/timeline/request` | asks for a report; the answer carries the same `timelineRequestId` | app |
+| `{prefix}/things/{blid}/mission/timeline/request` | asks for a report; the answer carries the same `timelineRequestId` | seen, no answer from an idle robot |
 
 ## Where this comes from
 

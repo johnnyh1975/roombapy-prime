@@ -1,0 +1,324 @@
+# Login and connection
+
+How to log in, reach a robot over the cloud, keep the connection for days,
+and what to do when one of these fails.
+
+**Applies to:** the login, the choice of a robot and the REST clients:
+Prime and Classic robots. Everything about MQTT (connecting, reading state,
+watching): Prime robots. A Classic robot is read and controlled on the
+local network with [roombapy](https://github.com/pschmitt/roombapy); the login
+here gives you the password for that.
+
+| I want to … | | For |
+|---|---|---|
+| log in, and tell a wrong password from a bad moment | [Log in](#log-in) | both |
+| find a robot and know which kind it is | [Choose a robot](#choose-a-robot) | both |
+| connect and read the state once | [Connect and read](#connect-and-read) | Prime |
+| be told when something changes | [Watch for changes](#watch-for-changes) | Prime |
+| stay connected for longer than an hour | [Stay connected](#stay-connected) | Prime |
+| run more than one robot or program | [Several robots, several programs](#several-robots-several-programs) | Prime |
+| find out why it fails | [When it goes wrong](#when-it-goes-wrong) | both |
+| look up a reason, topic, shadow or limit | [Reference](#reference) | both |
+
+## Log in
+
+```python
+from roombapy_prime import AuthError, CloudAccount, CloudErrorReason
+
+try:
+    account = await CloudAccount.login(session, username, password, "DE")
+except AuthError as err:
+    if err.reason is CloudErrorReason.ACCOUNT_LOCKED:
+        advice = "wait ten minutes, do not enter the password again"
+    elif err.reason is CloudErrorReason.CREDENTIALS_REJECTED:
+        advice = "check user name and password"
+    elif err.reason is CloudErrorReason.TOO_MANY_SESSIONS:
+        advice = "close the iRobot app"
+    else:
+        advice = "try again later"
+    print(advice)
+    raise
+```
+
+`session` is your `aiohttp.ClientSession`; the library does not close it. The
+country is that of the iRobot account, as two letters.
+
+**Do not retry a rejected login.** Each attempt counts towards the lock, and
+an attempt on a locked account can extend it. Timeouts and connection errors may be
+retried, with a growing pause; [`examples/error_handling.py`](../../examples/error_handling.py)
+does that.
+
+`err.reason` is made for translating: a fixed name for each cause. The English
+message is for the log.
+
+## Choose a robot
+
+```python
+for blid, robot_entry in account.robots.items():
+    print(robot_entry.name, robot_entry.sku, account.generation(blid))
+```
+
+`account.generation(blid)` returns `"prime"`, `"classic"` or None. None means
+that the model is not in the library's tables. Handle it as its own case:
+do not take it for either kind.
+
+| Kind | Maps and missions | State and commands |
+|---|---|---|
+| Prime | `account.prime_rest()` | `await account.prime_robot(blid)` |
+| Classic | `account.classic_rest()` | roombapy, with the address of the robot, `blid` and `account.robots[blid].password` |
+| None | the one you know to be right | the same |
+
+The password is a secret of that robot. It is left out when the entry is
+printed; keep it out of your logs too.
+
+With exactly one robot on the account, `account.login_result.primary_blid()`
+names it. It raises when there are several, instead of picking one.
+
+## Connect and read
+
+```python
+from roombapy_prime.models import ConnectionStatusShadow, NamedShadow
+
+robot = await account.prime_robot(blid)
+await robot.connect()
+
+answer = await robot.get_named_shadow(NamedShadow.CONNECTION_STATUS)
+status = ConnectionStatusShadow.from_json(answer.payload["state"]["reported"])
+print("robot is online:", status.connected)
+```
+
+What a robot last reported lies in the cloud as documents, called *shadows*.
+[Shadows](#shadows) lists which one holds what; battery and mission are in
+`ro-currentstate`. The cloud can answer with an old state while the robot is
+away, so look at `connected` before you trust the rest.
+
+`await robot.disconnect()` ends the connection of one robot,
+`await account.close()` those of all robots.
+
+## Watch for changes
+
+```python
+async for message in robot.watch_named_shadows_updates():
+    shadow = message.topic.split("/")[5]
+    changed = message.payload["state"].get("reported") or {}
+    print(shadow, sorted(changed))
+```
+
+- **Read first, then watch.** Only what changes from now on arrives.
+- **A message holds what the robot sent with it**, not the whole shadow. Merge
+  it into what you have.
+- **After a drop, read again.** The loop carries on by itself, but what changed
+  during the gap is not sent again. `robot.reconnect_log` grows with each
+  drop.
+
+`robot.watch_state()` is not a substitute. It delivers only the difference
+between what was asked for and what the robot reports, so a battery level
+never appears there. For the course of a mission see
+[Follow it live](missions.md#follow-it-live).
+
+A loop ends when you leave it, not when the connection drops. If you are too slow, the
+oldest of 100 waiting messages is dropped and a warning is logged.
+
+## Stay connected
+
+A connection token lasts about an hour. There is no way to renew it other than
+a new login. Let the robot do that:
+
+```python
+robot = await account.prime_robot(blid, auto_refresh=True)
+await robot.connect()
+```
+
+Five minutes before the token expires the robot logs in through the
+account and moves the connection over. Running loops do not notice. Without
+`auto_refresh`, the connection cannot be rebuilt once the token has expired.
+
+After `disconnect()` nothing reconnects until you call `connect()` again.
+Running loops wait for it.
+
+## Several robots, several programs
+
+One login gives all robots on it the same client id, and the cloud keeps one
+connection per client id: a second one throws out the first. Therefore:
+
+- **Use one `CloudAccount` per account.** Its robots share one connection,
+  one login and one renewal.
+- **Give each program its own `app_id`** in `CloudAccount.login()`, for example a
+  script beside Home Assistant. The app id is part of the client id
+  (`app-{app_id}-…`).
+- `PrimeFactory`, deprecated, opens a connection per robot. Two of them on one
+  account throw each other out.
+
+## When it goes wrong
+
+| What you see | Why | What to do |
+|---|---|---|
+| `ACCOUNT_LOCKED` | too many attempts | wait about ten minutes; a new password does not help |
+| `TOO_MANY_SESSIONS` | too many programs use the account | close the iRobot app, try again |
+| `SSL_LOCAL_TRUST_STORE` | this computer has no usable root certificates; common with Python from python.org on a Mac | run `Install Certificates.command`, or point `SSL_CERT_FILE` at the file `python -m certifi` prints; waiting does not help |
+| `SSL_CERTIFICATE_EXPIRED` | iRobot's certificate has expired | wait some hours |
+| `NO_ROBOTS` | the account has none, or they belong to another account | look at `login_result.has_ownership_conflict()` |
+| `ROBOT_AMBIGUOUS` | several robots, none named | pass the id |
+| `NOT_CONNECTED` | `connect()` was not called | call it |
+| `TIMEOUT` on a shadow | the robot has no such shadow, or the answer was lost; the two look the same | ask once more, then go on without it |
+| `SUBSCRIPTION_REJECTED` | the cloud does not let this account listen there; Classic robots built with `allow_classic=True` do this | do without that watch |
+| the connection drops every few seconds | another program uses the same client id | [Several robots, several programs](#several-robots-several-programs) |
+| it drops at once after subscribing to a topic of your own | the cloud closes the connection over a topic it does not allow | leave out `#` below `$aws`; `+` for a shadow name is fine |
+| state works, but commands, live map and mission timeline raise `RobotNotReadyError` | the login gave no topic prefix | log in again |
+| commands are confirmed and nothing happens | the robot moved to another part of iRobot's cloud and has another topic prefix now | build the robot again; `robot.topic_prefix_changed` tells after a new login |
+| "the new token is due for refresh at once" in the log | the clock of this computer is wrong | set it |
+| "no SUBACK within 3.0s" in the log | the cloud did not confirm a subscription in time; some sessions never do and still deliver | nothing, unless the watch stays silent |
+
+## Reference
+
+*Known from:* **seen** means on a robot or in an answer of iRobot's cloud,
+**app** means read in iRobot's app and not seen since.
+
+### Errors
+
+Everything the cloud can do wrong is a `CloudError` with a `reason`.
+
+| Class | Raised by |
+|---|---|
+| `AuthError` and its subclasses | the login, and every renewal of it |
+| `RestError` and its subclasses | the REST clients |
+| `ShadowError` and its subclasses | `connect()`, reading and writing shadows |
+| `SubscriptionRejectedError` | the `watch_*()` calls |
+| `RobotNotReadyError` | calls that need the topic prefix |
+| `InvalidArgumentError` | calls with an argument that cannot be sent |
+
+The reasons are described at
+[`CloudErrorReason`](../../roombapy_prime/errors.py).
+
+| `errorCode` of the login service | Means | Raised as | Known from |
+|---|---|---|---|
+| 403041 | locked for some time | `AuthCredentialsError`, `ACCOUNT_LOCKED` | seen |
+| 403042 | wrong user name or password | `AuthCredentialsError`, `CREDENTIALS_REJECTED` | Gigya's documentation |
+| text contains "mqtt slot" | too many sessions | `AuthRateLimitedError`, `TOO_MANY_SESSIONS` | seen |
+
+A locked account is an `AuthCredentialsError` on purpose. An application
+retries what looks temporary, and here each retry makes it worse.
+
+### The login
+
+Three requests, one after the other:
+
+| Step | Address | Gives |
+|---|---|---|
+| discovery | `disc-prod.iot.irobotapi.com/v1/discover/endpoints?country_code=DE` | addresses, topic prefixes; no user data goes out, kept for an hour |
+| Gigya | `accounts.{datacenter_domain}/accounts.login` | proof of the login |
+| iRobot | `{httpBase}/v2/login` | robots, connection tokens, credentials for REST |
+
+The discovery has login settings only for the countries iRobot serves. For any
+other the library takes those of `US`, which work for accounts of
+served countries. The country has to be in capitals on the wire; the library
+sees to that.
+
+| Attribute of `LoginResult` | Wire key | Holds | Known from |
+|---|---|---|---|
+| `robots` | `robots` | one entry per robot, by id | seen |
+| `connection_tokens` | `connection_tokens` | the MQTT tokens; one covers up to five robots | seen |
+| `credentials` | `credentials` | AWS keys that sign REST requests | seen |
+| `http_base_auth` | `httpBaseAuth` | address of the REST calls; `http_base` is for the login only | seen |
+| `mqtt_endpoint` | `mqtt` | address of the MQTT connection | seen |
+| `irbt_topic_prefix_for(blid)` | `irbtTopics` | the topic prefix of that robot | seen |
+| `conflicted_robots` | `conflicted_robots` | robots owned by another account | app |
+| `conflicted_user_count` | `conflicted_user_count` | how many other accounts are involved | app |
+
+The library never takes a robot over from another account. The Classic app can
+do that; it sends `assume_robot_ownership: "1"`.
+
+### Prime, Classic or unknown
+
+The first two characters of the SKU decide, in capitals or not. One is too
+few: `R285020` is Prime, `R980040` is Classic. Three are too many: the variants
+sold differ from the ones the apps list.
+
+The tables are `PRIME_SKU_PREFIXES` and `CLASSIC_SKU_PREFIXES`.
+`sku_generation(sku)` returns `"prime"`, `"classic"`, `"dock"` or `"unknown"`.
+`is_prime_sku()` returning False does not mean Classic.
+
+The Vac Essential (`Q0…`) and Combo Essential (`Y0…`) are Classic, although
+their names sound like Prime.
+
+### The MQTT connection
+
+| | |
+|---|---|
+| Address | `wss://{mqtt}:443/mqtt`, MQTT 3.1.1 |
+| Headers | `x-amz-customauthorizer-name`, `x-amz-customauthorizer-signature`, `x-irobot-auth`; the app sends no others |
+| Client id | given by the login; must not be changed |
+
+| Limit | Value | Known from |
+|---|---|---|
+| life of a token | about an hour; renewed 300 s before the end | seen |
+| idle time before the cloud closes the connection | about 60 s; the library pings every 20 s, as the app does | seen |
+| subscriptions per connection | 50 | AWS documentation, seen |
+| waiting for an answer to a shadow request | 8 s, `timeout=` changes it | library |
+| waiting for one HTTP request | 30 s, `request_timeout=` changes it | library |
+| pause between attempts to reconnect | 1 s, doubling up to 60 s | library |
+| a failed renewal of the login answers for all robots | 30 s | library |
+
+### Topics
+
+| Topic | Carries | Known from |
+|---|---|---|
+| `$aws/things/{blid}/shadow/…` | the unnamed shadow | seen |
+| `$aws/things/{blid}/shadow/name/{name}/…` | a named shadow; ends in `get`, `update`, `update/accepted`, `update/delta` | seen |
+| `{prefix}/things/{blid}/cmd` | [commands](commands.md) | seen |
+| `{prefix}/things/{blid}/rejected/report` | commands the robot refused | seen |
+| `{prefix}/things/{blid}/mission/timeline/report` | the [mission](missions.md#follow-it-live) | seen |
+| `{prefix}/things/{blid}/livemap/update` | position and map | seen |
+| `{prefix}/things/{blid}/dock/{type}/report` | what the dock does | seen for `paddry` |
+
+`prefix` belongs to the part of iRobot's cloud a robot lives in
+(`svcDeplId`), not to the account: `v011-irbthbu` for `v011`. Two robots of one account can
+differ. With the wrong prefix commands are confirmed and ignored.
+
+A message arrives once for each subscription that matches it. Whoever
+subscribes to a topic both directly and with `+` gets it twice.
+
+### Shadows
+
+`robot.get_state()` reads the unnamed shadow, `robot.get_settings()` reads
+`rw-settings`, `robot.get_named_shadow(name)` any of them. Names starting with
+`ro` can only be read.
+
+| Name | Model | Holds | Known from |
+|---|---|---|---|
+| (unnamed) | `ClassicShadowState` | identity and capabilities; the same whether the robot cleans or not | seen |
+| `ro-currentstate` | `CurrentStateShadow` | battery, dock, bin, mission state | seen |
+| `ro-stats` | `StatsShadow` | lifetime counters | seen |
+| `ro-services` | `ServicesShadow` | optional features | seen |
+| `ro-configinfo` | `ConfigInfoShadow` | hardware revisions, a password hash: do not log it | seen |
+| `rw-settings` | `RobotSettings` | settings | seen |
+| `rw-constatus` | `ConnectionStatusShadow` | whether the robot is connected to the cloud | seen |
+| `rw-schedule` | `ScheduleShadow` | schedule state | seen |
+| `rw-software` | `SoftwareStatusShadow` | firmware and updates | seen |
+| `na-irbtfeatures` | none | feature flags, named in another project's work on the app | not seen |
+
+## Where this comes from
+
+- **Login:** used by Roomba+ for Classic accounts (900, i7) and confirmed on
+  several Prime accounts. The names `irbtTopics` and `iotTopics` were read in an
+  answer and in the Prime app 3.0.0. Countries were tried on 30 November 2026:
+  among others AU, US, CA, BR, GB, JP and the EU have login settings; NC, VU,
+  SB, FJ, NF, PF and CN do not.
+- **Topic prefix:** a Combo 105 moved to `v011` while the account's prefix
+  still said `v007`. `start` under the old prefix was confirmed and ignored,
+  under the new one it began at once. Seen so far: v007, v011, v028, v029, v030.
+- **One connection per client id:** two Prime robots on one account dropped
+  each other every few seconds until they shared a connection.
+- **Idle limit:** Roomba+ issue 297. With pings every 60 s the cloud closed the
+  connection.
+- **Watching:** Roomba+ issue 279, a Max 600; it also showed the double
+  delivery.
+- **SKU tables:** `SkuUtils` of the Classic app 7.18, `ProductMode` of the Prime
+  app 3.2.0, and real robots. The Essentials were moved to Classic after three
+  Combo Essentials (`y014020`, firmware congo 1.1.22) worked on the local
+  connection and not on the cloud's status topics.
+- **Tried without result:** a `User-Agent` header changes nothing. Setting `echo`
+  in `rw-constatus` does not make the robot chime. Subscribing to `#` below
+  `$aws` breaks the connection.
+- **Open:** whether the 900 series answers named shadows; it did not on
+  the one tried. Whether `na-irbtfeatures` exists. Whether a robot's prefix can change during a session.
