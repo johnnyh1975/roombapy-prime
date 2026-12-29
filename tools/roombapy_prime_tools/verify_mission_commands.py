@@ -28,6 +28,7 @@ from ._cli import (
     run_and_keep,
     save_and_share,
 )
+from roombapy_prime._redact import mask_id
 from roombapy_prime_tools.diagnostics import Report, _report_topic_prefix_status, redact_aws_url_secrets
 from roombapy_prime.models import parse_robot_status_v2
 
@@ -249,7 +250,7 @@ def main() -> None:
 
     username, password = resolve_credentials(args)
 
-    print(f"\nTARGET DEVICE: {args.blid}")
+    print(f"\nTARGET DEVICE: {mask_id(args.blid)}")
     print("This tool is about to send real start/stop commands to this device.")
     if not confirm("Continue?"):
         print("Aborted.")

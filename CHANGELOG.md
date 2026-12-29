@@ -61,6 +61,18 @@ What changed for a user of the library. What robots and the cloud send is in
   - `verify-region-commands --list-rooms` lists the rooms also when the files of
     the map cannot be read.
   - `verify-writes` ends with an error code when the run failed.
+  - `verify-virtual-wall-write` and `verify-map-edit` put the map back also when no
+    answer came or after Ctrl+C. Before, the change could stay.
+  - `verify-virtual-wall-write` sends nothing when it cannot tell whether the version
+    is the current one, or when the map has a zone of an unknown kind. Both could
+    have deleted zones.
+  - `verify-writes` asks before everything it sends. `set_map_name` needs
+    `--new-name` instead of writing a test name, `initiator_mission` needs
+    `--i-understand-this-will-move-my-robot`, and an unknown `--p2map-id` is refused.
+  - `validate` asks which robot to check when the account has several, instead of
+    ending there. `--list-robots` prints their ids.
+  - Reports, issue links and saved answers show only the last four characters of a
+    robot id, and no id of the owner or the household's users.
 
 ## [1.1.1] - 2026-12-19
 

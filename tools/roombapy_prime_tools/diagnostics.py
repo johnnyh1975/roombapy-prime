@@ -7,7 +7,8 @@ Reads only: the login, the state, favorites, history, schedules and maps. At the
 prints a report and a link that opens an issue with it. Your user name and password are
 taken out of the report.
 
-- `--blid` names the robot, needed when the account has several.
+- `--list-robots` prints the ids of your robots for `--blid`. Do not share that output.
+- `--blid` names the robot. Without it the tool asks when the account has several.
 - `--allow-writes` also creates a favorite without rooms and deletes it again.
 - `--output report.md` saves the report.
 - `--dump-config answers.json` saves what the cloud and the robot answered. Passwords,
@@ -28,6 +29,7 @@ import os
 import re
 import sys
 import webbrowser
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import datetime, UTC
 from typing import Any
@@ -35,6 +37,8 @@ from urllib.parse import quote
 
 import aiohttp
 
+from roombapy_prime._redact import mask_id
+from roombapy_prime.auth import login
 from roombapy_prime.prime_factory import build_prime_robot
 
 #: Where the link at the end opens an issue.
@@ -72,8 +76,18 @@ class CheckResult:
 @dataclass
 class Report:
     results: list[CheckResult] = field(default_factory=list)
+    #: The ids of the account's robots. The report shows their last four characters.
+    robot_ids: set[str] = field(default_factory=set)
+
+    def know_robots(self, login_result: Any) -> None:
+        """Remember the ids to mask: a report is meant for a public issue."""
+        from roombapy_prime_tools._cli import field as read  # noqa: PLC0415 - _cli imports this module
+
+        for blid, entry in login_result.robots.items():
+            self.robot_ids.update(str(i) for i in (blid, read(entry, "robot_id")) if i)
 
     def add(self, name: str, status: str, detail: str = "") -> None:
+        detail = mask_robots(detail, self.robot_ids)
         self.results.append(CheckResult(name, status, detail))
         # An unknown status must not end the run.
         marker = _STATUS_MARKERS.get(status, "?")
@@ -135,6 +149,13 @@ class Report:
         ok, failed, skipped = self.summary()
         lines += ["", f"**Summary:** {ok} OK, {failed} failed, {skipped} skipped."]
         return "\n".join(lines)
+
+
+def mask_robots(text: str, robot_ids: Iterable[str]) -> str:
+    """The text with each of these robot ids cut to its last four characters."""
+    for robot_id in sorted(robot_ids, key=len, reverse=True):
+        text = text.replace(robot_id, mask_id(robot_id))
+    return text
 
 
 async def _try(report: Report, name: str, coro: Any, capture: dict[str, Any] | None = None) -> Any:
@@ -289,9 +310,17 @@ async def run(
     async with aiohttp.ClientSession() as session:
         print("\n== Login ==")
         try:
-            from roombapy_prime_tools._cli import with_rest  # noqa: PLC0415 - _cli imports this module
+            # Here, because _cli imports this module.
+            from roombapy_prime_tools._cli import pick_robot_interactively, with_rest  # noqa: PLC0415
 
-            robot = with_rest(await build_prime_robot(session, username, password, country_code, blid))
+            login_result = await login(session, username, password, country_code)
+            report.know_robots(login_result)
+            blid = pick_robot_interactively(login_result, blid)
+            if blid is None and len(login_result.robots) > 1:
+                raise RuntimeError("no robot chosen")
+            robot = with_rest(await build_prime_robot(
+                session, username, password, country_code, blid, login_result=login_result,
+            ))
             report.add("Login (Discovery + Gigya + iRobot auth chain)", "OK", f"BLID={robot.blid}")
         except Exception as exc:  # noqa: BLE001 - whatever fails is the result
             report.add("Login", "FAILED", f"{type(exc).__name__}: {exc}")
@@ -624,29 +653,34 @@ _SENSITIVE_KEYS = frozenset({
     "iot_token", "iot_signature", "user_cert",
     "ssid", "wifipassword", "wifi_password",
     "address", "street", "latitude", "longitude", "lat", "lon", "gps",
-    "serial_number", "serialnumber", "robot_id", "blid",
+    "serial_number", "serialnumber", "robot_id", "robotid", "asset_id", "blid",
+    "owner_cognito_id", "household_users",
 })
 
 
-def _redact_raw_capture(data: Any, secrets: list[str]) -> Any:
+def _redact_raw_capture(data: Any, secrets: list[str], robot_ids: Iterable[str] = ()) -> Any:
     """The answers for --dump-config without what is private: the values of
     `_SENSITIVE_KEYS`, every occurrence of `secrets`, and the signatures of addresses.
+    `robot_ids` are cut to four characters, also inside a topic or the id of a map.
     What is left can still be private; the user reads it before sharing."""
     # Objects first: as a text, their keys could not be found.
     if is_dataclass(data) and not isinstance(data, type):
-        return _redact_raw_capture(asdict(data), secrets)
+        return _redact_raw_capture(asdict(data), secrets, robot_ids)
     if hasattr(data, "__dict__") and not isinstance(data, type):
-        return _redact_raw_capture(vars(data), secrets)
+        return _redact_raw_capture(vars(data), secrets, robot_ids)
 
     if isinstance(data, dict):
         return {
-            k: "[REDACTED]" if k.lower() in _SENSITIVE_KEYS else _redact_raw_capture(v, secrets)
+            mask_robots(str(k), robot_ids): (
+                "[REDACTED]" if str(k).lower() in _SENSITIVE_KEYS
+                else _redact_raw_capture(v, secrets, robot_ids)
+            )
             for k, v in data.items()
         }
     if isinstance(data, list):
-        return [_redact_raw_capture(item, secrets) for item in data]
+        return [_redact_raw_capture(item, secrets, robot_ids) for item in data]
     if isinstance(data, str):
-        redacted = data
+        redacted = mask_robots(data, robot_ids)
         for secret in secrets:
             if secret:
                 redacted = redacted.replace(secret, "[REDACTED]")
@@ -656,6 +690,16 @@ def _redact_raw_capture(data: Any, secrets: list[str]) -> Any:
     return data
 
 
+async def list_robots(username: str, password: str, country_code: str) -> None:
+    """Print the full ids. The only place that does: other output is pasted into issues."""
+    async with aiohttp.ClientSession() as session:
+        login_result = await login(session, username, password, country_code)
+    for blid, entry in login_result.robots.items():
+        print(f"  {entry.name or '(unnamed)'!r}  sku={entry.sku or '?'}\n    --blid {blid}")
+    if not login_result.robots:
+        print("The login worked, but this account has no robot.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Checks what this library can read from your account and robot. "
@@ -663,7 +707,11 @@ def main() -> None:
     )
     parser.add_argument("--username", default=os.environ.get("ROOMBAPY_PRIME_USERNAME"))
     parser.add_argument("--country-code", default=os.environ.get("ROOMBAPY_PRIME_COUNTRY", "US"))
-    parser.add_argument("--blid", default=os.environ.get("ROOMBAPY_PRIME_BLID"), help="The robot to check; needed when the account has several")
+    parser.add_argument("--blid", default=os.environ.get("ROOMBAPY_PRIME_BLID"), help="The robot to check. Without it the tool asks when the account has several")
+    parser.add_argument(
+        "--list-robots", action="store_true",
+        help="Print the robots of the account with their full ids, for --blid, and do nothing else.",
+    )
     parser.add_argument(
         "--allow-writes",
         action="store_true",
@@ -693,6 +741,10 @@ def main() -> None:
 
     username = args.username or input("iRobot account email: ")
     password = os.environ.get("ROOMBAPY_PRIME_PASSWORD") or getpass.getpass("Password: ")
+
+    if args.list_robots:
+        asyncio.run(list_robots(username, password, args.country_code))
+        return
 
     print(f"\nroombapy-prime live validation against account for country '{args.country_code}'...")
     if args.allow_writes:
@@ -725,7 +777,7 @@ def main() -> None:
     if args.dump_config and raw_capture is not None:
         import json
 
-        redacted = _redact_raw_capture(raw_capture, [username, password])
+        redacted = _redact_raw_capture(raw_capture, [username, password], report.robot_ids)
         with open(args.dump_config, "w", encoding="utf-8") as f:
             json.dump(redacted, f, indent=2, default=str, ensure_ascii=False)
         print(f"Redacted raw responses saved to {args.dump_config}")

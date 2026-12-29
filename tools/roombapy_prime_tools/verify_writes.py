@@ -83,6 +83,7 @@ class WriteCheck:
 _RISK_NOTE = {
     "read": "reads only, changes nothing",
     "safe": "reversible, and resends what is already there",
+    "changes": "changes something; to undo it, set it back yourself",
     "risky": "creates something you may have to remove by hand",
 }
 
@@ -128,9 +129,9 @@ async def _pick_map(robot: Any, args: argparse.Namespace) -> tuple[str, dict[str
     if not maps:
         raise RuntimeError("this robot has no saved maps")
     p2map_id = args.p2map_id or maps[0].get("p2map_id")
-    entry = next(
-        (m for m in maps if isinstance(m, dict) and m.get("p2map_id") == p2map_id), {}
-    )
+    entry = next((m for m in maps if isinstance(m, dict) and m.get("p2map_id") == p2map_id), None)
+    if entry is None:
+        raise RuntimeError("--p2map-id is none of this robot's maps")
     return p2map_id, entry
 
 
@@ -268,6 +269,8 @@ async def _create_and_delete_schedule(robot: Any, args: argparse.Namespace) -> A
     options = _copy_of(parsed[0].options, args.schedule_name)
     print("   request body (as sent):")
     print(_indent_json({"schedules": [{"options": options.to_json()}]}, indent=5))
+    if not confirm("Create this schedule now? It is switched off."):
+        return None
     created = await robot.create_schedules(household_id, [options])
     print(f"   created: {created}")
 
@@ -380,9 +383,13 @@ def _print_clock(label: str, value: Any) -> None:
 
 
 async def _set_map_name(robot: Any, args: argparse.Namespace) -> Any:
+    if not args.new_name:
+        return NoResult("it needs the new name: --new-name")
     p2map_id, entry = await _pick_map(robot, args)
     print(f"   renaming map {p2map_id}")
     print(f"   from {entry.get('name')!r} to {args.new_name!r}")
+    if not confirm("Rename the map now? To undo it, run this again with the old name."):
+        return None
     return await robot.set_map_name(p2map_id, args.new_name)
 
 
@@ -396,6 +403,9 @@ async def _set_map_orientation(robot: Any, args: argparse.Namespace) -> Any:
         print(f"   resending the map's current orientation ({orientation} rad)")
     else:
         print(f"   setting orientation {orientation} rad on map {p2map_id}")
+        print(f"   it is {entry.get('user_orientation_rad')} now; note it down to undo this")
+    if not confirm("Send this orientation now?"):
+        return None
     return await robot.set_map_orientation(p2map_id, float(orientation))
 
 
@@ -441,6 +451,8 @@ async def _order_favorite(robot: Any, _args: argparse.Namespace) -> Any:
     if not favorite_id:
         raise RuntimeError(f"could not read a favorite id from {favorites[0]!r}")
     print(f"   moving favorite {favorite_id} to position 0 -- where it already is")
+    if not confirm("Send this now?"):
+        return None
     return await robot.order_favorite(str(favorite_id), insert_at=0)
 
 
@@ -684,6 +696,12 @@ def _print_mission(mission: Any) -> None:
 
 async def _command_as(robot: Any, args: argparse.Namespace, command: str, note: str) -> Any:
     initiator = args.initiator or "homeassistant"
+    question = (
+        "Start cleaning the WHOLE HOME now? Only the button on the robot or the app stops it."
+        if command == "start" else "Make the robot chirp now?"
+    )
+    if not confirm(question):
+        return None
     accepted = await robot.send_simple_command(command, initiator=initiator)
     return {"initiator_sent": initiator, "publish_acknowledged": accepted, "note": note}
 
@@ -802,8 +820,8 @@ CHECKS: tuple[WriteCheck, ...] = (
     ),
     WriteCheck(
         name="set_map_name",
-        risk="safe",
-        summary="renames a map",
+        risk="changes",
+        summary="renames a map to --new-name",
         verify_by="open the iRobot app and look at the map's name",
         runner=_set_map_name,
         extra_args=("--new-name", "--p2map-id"),
@@ -870,7 +888,7 @@ CHECKS: tuple[WriteCheck, ...] = (
 def _print_list() -> None:
     print("\nWhat can be tried. `read` changes nothing.\n")
     for check in CHECKS:
-        print(f"  [{check.risk:5}] {check.name}")
+        print(f"  [{check.risk:7}] {check.name}")
         print(f"           {check.summary}")
         print(f"           afterwards: {check.verify_by}")
         if check.extra_args:
@@ -925,7 +943,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("check", nargs="?", help="What to run, a name from --list.")
     parser.add_argument("--list", action="store_true", help="Show what can be run.")
     parser.add_argument("--debug", action="store_true", help="Print a debug log.")
-    parser.add_argument("--new-name", default="Roomba+ test", help="For set_map_name.")
+    parser.add_argument("--new-name", default=None, help="For set_map_name, which needs it.")
     parser.add_argument("--p2map-id", default=None, help="The map (default: the first).")
     parser.add_argument(
         "--orientation", type=float, default=None,
@@ -942,6 +960,10 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Who the command is from, for custom_initiator and initiator_mission.",
     )
     parser.add_argument("--i-understand-this-writes-to-my-robot", action="store_true")
+    parser.add_argument(
+        "--i-understand-this-will-move-my-robot", action="store_true",
+        help="Needed as well for initiator_mission, which cleans the whole home.",
+    )
     return parser
 
 
@@ -980,6 +1002,13 @@ def main() -> None:
         print(
             f"Aborted: {check.name} writes to your real robot ({_RISK_NOTE[check.risk]}).\n"
             "Re-run with --i-understand-this-writes-to-my-robot once you have read what it does."
+        )
+        sys.exit(1)
+
+    if check.name == "initiator_mission" and not args.i_understand_this_will_move_my_robot:
+        print(
+            "Aborted: initiator_mission starts a clean of the whole home.\n"
+            "Re-run with --i-understand-this-will-move-my-robot as well."
         )
         sys.exit(1)
 

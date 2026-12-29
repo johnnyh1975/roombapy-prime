@@ -5,10 +5,13 @@ without a real Prime account -- that's the whole point of the script.
 These tests only ensure that the reporting logic and the best-effort
 helper functions themselves are correct."""
 
+import asyncio
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
+from roombapy_prime.auth import CloudCredentials, LoginResult, RobotLoginEntry
 from .fake_robot import FakeRobot
 from roombapy_prime_tools import diagnostics
 from roombapy_prime_tools.diagnostics import Report, _extract_first_id, _report_device_info
@@ -849,11 +852,24 @@ def _answering(payload: dict) -> SimpleNamespace:
     return SimpleNamespace(payload=payload)
 
 
+def _account(*ids: str) -> LoginResult:
+    return LoginResult(
+        mqtt_endpoint="", http_base="", http_base_auth="",
+        credentials=CloudCredentials("", "", "", ""), connection_tokens=[], raw={},
+        robots={i: RobotLoginEntry(robot_id=i, name=f"R{n}", sku="Y351020") for n, i in enumerate(ids)},
+    )
+
+
 class TestAWholeRun:
     """`run()` against a robot that takes only the library's own names and arguments."""
 
-    async def _run(self, monkeypatch, robot, capture=None, allow_writes=False):
+    ROBOT_ID = "0123456789ABCDEF"
+
+    async def _run(self, monkeypatch, robot, capture=None, allow_writes=False, robots=1):
         monkeypatch.setattr(diagnostics, "build_prime_robot", robot)
+        ids = [self.ROBOT_ID, "FEDCBA9876543210"][:robots]
+        account = _account(*ids)
+        monkeypatch.setattr(diagnostics, "login", AsyncMock(return_value=account))
         return await diagnostics.run("u", "p", "US", None, allow_writes, capture)
 
     def _robot(self, bundle_bytes, **answers) -> FakeRobot:
@@ -874,9 +890,10 @@ class TestAWholeRun:
         return robot
 
     async def _login(self, robot):
-        async def build(*_args):
+        async def build(_session, _user, _password, _country, blid, *, login_result):
             if isinstance(robot, Exception):
                 raise robot
+            self.chosen = blid or next(iter(login_result.robots))
             return robot
 
         return build
@@ -903,6 +920,43 @@ class TestAWholeRun:
     async def test_without_a_login_nothing_else_is_tried(self, monkeypatch):
         report = await self._run(monkeypatch, await self._login(RuntimeError("wrong password")))
         assert [(r.name, r.status) for r in report.results] == [("Login", "FAILED")]
+
+    @pytest.mark.asyncio
+    async def test_with_several_robots_the_user_is_asked(self, monkeypatch, bundle_bytes, capsys):
+        monkeypatch.setattr("builtins.input", lambda _prompt: "2")
+        report = await self._run(
+            monkeypatch, await self._login(self._robot(bundle_bytes)), robots=2,
+        )
+        assert self.chosen == "FEDCBA9876543210"
+        assert [r for r in report.results if r.status == "FAILED"] == []
+        assert "FEDCBA9876543210" not in capsys.readouterr().out
+
+    @pytest.mark.asyncio
+    async def test_a_report_shows_no_full_robot_id(self, monkeypatch, bundle_bytes):
+        """It is pasted into a public issue."""
+        capture: dict = {}
+        robot = self._robot(
+            bundle_bytes,
+            get_favorites=RuntimeError(f"no access to {self.ROBOT_ID}"),
+            get_active_map_versions=[{"p2map_id": f"{self.ROBOT_ID}_1", "active_p2mapv_id": "V1"}],
+        )
+        report = await self._run(monkeypatch, await self._login(robot), capture)
+        details = " ".join(r.detail for r in report.results)
+        assert "no access to …CDEF" in details and self.ROBOT_ID not in details
+        assert self.ROBOT_ID in str(capture)
+        clean = diagnostics._redact_raw_capture(
+            {**capture, f"a/{self.ROBOT_ID}": 1, "robotid": "x1", "household_users": ["y1"]},
+            [], report.robot_ids,
+        )
+        assert self.ROBOT_ID not in str(clean)
+        assert "x1" not in str(clean) and "y1" not in str(clean)
+
+
+def test_only_the_list_of_robots_shows_the_full_id(monkeypatch, capsys):
+    account = _account("0123456789ABCDEF")
+    monkeypatch.setattr(diagnostics, "login", AsyncMock(return_value=account))
+    asyncio.run(diagnostics.list_robots("u", "p", "US"))
+    assert "--blid 0123456789ABCDEF" in capsys.readouterr().out
 
 
 async def _nothing():

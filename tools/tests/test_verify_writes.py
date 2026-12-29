@@ -52,6 +52,11 @@ MAY_SEND = {
 
 
 @pytest.fixture
+def yes(monkeypatch):
+    monkeypatch.setattr(verify_writes, "confirm", lambda _prompt: True)
+
+
+@pytest.fixture
 def run_main(monkeypatch):
     """Runs the tool as a user does: `run_main(robot, "schedules", "--flag")`."""
 
@@ -74,6 +79,15 @@ def run_main(monkeypatch):
 
 
 CONSENT = "--i-understand-this-writes-to-my-robot"
+#: What a check needs besides the consent.
+NEEDS = {
+    "set_map_name": ["--new-name", "Test"],
+    "initiator_mission": ["--i-understand-this-will-move-my-robot"],
+}
+
+
+def _consent(check):
+    return [CONSENT, *NEEDS.get(check.name, [])]
 
 
 @pytest.mark.parametrize("check", CHECKS, ids=lambda c: c.name)
@@ -82,7 +96,7 @@ class TestEveryCheckRunsAgainstTheRealSignatures:
 
     def test_it_sends_what_it_says_and_nothing_else(self, run_main, check):
         robot = _full_robot()
-        report = run_main(robot, check.name, CONSENT)
+        report = run_main(robot, check.name, *_consent(check))
         assert [r.status for r in report.results] == ["OK"], report.results
         assert robot.sent() == MAY_SEND.get(check.name, [])
 
@@ -94,10 +108,18 @@ class TestEveryCheckRunsAgainstTheRealSignatures:
 
     def test_an_error_is_a_result(self, run_main, check):
         robot = _full_robot()
-        run_main(robot, check.name, CONSENT)
+        run_main(robot, check.name, *_consent(check))
         robot.answers[robot.calls[0][0]] = RuntimeError("HTTP 500")
-        report = run_main(robot, check.name, CONSENT)
+        report = run_main(robot, check.name, *_consent(check))
         assert [r.status for r in report.results] in (["FAILED"], ["SKIPPED"])
+
+
+@pytest.mark.parametrize("check", [c for c in CHECKS if c.risk != "read"], ids=lambda c: c.name)
+def test_a_no_sends_nothing(run_main, check):
+    robot = _full_robot()
+    report = run_main(robot, check.name, *_consent(check), answer=False)
+    assert robot.sent() == []
+    assert [r.status for r in report.results] == ["SKIPPED"]
 
 
 def test_what_is_sent_back_is_what_was_there(run_main):
@@ -121,8 +143,20 @@ def test_the_name_of_the_chosen_map_is_shown(run_main, capsys):
     robot.answers["get_active_map_versions"] = [
         {"p2map_id": "M1", "name": "Ground"}, {"p2map_id": "M2", "name": "Attic"},
     ]
-    run_main(robot, "set_map_name", "--p2map-id", "M2", CONSENT)
+    run_main(robot, "set_map_name", "--p2map-id", "M2", "--new-name", "Loft", CONSENT)
     assert "from 'Attic'" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("arguments", [
+    ("set_map_name",),
+    ("set_map_name", "--new-name", "Loft", "--p2map-id", "NOT-MINE"),
+    ("set_map_orientation", "--p2map-id", "NOT-MINE"),
+    ("initiator_mission",),
+], ids=["no name", "unknown map", "unknown map, orientation", "no consent to move"])
+def test_what_is_missing_or_wrong_sends_nothing(run_main, arguments):
+    robot = _full_robot()
+    run_main(robot, *arguments, CONSENT)
+    assert robot.sent() == []
 
 
 def test_an_unknown_check_runs_nothing(run_main, capsys):
@@ -337,7 +371,7 @@ class TestTheScheduleCreateCheckFindsATemplate:
         robot.create_schedules.return_value = {"household_schedule_id": "HS-NEW"}
         args = SimpleNamespace(household_id=None, schedule_name="Roomba+ test")
 
-        with patch.object(verify_writes, "confirm", return_value=confirm_answer):
+        with patch.object(verify_writes, "confirm", side_effect=[True, confirm_answer]):
             result = asyncio.run(
                 verify_writes._create_and_delete_schedule(robot, args)
             )
@@ -624,7 +658,7 @@ class TestTheCreateRequestBodyIsVisible:
         }]}
         robot.create_schedules.return_value = {"household_schedule_id": "NEW"}
 
-        with patch.object(verify_writes, "confirm", return_value=False):
+        with patch.object(verify_writes, "confirm", side_effect=[True, False]):
             asyncio.run(verify_writes._create_and_delete_schedule(
                 robot, SimpleNamespace(household_id=None, schedule_name="t")
             ))
@@ -689,7 +723,7 @@ class TestTheCreateCopyDropsServerAssignedFields:
         robot.get_schedules_raw.return_value = self._TEMPLATE
         robot.create_schedules.return_value = {"household_schedule_id": "NEW"}
 
-        with patch.object(verify_writes, "confirm", return_value=False):
+        with patch.object(verify_writes, "confirm", side_effect=[True, False]):
             asyncio.run(verify_writes._create_and_delete_schedule(
                 robot, SimpleNamespace(household_id=None, schedule_name="t")
             ))
@@ -751,7 +785,7 @@ class TestTheDropReportIsAccurate:
             "schedules": [{"schedule_id": "S", "options": options}],
         }]}
         robot.create_schedules.return_value = {}
-        with patch.object(verify_writes, "confirm", return_value=False):
+        with patch.object(verify_writes, "confirm", side_effect=[True, False]):
             asyncio.run(verify_writes._create_and_delete_schedule(
                 robot, SimpleNamespace(household_id=None, schedule_name="t")
             ))
@@ -1331,6 +1365,7 @@ class TestMissionHistoryShapeCheck:
         robot.set_setting.assert_not_awaited()
 
 
+@pytest.mark.usefixtures("yes")
 class TestOrientationResendsWhatIsThere:
     """The abort notice promises this check "resends what is already
     there", and it did not: it sent the argument default of 0.0
@@ -1680,6 +1715,7 @@ class TestDottedProbeKeysResolveAgainstTheirParent:
         assert "TWO RANGES" in notes["pwReturn"]
 
 
+@pytest.mark.usefixtures("yes")
 class TestTheCustomInitiatorProbe:
     """`Initiator` lists 25 values, ten of them named third parties —
     including openHAB and homey, which are home-automation platforms
@@ -1759,6 +1795,7 @@ class TestTwoVersions:
         assert capsys.readouterr().out == ""
 
 
+@pytest.mark.usefixtures("yes")
 class TestTheInitiatorMissionCheck:
     """@chairstacker photographed the iRobot app's Timeline for three
     missions, and it names the initiator each time: LocalApp for a Home

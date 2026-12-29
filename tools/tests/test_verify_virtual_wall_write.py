@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from roombapy_prime.rest_client import RestClientError, RestServerError
 from roombapy_prime_tools.verify_virtual_wall_write import _fetch_current_walls
 
 
@@ -126,14 +127,13 @@ class TestStaleMapVersionIsDetected:
         assert "260725T180000.000" in entry.detail, "must name the version to use instead"
 
     def test_an_unreadable_map_list_does_not_block_the_run(self):
-        """This is a warning, not a gate -- failing to check must not
-        cost the tester their actual test."""
+        """The answer is "unknown": a list that is only read goes on, one that is sent does not."""
         robot = AsyncMock()
         robot.get_active_map_versions.side_effect = RuntimeError("network")
 
         fresh, entry = self._check(robot, "anything")
 
-        assert fresh is True
+        assert fresh is None
         assert entry.status == "SKIPPED"
 
     def test_a_map_the_robot_does_not_list_is_skipped_rather_than_failed(self):
@@ -144,7 +144,7 @@ class TestStaleMapVersionIsDetected:
         robot.get_active_map_versions.return_value = [{"p2map_id": "OTHER", "active_p2mapv_id": "V9"}]
         fresh, entry = self._check(robot, "V1")
 
-        assert fresh is True
+        assert fresh is None
         assert entry.status == "SKIPPED"
 
 
@@ -191,7 +191,7 @@ def _walls_and_robot(count: int, shrink_after_first_read: bool = False):
     return robot
 
 
-def _run(step, robot, *arguments, answer=True):
+def _run(step, robot, *arguments, answer=True, confirm=None):
     """Runs one step and gives the report. The robot and the user are the only fakes."""
     from unittest.mock import patch
 
@@ -208,7 +208,7 @@ def _run(step, robot, *arguments, answer=True):
             return False
 
     with patch.object(mod, "connected_robot", lambda *a, **k: _Ctx()), \
-         patch.object(mod, "confirm", lambda *a, **k: answer):
+         patch.object(mod, "confirm", confirm or (lambda *a, **k: answer)):
         asyncio.run(getattr(mod, step)("u", "p", "DE", "BLID", "MAP1", "V1", *arguments))
     return {r.name: r.status for r in report.results}
 
@@ -268,11 +268,22 @@ def test_an_old_map_version_is_not_sent_back(step, arguments):
     ("send_drop_one_wall", (0,)), ("send_move_one_wall", (0, None)),
 ])
 class TestTheMapIsPutBack:
-    def test_a_refused_change_needs_no_restore(self, step, arguments):
+    @pytest.mark.parametrize("answer", [
+        RestClientError("HTTP 400", 400), {"code": 3, "message": "overlap"},
+    ], ids=["HTTP 400", "HTTP 200 with an error"])
+    def test_a_refused_change_needs_no_restore(self, step, arguments, answer):
         robot = _walls_and_robot(3)
-        robot.edit_map.side_effect = RuntimeError("HTTP 500")
-        _run(step, robot, *arguments)
-        assert len(_sent(robot)) == 1
+        robot.edit_map.side_effect = [answer]
+        report = _run(step, robot, *arguments)
+        assert len(_sent(robot)) == 1 and "FAILED" in report.values()
+
+    @pytest.mark.parametrize("error", [TimeoutError(), RestServerError("HTTP 504", 504)], ids=repr)
+    def test_without_an_answer_the_map_is_put_back(self, step, arguments, error):
+        """The server may have made the change all the same."""
+        robot = _walls_and_robot(3)
+        robot.edit_map.side_effect = [error, {"status": "success"}]
+        assert _run(step, robot, *arguments)["Restore"] == "OK"
+        assert len(_sent(robot)[1]) == 3
 
     def test_an_empty_answer_still_means_changed(self, step, arguments):
         robot = _walls_and_robot(3)
@@ -285,6 +296,58 @@ class TestTheMapIsPutBack:
         robot.edit_map.side_effect = [{"status": "success"}, RuntimeError("HTTP 500")]
         assert _run(step, robot, *arguments)["Restore"] == "FAILED"
         assert "***" in capsys.readouterr().out.split("Restoring")[1]
+
+
+@pytest.mark.parametrize("change", ["unknown zone", "map not listed", "list fails"])
+@pytest.mark.parametrize(("step", "arguments"), [
+    ("send_update_unchanged", ()), ("send_drop_one_wall", (0,)), ("send_move_one_wall", (0, None)),
+])
+def test_what_could_delete_a_zone_is_not_sent(step, arguments, change):
+    robot = _walls_and_robot(3)
+    if change == "map not listed":
+        robot.get_active_map_versions.return_value = []
+    elif change == "list fails":
+        robot.get_active_map_versions.side_effect = RuntimeError("HTTP 500")
+    else:
+        zone = {"type": "Polygon", "coordinates": [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]]}
+        robot.download_map_bundle = AsyncMock(return_value=_make_bundle_bytes({"features": [
+            {"id": str(n), "geometry": zone, "properties": {"type": kind}}
+            for n, kind in enumerate(["KeepOutZone", "KeepOutZone", "BrandNewZone"])
+        ]}))
+    _run(step, robot, *arguments)
+    assert _sent(robot) == []
+
+
+def test_ctrl_c_while_looking_moves_the_zone_back_first():
+    robot = _walls_and_robot(2)
+    answers = iter([True, KeyboardInterrupt()])
+
+    def confirm(*_args):
+        answer = next(answers)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    assert _run("send_move_one_wall", robot, 0, None, confirm=confirm)["Restore"] == "OK"
+    assert len(_sent(robot)) == 2
+
+
+@pytest.mark.asyncio
+async def test_ctrl_c_while_sending_waits_for_the_answer():
+    from roombapy_prime_tools._map_edit import send_edit
+
+    answered = asyncio.Event()
+
+    async def edit_map(*_args, **_options):
+        await answered.wait()
+        return {"status": "success", "p2mapv_id": "V2"}
+
+    task = asyncio.create_task(send_edit(MagicMock(edit_map=edit_map), "MAP1", None))
+    await asyncio.sleep(0)
+    task.cancel()
+    await asyncio.sleep(0)
+    answered.set()
+    assert (await task).new_version == "V2"
 
 
 def test_the_moved_zone_goes_back_to_where_it_was():

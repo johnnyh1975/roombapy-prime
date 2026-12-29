@@ -42,8 +42,11 @@ The tools need your iRobot account. Set what does not change once per terminal:
 ```bash
 export ROOMBAPY_PRIME_USERNAME="user@example.com"
 export ROOMBAPY_PRIME_COUNTRY="US"                  # the country of your account: DE, FR ...
-export ROOMBAPY_PRIME_BLID="0123456789ABCDEF"       # the robot; needed with several
+export ROOMBAPY_PRIME_BLID="0123456789ABCDEF"       # the robot, for all tools but validate
 ```
+
+The id of your robot is printed by `roombapy-prime-validate --list-robots`. Keep that
+output to yourself; everywhere else the tools show only its last four characters.
 
 The country decides which server you log in to; without it, it is `US`. The options
 `--username`, `--country-code` and `--blid` win over these. There is no option for the
@@ -61,7 +64,7 @@ nothing to the robot. At the end there is a link that opens an issue with the re
 Send the whole output: what helped most so far was in lines that looked unimportant.
 
 `--dump-config` also saves the answers themselves, which help most when something
-failed. Passwords, addresses, positions and the ids of the robot are taken out, but an
+failed. Passwords, addresses and positions are taken out and the ids of your robots shortened, but an
 answer nobody has seen before can hold something else. **Read the file before you share
 it.**
 
@@ -84,7 +87,8 @@ has to contain: [commands.md](https://github.com/johnnyh1975/roombapy-prime/blob
 ## All tools
 
 Every tool explains itself with `--help`. A flag that begins with `--i-understand` is
-needed for whatever changes something; without it the tool says what is missing before
+needed for whatever changes something (`validate --allow-writes` and
+`obstacle-images register --yes` have their own); without it the tool says what is missing before
 it asks for your password.
 
 ### Only read
@@ -132,7 +136,7 @@ The options that begin with `--list` only read.
 | What you see | What to do |
 |---|---|
 | The login fails | Check the country: an account exists only on the server of its region. |
-| "No robot chosen" | The account has several robots. Give the id with `--blid`. |
+| "No robot chosen" | The account has several robots. Give the id with `--blid`; `roombapy-prime-validate --list-robots` prints it. |
 | The tool ends with an error and a traceback | What was printed before still counts. Paste all of it into an [issue](https://github.com/johnnyh1975/roombapy-prime/issues). |
 | A command was sent and nothing happened | Look for the confirmation that it arrived. Without one, the robot never got it, and that says nothing about the command. |
 | A change shows in the output, but not in the app | Close the app and open it again; it can take a while. |
