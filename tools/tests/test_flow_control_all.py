@@ -79,6 +79,16 @@ class TestFavoriteWriteRefusals:
         robot.create_favorite.assert_not_awaited()
         robot.delete_favorite.assert_not_awaited()
 
+    def test_the_test_favorite_can_be_deleted_although_the_app_hides_it(self, capsys):
+        from roombapy_prime_tools import verify_favorite_write as mod
+
+        robot = self._robot()
+        robot.create_favorite.return_value = {"favorite_id": "NEW"}
+        _run(mod, "create_and_delete_test", robot)
+        robot.delete_favorite.assert_awaited_once_with("NEW")
+        out = capsys.readouterr().out
+        assert "The app does not show it" in out and "--delete NEW" in out
+
     def test_declined_deletion_deletes_nothing(self):
         from roombapy_prime_tools import verify_favorite_write as mod
 

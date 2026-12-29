@@ -115,6 +115,13 @@ class TestRegister:
                           "message": "message: bad signature for <id>"}
         assert not (tmp_path / "key.json").exists()
 
+    def test_without_a_place_for_the_key_nothing_is_registered(self, tmp_path: Path) -> None:
+        """The entry in the account cannot be undone, and the key would be lost."""
+        register = AsyncMock(return_value=_registration(oi.DeviceKey.generate()))
+        with pytest.raises(SystemExit, match="Nothing registered"):
+            self._run(tmp_path / "missing", _account(), _Robot(), register)
+        register.assert_not_awaited()
+
     def test_refuses_what_it_cannot_do(self, tmp_path: Path) -> None:
         unused = AsyncMock()
         for account, robot in (
@@ -124,6 +131,7 @@ class TestRegister:
         ):
             with pytest.raises(SystemExit):
                 self._run(tmp_path, account, robot, unused)
+            assert not (tmp_path / "key.json").exists()
         assert self._run(tmp_path, _account(), _Robot(env=None), AsyncMock(
             return_value=_registration(oi.DeviceKey.generate())),
             cloud_env="stage")["cloud_env_from"] == "--cloud-env"
@@ -317,6 +325,13 @@ class TestLocalRobot:
 
 
 class TestCommandLine:
+    def test_a_missing_blid_is_named_before_the_password(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("ROOMBAPY_PRIME_BLID", raising=False)
+        monkeypatch.setattr("sys.argv", ["prog", "register", "--host", "192.0.2.10", "--key-file", "k.json"])
+        monkeypatch.setattr(tool, "resolve_credentials", lambda _args: pytest.fail("asked for the password"))
+        with pytest.raises(SystemExit):
+            tool.main()
+
     def test_register_asks_first(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("builtins.input", lambda: "no")
         with pytest.raises(SystemExit, match="Nothing registered"):

@@ -12,6 +12,8 @@ Four steps; it stops at the first that fails:
 3. TLS: does a handshake complete, and if not, how does it fail?
 4. When it completes, the tool ends there. It does not log in.
 
+Ids and addresses are shortened, so the output can go into an issue.
+
 The answer to step 1 has the model and the firmware. Report it even when a later
 step fails. No answer is the normal state: a robot opens the channel only while it
 is being set up in the app, and closes it at the next restart.
@@ -24,15 +26,19 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import socket
 import ssl
 import sys
 from typing import Any
 
+from roombapy_prime._redact import redact_ids
+
 _DISCOVERY_PORT = 5678
 _DISCOVERY_MESSAGE = b"irobotmcs"
 #: Assumed: 8883 is the port of Classic robots. No source names one for Prime.
 _CONTROL_PORTS = (8883, 8884)
+_MAC = re.compile(r"\b[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}\b")
 
 
 def _subnet_broadcast() -> str | None:
@@ -84,6 +90,27 @@ def _blid_from(payload: dict[str, Any]) -> str | None:
         if hostname.startswith(prefix):
             return hostname[len(prefix) :] or None
     return None
+
+
+#: Fields of an answer that name the robot, its owner or the home network.
+_PRIVATE = ("hostname", "robotid", "robotname", "ip", "_from", "mac")
+
+
+def _short(value: Any) -> str:
+    """The end of an address or id: enough to tell two robots apart."""
+    text = str(value)
+    return "…" + (text.rsplit(".", 1)[-1] if text.count(".") == 3 else text[-4:])
+
+
+def _to_share(answer: dict[str, Any]) -> str:
+    """The answer as text for a public issue."""
+    masked = {
+        key: "[REDACTED]" if key == "robotname" else _short(value) if key in _PRIVATE else value
+        for key, value in answer.items()
+    }
+    text = redact_ids(json.dumps(masked, ensure_ascii=False))
+    text = _MAC.sub("[MAC]", text)
+    return text.replace(str(answer.get("_from") or "\0"), _short(answer.get("_from")))
 
 
 def _discover(timeout: float = 5.0) -> list[dict[str, Any]]:
@@ -197,10 +224,10 @@ def _step_discovery() -> str | None:
 
     for answer in answers:
         print(
-            f"      {answer.get('hostname', '?')}  at {answer['_from']}\n"
+            f"      robot {_short(answer.get('hostname', '?'))}  at {_short(answer['_from'])}\n"
             f"        sku      {answer.get('sku') or '?'}\n"
             f"        firmware {_firmware(answer)}\n"
-            f"        full     {json.dumps(answer)[:300]}"
+            f"        full     {_to_share(answer)[:300]}"
         )
     print("\n      Please include the sku and firmware in a report.")
     if len(answers) > 1:
@@ -210,7 +237,7 @@ def _step_discovery() -> str | None:
 
 def _step_port(host: str) -> int | None:
     """The first control port that is open."""
-    print(f"\n[2/4] TCP connect to {host} ...")
+    print(f"\n[2/4] TCP connect to {_short(host)} ...")
     for candidate in _CONTROL_PORTS:
         ok, detail = _port_open(host, candidate)
         print(f"      :{candidate}  {detail}")
@@ -230,7 +257,7 @@ def _step_tls(host: str, port: int) -> bool:
     the signature in CertificateVerify, TLS 1.2 with ECDHE in ServerKeyExchange. A
     static RSA suite has no signature of the server at all."""
     tls12 = ssl.TLSVersion.TLSv1_2
-    print(f"\n[3/4] TLS handshake with {host}:{port} ...")
+    print(f"\n[3/4] TLS handshake with {_short(host)}:{port} ...")
     ok, detail = _tls_handshake(host, port)
     print(f"      default    {detail}")
     if not ok:
@@ -262,7 +289,7 @@ def _step_tls(host: str, port: int) -> bool:
 def _run(args: argparse.Namespace) -> int:
     print("Local channel check: no command is sent to the robot.\n")
     if args.ip:
-        print(f"[skip] UDP discovery, using --ip {args.ip}")
+        print(f"[skip] UDP discovery, using --ip {_short(args.ip)}")
         host = args.ip
     else:
         host = _step_discovery()

@@ -19,6 +19,7 @@ from typing import Any, Literal
 
 
 from ._cli import (
+    INTERRUPTS,
     add_account_arguments,
     add_report_arguments,
     confirm,
@@ -30,7 +31,7 @@ from ._cli import (
     save_and_share,
 )
 from roombapy_prime._redact import mask_id
-from roombapy_prime_tools._map_edit import INTERRUPTS, send_edit
+from roombapy_prime_tools._map_edit import send_edit
 from roombapy_prime_tools.diagnostics import Report, _report_topic_prefix_status
 from roombapy_prime.models import (
     P2MapVersion,

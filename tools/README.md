@@ -80,16 +80,17 @@ roombapy-prime-verify-region-commands-session \
 ```
 
 The first command only lists your favorites. The second lets you pick one and sends it
-in three forms, each after a question. Pick a favorite with one or two rooms: when the
+twice, as it is and with another suction level, each after a question. Pick a favorite with one or two rooms: when the
 robot cleans the whole home, you only know that it got the command. What such a command
 has to contain: [commands.md](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md).
 
 ## All tools
 
-Every tool explains itself with `--help`. A flag that begins with `--i-understand` is
-needed for whatever changes something (`validate --allow-writes` and
-`obstacle-images register --yes` have their own); without it the tool says what is missing before
-it asks for your password.
+Every tool explains itself with `--help`. Whatever changes something needs a flag that
+begins with `--i-understand`; without it the tool says what is missing before it asks for
+your password. Three are different: `validate` changes something only with
+`--allow-writes`, `verify-shared-connection` plays a sound only with `--find`, and
+`obstacle-images register` lets you type a word first, unless you give `--yes`.
 
 ### Only read
 
@@ -97,7 +98,7 @@ it asks for your password.
 |---|---|
 | `roombapy-prime-validate` | Reads what the library can read and reports what worked. With `--allow-writes` it also creates a favorite and deletes it again. |
 | `roombapy-prime-verify-named-shadows` | Prints the nine parts of the robot's state. |
-| `roombapy-prime-verify-mission-timeline` | Prints what is reported about a mission. With `--start-mission` it starts one and **moves the robot**. |
+| `roombapy-prime-verify-mission-timeline` | Prints what is reported about a mission. With `--start-mission` it starts one and **moves the robot**; at the end, or after Ctrl+C, it sends it home. |
 | `roombapy-prime-verify-local-channel` | Checks whether the robot answers on the local network. Needs no account. |
 | `roombapy-prime-verify-shared-connection` | For two or more robots: does one connection serve them all? Takes 75 minutes; `--token-only` answers the first half at once. Close the iRobot app for the run. |
 | `roombapy-prime-capture-obstacle-review` | For robots with a camera: records the form of the answer about obstacle photos, without photos, names or addresses. |
@@ -108,7 +109,7 @@ it asks for your password.
 |---|---|
 | `roombapy-prime-verify-commands` | Start, stop, pause and dock, one after another, with the state before and after. |
 | `roombapy-prime-verify-region-commands` | Cleans rooms in single steps. `--list-favorites` and `--list-rooms` only read. |
-| `roombapy-prime-verify-region-commands-session` | The first three of these steps with one login. |
+| `roombapy-prime-verify-region-commands-session` | Sends a favorite as it is and with another suction level, with one login. |
 
 ### Change the account or the map
 

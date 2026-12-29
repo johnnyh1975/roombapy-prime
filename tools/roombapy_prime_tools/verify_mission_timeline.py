@@ -5,7 +5,7 @@
         --i-understand-this-will-move-my-robot
 
 Without `--start-mission` it sends nothing: start a cleaning with the button or the app
-once it listens. With it, it sends start, and at the end stop and dock.
+once it listens. With it, it sends start, and at the end or after Ctrl+C stop and dock.
 
 More to listen to: `--watch-shadow-delta` for changes of the state, `--watch-wildcard`
 for every topic of the robot. What the messages mean:
@@ -21,10 +21,12 @@ from typing import Any
 
 
 from ._cli import (
+    INTERRUPTS,
     add_account_arguments,
     add_report_arguments,
     confirm,
     connected_robot,
+    finish,
     require_blid,
     resolve_credentials,
     run_and_keep,
@@ -195,16 +197,25 @@ async def run(
             asyncio.create_task(_watch_one(factory, label, raw_capture, report))
             for factory, label in watch_specs
         ]
-        if start_mission:
-            # Time to subscribe, so that the first message is not missed.
-            await asyncio.sleep(1.0)
-            await _send(robot, report, "start", "Start mission")
-        if try_pose_request:
-            await _request_pose(robot, report, watch_wildcard)
-        await asyncio.sleep(duration)
+        try:
+            if start_mission:
+                # Time to subscribe, so that the first message is not missed.
+                await asyncio.sleep(1.0)
+                await _send(robot, report, "start", "Start mission")
+            if try_pose_request:
+                await _request_pose(robot, report, watch_wildcard)
+            await asyncio.sleep(duration)
+        except INTERRUPTS:
+            if not start_mission:
+                raise
+            print("\nInterrupted. The robot is stopped and sent home first.")
+            post_dock_watch = 0
         if start_mission:
             # Still listening: docking has events of its own.
-            await _end_mission(robot, report, post_dock_watch)
+            await finish(
+                _end_mission(robot, report, post_dock_watch),
+                "The robot is being stopped and sent home; if it goes on, use its button.",
+            )
         await _end_watches(tasks, labels, report)
         await robot.disconnect()
 

@@ -122,6 +122,17 @@ def _no_local_connection(host: str, exc: BaseException) -> str:
     )
 
 
+def _reserve(path: Path) -> None:
+    """Create the key file before anything is registered: a key that cannot be saved is
+    lost, and its entry in the account stays."""
+    try:
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+    except FileExistsError:
+        raise SystemExit(f"{path} exists; registering again would replace its key.") from None
+    except OSError as exc:
+        raise SystemExit(f"Nothing registered: {path} cannot be written ({exc.strerror}).") from None
+
+
 def save_registration(path: Path, registration: oi.DeviceRegistration) -> None:
     """The key file, readable by its owner only."""
     data = {
@@ -162,8 +173,21 @@ async def register(
     connect: Callable[..., contextlib.AbstractAsyncContextManager[LocalRobot]] = local_robot,
 ) -> dict[str, Any]:
     """Log in with a fresh app id, register a key for `blid`, save it."""
-    if key_file.exists():
-        raise SystemExit(f"{key_file} exists; registering again would replace its key.")
+    _reserve(key_file)
+    try:
+        return await _register(
+            username, password, country_code, blid, host, key_file, app_id, cloud_env, connect,
+        )
+    finally:
+        if key_file.stat().st_size == 0:
+            key_file.unlink()
+
+
+async def _register(
+    username: str, password: str, country_code: str, blid: str, host: str,
+    key_file: Path, app_id: str | None, cloud_env: str | None,
+    connect: Callable[..., contextlib.AbstractAsyncContextManager[LocalRobot]],
+) -> dict[str, Any]:
     app_id = app_id or f"roombapy-prime-{uuid.uuid4().hex}"
     async with aiohttp.ClientSession() as session:
         account = await CloudAccount.login(
@@ -283,11 +307,12 @@ def main() -> None:
     get.add_argument("--save-dir", type=Path, default=None,
                      help="Write the decrypted photos here; nowhere without it.")
     args = parser.parse_args()
+    if args.command == "register":
+        require_blid(args)
     username, password = resolve_credentials(args)
 
     job: Awaitable[dict[str, Any]]
     if args.command == "register":
-        require_blid(args)
         _confirm(args.yes)
         job = register(
             username, password, args.country_code, args.blid, args.host, args.key_file,

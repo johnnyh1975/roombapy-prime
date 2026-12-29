@@ -1,12 +1,12 @@
-"""The first three stages of `verify-region-commands` in one session.
+"""Send a favorite as it is and with another suction level, in one session.
 
     roombapy-prime-verify-region-commands-session \\
         --i-understand-this-will-move-my-robot \\
         --i-understand-this-is-experimental-and-unconfirmed
 
 THIS MOVES THE ROBOT. It lists the favorites that can be used, you pick one, and it
-sends that favorite in three forms. Before each it shows what it sends and asks; between
-two it asks whether to go on. The tool cannot see whether the right room is cleaned, so
+sends that favorite twice: as the library reads it, and with another suction level. It
+shows each message and asks before it sends. The tool cannot see whether the right room is cleaned, so
 watch the robot and note what it does.
 https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md"""
 
@@ -28,7 +28,6 @@ from ._cli import (
 )
 from .verify_region_commands import (
     run_session_preflight_checks,
-    build_stage_one_b_command,
     build_stage_one_command,
     build_stage_two_command,
     _confirm_show_send_watch,
@@ -45,7 +44,6 @@ class _Stage:
     label: str
     #: What is different from the stored command, for the person who confirms it.
     change: str
-    #: None when the stage would send the same as the one before.
     command: Any
 
 
@@ -93,17 +91,12 @@ def _stages(original: Any, favorite_id: str, suction_level: int) -> list[_Stage]
     with_level, level_before = build_stage_two_command(original, favorite_id, suction_level)
     return [
         _Stage(
-            "Stage 1 (unchanged)", "as stored, with its favorite_id",
+            "Stage 1 (unchanged)", "as the library reads it, with its favorite_id",
             build_stage_one_command(original, favorite_id),
         ),
         _Stage(
-            "Stage 1b (+initiator)", "with an initiator and its favorite_id",
-            build_stage_one_b_command(original, favorite_id),
-        ),
-        _Stage(
             f"Stage 2 (suction_level -> {suction_level})",
-            f"with suction_level changed ({level_before!r} -> {suction_level!r}), initiator and "
-            "favorite_id",
+            f"with suction_level changed ({level_before!r} -> {suction_level!r}) and its favorite_id",
             with_level,
         ),
     ]
@@ -114,8 +107,8 @@ async def run_session(
     favorite_id: str | None, command_index: int | None, suction_level: int, watch_seconds: int,
     allow_robot_id_mismatch: bool = False,
 ) -> None:
-    """Send the three forms of one favorite, one after the other. A "no" between two of
-    them ends the session."""
+    """Send both forms of one favorite, one after the other. A "no" between them ends the
+    session."""
     results: list[tuple[str, list, list]] = []
     async with connected_robot(
         username, password, country_code, blid, connect_mqtt=True
@@ -139,17 +132,12 @@ async def run_session(
             if results and not confirm(f"\nContinue with {stage.label}?"):
                 break
             print(f"\n{'=' * 60}\n{stage.label}\n{'=' * 60}")
-            events: list = []
-            rejected: list = []
-            if stage.command is None:
-                print("This favorite has an initiator already, so this would be stage 1 again. Skipped.")
-            else:
-                events, rejected = await _confirm_show_send_watch(
-                    robot, stage.command, report, watch_seconds,
-                    f"Favorite: {favorite.name!r} (favorite_id={favorite.favorite_id!r})\n"
-                    f"command_defs[{index}], {stage.change}:",
-                    disconnect_after=False,
-                )
+            events, rejected = await _confirm_show_send_watch(
+                robot, stage.command, report, watch_seconds,
+                f"Favorite: {favorite.name!r} (favorite_id={favorite.favorite_id!r})\n"
+                f"command_defs[{index}], {stage.change}:",
+                disconnect_after=False,
+            )
             results.append((stage.label, events, rejected))
         await robot.disconnect()
 
@@ -182,7 +170,7 @@ def _print_final_summary(results: list[tuple[str, list, list]]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=(
-            "Sends one favorite in three forms, one after the other, and watches what the "
+            "Sends one favorite as it is and with another suction level, and watches what the "
             "robot does. MOVES THE ROBOT; shows and asks before every message."
         )
     )
@@ -192,7 +180,7 @@ def main() -> None:
         help="The favorite to send. Without it the tool lists them and lets you pick one.",
     )
     parser.add_argument("--command-index", type=int, default=None)
-    parser.add_argument("--suction-level", type=int, default=2, help="For the third form (default: 2).")
+    parser.add_argument("--suction-level", type=int, default=2, help="For the second message (default: 2).")
     parser.add_argument("--watch-seconds", type=int, default=60)
     parser.add_argument(
         "--i-know-the-robot-id-differs", action="store_true",
@@ -211,7 +199,7 @@ def main() -> None:
         print(
             "Aborted: both --i-understand-this-will-move-my-robot and "
             "--i-understand-this-is-experimental-and-unconfirmed are required. This sends up to "
-            "three commands that move the robot."
+            "two commands that move the robot."
         )
         sys.exit(1)
 

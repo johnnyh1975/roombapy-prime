@@ -311,7 +311,9 @@ class _Connected:
 
 
 class TestARun:
-    async def _run(self, monkeypatch, start_mission: bool, agreed: bool = True):
+    DURATION = 60.0
+
+    async def _run(self, monkeypatch, start_mission: bool, agreed: bool = True, interrupted: bool = False):
         from roombapy_prime_tools import verify_mission_timeline as tool
 
         robot, report = _fake_robot(), Report()
@@ -323,8 +325,14 @@ class TestARun:
         monkeypatch.setattr(tool, "connected_robot", _Connected(robot, report))
         monkeypatch.setattr(tool, "confirm", lambda _prompt: agreed)
         real_sleep = asyncio.sleep
-        monkeypatch.setattr(tool.asyncio, "sleep", lambda _s: real_sleep(0))
-        await tool.run("u", "p", "US", "BLID123", 1.0, False, start_mission, False, 1.0)
+
+        async def sleep(seconds):
+            if interrupted and seconds == self.DURATION:
+                raise asyncio.CancelledError
+            await real_sleep(0)
+
+        monkeypatch.setattr(tool.asyncio, "sleep", sleep)
+        await tool.run("u", "p", "US", "BLID123", self.DURATION, False, start_mission, False, 1.0)
         return [c.args[0] for c in robot.send_simple_command.await_args_list], report
 
     @pytest.mark.asyncio
@@ -337,6 +345,12 @@ class TestARun:
     async def test_a_mission_ends_with_stop_and_dock(self, monkeypatch):
         sent, _ = await self._run(monkeypatch, start_mission=True)
         assert sent == ["start", "stop", "dock"]
+
+    @pytest.mark.asyncio
+    async def test_ctrl_c_stops_the_robot_and_sends_it_home(self, monkeypatch):
+        sent, report = await self._run(monkeypatch, start_mission=True, interrupted=True)
+        assert sent == ["start", "stop", "dock"]
+        assert "Watch mission/timeline/report" in [r.name for r in report.results]
 
     @pytest.mark.asyncio
     async def test_a_no_sends_nothing(self, monkeypatch):

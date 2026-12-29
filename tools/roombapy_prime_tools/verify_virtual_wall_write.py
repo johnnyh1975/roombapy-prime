@@ -26,6 +26,7 @@ from collections.abc import Coroutine
 from typing import Any
 
 from ._cli import (
+    INTERRUPTS,
     add_account_arguments,
     confirm,
     connected_robot,
@@ -37,7 +38,7 @@ from ._cli import (
 from roombapy_prime.models import PolicyZoneFeature, parse_map_bundle
 from roombapy_prime.models.geometry import LineString, Polygon
 from roombapy_prime.models.map_editing import SetVirtualWallsV1, policy_zones_to_virtual_walls
-from roombapy_prime_tools._map_edit import INTERRUPTS, EditOutcome, send_edit
+from roombapy_prime_tools._map_edit import EditOutcome, send_edit
 from roombapy_prime_tools.diagnostics import Report
 
 _GEOMETRY_FIELDS = ("polygon", "geometry", "line")

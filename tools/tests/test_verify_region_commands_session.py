@@ -34,7 +34,7 @@ class TestPickFavoriteInteractively:
 
     def test_only_offers_stage_one_eligible_command_defs(self):
         """A TID-containing command_def must never be offered here --
-        this session runner's own scope is stages 1/1b/2 only."""
+        this session runner's own scope is stages 1 and 2 only."""
         safe_cmd = _command([Region(region_id="1", region_type=RegionType.RID)])
         tid_cmd = _command([Region(region_id="2", region_type=RegionType.TID)])
         fav = _favorite("f1", "Kitchen", [safe_cmd, tid_cmd])
@@ -100,7 +100,9 @@ class TestRunSessionFlowControl:
 
         command = RoutineCommand(
             command_type=MissionCommandType.START, asset_id="BLID",
-            initiator=None, favorite_id=None,
+            favorite_id=None,
+            # The library fills it in when it reads a favorite.
+            initiator="localApp",
             regions=[Region(region_id="1", region_type=RegionType.RID)],
         )
         fav = MagicMock()
@@ -143,10 +145,10 @@ class TestRunSessionFlowControl:
              patch.object(mod, "confirm", return_value=False):
             await mod.run_session("u", "p", "US", "BLID", "fav1", 0, 2, 0)
 
-        assert len(sends) == 1, "a 'no' after stage 1 must not run stage 1b"
+        assert len(sends) == 1, "a 'no' after stage 1 must not run stage 2"
 
     @pytest.mark.asyncio
-    async def test_agreeing_throughout_runs_all_three_stages(self):
+    async def test_agreeing_throughout_runs_both_stages(self):
         """The mirror image -- otherwise a passing stop-test would also
         pass for a session that never runs anything."""
         from roombapy_prime_tools.diagnostics import Report
@@ -167,11 +169,11 @@ class TestRunSessionFlowControl:
              patch.object(mod, "confirm", return_value=True):
             await mod.run_session("u", "p", "US", "BLID", "fav1", 0, 2, 0)
 
-        assert len(sends) == 3
+        assert len(sends) == 2
         messages = [command.to_json() for command in sends]
-        assert [m["favorite_id"] for m in messages] == ["fav1"] * 3
-        assert [m.get("initiator") for m in messages] == [None, "rmtApp", "rmtApp"]
-        assert [(m.get("params") or {}).get("suctionLevel") for m in messages] == [None, None, 2]
+        assert [m["favorite_id"] for m in messages] == ["fav1"] * 2
+        assert [m.get("initiator") for m in messages] == ["localApp"] * 2
+        assert [(m.get("params") or {}).get("suctionLevel") for m in messages] == [None, 2]
 
     @pytest.mark.asyncio
     async def test_an_unknown_favorite_id_sends_nothing(self):

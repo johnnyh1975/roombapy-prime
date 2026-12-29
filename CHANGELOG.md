@@ -71,6 +71,17 @@ What changed for a user of the library. What robots and the cloud send is in
     `--i-understand-this-will-move-my-robot`, and an unknown `--p2map-id` is refused.
   - `validate` asks which robot to check when the account has several, instead of
     ending there. `--list-robots` prints their ids.
+  - `verify-favorite-write --create-and-delete-test` no longer asks whether the
+    favorite shows in the app, where it never does, and names the command that
+    deletes it.
+  - `obstacle-images register` creates the key file first. In a folder that does not
+    exist, the key was registered and then lost.
+  - `verify-mission-timeline --start-mission` stops the robot and sends it home also
+    after Ctrl+C.
+  - `verify-region-commands-session` sends two forms of a favorite, not three: the
+    library fills in the initiator when it reads it.
+  - `verify-local-channel` shortens ids and addresses, because its output is meant
+    for an issue.
   - Reports, issue links and saved answers show only the last four characters of a
     robot id, and no id of the owner or the household's users.
 

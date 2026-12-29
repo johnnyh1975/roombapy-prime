@@ -7,7 +7,8 @@
 `--list-favorites` only reads. The others show what they send and ask first. All were
 tried on a robot's account and work:
 
-- `--update-unchanged ID` sends a favorite back as it is.
+- `--update-unchanged ID` sends a favorite back as the library reads it. Fields the
+  library does not know are left out, and a command without an initiator gets "localApp".
 - `--update-color ID --color '#FF0000'` changes how the app shows it, nothing else.
 - `--create-and-delete-test` creates a favorite without rooms and deletes it again.
   The app does not show a favorite without rooms, so do not look for it there.
@@ -87,7 +88,7 @@ async def send_update_unchanged(
 
         await _confirm_show_send(
             robot, favorite_id, favorite, report,
-            f"favorite_id={favorite_id!r} -- EXACTLY as stored, nothing modified:",
+            f"favorite_id={favorite_id!r} as the library reads it, nothing changed:",
         )
 
 
@@ -118,7 +119,7 @@ async def send_update_color(
         await _confirm_show_send(
             robot, favorite_id, modified, report,
             f"favorite_id={favorite_id!r} color: {original_color!r} -> {new_color!r}, "
-            "everything else (including command_defs) unchanged:",
+            "everything else as the library reads it:",
         )
 
 
@@ -173,18 +174,19 @@ async def create_and_delete_test(username: str, password: str, country_code: str
             print(
                 f"WARNING: create_favorite()'s response didn't contain a recognizable "
                 f"favorite_id (response: {create_result!r}) -- cannot proceed to delete "
-                f"automatically. Check the real app and delete '{test_name}' manually if it "
-                "was actually created."
+                f"automatically. Look for '{test_name}' with --list-favorites and delete it "
+                "with --delete FAVORITE_ID; the app does not show a favorite without rooms."
             )
             return
 
-        print(f"\nCreated with favorite_id={created_id!r}.")
-        if not confirm(f"Did '{test_name}' appear as a new favorite in the real app? Confirm to proceed to delete it"):
-            print(
-                f"Not confirmed -- leaving '{test_name}' (favorite_id={created_id!r}) in place. "
-                "Delete it manually via the real app, or re-run this script's delete step "
-                "separately if one gets added later."
-            )
+        print(
+            f"\nCreated with favorite_id={created_id!r}. The app does not show it, because it has "
+            "no rooms.\nShould it stay behind, this deletes it:\n"
+            f"  roombapy-prime-verify-favorite-write --delete {created_id} "
+            "--i-understand-this-changes-a-real-favorite"
+        )
+        if not confirm("Delete it again now?"):
+            print("It stays. The command above deletes it.")
             report.add("delete_favorite()", "SKIPPED", "not confirmed by user")
         else:
             print("\n== Deleting ==")
@@ -196,34 +198,32 @@ async def create_and_delete_test(username: str, password: str, country_code: str
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=(
-            "Staged test package for favorite writes (create_favorite()/update_favorite()/"
-            "delete_favorite()). See this module's own docstring for the full staged-risk "
-            "explanation before using --update-unchanged/--update-color/--create-and-delete-test."
+            "Sends a favorite back, changes its color, or creates and deletes one. "
+            "--list-favorites only reads. THE OTHERS CHANGE THE ACCOUNT; each shows what it "
+            "sends and asks first."
         )
     )
     add_account_arguments(parser)
     parser.add_argument(
         "--list-favorites", action="store_true",
-        help="Stage 0: list favorites. Sends nothing.",
+        help="List the favorites with their ids. Sends nothing.",
     )
     parser.add_argument(
         "--update-unchanged", metavar="FAVORITE_ID", default=None,
-        help="Stage 1: resend this favorite's own data unchanged.",
+        help="Send this favorite back as the library reads it.",
     )
     parser.add_argument(
         "--update-color", metavar="FAVORITE_ID", default=None,
-        help="Stage 2: resend this favorite with only its color changed.",
+        help="Send this favorite back with the color from --color.",
     )
     parser.add_argument("--color", default=None, help="New color value for --update-color (required with it).")
     parser.add_argument(
         "--create-and-delete-test", action="store_true",
-        help="Stage 3: create a minimal test favorite, confirm it, then delete it again.",
+        help="Create a favorite without rooms and delete it again. The app does not show it.",
     )
     parser.add_argument(
         "--delete", metavar="FAVORITE_ID", default=None,
-        help="Delete a favorite directly by its favorite_id -- does NOT require it to be "
-        "visible in the real app first. Use this to clean up a stage-3 test favorite the "
-        "app didn't show, or any other favorite you have the ID for.",
+        help="Delete a favorite, also one the app does not show. This cannot be undone.",
     )
     parser.add_argument("--i-understand-this-changes-a-real-favorite", action="store_true")
     args = parser.parse_args()
