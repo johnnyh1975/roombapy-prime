@@ -30,7 +30,12 @@ from roombapy_prime import account as account_module
 from roombapy_prime.models import (
     FavoriteV1,
     FirmwareItem,
+    MissionImageReview,
+    PartsCatalog,
+    RobotPartsInfo,
+    RobotSerialInfo,
     RoutineCommand,
+    RoutinesDefaultsResponse,
     parse_mission_history,
 )
 from roombapy_prime.models.livemap import parse_livemap_message_data
@@ -618,3 +623,136 @@ async def test_look_for_new_firmware_asks_for_the_model(capsys: pytest.CaptureFi
     await _run("Look for new firmware", "status.md", robot=robot, rest=rest, sku="W155040")
     rest.get_firmware.assert_awaited_once_with("W155040")
     assert capsys.readouterr().out.splitlines() == ["installed: 1.0", "1.1 2026-08-01 Fixes"]
+
+
+@pytest.mark.asyncio
+async def test_list_favorites_leaves_out_the_deleted(capsys: pytest.CaptureFixture[str]) -> None:
+    rest = MagicMock(spec=PrimeRestClient)
+    rest.get_favorites = AsyncMock(return_value=[
+        FavoriteV1(name="Evening", favorite_id="FAV1"),
+        FavoriteV1(name="Old", favorite_id="FAV2", is_deleted=True),
+    ])
+    await _run("List favorites", "favorites.md", rest=rest)
+    assert capsys.readouterr().out.splitlines() == ["Evening FAV1 0"]
+
+
+@pytest.mark.asyncio
+async def test_change_a_favorite_sends_all_of_it() -> None:
+    evening = FavoriteV1(name="Evening", favorite_id="FAV1", icon="moon", color="#000000")
+    rest = MagicMock(spec=PrimeRestClient)
+    rest.get_favorites = AsyncMock(return_value=[evening])
+    await _run("Change a favorite", "favorites.md", rest=rest)
+    favorite_id, sent = rest.update_favorite.await_args.args
+    assert (favorite_id, sent.name, sent.icon, sent.color) == ("FAV1", "Evening", "moon", "#FF0000")
+
+
+@pytest.mark.asyncio
+async def test_create_a_favorite_gives_it_a_command() -> None:
+    rest = MagicMock(spec=PrimeRestClient)
+    rest.get_active_map_versions = AsyncMock(return_value=_MAPS)
+    rest.create_favorite = AsyncMock(return_value={"favorite_id": "FAV3"})
+    await _run("Create a favorite", "favorites.md", rest=rest, blid=_BLID)
+    body = rest.create_favorite.await_args.args[0].to_json()
+    assert body["commanddefs"][0]["command"] == "start"
+    assert body["commanddefs"][0]["p2map_id"] == "MAP1"
+    assert body["commanddefs"][0]["regions"] == [{"region_id": "11", "type": "rid"}]
+
+
+@pytest.mark.asyncio
+async def test_ask_how_long_a_room_takes_picks_the_settings(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # SYNTHETIC: the form of a recorded answer (N185240), the numbers are made up.
+    estimates = [
+        {"value": 1200, "unit": "seconds", "params": {"operatingMode": 2, "twoPass": True}},
+        {"value": 600, "unit": "seconds", "params": {"operatingMode": 2, "twoPass": False}},
+    ]
+    rest = MagicMock(spec=PrimeRestClient)
+    rest.get_time_estimates = AsyncMock(return_value={"smart_maps": [{
+        "smart_map_id": "MAP1",
+        "areas": [{"area_id": "11", "area_type": "region", "estimates": estimates}],
+    }]})
+    await _run("Ask how long a room takes", "favorites.md", rest=rest, blid=_BLID)
+    assert capsys.readouterr().out == "kitchen: 10 minutes\n"
+
+
+@pytest.mark.asyncio
+async def test_read_the_suggestions_finds_the_usual_settings(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    rest = MagicMock(spec=PrimeRestClient)
+    rest.get_default_routines = AsyncMock(return_value=RoutinesDefaultsResponse.from_json({
+        "routines": [{"name": "Whole Home", "time_estimate_seconds": 1800}],
+        "routine_builder_defaults": {"regions": {"15": {
+            "type": "rid",
+            "operating_mode": 512,
+            "by_operating_mode": {"512": {"params": {"suctionLevel": 4}}},
+        }}},
+    }))
+    await _run("Read the suggestions", "favorites.md", rest=rest, map_id="MAP1")
+    first, second = capsys.readouterr().out.splitlines()
+    assert first == "Whole Home 1800"
+    assert second.startswith("15 512") and "suction_level=4" in second
+
+
+def _parts_rest() -> MagicMock:
+    recording = Path(__file__).parent / "fixtures" / "classic_parts_i3plus.json"
+    rest = MagicMock(spec=PrimeRestClient)
+    rest.get_robot_parts = AsyncMock(
+        return_value=RobotPartsInfo.from_json(json.loads(recording.read_text(encoding="utf-8")))
+    )
+    rest.get_parts_catalog = AsyncMock(return_value=PartsCatalog.from_json(
+        {"parts": [{"part_id": "35", "part_name": "Filter"}]}
+    ))
+    return rest
+
+
+@pytest.mark.asyncio
+async def test_read_the_part_counters(capsys: pytest.CaptureFixture[str]) -> None:
+    await _run("Read the counters", "parts.md", rest=_parts_rest(), blid=_BLID)
+    assert capsys.readouterr().out.splitlines()[0] == "139 60 % used, 720 minutes left"
+
+
+@pytest.mark.asyncio
+async def test_name_the_parts_keeps_a_part_without_a_name(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    rest = _parts_rest()
+    await _run("Name the parts", "parts.md", rest=rest, blid=_BLID, sku="i355840")
+    rest.get_parts_catalog.assert_awaited_once_with("i355840", "de-DE", "DE")
+    assert capsys.readouterr().out.splitlines()[:2] == ["139 60", "Filter 43"]
+
+
+@pytest.mark.asyncio
+async def test_reset_a_counter_names_the_part() -> None:
+    rest = MagicMock(spec=PrimeRestClient)
+    await _run("Reset a counter", "parts.md", rest=rest, blid=_BLID)
+    rest.reset_robot_parts.assert_awaited_once_with(_BLID, ["35"])
+
+
+@pytest.mark.asyncio
+async def test_read_the_serial_number_prints_the_model(capsys: pytest.CaptureFixture[str]) -> None:
+    rest = MagicMock(spec=PrimeRestClient)
+    rest.get_serial_number_data = AsyncMock(return_value=RobotSerialInfo(
+        name="Rosie", sku="g185020", family="Roomba Combo", series="G1",
+    ))
+    await _run("Read the serial number", "parts.md", rest=rest, blid=_BLID)
+    assert capsys.readouterr().out == "Rosie g185020 Roomba Combo G1\n"
+
+
+@pytest.mark.asyncio
+async def test_list_the_photos_of_a_mission(capsys: pytest.CaptureFixture[str]) -> None:
+    # SYNTHETIC: the form of the app's sample answers.
+    rest = MagicMock(spec=ClassicRestClient)
+    rest.get_mission_image_review = AsyncMock(return_value=MissionImageReview.from_json({
+        "approval_status": "approved",
+        "manifest": {"files": [
+            {"type": "image", "name": "1", "image": {"class_label": "socks", "confidence": 0.9}},
+        ]},
+    }))
+    await _run(
+        "List the photos of a mission", "obstacle-images.md",
+        rest=rest, blid=_BLID, mission_number=7,
+    )
+    rest.get_mission_image_review.assert_awaited_once_with(_BLID, 7)
+    assert capsys.readouterr().out.splitlines() == ["completed until None", "socks 0.9"]

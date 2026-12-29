@@ -1,57 +1,12 @@
-"""Registering an app key for obstacle images, and reading the images.
+"""Register an app key for obstacle photos, and decrypt the photos.
 
-NEW IN 1.0, NOT YET PART OF THE STABLE API: this module is outside
-`roombapy_prime.__all__` and may change in any release until it has run
-against a robot. Classic robots with a camera only (the Classic app 7.18.0;
-the Prime app 3.2.0 has no image review). Needs the optional
-`cryptography` package: `pip install "roombapy-prime[images]"`.
+NOT PART OF THE STABLE API: it is outside `roombapy_prime.__all__` and may
+change in any release, because nobody has decrypted a photo with it yet. For
+Classic robots with a camera only. Needs `pip install "roombapy-prime[images]"`.
 
-WHY A KEY. The review's metadata (categories, boxes, rooms, state) is
-plain JSON; ClassicRestClient.get_mission_image_review() reads it with
-nothing more than the login. The images are not: each is AES-256-CBC
-encrypted, the image keys sit in an encrypted list (`edek_list`), and
-the key of that list is encrypted with RSA once for every app
-installation that registered a public key (`edek_list_kek`, one per
-`association_id`). An installation reads only what was encrypted for
-its own key. So a program that wants the images registers a key of its
-own, as a phone does, and can then read the images of missions after
-that -- never the ones encrypted for the phones.
-
-THE REGISTRATION (Classic app 7.18.0, `CloudCertificateManager`,
-`CloudCertificateRequestFactory`, `CryptographyHandlerImpl`):
-
-1. `getEpoch` to the robot over its LOCAL connection: the app sends a
-   fresh AES-256 key, the robot answers `epochseedencr`, the app
-   decrypts it (AES/ECB/NoPadding). This library has no local
-   connection, so the caller sends it (see register_device()).
-2. `POST {httpProdSecBaseAuth}/CreateAppCertificate`: app id, Gigya
-   uid, epoch and the public key, signed with the new private key.
-   The answer carries the app certificate.
-3. `POST {httpProdSecBaseAuth}/AssociateUserToRobot`: robot id, Gigya
-   uid and epoch, with the app certificate, signed again.
-
-Both are plain HTTPS with the Gigya login in the body, not SigV4. Their
-body is `CCARequest`; its layout and the signed string are in
-build_cca_request(). No app attestation was found in the APK.
-
-THERE IS NO UNREGISTER. The APK has no call that revokes an app
-certificate; the app only forgets it locally. A registration stays on
-the account like the entry of a phone the app was uninstalled from --
-harmless once its private key is gone. Delete the key to end it.
-
-WHAT IS NOT CONFIRMED. Nothing here has run against the live service
-yet. Read from the APK (Classic 7.18.0), but not seen on the wire:
-
-- the wire names `token` and `dataCenter`, and that `dataCenter` is the
-  discovery's Gigya `datacenter_domain`;
-- the value of `cloudEnv`: the app sends its own (account) environment
-  and only compares the robot's; this library takes the caller's value,
-  and the robot's reported `cloudEnv` is the best stand-in known;
-- the field names of the `edek_list` file (its encrypted list, the list's
-  hash and IV) and whether the decrypted list is an array or an object
-  holding one. decrypt_mission_images() finds the fields by name or by
-  their size and raises ImageBundleError naming the keys it saw when
-  neither works.
+A registration writes to the account and cannot be undone. The steps, the
+encryption and what is not known:
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/obstacle-images.md
 """
 from __future__ import annotations
 

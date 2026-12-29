@@ -188,15 +188,13 @@ paired-`CommandPolygon` requirements — see [commands.md](protocol/commands.md#
 
 | Method | Confidence | Notes |
 |---|---|---|
-| `rest.get_favorites() -> list[FavoriteV1]` | 🟢 | The only one of the five favorites endpoints with both HTTP method *and* response shape fully confirmed. |
-| `rest.create_favorite(favorite: FavoriteV1) -> dict` | 🟢 | POST, confirmed from bytecode (`CreateFavoriteRequest.<init>`). Response key confirmed via bytecode (session 48): `favorite_id`. **CONFIRMED LIVE** (chairstacker) — genuinely creates a real, listable favorite. Caveat: a favorite created with empty `command_defs` was NOT visible in the real app's own UI, though it's real server-side — use `--delete FAVORITE_ID` (not the app) to clean one up in that case. `roombapy-prime-verify-favorite-write --create-and-delete-test` implements a self-cleaning test for this. |
-| `rest.update_favorite(favorite_id, favorite: FavoriteV1) -> dict` | 🟢 | PUT, confirmed the same way. **CONFIRMED LIVE** (chairstacker), both an unchanged resend and a real, cosmetic-only `color` change. `roombapy-prime-verify-favorite-write` implements a staged test package (see README) — stage 1 resends an existing favorite unchanged, stage 2 changes only its `color`. |
-| `rest.delete_favorite(favorite_id) -> dict` | 🟢 | DELETE, confirmed. |
-| `rest.order_favorite(favorite_id, *, insert_at=None, insert_before=None, insert_after=None) -> dict` | 🟢 | PUT; the three params are query parameters, not body fields (a real bug was caught and fixed here — see gap analysis). |
+| `rest.get_favorites() -> list[FavoriteV1]` | 🟢 | The favorites of the account. |
+| `rest.create_favorite(favorite) -> dict` | 🟢 | The answer holds `favorite_id`. |
+| `rest.update_favorite(favorite_id, favorite) -> dict` | 🟢 | Replaces the whole favorite. |
+| `rest.delete_favorite(favorite_id) -> dict` | 🟢 | |
+| `rest.order_favorite(favorite_id, *, insert_at=None, insert_before=None, insert_after=None) -> dict` | 🟡 | Moves it in the list; not tried. |
 
-**`FavoriteV1`** fields include `name`, `command_defs: list[RoutineCommand]`
-(the steps the favorite runs), `color`, `icon`, `is_hidden`, and
-`time_estimates`. All 🟢 confirmed from cleanly decompiled source.
+Examples and all fields: [`protocol/favorites.md`](protocol/favorites.md).
 
 ---
 
@@ -406,15 +404,15 @@ regenerated with `scripts/generate_vendor_errors_classic.py` from the extraction
 |---|---|---|
 | battery, dock, counters, firmware | | [`protocol/status.md`](protocol/status.md) |
 | settings, households and quiet times | | [`protocol/settings.md`](protocol/settings.md) |
-| `rest.get_cleaning_profiles(asset_id, p2map_id=None) -> dict` | 🟢 (query params, session 38), 🔴 (response envelope) | Query params corrected via direct bytecode read: `robotId`/`includeSmart`/`p2map_id` (not the previously-guessed `asset_id`/`p2map_id`) — `p2map_id` now optional, matching real branching logic. Response envelope itself still unconfirmed (only the per-entry `CleaningProfile.from_json()` shape is) — `DEEP`/`LIGHT`/`NORMAL`/`SMART`, each with its own `CommandParams`. |
-| `rest.get_default_routines(p2map_id) -> RoutinesDefaultsResponse` | 🟢 | Auto-generated per-map cleaning suggestions. Now returns a parsed `RoutinesDefaultsResponse` (also captures `routine_builder_defaults`, previously not exposed at all), confirmed via bytecode. |
-| `rest.get_robot_parts(blid) -> RobotPartsInfo` | 🟢 | Consumable part status (filter/brush/battery wear, unconfirmed which). Confirmed from `res/raw/base_roomba_config.json` (a primary-source config file bundled in the APK), not decompiled logic — see `docs/internal/base_roomba_config_REFERENCE.json`. Now returns a parsed `RobotPartsInfo` directly. |
-| `rest.reset_robot_parts(blid, part_ids, counters=None) -> dict` | 🟢 (method, body from the app), 🟡 (never sent to a Prime robot) | Marks parts as new. **Body corrected in 0.6.0** to what the app sends: `{"parts": [{"part_id": …, "counter": 0}]}` (`AssetResetHealthPayloadDto`). 0.5.0 added `robot_id` and `num_parts`, the fields of `AssetHealthResetDto` — the request's *response*. `counters` overrides the 0 per part. **`part_ids` is required** (0.6.0); an empty list raises `ValueError`. The app sends one part per request; several in one body are allowed by the DTO. It is the body Classic robots are confirmed to accept, with `json.dumps()` spacing. |
+| `rest.get_cleaning_profiles(asset_id, p2map_id=None) -> dict` | 🟢 | What the levels of cleaning mean on a robot, see [`protocol/favorites.md`](protocol/favorites.md#cleaning-profiles). |
+| `rest.get_default_routines(p2map_id) -> RoutinesDefaultsResponse` | 🟢 | iRobot's suggestions and the usual settings of the rooms, see [`protocol/favorites.md`](protocol/favorites.md#read-the-suggestions). |
+| `rest.get_robot_parts(blid) -> RobotPartsInfo` | 🟢 | How worn the parts are, see [`protocol/parts.md`](protocol/parts.md#read-the-counters). |
+| `rest.reset_robot_parts(blid, part_ids, counters=None) -> dict` | 🟡 (from the app, not tried on Prime) | Sets counters to new, without a way back, see [`protocol/parts.md`](protocol/parts.md#reset-a-counter). |
 | `rest.get_serial_number_data(blid) -> RobotSerialInfo` | 🟢 | Confirmed structure (26th session): serial number, user-assigned robot name, `family` (e.g. `"Roomba Combo"`), `series`. Now returns a parsed `RobotSerialInfo` directly. |
-| `rest.poll_echo_value(blid) -> dict` | 🟢 (method), ❌ (does not work) | **Not the locate mechanism, despite the name.** Field-disproven on a real device: the call succeeds and the robot does not chime. `trigger_echo_via_shadow()` was tried second and also disproven. The working locate is `send_simple_command("find")`. Kept as historical record; the unknown body belongs to an endpoint that demonstrably does not do what it is named for. |
-| `rest.get_time_estimates(blid, smart_map_id=None, region_id=None, zone_id=None) -> dict` | 🟢 (method/URL), 🟢 (body) | `POST` despite being read-only in the config (`"read": true`). `TimeEstimatesRequestBody` declares `robot_id`, `smart_map_id`, `region_id` and `zone_id`; sending only the first asks for every estimate on every map, which is the shape confirmed on two accounts and stays the default. The three narrowing fields are optional here for the same reason they are nullable there. |
-| `rest.reset_robot(blid, robot_password=None, synchronous=None, send_wipe=None) -> dict` | 🟢 (method/URL), ⚠️ | Confirmed from the config file, but the name and `"write": true` strongly suggest a real, consequential reset — treat as destructive until proven otherwise. **`ResetRequest$Body` declares `robot_password`, `synchronous` and `send_wipe`**, and this sent no body at all — leaving the one field that decides how destructive a reset is to a server default nobody here knows. Default behaviour is unchanged (no arguments still sends no body); what is new is that a caller can be explicit, and `send_wipe=False` is the conservative choice. |
-| `rest.get_notifications(blid, app_version="2.2.4") -> dict` | 🟢 | Timeline/notification feed (`event_type=HKC`, meaning not decoded — taken verbatim from the config). `app_version` default CORRECTED (session 36) from the previous, evidence-free `"1.0"` placeholder to `"2.2.4"` (the app's own confirmed `BuildConfig.VERSION_NAME`) — the likely cause of an earlier live HTTP 400. |
+| `rest.poll_echo_value(blid) -> dict` | ❌ | The robot does not chime. Use `send_simple_command("find")`. |
+| `rest.get_time_estimates(blid, smart_map_id=None, region_id=None, zone_id=None) -> dict` | 🟢 | How long rooms take, see [`protocol/favorites.md`](protocol/favorites.md#ask-how-long-a-room-takes). |
+| `rest.reset_robot(blid, robot_password=None, synchronous=None, send_wipe=None) -> dict` | ⚠️ not tried | Resets the robot and may erase it, see [`protocol/parts.md`](protocol/parts.md#other-calls). |
+| `rest.get_notifications(blid, app_version="2.2.4") -> dict` | 🟡 | The messages of the app, mostly surveys and advertising. |
 
 ---
 
@@ -465,16 +463,16 @@ signature as 4.2.12 sent (`tests/test_rest_client.py`, "Classic parity").
 |---|---|---|
 | `get_pmaps(blid) -> list[dict]` | 🟢 (confirmed on Classic) | `GET /v1/{blid}/pmaps?visible=true&activeDetails=2`. Classic's map system; Prime uses `p2maps`. Non-list answers come back as `[]`. |
 | `get_pmap_umf(blid, pmap_id, version_id) -> dict` | 🟢 (confirmed on Classic) | `…/pmaps/{pmap_id}/versions/{version_id}/umf?activeDetails=2` — room polygons. **Raises `RestError` for anything but a non-empty object**, empty body included: an empty map would be drawn blank instead of reported unavailable. |
-| `set_robot_part_counter(blid, part_id, counter) -> dict` | 🟢 (confirmed on Classic, `counter=0`) | Body `{"parts":[{"part_id":…,"counter":…}]}`, sent compact. `counter` is **percent used**; `0` means new, and `0` is the only value ever written in the field. Since 0.6.0 the Prime client's `reset_robot_parts()` sends the same body, spaced. |
+| `set_robot_part_counter(blid, part_id, counter) -> dict` | 🟢 (with 0) | Percent used, 0 is new, see [`protocol/parts.md`](protocol/parts.md#reset-a-counter). |
 | `get_mission_history(blid, *, app_id=None, filter_type=…, supported_done_codes=…, count=100, before=None) -> Any` | 🟢 (confirmed on Classic) | Classic parameter names, in Classic's order. **The defaults are the Classic app's** — `omit_quickly_canceled_not_scheduled`, `dndEnd,returnHomeEnd`, 100 records, and the client's `app_id` — so `get_mission_history(blid)` is the request ha_roomba_plus sent. `None` leaves a key out. Returns a **list**. **`count` and `before` are ignored by the server** (measured on a 980 and an i7, below) — to page, use `get_mission_history_page()`. |
 | `get_mission_history_page(blid, *, before=None, page_size=100, filter_type=…, supported_done_codes=…) -> Any` | 🟢 (confirmed on Classic, page size 10) | **New in 0.4.0b3.** The parameters that page on Classic robots (`PrimeRestClient.get_mission_history()`'s names): `page_size` → `maxReports`, `before` → `exclusiveStartTimestamp` (only missions that started earlier). No `app_id`. Same keys, order and signature as `PrimeRestClient.get_mission_history()` with the same values. A page size other than 10 is not measured; treat an error as "no further pages". Returns a **list**. |
 | `get_favorites() -> list[dict]` | 🟢 (confirmed on Classic) | Only favourites: an answer without a list is `[]`, not one favourite made of the whole answer. `get_favorites_raw()` (default: no `app_edition`) shows what the server sent. |
 | `get_automations() -> dict` | 🟢 (confirmed on Classic) | An object, or `{}`. The raw answer is `get_automations_raw()`. |
 | `get_robot_parts_raw(blid)`, `get_robot_parts(blid)` | 🟢 (confirmed on Classic) | From the base. Raw keeps every key; the typed one parses the Classic capture completely. |
-| `get_parts_catalog(sku, language="en-US", country="US") -> PartsCatalog` | 🟢 (live for six models; request from the app) | **New in 0.6.0**, from the base, so on both clients. `GET https://content-prod.iot.irobotapi.com/v2/{language}/{country}/{sku}/parts`, **unsigned**: the app's `ContentStackHost` is unauthenticated and sends only `Content-Type`. Per model: `buy_parts_url`, and per part `CatalogPart` — name and name key, replacement part numbers (`sku`), interval keys, `guide_url`, `buy_url`, `counter_enabled` (app 3.2.0; absent in every answer so far). Join to `get_robot_parts()` on `part_id` with `PartsCatalog.part(part_id)`; part ids are numbered per model, so use the robot's own SKU. `language`/`country` in the app's form, `de-DE`/`DE`. `get_parts_catalog_raw()` returns the answer unparsed. |
-| `get_mission_image_review(blid, mission_number, *, association_id=None) -> MissionImageReview` | 🟡 (request from the Classic app 7.18.0; no live answer yet) | **New in 1.0.** `GET /v1/robots/{blid}/imageupload/metadata?association_id=…&mission_num=…`, in that order: the client's `app_id` and the mission's `nMssn` (`MissionHistoryEntry.mission_number`). A 404 is `MissionImageReview.no_images()`, as the app reads it. Categories, boxes, poses, rooms, times and the review state come in plain JSON; see [Obstacle images](#obstacle-images-classic-10). `get_mission_image_review_raw()` returns the answer unparsed. |
-| `get_mission_images_url(blid, mission_number, *, association_id=None) -> SignedUrl \| None` | 🟡 (same) | **New in 1.0.** `GET …/imageupload/imagesurl` with the same query; the answer's `images_url`, or `None` on a 404. |
-| `download_mission_images(url) -> bytes` | 🟡 (same) | **New in 1.0.** The encrypted bundle, fetched unsigned as the app does. Reading it needs a registered key (`obstacle_images`). |
+| `get_parts_catalog(sku, language="en-US", country="US") -> PartsCatalog` | 🟢 | Names, order numbers and instructions of the parts, on both clients, see [`protocol/parts.md`](protocol/parts.md#name-the-parts). |
+| `get_mission_image_review(blid, mission_number, *, association_id=None) -> MissionImageReview` | 🟢 | What the robot photographed, see [`protocol/obstacle-images.md`](protocol/obstacle-images.md#list-the-photos-of-a-mission). |
+| `get_mission_images_url(blid, mission_number, *, association_id=None) -> SignedUrl \| None` | 🟡 (from the app) | The address of the encrypted photos, None on a 404. |
+| `download_mission_images(url) -> bytes` | 🟡 (from the app) | The encrypted photos. |
 
 **Whether the Prime forms also work on Classic** — Prime parameter names
 for mission history, `app_edition=1`, the Prime part-counter body — is what
@@ -521,47 +519,8 @@ body is still unmeasured on Classic: nobody has had a part to reset.
 
 ## Obstacle images (Classic, 1.0)
 
-Classic robots with a camera (the Classic app's SKU types Sapphire,
-Stingray and Ruby) photograph what they avoided and upload it after a
-mission. The Prime app 3.2.0 has no such review. Everything here is read
-from the Classic app 7.18.0 and **has not run against the live service
-yet**.
-
-**The review** — categories, confidence, boxes, poses, rooms, times and
-its state — is plain JSON: `ClassicRestClient.get_mission_image_review()`
-(table above) returns a `MissionImageReview`:
-
-| Field / method | What it is |
-|---|---|
-| `images` | `ObstacleImage` each: `class_label` (`shoes`, `cables`, `socks`, `pWaste`/`pet_waste`, …), `event_type`, `confidence`, `bounding_box`, `width`/`height`, `pose` (map frame of `pmap_id`), `region_id`, `timestamp_us`, ids. repr leaves out ids, position and time. |
-| `status(now=None) -> ReviewStatus` | The app's order: `COMPLETED` (approved), `ERROR`, `TIME_EXPIRED` (older than `REVIEW_DAYS` = 7), `READY_FOR_REVIEW`, `NO_IMAGES`. |
-| `expires_at()` | `creation_time` plus 7 days, the app's own limit. |
-| `key_holders`, `holds_key(association_id)` | The app installations the image key is encrypted for (out of repr). |
-
-**The images** are encrypted for each registered app installation
-(`edek_list_kek` per `association_id`). Reading them takes a key of one's
-own, registered as a phone registers it — `roombapy_prime.obstacle_images`,
-with `pip install "roombapy-prime[images]"`. That module is not part of
-the stable API yet (it is outside `roombapy_prime.__all__`) and may
-change until it has run against a robot; the review's models above are.
-
-| Name | What it does |
-|---|---|
-| `DeviceKey.generate()` / `.from_pem()` / `.to_pem(password=None)` | The RSA-2048 key that stands for the installation. |
-| `register_device(session, login, blid, *, app_id, fetch_epoch, cloud_env, key=None)` | **Writes to the account.** `getEpoch` to the robot (the caller sends it over the robot's local connection), then `CreateAppCertificate` and `AssociateUserToRobot` on the certificate service (`httpProdSecBaseAuth`, plain HTTPS, the login's `GigyaSession` in the body). Returns a `DeviceRegistration`. There is no call to undo it; deleting the key makes it useless. |
-| `read_bundle(data)` / `decrypt_mission_images(files, review, key, association_id)` | Unpacks a downloaded bundle (gzip around a tar, `package.tar`) and decrypts its photos as the app does: the KEK file the manifest names for `association_id`, raw RSA, which yields the AES key of `edek_list`; `edek_list` with the IV and hash its file carries; each image with the `dek`/`dek_iv` of the entry with its `image_id`, checked against `image_hash`. Only missions after the registration carry a key for it; an image without an entry or a file is left out. |
-| `ImageBundleError` | A bundle that cannot be read, including a layout not seen yet; the message names what was found (sizes, key names), never key material. |
-
-Open points, marked in the code: the wire names `token` and `dataCenter`;
-the value of `cloudEnv` (the app sends its own environment; the robot's
-reported `cloudEnv` is the stand-in); the field names in the `edek_list`
-file, found by name or by size; whether the decrypted list is an array
-or an object holding one (both are read). `roombapy-prime-obstacle-images`
-(tools) is the prototype that tries it on a robot, with `--cloud-env` to
-override the environment.
-
-Approving a review (`ApproveMissionImages`) sends iRobot the decrypted
-image keys and is not offered.
+What a Classic robot with a camera photographed, how to read the photos, and
+the field names: [`protocol/obstacle-images.md`](protocol/obstacle-images.md).
 
 ---
 

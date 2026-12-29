@@ -19,33 +19,16 @@ from .errors import RestError, RestHTTPError
 
 
 class ClassicRestClient(CloudRestClient):
-    """The cloud calls of Classic robots (900 series, i/s/j series).
+    """The cloud calls of Classic robots (900, i, s and j series).
 
-    NEW IN 0.4.0. These are the requests ha_roomba_plus sent for Classic
-    robots through its own cloud_api.py up to 4.2.12, moved here
-    unchanged so both generations use one library. "Unchanged" is
-    literal and tested: the query and its order, the body bytes and so
-    the SigV4 signature match what 4.2.12 sent (tests/test_rest_client.py,
-    "Classic parity"). All of them are confirmed on Classic hardware in
-    the integration's field use.
+    Get it from `CloudAccount.classic_rest()`. Commands to a Classic robot go
+    over the local network with roombapy, not through this library.
 
-    Controlling a Classic robot is not part of this library -- that
-    stays local, over roombapy. Only its cloud calls live here.
+    The requests are those of the Classic app. For history, favorites and
+    counters they differ from the ones of `PrimeRestClient`. `app_id` is the
+    app id of the login; the mission history needs it."""
 
-    Classic robots use pmaps; Prime robots use a different map system
-    (p2maps, PrimeRestClient.get_active_map_versions()). Where both
-    generations share an endpoint but the apps send it differently --
-    mission history, favorites, the part-counter write -- each client
-    sends its own generation's form. Whether the Prime forms also work
-    on a Classic robot is what `roombapy-prime-verify-classic-cloud`
-    (tools package) measures.
-
-    `app_id` is the id the account logged in with. The Classic app sends
-    it again with every mission-history request, so the client keeps it
-    and adds it by default (CloudAccount passes it in)."""
-
-    #: What the Classic app asks mission history for by default -- the
-    #: values ha_roomba_plus sent with every request up to 4.2.12.
+    #: What the app asks the mission history for.
     MISSION_HISTORY_FILTER = "omit_quickly_canceled_not_scheduled"
     MISSION_HISTORY_DONE_CODES = ("dndEnd", "returnHomeEnd")
     MISSION_HISTORY_COUNT = 100
@@ -133,6 +116,7 @@ class ClassicRestClient(CloudRestClient):
     def _image_review_query(
         self, mission_number: int, association_id: str | None,
     ) -> dict[str, str]:
+        """The query of both requests, in the order of the app."""
         association_id = association_id if association_id is not None else self.app_id
         if not association_id:
             raise InvalidArgumentError(
@@ -143,24 +127,13 @@ class ClassicRestClient(CloudRestClient):
             raise InvalidArgumentError(
                 f"mission_number must be a whole number (nMssn), got {mission_number!r}"
             )
-        # The Classic app's order: association_id, then mission_num.
         return {"association_id": association_id, "mission_num": str(mission_number)}
 
     async def get_mission_image_review_raw(
         self, blid: str, mission_number: int, *, association_id: str | None = None,
     ) -> Any:
-        """GET /v1/robots/{blid}/imageupload/metadata, unparsed. NEW IN 1.0.
-
-        The query is the Classic app 7.18.0's
-        (`/v1/robots/%s/imageupload/metadata?association_id=%s&mission_num=%s`,
-        libcore_jni.so): `association_id` is the app id of the login
-        (this client's `app_id` unless given), `mission_num` the
-        mission's `nMssn` (MissionHistoryEntry.mission_number). SigV4 on
-        the authenticated host, like every call here.
-
-        Raises RestClientError with status 404 when the mission has no
-        review -- get_mission_image_review() turns that into NO_IMAGES,
-        as the app does."""
+        """The photos of a mission as the cloud sent them. Raises RestHTTPError with
+        `status` 404 when there is no review."""
         url = (
             f"{self._http_base_auth}/v1/robots/{_path_segment(blid)}"
             "/imageupload/metadata"
@@ -172,12 +145,12 @@ class ClassicRestClient(CloudRestClient):
     async def get_mission_image_review(
         self, blid: str, mission_number: int, *, association_id: str | None = None,
     ) -> MissionImageReview:
-        """The obstacle image review of one mission. NEW IN 1.0.
+        """What a Classic robot with a camera photographed in a mission.
 
-        A 404 is the Classic app's "no images" (ObstacleReviewStatus
-        NoImages), so it returns MissionImageReview.no_images() rather
-        than raising. Any other refusal raises as usual. Classic only:
-        the Prime app 3.2.0 has no such review."""
+        `mission_number` is `MissionHistoryEntry.mission_number`,
+        `association_id` the app id, by default that of this login. A mission
+        without a review gives `ReviewStatus.NO_IMAGES`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/obstacle-images.md#list-the-photos-of-a-mission"""
         try:
             data = await self.get_mission_image_review_raw(
                 blid, mission_number, association_id=association_id
@@ -191,15 +164,10 @@ class ClassicRestClient(CloudRestClient):
     async def get_mission_images_url(
         self, blid: str, mission_number: int, *, association_id: str | None = None,
     ) -> SignedUrl | None:
-        """Where the mission's encrypted image bundle lies, or None (404).
-        NEW IN 1.0.
+        """The address of the encrypted photos, or None.
 
-        GET /v1/robots/{blid}/imageupload/imagesurl with the metadata
-        query; the app reads `images_url` from the answer. The bundle is
-        encrypted for each registered app installation
-        (obstacle_images.py). None does not mean the mission has no
-        images: for an app id without a key this answered 404 while
-        `get_mission_image_review()` listed one (j9+, 30 Nov 2026)."""
+        None can also mean that this app id has no registered key.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/obstacle-images.md#read-the-photos"""
         url = (
             f"{self._http_base_auth}/v1/robots/{_path_segment(blid)}"
             "/imageupload/imagesurl"
@@ -216,27 +184,19 @@ class ClassicRestClient(CloudRestClient):
         return SignedUrl(value) if isinstance(value, str) and value else None
 
     async def download_mission_images(self, url: str | SignedUrl) -> bytes:
-        """The encrypted image bundle (`application/x-gtar`), unsigned as
-        the app fetches it (`performUnauthenticatedRequest`). NEW IN 1.0.
-
-        Decrypting it needs a registered app key: obstacle_images.py."""
+        """The encrypted photos. `obstacle_images.read_bundle()` opens them.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/obstacle-images.md#read-the-photos"""
         return await self._download_unsigned(url, "image bundle")
 
     async def get_favorites_raw(self, app_edition: str | None = None) -> list[dict[str, Any]]:
-        """The Classic request: no `app_edition`. The base default,
-        `app_edition=1`, is the Prime app's. Raw as in the base: an
-        object with no `favorites` key comes back whole, because that
-        is the case a diagnostics download is taken for."""
+        """The favorites as the cloud sent them. With `app_edition="1"`, the form
+        for Prime, a Classic account gets nothing."""
         return await super().get_favorites_raw(app_edition=app_edition)
 
     async def get_favorites(self) -> list[dict[str, Any]]:
-        """The favourites as a list, and ONLY favourites: an answer with
-        no list in it is no favourites, not one favourite made of the
-        whole answer. That is what ha_roomba_plus built its favourite
-        buttons from -- a button per entry, so an object passed through
-        whole became a button with no name and no id.
-
-        Use get_favorites_raw() to see what the server actually sent."""
+        """The favorites of a Classic account, as the cloud sent each. An answer
+        without a list gives an empty list.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md#list-favorites"""
         url = f"{self._http_base_auth}/v1/user/favorites"
         data = await self._request("GET", url)
         if isinstance(data, list):
@@ -246,9 +206,8 @@ class ClassicRestClient(CloudRestClient):
         return []
 
     async def get_automations(self) -> dict[str, Any]:
-        """GET /v1/user/automations as an object; anything else comes
-        back as `{}`, as it did in ha_roomba_plus. The raw answer is
-        get_automations_raw()."""
+        """The automations of the account as an object; `{}` for any other answer.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#automations"""
         data = await self.get_automations_raw()
         return data if isinstance(data, dict) else {}
 
@@ -286,21 +245,9 @@ class ClassicRestClient(CloudRestClient):
     async def set_robot_part_counter(
         self, blid: str, part_id: str, counter: int
     ) -> dict[str, Any]:
-        """POST /v1/robots/{blid}/parts with the body Classic robots
-        accept: `{"parts": [{"part_id": ..., "counter": ...}]}`, sent
-        compact, byte for byte what the integration sent.
-
-        `counter` is PERCENT USED, the field get_robot_parts() returns,
-        so 0 means "this part is new". Measured on Classic, where two
-        other bodies fail without saying so: a flat
-        `{"part_id": "35"}` is answered 200 with `num_parts: 0` and
-        changes nothing, and PUT/PATCH come back 403 as if the
-        credentials were wrong.
-
-        The Prime client's reset_robot_parts() sends the same body
-        since 0.6.0 -- in 0.5.0 it added `robot_id` and `num_parts`,
-        modelled on the response -- with json.dumps()'s spacing. The two
-        stay apart because each client keeps to its own generation."""
+        """Set the counter of a part, in percent used: 0 is new. There is no way
+        back. For a Prime robot use `PrimeRestClient.reset_robot_parts()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/parts.md#reset-a-counter"""
         url = f"{self._http_base_auth}/v1/robots/{_path_segment(blid)}/parts"
         body = {"parts": [{"part_id": str(part_id), "counter": int(counter)}]}
         data = await self._request("POST", url, body=body, compact_body=True)

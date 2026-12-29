@@ -1,5 +1,4 @@
-"""CloudRestClient: what both robot generations share -- SigV4 on the
-API gateway, the relogin after a 403, the unsigned downloads."""
+"""What the REST clients of both kinds of robots share: signing, new login, downloads."""
 from __future__ import annotations
 
 import json
@@ -36,35 +35,11 @@ Relogin = Callable[[], Awaitable[LoginResult]]
 
 
 def _either(data: dict[str, Any], *names: str) -> Any:
-    """The first of several spellings that is present.
-
-    THE MODEL'S OWN `to_json` DISAGREES WITH THE FAVOURITE PARSER. It
-    writes `default`, `deleted`, `hidden` and `commanddefs`; the parser
-    read `favorite_id`, `display_order` and `modification_secs`. Both
-    were written from the app's source, and the parser's own docstring
-    admits nobody had seen a real response.
-
-    A favourite whose id does not parse is dropped by the caller -- so a
-    mismatch here does not produce an error, it produces an account with
-    no favourites. @chairstacker has seven and saw no buttons.
-
-    Accepting both spellings costs one lookup and cannot be wrong in the
-    way a choice between them can.
-    """
+    """The value under the first of these names, or under one of them in other
+    capitals: the app writes `favoriteId`, `favorite_id` and `favoriteid`."""
     for name in names:
         if name in data:
             return data[name]
-    # CASE-INSENSITIVE SECOND PASS, because the first one missed the
-    # spelling that matters most.
-    #
-    # This helper was written to accept `favoriteid` beside
-    # `favorite_id`. The vendor's own favourite model carries
-    # `favoriteId` -- capital I -- alongside the snake form, and an
-    # exact-match loop over lowercase candidates never sees it.
-    #
-    # A favourite whose id does not parse is dropped by the caller
-    # without an error, so one capital letter is the difference between
-    # seven favourites and an account that looks empty.
     lowered = {k.lower(): v for k, v in data.items()}
     for name in names:
         if name.lower() in lowered:
@@ -72,21 +47,16 @@ def _either(data: dict[str, Any], *names: str) -> Any:
     return None
 
 
-#: Keys an object answer of get_associated_robots_raw() may hold its
-#: list under. Guesses from the app's naming (`AssetListRequest`,
-#: `fetchAssets`), checked in this order; no answer has been seen yet.
+#: Where the list may be in an answer that is an object. Guessed from names in
+#: the app; no answer has been seen.
 _ASSOCIATION_LIST_KEYS = ("robots", "assets", "associations")
 
 
 def count_associated_robots(data: Any) -> int | None:
-    """How many robots an answer of get_associated_robots_raw() lists,
-    or None when its shape does not say. NEW in 0.7.1.
+    """How many robots an answer of `get_associated_robots_raw()` lists.
 
-    A list counts its entries. An object counts the first list under
-    one of _ASSOCIATION_LIST_KEYS, or -- the shape of the login's own
-    `robots` -- its entries when every value is an object. Anything else
-    is None, never a guess of zero: "the account has no robots" and "this
-    answer is not understood" lead to different advice."""
+    None when its form does not say, never a guessed 0: "no robots" and "not
+    understood" call for different advice."""
     if isinstance(data, list):
         return len(data)
     if isinstance(data, dict):
@@ -102,31 +72,12 @@ def count_associated_robots(data: Any) -> int | None:
 
 
 class CloudRestClient:
-    """The signed REST surface of iRobot's cloud, shared by both robot
-    generations -- the base of PrimeRestClient and ClassicRestClient.
+    """What the clients of both kinds of robots share.
 
-    NEW IN 0.4.0, and only a new name for what was already here: the
-    SigV4 signing, the request/response handling and the one-shot
-    relogin on HTTP 403 moved out of PrimeRestClient unchanged, together
-    with the three calls both generations make identically --
-    get_robot_parts(), get_favorites_raw() and get_automations_raw().
-
-    Takes an existing aiohttp.ClientSession (same one used for
-    auth.login(), so cookies/connection pooling are shared) rather than
-    owning its own.
-
-    credentials: AWS Cognito credentials (see auth.CloudCredentials) --
-    every request is SigV4-signed with these.
-
-    relogin: optional async callback that's called exactly once on an
-    HTTP 403, to fetch new credentials and retry the call. None
-    (default) -- no automatic retry, a 403 is passed through as a
-    RestError.
-
-    request_timeout: seconds one request may take, sending to reading
-    the whole answer (auth.DEFAULT_REQUEST_TIMEOUT, 30 s, unless given;
-    None for no limit). A 403 relogin runs outside it, and the retried
-    request gets a fresh one."""
+    `session` is yours; it is not closed here. `relogin` is called once on
+    HTTP 403, and the request is sent again with the new credentials; without
+    it the 403 is raised. `request_timeout` is in seconds for one request,
+    None for no limit; the new login does not count."""
 
     def __init__(
         self,
@@ -144,32 +95,12 @@ class CloudRestClient:
         self._request_timeout = request_timeout
 
     async def get_robot_parts(self, blid: str) -> RobotPartsInfo:
-        """GET /v1/robots/{blid}/parts -- CONFIRMED
-        from the actual APK configuration file
-        (res/raw/base_roomba_config.json, commandId "GetRobotParts":
-        httpMethod=GET, urlPath="/v1/robots/%s/parts",
-        networkList=["awsApiGateway"]) -- a primary source, not
-        bytecode interpretation.
-
-        Response shape confirmed (real live response from
-        chairstacker): robot_id, num_parts, parts (list with part_id,
-        counter, minutes_remaining, count_type e.g.
-        "combo_missions"/"pad_washes_used"/"minutes"/"evacs",
-        count_remaining, count_used, counter_category, reset_by).
-
-        Actually parsed into RobotPartsInfo
-        now, rather than returning raw JSON with a docstring pointing
-        at a parser that was never called -- a genuine architectural
-        gap found during a broader review, not new field-level
-        information."""
+        """How worn the parts of a robot are.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/parts.md#read-the-counters"""
         return RobotPartsInfo.from_json(await self.get_robot_parts_raw(blid))
 
     async def get_robot_parts_raw(self, blid: str) -> Any:
-        """GET /v1/robots/{blid}/parts, unparsed -- the object the server
-        sent, every key of it. For callers that keep the
-        answer as it came, as ha_roomba_plus has for Classic robots:
-        RobotPartsInfo carries the fields known today and drops any
-        other, and converting back would lose them."""
+        """The counters of the parts as the cloud sent them."""
         url = f"{self._http_base_auth}/v1/robots/{_path_segment(blid)}/parts"
         return await self._request("GET", url)
 
@@ -194,9 +125,11 @@ class CloudRestClient:
     async def get_parts_catalog(
         self, sku: str, language: str = "en-US", country: str = "US"
     ) -> PartsCatalog:
-        """The parts catalogue for a model: names, care guides, shop
-        links, joined to get_robot_parts()'s counters on `part_id`.
-        NEW in 0.6.0; see get_parts_catalog_raw() for the request."""
+        """The names, order numbers and instructions of the parts of a model.
+
+        `sku` must be the robot's own model: part ids belong to a model.
+        `language` and `country` as in "de-DE" and "DE".
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/parts.md#name-the-parts"""
         return PartsCatalog.from_json(
             await self.get_parts_catalog_raw(sku, language, country)
         )
@@ -204,26 +137,8 @@ class CloudRestClient:
     async def get_parts_catalog_raw(
         self, sku: str, language: str = "en-US", country: str = "US"
     ) -> Any:
-        """GET content-prod.iot.irobotapi.com/v2/{language}/{country}/{sku}/parts,
-        unparsed. NEW in 0.6.0.
-
-        UNAUTHENTICATED, AND THEREFORE NOT SIGNED. The app's
-        `AssetPartsRequest` goes to `ContentStackHost`, which implements
-        `UnauthenticatedAPIHost`, with a Content-Type header and nothing
-        else. The catalogue has answered that request live for six
-        models; a SigV4 signature for another host would at best be
-        ignored, so none is sent -- the same reasoning as
-        download_map_bundle().
-
-        ON BOTH CLIENTS. The Classic app's native code carries the same
-        `%s/%s/%s/parts` template, and the six models that answered
-        include Classic ones.
-
-        `language` and `country` are the app's form, `de-DE` and `DE`.
-        `sku` is the robot's own (`RobotSerialInfo.sku`): part ids are
-        numbered per model, so a catalogue fetched for another model
-        joins to the wrong parts. The catalogue does not change between
-        refreshes; fetch it once per robot."""
+        """The parts catalogue as it was sent. It is public: the request carries no
+        login."""
         return await fetch_parts_catalog_raw(
             self._session, sku, language, country, request_timeout=self._request_timeout,
         )
@@ -231,37 +146,16 @@ class CloudRestClient:
     async def get_favorites_raw(
         self, app_edition: str | None = "1"
     ) -> list[dict[str, Any]]:
-        """Same endpoint as get_favorites(), but returns the UNPARSED
-        response. Added for a round-trip fidelity check:
-        if a stored favorite carries fields our own models don't know
-        about, parsing and re-serializing it would silently DROP them,
-        and we would resend a command that is subtly less complete than
-        what the app itself sends -- a failure mode that looks exactly
-        like this project's central symptom (structurally valid,
-        no effect, no error). Diagnostic use only; nothing in the
-        library's normal path should need this."""
+        """The favorites as the cloud sent them."""
         url = f"{self._http_base_auth}/v1/user/favorites"
         query = {"app_edition": app_edition} if app_edition else {}
         data = await self._request("GET", url, query=query)
-        # THE DIAGNOSTIC HAD THE BUG IT EXISTS TO DIAGNOSE.
-        #
-        # This returned `data if isinstance(data, list) else []`, so a
-        # wrapped `{"favorites": [...]}` response captured as an empty
-        # list -- the same shape that made get_favorites() report an
-        # empty account, in the one place built to reveal it.
-        #
-        # A diagnostics download taken to answer "does the server return
-        # anything?" therefore answered "no" whether or not it did.
         return self._unwrap_favorites_payload(data)
 
     @staticmethod
     def _unwrap_favorites_payload(data: Any) -> list[dict[str, Any]]:
-        """The favourites list out of whatever wraps it.
-
-        THE OUTER KEYS ARE THE FINDING when there is no list, so an
-        object with no `favorites` key is handed back whole rather than
-        discarded -- that is precisely the case a download is taken to
-        investigate."""
+        """The list of favorites. An object without one comes back whole, so that it
+        can be looked at."""
         if isinstance(data, list):
             return data
         if isinstance(data, dict):

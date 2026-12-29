@@ -62,21 +62,15 @@ class RestConnectionError(RestError):
 
 
 class RestTimeoutError(RestError):
-    """Request was sent but no response came back in time -- see
-    _raise_clear_timeout_error()."""
+    """No answer in time."""
 
     reason: CloudErrorReason = CloudErrorReason.TIMEOUT
 
 
 class RestHTTPError(RestError):
-    """The server answered with an HTTP error status (4xx or 5xx);
-    `status` is always set.
+    """The server answered with an error; `status` is the HTTP status.
 
-    NEW IN 0.4.0, and only a finer name for what was raised before:
-    until then every such answer was a plain RestError with the status
-    in an attribute, so a caller could not tell "do not send this again"
-    from "try again later" without reading numbers. The three subclasses
-    below say it. Every `except RestError` still catches all of them."""
+    The subclasses say whether trying again can help."""
 
     status: int
 
