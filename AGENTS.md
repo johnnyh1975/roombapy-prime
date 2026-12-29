@@ -26,7 +26,7 @@ as the rules here. The full text is there; change it only there.
 | How the parts fit together, with diagrams | `docs/ARCHITECTURE.md` |
 | Guide to the API | `docs/API_REFERENCE.md` |
 | Signatures, generated | `docs/reference/api.md` |
-| Where each finding comes from | `docs/internal/EVIDENCE_TRAIL.md` |
+| What robots and the cloud send, by topic | `docs/protocol/` |
 
 ## Before you open a pull request
 
@@ -71,8 +71,9 @@ tests on Python 3.11 to 3.14; code has to work on all of them.
    `user@example.com` for accounts (`scripts/check_private_data.py`).
    Never log passwords, tokens, signed addresses or a full robot id.
 10. **Comments say why the code is as it is today.** What robots and the
-    cloud send goes into `docs/internal/EVIDENCE_TRAIL.md` with its
-    source, history into git and the changelog
+    cloud send goes into the file for its topic in
+    [`docs/protocol/`](docs/protocol/README.md) with its source, history
+    into git and the changelog
     (`scripts/check_history_markers.py`).
 11. **Keep it small.** Split a function before it passes 100 lines.
     Catch the errors you expect; `except Exception` only at the edge of

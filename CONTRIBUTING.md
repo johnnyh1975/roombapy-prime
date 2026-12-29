@@ -17,7 +17,7 @@ Everything new follows them. Existing names, texts and docs follow step by step.
 ### Short
 
 1. **Say what it is for.** The first sentence of a docstring says what the call does for the caller, and whether it moves the robot or changes something at iRobot.
-2. **Short, with details elsewhere.** A docstring holds what a caller needs: purpose, arguments, result, errors. Evidence and history go into [the evidence trail](docs/internal/EVIDENCE_TRAIL.md).
+2. **Short, with details elsewhere.** A docstring holds what a caller needs: purpose, arguments, result, errors. What robots and the cloud send goes into [`docs/protocol/`](docs/protocol/README.md), history into git.
 3. **Pictures before text.** Does not apply to the library. A tool that asks for a room or a map shows names, not only ids.
 4. **Every number has a unit.** The name or the docstring of a number says what it counts and in which unit: minutes, seconds, square feet.
 
