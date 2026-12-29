@@ -573,10 +573,11 @@ async def test_a_gigya_lockout_is_account_locked_not_credentials_rejected() -> N
 
 
 @pytest.mark.asyncio
-async def test_login_irobot_missing_credentials_raises() -> None:
+@pytest.mark.parametrize("credentials", [{}, {"credentials": "none"}], ids=["missing", "text"])
+async def test_login_irobot_missing_credentials_raises(credentials) -> None:
     """The central "validate at the gate" finding from ha_roomba_plus's
     cloud_api.py, tested here for the first time."""
-    response_without_creds = {"connection_tokens": [], "robots": {}}
+    response_without_creds = {"connection_tokens": [], "robots": {}, **credentials}
     session = _FakeSequentialSession(
         [
             _FakeResp(200, json_body=_DISCOVERY_RESPONSE),

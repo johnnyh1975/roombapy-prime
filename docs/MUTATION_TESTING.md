@@ -40,6 +40,9 @@ Two things to know:
   its behaviour.
 - So are two tests that check which caller a log record or a
   deprecation warning names: mutmut's trampoline is one call deeper.
+- A mutant in an async generator (`watch_mission_timeline()`,
+  `watch_live_map()`) can be listed as a survivor although a test catches it.
+  Make the change by hand and run the tests before you write one.
 
 ## Which survivors get a test
 
@@ -106,6 +109,13 @@ Rounds so far:
   mutants, 93.6 % killed or timed out, 968 left. The 333 more than
   before the review are, as intended, mostly message wording, log
   arguments and defaults; masked ids and the wiring stay pinned.
+- Before 1.2.0, only the modules with changed logic: in `auth.py`,
+  `rest/classic.py`, `models/classic_maps.py`, `models/households.py` and
+  `models/_shape.py` 1 535 mutants killed, 166 left. Of the 41 in changed
+  functions, eight were a realistic fault (a wrong robot id, zones that are not
+  read, credentials that are no object) and have a test now. In the changed
+  functions of `prime_robot.py`, `rest/prime.py` and `shadow_state.py` 249
+  killed, 15 timed out, 38 left.
 
 A run over everything takes about one hour on two cores;
 most of it is spent on mutants that make a watcher wait for mutmut's
