@@ -15,9 +15,10 @@ is what you need while investigating: the derivation, the dead ends, the
 session-by-session corrections. Both matter -- they just have different
 readers.
 
-**When adding a finding:** put the one-paragraph conclusion and its
-confidence level in the docstring, and the reasoning here, under a
-heading matching `module.Symbol`.
+**No new entries here.** What robots and the cloud send is written down by
+topic in [`docs/protocol/`](../protocol/README.md). Where that says something
+different, it counts. Moved so far: commands, rooms and zones
+([`commands.md`](../protocol/commands.md)).
 
 ## Contents
 

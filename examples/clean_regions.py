@@ -132,9 +132,6 @@ async def main() -> None:
             command = RoutineCommand(
                 command_type=MissionCommandType.START,
                 asset_id=robot.blid,
-                # Mandatory on this path: without it the robot acknowledges
-                # the command and ignores it.
-                initiator="rmtApp",
                 map_id=p2map_id,
                 regions=[
                     Region(

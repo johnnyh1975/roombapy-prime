@@ -1,0 +1,276 @@
+# Commands, rooms and zones
+
+How to make a Prime robot do something, what to check when it does not, and
+what each value means.
+
+**Applies to:** Prime robots. A Classic robot (900, i, s and j series) is
+controlled on the local network with
+[roombapy](https://github.com/pschmitt/roombapy); its room commands use other
+keys. One exception: the Vac Essential and Combo Essential count as Classic and
+took commands over the cloud, with `account.prime_robot(blid, allow_classic=True)`.
+`account.generation(blid)` says which kind a robot is.
+
+> **A room command without rooms, or without a map, can clean the whole
+> house.** The library does not stop it.
+
+| I want to … | |
+|---|---|
+| clean everything, stop, dock, find the robot | [Simple commands](#simple-commands) |
+| clean one or more rooms | [Clean rooms](#clean-rooms) |
+| vacuum only, or mop | [Choose how to clean](#choose-how-to-clean) |
+| run a favorite of the app | [Run a favorite](#run-a-favorite) |
+| know whether it worked | [See what the robot does](#see-what-the-robot-does) |
+| find out why nothing happened | [When it goes wrong](#when-it-goes-wrong) |
+| look up a value | [Reference](#reference) |
+
+The examples need a connected robot and a REST client:
+
+```text
+account = await CloudAccount.login(session, username, password, "DE")
+robot = await account.prime_robot(blid)
+rest = account.prime_rest()
+await robot.connect()
+```
+
+A complete program is [`examples/clean_regions.py`](../../examples/clean_regions.py).
+
+## Simple commands
+
+```python
+await robot.send_simple_command("start")
+```
+
+| Command | Does | Seen on a robot |
+|---|---|---|
+| `start` | cleans the whole house, with the robot's own settings | yes |
+| `pause`, `resume`, `stop`, `dock` | what they say | yes |
+| `find` | chimes, does not move | yes |
+| `reset` | restarts the robot; offline for about a minute | no, from the app |
+| `start_dnd`, `stop_dnd` | Do Not Disturb on or off now; for times see below | no, from the app |
+
+Quiet times would go through `rest.set_dnd_settings()`; the one attempt so far
+was refused with HTTP 400.
+
+`MissionCommandType` has the others. They are all lowercase.
+
+## Clean rooms
+
+A room is known by its map and its id. The same id on another map is another
+room.
+
+```python
+from roombapy_prime.models import (
+    MissionCommandType, Region, RegionType, RoutineCommand, parse_active_map_versions,
+)
+
+maps = parse_active_map_versions(await rest.get_active_map_versions(robot.blid))
+home = maps[0]                       # several maps: choose by home.name
+room_ids = {room.name: room.room_id for room in home.rooms_metadata}
+
+command = RoutineCommand(
+    command_type=MissionCommandType.START,
+    asset_id=robot.blid,
+    map_id=home.p2map_id,
+    ordered=1,                       # clean in this order
+    regions=[
+        Region(region_id=room_ids["Kitchen"], region_type=RegionType.RID),
+        Region(region_id=room_ids["Hall"], region_type=RegionType.RID),
+    ],
+)
+await robot.send_routine_command_via_cmd_topic(command)
+```
+
+For a zone use `RegionType.ZID`; `room.region_type` says which one an entry
+is.
+A room that was never named in the app has `name` None; take its `room_id` from
+the list.
+
+## Choose how to clean
+
+Give the region its parameters:
+
+```python
+from roombapy_prime.models import CommandParams
+
+vacuum_only = CommandParams(operating_mode=2)
+region = Region(region_id="11", region_type=RegionType.RID, params=vacuum_only)
+```
+
+| `operating_mode` | |
+|---|---|
+| 2 | vacuum |
+| 4 | mop |
+| 32 | both at once |
+| 512 | vacuum first, then mop |
+
+More parameters: [below](#cleaning-parameters).
+
+## Run a favorite
+
+```python
+from dataclasses import replace
+
+favorites = await rest.get_favorites()
+favorite = next(f for f in favorites if f.name == "Evening")
+command = replace(favorite.command_defs[0], favorite_id=favorite.favorite_id)
+await robot.send_routine_command_via_cmd_topic(command)
+```
+
+Send the stored command, not only the `favorite_id`: the app does the same.
+A favorite can hold several commands. Whether the app sends them one after
+the other is not known.
+
+## See what the robot does
+
+The two calls return True when the broker took the command. That is not an
+answer of the robot. Read its state for that:
+
+```python
+from roombapy_prime.models import CurrentStateShadow
+
+response = await robot.get_named_shadow("ro-currentstate")
+state = CurrentStateShadow.from_json(response.payload["state"]["reported"])
+status = state.clean_mission_status
+print(status.phase, status.operating_mode, status.error)
+```
+
+`phase` is `run` while it cleans and `charge` on the dock.
+
+## When it goes wrong
+
+| What you see | Why | What to do |
+|---|---|---|
+| False from the call | the broker did not confirm; the robot may not have got it | check the connection, send again |
+| the whole house instead of a room | no `regions`, or no `map_id` | set both |
+| True, but nothing moves | the room's id may belong to another map | read the ids again |
+| True, but nothing moves, and you built the JSON yourself | `initiator` is missing, or the room's key is `id` instead of `region_id` | use the library's call, it sets both |
+| True, but nothing moves with `clean_all=True` | robots ignore it | `send_simple_command("start")` |
+| no command works, not even `find` | the robot is stuck in an old mission: `phase` stays `run` while the battery charges | switch the robot off and on |
+| the robot refuses to start | `not_ready` or `cond_not_ready` in its status | [reasons](#why-a-robot-refuses-to-start) |
+| a setting is ignored | a wrong key is dropped without an error | use `CommandParams`, not a dict |
+| other suction than when started from the app | `start` carries no settings, the app's button does | send a room command with parameters |
+
+An old map version in a command is not a cause. Robots accept it.
+
+## Reference
+
+*Seen* means: seen on a robot or in its recorded answers. *App* means: read
+from iRobot's app and not seen on a robot.
+
+### Fields of a room command
+
+| Attribute | Key | Needed | Known from |
+|---|---|---|---|
+| `command_type` | `command` | yes, `START` | seen |
+| `map_id` | `p2map_id` | yes | seen |
+| `regions` | `regions` | yes, or the whole house is cleaned | seen |
+| `initiator` | `initiator` | yes; the library sends `localApp`, the value is not checked | seen |
+| `asset_id` | `robot_id` | sent; whether it is needed was not tried | seen |
+| `ordered` | `ordered` | no; 1 keeps the listed order, 0 lets the robot choose | Classic robots |
+| `pmap_version_id` | `user_p2mapv_id` | no | seen |
+| `favorite_id` | `favorite_id` | no | app |
+| `params` | `params` | no | app |
+| `clean_all` | `select_all` | no; has no effect | seen |
+
+Some robots need the older keys `pmap_id` and `user_pmapv_id`; which ones is
+not known. `to_json(legacy_map_keys=True)` writes both forms.
+
+### Region types
+
+| `RegionType` | Key | Is | Known from |
+|---|---|---|---|
+| `RID` | `rid` | a room | seen |
+| `ZID` | `zid` | a zone | seen |
+| `TID` | `tid` | a temporary zone, for example around a sofa | app |
+
+A temporary zone takes an id from 160 to 199 and a `CommandPolygon` with the
+same id.
+
+**Names of zones** can be missing in `rooms_metadata`. Try
+`rest.get_map_region_names(map_id, map_version)`. The app writes a zone's
+name into the command (`region_label`) and the mission timeline takes it
+from there.
+
+### Cleaning parameters
+
+| `CommandParams` | Values | Known from |
+|---|---|---|
+| `operating_mode` | [see above](#choose-how-to-clean) | 2, 32, 512 seen; 4 app |
+| `suction_level` | 1 low, 2 medium, 3 high, 4 turbo; 0 is an error, not "automatic" | app |
+| `carpet_boost` | True raises suction while the robot is on carpet | app |
+| `pad_wetness` | [levels](#pad-wetness) | seen |
+| `edge_only`, `heated_water`, `seal_force`, `spray` | 0 or 1; `cap.sealForce` and `cap.waterSpray` say whether a robot has the last two | app |
+| `quiet` | 0 or 1, only for the whole mission, not for a region | app |
+| `scrub` | scrubbing; key `swScrub` | seen |
+| `no_auto_passes`, `no_persistent_pass` | two different settings | first seen, second app |
+| `routine_type` | a word such as `CLEAN_ALL`, never a number | `CLEAN_ALL`, `REPLAY` seen |
+| `routine_modified` | whether a favorite was changed; the app calculates it, so leave it as stored | app |
+
+Not known: `no_koz`, `odoa_mode`, `rank_overlap`, `gentle_mode`.
+
+### Operating mode in answers
+
+The same name means something else in what the robot sends:
+
+| Where | Means | Values |
+|---|---|---|
+| `status.operating_mode` | what it is doing now | 2 vacuuming, 4 mopping, 6 both |
+| `cap.oMode` | what it can do, added up | 550 = 2 + 4 + 32 + 512 |
+
+A command with 32 is therefore answered with 6, and 512 with 4 in its second
+half. A robot on the dock reports 2, so look at `phase` as well.
+
+### Pad wetness
+
+The scales differ by one:
+
+| Attribute | 0 | 1 | 2 | 3 |
+|---|---|---|---|---|
+| `disposable`, `reusable` | damp | moderate | wet | invalid |
+| `pad_plate` | invalid | damp | moderate | wet |
+
+The app changes one level and sends all three back. `ppWetLvl` is the number
+of levels a robot offers; 0 seems to mean that there is no choice.
+
+### Why a robot refuses to start
+
+`RobotReadinessState` has the reasons that are known. **Its numbers are not
+the numbers on the wire:** a Classic robot sends a value above 10 raised by
+3, so 25 is reason 22, "map version does not match". Prime robots send
+others, for example 234, and their meaning is not known.
+
+### Topics
+
+| Topic | For | Known from |
+|---|---|---|
+| `{prefix}/things/{blid}/cmd` | all commands. The device shadow does not take them | seen |
+| `{prefix}/things/{blid}/rejected/report` | rejected commands; nothing recorded yet | app |
+
+## Where this comes from
+
+For contributors: what the statements above rest on, and what was already
+tried.
+
+- **Room commands**: two Combo 105 (Y311240, G284020). On the second one the
+  area proves it: 234 sq ft for the room, 644 for the house in each of two
+  runs before.
+- **Regions decide, not `command_type`**: the function in app 3.0.0 that
+  builds the command leaves `regions` out when the list is empty.
+- **`clean_all`**: sent twice to a Combo 105 without effect. App and firmware
+  3.8.126 hold no other form either; no need to search again.
+- **The stuck robot**: a Y351020 ignored every command for 61 hours after a
+  mission with error 48. The iRobot app could not end that mission either.
+- **Operating modes and pad wetness**: recordings of Combo robots (N185240,
+  G185020).
+- **Finding the robot**: a REST call and a shadow write look right in the app
+  and do nothing.
+- **Position requests** (`{"do": "get", "args": ["pose"]}`): no answer was
+  seen. Robots send their position on their own during a mission.
+- **`wid` and `tag`** are region types in the firmware of a Classic j9
+  ([schema](../internal/vendor_schemas_ruby_0_7_12.json)). The Prime app does
+  not send them.
+- **`robot_id` and `select_all`** are not in the app's own command. The
+  commands that worked contained them, so they stay until one without them
+  is confirmed.
+- **Not connected to a field so far**: `MopInstallDetails`, and how the ten
+  pad categories of the app belong to the three wetness levels.

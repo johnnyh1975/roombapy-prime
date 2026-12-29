@@ -34,3 +34,18 @@ Everything new follows them. Existing names, texts and docs follow step by step.
 10. **Zero, unknown and missing stay apart.** What the robot does not report is `None`, never 0, False or an empty text. An unknown value of a list of known ones stays readable as what was sent.
 11. **Python's own building blocks.** Dataclasses, enums, `async with`, `async for` and exceptions, no framework of our own. Fully typed, so that an editor and the type checker find a wrong name.
 12. **Show it before it is merged.** A pull request that changes the public API shows a caller's code before and after. One that changes a message shows both texts, with invented data only.
+
+### Documents
+
+A developer opens a document with a task, or because something does not work. The twelve rules apply here too, and these come from that:
+
+- **The task first.** A document starts with what the reader can do with it. A longer one has a table of tasks that links to the sections.
+- **Which robots it applies to** stands at the top: Prime, Classic or both. The cloud side of this library serves both. Where the two differ inside a document, the section or the table row says so, and an example uses the client of its robot (`PrimeRestClient` or `ClassicRestClient`). What was seen on one kind is not claimed for the other.
+- **An example for every task**, short and ready to copy, with the main way of rule 9. New examples are run by the tests, as in `test_protocol_docs.py`.
+- **When it goes wrong** has its own section: what you see, why, what to do.
+- **Tables to look things up** come after that, by the names of the library, with the wire key beside them.
+- **Where it comes from** stands last. In the text itself one word says how sure something is: *seen* on a robot, or read in the *app* only.
+- **How things are now.** No history and no corrected mistakes. A document says what is not known instead of guessing.
+- **One place for each fact**; everything else links there. A docstring links with the full address, because the installed package has no `docs/`.
+
+[`docs/protocol/commands.md`](docs/protocol/commands.md) is the example to follow. Older documents are brought along step by step.

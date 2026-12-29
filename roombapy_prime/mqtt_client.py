@@ -1280,13 +1280,7 @@ class PrimeMqttClient:
         return f"{irbt_topic_prefix}/things/{blid or self._blid}/livemap/update"
 
     def cmd_topic(self, irbt_topic_prefix: str, *, blid: str | None = None) -> str:
-        """Mission commands (start/pause/stop/resume/
-        dock/find/evac/reset/etc.) go to this topic, not through the
-        device shadow.
-
-    Full evidence trail, correction history and open questions:
-    docs/internal/EVIDENCE_TRAIL.md#mqtt_clientcmd_topic
-    """
+        """The topic for mission commands. They do not go through the shadow."""
         return f"{irbt_topic_prefix}/things/{blid or self._blid}/cmd"
 
     def mission_timeline_topic(
@@ -1510,21 +1504,8 @@ class PrimeMqttClient:
     #: padwash too, since both are `dock/{type}/report` -- so a capture
     #: is now one subscription away rather than needing new code.
     def rejected_report_topic(self, irbt_topic_prefix: str, *, blid: str | None = None) -> str:
-        """Found via the same native decompilation
-        pass as mission_timeline_topic() -- AssetIotTopicFactory's
-        third method, createCommandRejectedTopic(), a sibling of
-        createCommandPublishTopic() (cmd_topic() above, already
-        live-confirmed) in the exact same factory/constructor. Directly
-        complements cmd_topic(): if a send_simple_command() call is
-        silently ignored or has no visible effect, this topic is where
-        the reason (if the device reports one at all) would be
-        expected to arrive.
-
-        Same confidence level as mission_timeline_topic(): topic name
-        confirmed from native symbols, irbt_topic_prefix application
-        here now CONFIRMED (same decompiled call-site evidence -- see
-        mission_timeline_topic()'s own entry in docs/internal/EVIDENCE_TRAIL.md), payload shape
-        unknown."""
+        """The topic on which a robot would report a rejected command. From the
+        app's native library; no message on it has been recorded."""
         return f"{irbt_topic_prefix}/things/{blid or self._blid}/rejected/report"
 
     # NOTE (for future contributors -- saves re-investigating
@@ -1638,14 +1619,8 @@ class PrimeMqttClient:
         self, irbt_topic_prefix: str, command: str, initiator: str = "localApp",
         *, blid: str | None = None,
     ) -> bool:
-        """Publishes a simple mission command via
-        cmd_topic() -- see that method's docstring for the full
-        evidence trail. Payload shape {"command": str, "time": int,
-        "initiator": str}; "time" is a Unix timestamp in SECONDS.
-
-        Returns whether the broker confirmed receipt (PUBACK) -- the
-        broker, not the robot. Callers who want to know the ROBOT reacted
-        should still read its state afterwards."""
+        """Publishes `{"command", "initiator", "time"}` on the command topic,
+        `time` in Unix seconds. Returns what publish_cmd_payload() returns."""
         return await self.publish_cmd_payload(
             irbt_topic_prefix, {"command": command, "initiator": initiator}, blid=blid
         )
@@ -1654,14 +1629,14 @@ class PrimeMqttClient:
         self, irbt_topic_prefix: str, payload: dict[str, Any], *, confirm_timeout: float = 5.0,
         blid: str | None = None,
     ) -> bool:
-        """Lower-level sibling of publish_cmd() --
-        publishes an ARBITRARY payload dict to cmd_topic(), adding a
-        "time" field (Unix seconds) if not already present. Returns
-        whether the broker acknowledged it within `confirm_timeout`.
+        """Publishes any payload on the command topic and adds `time` (Unix
+        seconds) if it is missing.
 
-    Full evidence trail, correction history and open questions:
-    docs/internal/EVIDENCE_TRAIL.md#mqtt_clientpublish_cmd_payload
-    """
+        Returns whether the broker confirmed it within `confirm_timeout`.
+        That is delivery to the broker, not a reaction of the robot; there
+        is no answer topic for commands.
+
+        Raises ShadowError when connect() was never called."""
         if self._client is None:
             # A message for whoever wrote the calling code, surfacing to
             # whoever ran a diagnostic script.
@@ -1671,12 +1646,9 @@ class PrimeMqttClient:
                 "bug in the script rather than anything you did.",
                 reason=CloudErrorReason.NOT_CONNECTED,
             )
-        # REVIVE A DEAD CONNECTION BEFORE PUBLISHING. @DaRealGuGu, three
-        # sessions: the first send of every session got no PUBACK, and
-        # his logs show the connection was already dead before the send
-        # -- killed by the interactive pause while a human read a large
-        # payload. Publishing into a dead connection returns no error and
-        # no PUBACK, which then reads like a finding about the payload.
+        # A publish into a dead connection raises nothing and gets no
+        # confirmation, which looks like a robot that ignores the command.
+        # So the connection is revived first.
         async with self._lock:
             if not self._connected:
                 _LOGGER.info(

@@ -5,13 +5,16 @@ they send, what they expect and what they ignore. The source code says what
 a method does and what its caller has to watch for, and links here for the
 rest.
 
-| File | Holds |
-|---|---|
-| `connection.md` | login, MQTT, topics, shadows |
-| `commands.md` | commands, rooms and zones |
-| `missions.md` | mission history, timeline, result and status values |
-| `maps.md` | maps, the live map, map editing |
-| `settings.md` | settings, schedules, do not disturb |
+| File | Holds | Applies to |
+|---|---|---|
+| `connection.md` | login, MQTT, topics, shadows | login: both; the rest: Prime |
+| [`commands.md`](commands.md) | commands, rooms and zones, cleaning parameters | Prime |
+| `missions.md` | mission history, timeline, result and status values | both, with their differences |
+| `maps.md` | maps, the live map, map editing | both; Classic only reads its maps (`pmaps`) |
+| `settings.md` | settings, schedules, do not disturb | Prime; Classic only reads its automations |
+
+The local connection of Classic robots is not described here; it belongs to
+[roombapy](https://github.com/pschmitt/roombapy).
 
 A file is added when its first entries move here. Until then the knowledge
 is in the docstrings and in
@@ -19,16 +22,20 @@ is in the docstrings and in
 entries; it goes to `docs/archive/` once everything in it that still holds
 has been checked and moved.
 
-## An entry
+## How a file is built
 
-An entry says how things are now, in this order:
+The [rules for documents](../../CONTRIBUTING.md#documents) apply. In this
+folder that means these sections, as in [`commands.md`](commands.md):
 
-1. **The statement**, for example "Without `initiator` a room command has no
-   effect".
-2. **How sure it is**, with the markers of
-   [API_REFERENCE.md](../API_REFERENCE.md).
-3. **Where it comes from**: a recording, iRobot's app or a report, with
-   robot model and firmware where they are known.
+1. **What do you want to do?** A table of tasks that links to the sections.
+2. **The tasks**, each with an example. The test suite runs the examples
+   (`test_protocol_docs.py`), so they stay right.
+3. **When it goes wrong**: what you see, why, what to do.
+4. **Reference**: tables by attribute name, with the key on the wire. A
+   column says where a value is known from: *seen* on a robot or in its
+   recorded answers, *app* when it was only read in iRobot's app.
+5. **Where this comes from**, for contributors: robot model and firmware,
+   and what was tried without result.
 
-Corrected mistakes and earlier versions are left out; git has them. A dead
-end that somebody would otherwise try again gets one sentence.
+A dead end that somebody would otherwise try again
+gets one sentence in the last section.

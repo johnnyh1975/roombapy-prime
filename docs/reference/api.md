@@ -97,9 +97,9 @@ A robot, identified by blid.
 | `await .get_named_shadow(name: str, timeout: float=8.0) -> ShadowResponse` | Fetches an arbitrary named shadow. |
 | `await .set_setting(key: str, value: object, timeout: float=8.0) -> ShadowResponse` | Writes to the "rw-settings" shadow. |
 | `await .trigger_echo_via_shadow(value: object=True, timeout: float=8.0) -> ShadowResponse` | DISPROVEN (chairstacker, real device test) -- writing to "rw-constatus"'s "echo" field does NOT trigger the "find my robot" chime. |
-| `await .send_simple_command(command: str, initiator: str='localApp') -> bool` | Publishes a simple mission command (`start`, `stop`, `pause`, `resume`, `dock`, `find`) on the robot's command topic; True when the broker acknowledged it. |
-| `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Publishes a routine command (rooms, zones) on the robot's command topic; True when the broker acknowledged it. |
-| `await .send_umi_get_request(args: list[str], request_id: int=1) -> None` | EXPERIMENTAL, UNCONFIRMED -- a well-reasoned hypothesis found via native decompilation, NOT a confirmed working path. |
+| `await .send_simple_command(command: str, initiator: str='localApp') -> bool` | Publishes a simple mission command: `start`, `stop`, `pause`, `resume`, `dock`, `find` or another `MissionCommandType` value. |
+| `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Publishes a command for rooms or zones. |
+| `await .send_umi_get_request(args: list[str], request_id: int=1) -> None` | EXPERIMENTAL. |
 | `await .get_active_map_versions() -> list[dict[str, Any]]` | **Deprecated:** use account.prime_rest().get_active_map_versions(blid). |
 | `await .get_map_metadata(p2map_id: str) -> P2MapData` | **Deprecated:** use account.prime_rest().get_map_metadata(...). |
 | `await .get_map_region_names(map_id: str, map_version: str) -> dict[str, str]` | **Deprecated:** use account.prime_rest().get_map_region_names(map_id, map_version). |
@@ -125,7 +125,7 @@ A robot, identified by blid.
 | `await .request_mission_timeline() -> int` | Asks the robot for its mission timeline and returns the id. |
 | `await .watch_mission_timeline(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields this robot's `mission/timeline/report` messages. |
 | `await .watch_dock_reports(report_type: str \| None=None, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Watch the `dock/{reportType}/report` family. |
-| `await .watch_rejected_commands(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | EXPLORATORY, not yet confirmed live. |
+| `await .watch_rejected_commands(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what a robot reports about commands it rejects. |
 | `await .watch_raw_topic(topic: str, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | A thin, public wrapper around _watch_topic() for ad-hoc diagnostic subscriptions to a topic this library has no dedicated method for yet. |
 | `await .watch_named_shadows_updates(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Watches update/accepted across ALL named shadows at once via a single-level ("+") wildcard subscription -- CONFIRMED SAFE, distinct from the ... |
 | `.reconnect_log -> tuple[dict[str, Any], ...]` (property) | The last reconnects after a drop, newest last (0.8.2): when, the broker's reason, and how long each stage took, in seconds. |

@@ -811,47 +811,22 @@ class PrimeRobot:
         return await self._mqtt.update_shadow({"echo": value}, "rw-constatus", timeout)
 
     async def send_simple_command(self, command: str, initiator: str = "localApp") -> bool:
-        """Publishes a simple mission command (`start`, `stop`, `pause`,
-        `resume`, `dock`, `find`) on the robot's command topic; True when
-        the broker acknowledged it.
+        """Publishes a simple mission command: `start`, `stop`, `pause`,
+        `resume`, `dock`, `find` or another `MissionCommandType` value.
+        `start` cleans the whole house.
 
-        A CORRECT COMMAND CAN STILL DO NOTHING, and nothing on the
-        wire says so.
+        True means that the broker took the command, not that the robot
+        did it; read the state to see that. A robot can also ignore every
+        command until it is switched off and on: then its phase stays `run`
+        while the battery charges.
 
-        @utkjmitch's Y351020 ignored `start`, `stop`, `dock` and `find`
-        for **61 hours** -- each broker-confirmed, each without effect,
-        robot idle and mid-mission alike, on fresh sessions and old
-        ones. A full "simple verbs are dead on this SKU" report was
-        drafted before the pattern showed itself: the robot's cloud
-        document had frozen at `{phase: "run", error: 48}` after an
-        errored mission, and **every failure predated the power cycle
-        that cleared it, every success came after**.
+        The robot uses its own cleaning settings, not those of the
+        account, which the app would send along.
 
-        So this is a fourth way a command fails, beside the three the
-        evidence trail records: the payload is right, the transport is
-        right, and the robot's own state makes it inert.
+        Raises RobotNotReadyError without a topic prefix from the login.
 
-        WHAT TO CHECK BEFORE CONCLUDING A COMMAND IS BROKEN: whether
-        `cleanMissionStatus.phase` has been `run` for longer than a
-        mission takes while `batPct` climbs. Charging and running are
-        mutually exclusive; a document claiming both has stopped
-        tracking the robot. Only a power cycle clears it -- iRobot's own
-        app cannot end its own phantom mission either.
-
-        VERBS CONFIRMED on this SKU once it was cleared: `start` (twice,
-        user-observed), `pause`, and `dock` from Home Assistant. Plain
-        shape, `initiator: "localApp"`, no map id, no regions.
-
-        THE PATH ITSELF is the `cmd` topic. See mqtt_client.py's
-        cmd_topic()/publish_cmd() docstrings for the full evidence trail
-        -- this library's own native disassembly of libcorebase.so,
-        independently corroborated by a third-party, unaffiliated GitHub
-        project that reports this exact path working against a real
-        device.
-
-        Full evidence trail, correction history and open questions:
-        docs/internal/EVIDENCE_TRAIL.md#prime_robotsend_simple_command
-        """
+        When a robot does not react:
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#when-it-goes-wrong"""
         if self._irbt_topic_prefix is None:
             raise RobotNotReadyError(
                 "send_simple_command() needs irbt_topic_prefix (from LoginResult) -- "
@@ -860,194 +835,46 @@ class PrimeRobot:
         return await self._mqtt.publish_cmd(self._irbt_topic_prefix, command, initiator)
 
     async def send_routine_command_via_cmd_topic(self, command: RoutineCommand) -> bool:
-        """Publishes a routine command (rooms, zones) on the robot's
-        command topic; True when the broker acknowledged it.
+        """Publishes a command for rooms or zones. For the whole house use
+        `send_simple_command("start")`.
 
-        FOR REGIONS. A whole-house clean is `send_simple_command("start")`.
-
-        `clean_all=True` does nothing here, confirmed on hardware
-        (@Echovictor37, both with `regions` omitted and with an empty
-        list: PUBACK, no effect). `CommandDTO` has thirteen fields and
-        `select_all` is not among them -- iRobot's own code strips it
-        before sending, so the robot never sees the key.
-
-        There is no clean_all payload shape to find.
-
-        CONFIRMED WORKING on real hardware (@Echovictor37, Combo 105,
-        sku Y311240, on b14). The robot cleaned ONLY the targeted room,
-        and `operating_mode` correctly selected vacuum-only versus
-        vacuum-and-mop, both visually verified.
-
-        THE SHAPE THAT WORKS:
+        A form that is confirmed on robots:
 
             RoutineCommand(
-                command_type=MissionCommandType.START,   # not CLEAN
+                command_type=MissionCommandType.START,
                 asset_id=robot.blid,
-                map_id=<active p2map_id>,                # not None
-                regions=[Region(region_id=<room_id>,
-                                region_type=RegionType.RID,
+                map_id=<active p2map_id>,
+                regions=[Region(region_id=<room id>, region_type=RegionType.RID,
                                 params=CommandParams(operating_mode=...))],
-                initiator="rmtApp",
             )
 
-        A THIRD FAILURE MODE, and the one worth remembering. With
-        `command_type=CLEAN` and `map_id=None`, the broker returned a
-        PUBACK **and the robot cleaned the whole house** -- not the
-        requested room, and not nothing either.
+        WITHOUT REGIONS THE ROBOT CLEANS THE WHOLE HOUSE, and it did so too
+        for a room command without a map id.
 
-        This project already knew two ways a command can fail: no effect
-        at all, and a PUBACK followed by silence. This is a third: the
-        command is accepted, has an effect, and the effect is not the one
-        asked for. **A confirmed send proves delivery, never intent** --
-        and a robot cleaning every room when one was requested is the
-        most expensive way to learn that.
+        True means that the broker took the command, not that the robot
+        did what was meant. `initiator` is always sent as "localApp".
 
-        NOT UNTESTED, AND THIS PARAGRAPH SAID SO FOR MONTHS. It read
-        "STILL UNTESTED: clean_all / select_all=True through this path"
-        while the paragraph above recorded @Echovictor37 firing exactly
-        that on hardware -- regions omitted and regions empty, PUBACK
-        both times, no effect either time.
-
-        Two claims about the same thing in one docstring, and the wrong
-        one was the one people read: it sent @BryznNguyen offering to
-        spend a hardware run on a question already answered.
-
-        What remains genuinely open is narrower: whether a whole-house
-        clean through this path would need the same START-not-CLEAN
-        treatment a region clean does. It cannot be answered by sending
-        `clean_all`, because that key never reaches the robot.
-
-        FIRMWARE 3.8.126 WAS READ FOR THIS AND DID NOT SETTLE IT. The
-        result is recorded here so nobody repeats the search or, worse,
-        mistakes what was found for permission:
-
-        - `clean_all` appears in the image ONLY inside the Realtek WiFi
-          driver (`phydm_clean_all_csi_mask`) -- an unrelated false
-          positive. No `select_all`, `cleanAll` or `selectAll` token
-          exists anywhere in it.
-        - `robot-command-processor.cpp::process_robot_command` does
-          confirm the command field vocabulary (`rid`, `zid`, `ordered`,
-          `pmap_id`, `p2map_id`, `poly`, `regions`, `region_id`,
-          `user_pmapv_id`, `operatingMode`, ~50 more) -- the payload
-          SHAPE, not the command-value literals. No `"start"`/`"clean"`
-          string constants: the command type is very likely numeric.
-        - The schedule path nearby has
-          `create_global_cleaning_task_if_required` /
-          `create_room_cleaning_task_if_required`, i.e. "valid region
-          selected -> region task, else global" -- the same shape as
-          the observed START/CLEAN split. But that is INFERENCE FROM
-          CODE LAYOUT, not a confirmed shared call site.
-
-        So the region-vs-global branch exists as shared architecture,
-        gated on whether a valid region is present. That is consistent
-        with the field-observed behaviour and is not proof of it.
-
-        DISASSEMBLY LATER CORRECTED THE MENTAL MODEL, and the
-        correction matters more than the original question.
-        `process_robot_command` was disassembled: it hashes the
-        command, looks the handler up in a map, validates the
-        OPERATING MODE, and calls the handler virtually. It is a
-        dispatcher plus a mode gate -- it does NOT contain the
-        region-vs-global branch at all. That decision lives downstream
-        in the per-command handler.
-
-        WHICH MEANS `command_type=START` IS NOT A SCOPE LIMITER. START
-        is the operating mode the dispatcher validates; it says what
-        kind of run this is, not how much of the house it covers.
-        Scope comes from the presence of region data -- `regions`,
-        `region_id`, `rid` inside `params`. There is no `clean_all`
-        field in the firmware at all; whole-house is the ABSENCE of a
-        region selection, not a flag.
-
-        A caller must therefore not read the field-confirmed
-        `START` + `map_id` + `Region(RID)` result as "START keeps it
-        to one room". It worked because a region was named. Send a
-        command with no regions only when whole-house is positively
-        intended.
-
-        THE PREDICATE IS NOW KNOWN, from the app rather than the
-        firmware. The handler's own branch resisted static
-        disassembly, so the question was answered at the source that
-        BUILDS the command: `MissionCommand::toPayload` in Prime
-        3.0.0. It null-checks the `regions` list, then checks its
-        length, and skips emitting the key on either.
-
-        So the rule is checkable rather than cautionary:
-
-            region clean  <=>  `regions` is a NON-EMPTY array of
-                               {(rid|region_id), type} elements
-            whole house   <=>  `regions` null or empty, and the key is
-                               OMITTED from the payload
-
-        `region_id` is never a top-level field -- it is an element key
-        inside `regions`, chosen per element by a type discriminator
-        alongside `rid`. So scope is never set by a top-level
-        `region_id`, and never by `command_type`/`operatingMode`.
-
-        `to_json()` implements exactly this: an empty list omits the
-        key. It previously emitted `regions: []`, a shape the vendor
-        client never sends.
-
-        THE SHAPE ABOVE IS NOW FIELD-CONFIRMED, WHICH IS THE OTHER HALF
-        OF THAT STORY. @bryznnguyen fired it on a Combo 105 (SKU
-        G284020, x05) on b9: `command_type=START`, non-null `map_id`,
-        one `Region(RID)`, `initiator="rmtApp"`.
-
-        The proof is the area, not the acknowledgement. The mission ran
-        27 minutes and reported 234 sq ft; two prior whole-house runs on
-        the same robot both reported exactly 644. One room was cleaned
-        and nothing else, so the third failure mode above did not fire.
-
-        WHAT THAT DOES NOT ESTABLISH, in his own framing: the OUTBOUND
-        `initiator` is confirmed, the ECHOED one is not -- the
-        `cleanMissionStatus` snapshot he persisted came back with blank
-        `initiator` and `missionId`, so nothing here says the robot
-        reflects the value it was sent. Geometry was not independently
-        audited either; the command behaved (right room, right size),
-        which is a different claim from boundary-accurate.
-
-    Full evidence trail, correction history and open questions:
-    docs/internal/EVIDENCE_TRAIL.md#prime_robotsend_routine_command_via_cmd_topic
-    """
+        Raises RobotNotReadyError without a topic prefix from the login.
+        How to find room ids, and what to do when nothing happens:
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md"""
         if self._irbt_topic_prefix is None:
             raise RobotNotReadyError(
                 "send_routine_command_via_cmd_topic() needs irbt_topic_prefix (from LoginResult) "
                 "-- missing here, so the correct topic can't be built."
             )
-        # WE ARE THE INITIATOR, not whoever created the favourite.
-        #
-        # @chairstacker (#67): pressing a favourite button in Home
-        # Assistant showed up as "iRobot app" in the Activity log, while
-        # the vacuum card's Start button showed "Home Assistant"
-        # correctly. Two entries wrong, two right, on the same day.
-        #
-        # The cause is b7's own fix. Favourites are created in the
-        # iRobot app, so the stored command carries `initiator:
-        # "rmtApp"` -- and restoring that field (which is what made the
-        # button work at all) replayed the app's identity along with it.
-        #
-        # `send_simple_command` has always defaulted to "localApp",
-        # which is why the vacuum card reads correctly. The server does
-        # not validate this field -- confirmed when a `find` sent as
-        # `homeassistant` was accepted and the robot chirped -- so
-        # sending ours is safe and truthful.
-        #
-        # The stored value stays on the parsed favourite: writing it
-        # back through create/update must not rewrite what the app
-        # recorded.
+        # A stored favorite says "rmtApp", the app that created it. Sent as it
+        # is, the app's activity log would name the app for a start from here.
+        # The robot does not check the value. Only the payload is changed:
+        # the favorite keeps what the app recorded.
         payload = command.to_json()
         payload["initiator"] = "localApp"
         return await self._mqtt.publish_cmd_payload(self._irbt_topic_prefix, payload)
 
     async def send_umi_get_request(self, args: list[str], request_id: int = 1) -> None:
-        """EXPERIMENTAL, UNCONFIRMED -- a well-reasoned
-        hypothesis found via native decompilation, NOT a confirmed
-        working path. Read the linked evidence trail before using it
-        against a real device.
-
-    Full evidence trail, correction history and open questions:
-    docs/internal/EVIDENCE_TRAIL.md#prime_robotsend_umi_get_request
-    """
+        """EXPERIMENTAL. Sends a request in the form of an older protocol
+        (`{"do": "get", "args": [...], "id": n}`) on the command topic. No
+        robot is known to answer it. For the position use
+        `watch_live_map()`."""
         if self._irbt_topic_prefix is None:
             raise RobotNotReadyError(
                 "send_umi_get_request() needs irbt_topic_prefix (from LoginResult) -- "
@@ -1549,28 +1376,12 @@ class PrimeRobot:
         queue_maxsize: int = DEFAULT_WATCH_QUEUE_MAXSIZE,
         max_reconnect_backoff: float = DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS,
     ) -> AsyncIterator[ShadowResponse]:
-        """EXPLORATORY, not yet confirmed live.
+        """Yields what a robot reports about commands it rejects. Not
+        confirmed: no message on this topic has been recorded, so the
+        content is unknown and silence proves nothing.
 
-        Subscribes to {irbt_prefix}/things/{blid}/rejected/report,
-        found via the same native decompilation pass as
-        watch_mission_timeline() (AssetIotTopicFactory's third method,
-        createCommandRejectedTopic() -- a sibling of the
-        already-live-confirmed createCommandPublishTopic() behind
-        cmd_topic()/send_simple_command()).
-
-        DIRECTLY COMPLEMENTS send_simple_command(): if a command call
-        appears to succeed (no exception) but the robot doesn't react,
-        this topic is where a rejection reason -- if the device reports
-        one at all -- would be expected to arrive. Same confidence
-        level as watch_mission_timeline(): see
-        rejected_report_topic()'s own docstring.
-
-        Needs irbt_topic_prefix, same as watch_mission_timeline() --
-        raises ValueError immediately if not available.
-
-        Same reconnect-with-backoff behavior as the other watch_*()
-        methods -- see _watch_topic()'s docstring.
-        """
+        Reconnects on its own, like the other watch_*() methods. Raises
+        RobotNotReadyError without a topic prefix from the login."""
         if self._irbt_topic_prefix is None:
             raise RobotNotReadyError(
                 "watch_rejected_commands() needs irbt_topic_prefix (from LoginResult) -- "
