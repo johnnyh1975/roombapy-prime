@@ -18,7 +18,6 @@ import aiohttp
 
 from roombapy_prime import CloudAccount
 from roombapy_prime.models import parse_map_bundle
-from roombapy_prime.models.robot_info import parse_active_map_versions
 
 
 async def main() -> int:
@@ -39,9 +38,7 @@ async def main() -> int:
         try:
             # The account lists which map versions are active; the
             # metadata call then gives the full P2MapData for one map.
-            versions = parse_active_map_versions(
-                await rest.get_active_map_versions(blid)
-            )
+            versions = await rest.list_maps(blid)
             if not versions:
                 print("This robot has no saved maps.")
                 return 0

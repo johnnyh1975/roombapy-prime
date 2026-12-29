@@ -5,9 +5,10 @@
     python examples/maintenance.py
 
 Reads by default. The reset is behind a flag, because it writes to
-iRobot's cloud and cannot be undone:
+iRobot's cloud and cannot be undone. It takes the id of the part, as the
+list shows it; docs/protocol/parts.md says how to get the names:
 
-    python examples/maintenance.py --reset-filter
+    python examples/maintenance.py --reset 35
 """
 
 import asyncio
@@ -26,7 +27,12 @@ async def main() -> int:
         print("Set ROOMBAPY_PRIME_USERNAME and ROOMBAPY_PRIME_PASSWORD.")
         return 1
     country = os.environ.get("ROOMBAPY_PRIME_COUNTRY", "US")
-    do_reset = "--reset-filter" in sys.argv
+    reset_id = None
+    if "--reset" in sys.argv:
+        reset_id = next(iter(sys.argv[sys.argv.index("--reset") + 1:]), None)
+        if reset_id is None:
+            print("--reset needs the id of a part.")
+            return 1
 
     async with aiohttp.ClientSession() as session:
         account = await CloudAccount.login(session, username, password, country)
@@ -39,7 +45,6 @@ async def main() -> int:
             info = await rest.get_robot_parts(blid)
             print(f"{info.num_parts} part(s):\n")
 
-            filter_id = None
             for part in info.parts:
                 # `count_type` is NOT always minutes. Field captures show
                 # `evacs`, `combo_missions` and `pad_washes_used` on one
@@ -49,8 +54,6 @@ async def main() -> int:
                     f"  {part.part_id:>6}  {part.count_used:>6} used, "
                     f"{part.count_remaining:>6} left  ({part.count_type})"
                 )
-                if part.count_type == "minutes" and filter_id is None:
-                    filter_id = part.part_id
 
             # A counter that never moves is not necessarily a bug here.
             # One field robot reports 0 evacuations across 379 missions
@@ -58,18 +61,18 @@ async def main() -> int:
             # counter. Nothing this library can fix, and worth knowing
             # before replacing a part on the strength of the number.
 
-            if not do_reset:
-                print("\nPass --reset-filter to reset the first minute-based part.")
+            if reset_id is None:
+                print("\nPass --reset ID to reset one of them.")
                 return 0
 
-            if filter_id is None:
-                print("\nNo minute-based part found to reset.")
+            if reset_id not in {part.part_id for part in info.parts}:
+                print(f"\nThis robot has no part {reset_id}.")
                 return 1
 
             # WRITES TO IROBOT'S CLOUD. The app will show the new value
             # too, and there is no undo — the previous counter is gone.
-            print(f"\nResetting part {filter_id}...")
-            result = await rest.reset_robot_parts(blid, part_ids=[filter_id])
+            print(f"\nResetting part {reset_id}...")
+            result = await rest.reset_robot_parts(blid, part_ids=[reset_id])
             print(f"Response: {result}")
 
         finally:

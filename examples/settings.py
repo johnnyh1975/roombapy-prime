@@ -15,7 +15,7 @@ TWO THINGS WORTH KNOWING
 ------------------------
 
 **Dotted keys are real keys, not paths.** `childLock` is a top-level
-setting; `carpetBoost.enabled` is a single key whose name contains a
+setting; `padWetness.padPlate` is a single key whose name contains a
 dot. Splitting on the dot and walking a nested structure does not
 work — the wire format has no nesting here. Fourteen keys including
 dotted ones were confirmed writable in the field.

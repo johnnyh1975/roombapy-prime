@@ -98,8 +98,8 @@ A Prime robot over the cloud.
 | `await .get_named_shadow(name: str, timeout: float=8.0) -> ShadowResponse` | Read a shadow by name, see `NamedShadow`. |
 | `await .set_setting(key: str, value: object, timeout: float=8.0) -> ShadowResponse` | Changes one setting, by its key on the wire: `set_setting("childLock", True)`. |
 | `await .trigger_echo_via_shadow(value: object=True, timeout: float=8.0) -> ShadowResponse` | Writes `echo` to the shadow `rw-constatus`. |
-| `await .send_simple_command(command: str, initiator: str='localApp') -> bool` | Publishes a simple mission command: `start`, `stop`, `pause`, `resume`, `dock`, `find` or another `MissionCommandType` value. |
-| `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Publishes a command for rooms or zones. |
+| `await .send_simple_command(command: str, initiator: str='localApp') -> bool` | Moves or stops the robot: `start` cleans the whole house, and there are `stop`, `pause`, `resume`, `dock`, `find` and the other `MissionCommandType` values. |
+| `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Makes the robot clean rooms or zones. |
 | `await .send_umi_get_request(args: list[str], request_id: int=1) -> None` | EXPERIMENTAL. |
 | `await .get_active_map_versions() -> list[dict[str, Any]]` | **Deprecated:** use account.prime_rest().get_active_map_versions(blid). |
 | `await .get_map_metadata(p2map_id: str) -> P2MapData` | **Deprecated:** use account.prime_rest().get_map_metadata(...). |

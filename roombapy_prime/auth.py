@@ -992,8 +992,8 @@ async def _login_gigya(
                 "Do not re-enter your password: this account is "
                 "temporarily locked after too many login attempts, and "
                 "it clears by itself, usually within minutes. Trying "
-                "again now can extend it. Disable the integration, wait "
-                f"ten minutes, then re-enable it. ({message})",
+                "again now can extend it. Wait ten minutes without any "
+                f"attempt, then log in once. ({message})",
                 result,
                 reason=CloudErrorReason.ACCOUNT_LOCKED,
             )

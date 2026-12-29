@@ -38,6 +38,7 @@ from roombapy_prime.models import (
     RoutineCommand,
     RoutinesDefaultsResponse,
     TimeEstimates,
+    parse_active_map_versions,
     parse_mission_history,
 )
 from roombapy_prime.models.livemap import parse_livemap_message_data
@@ -83,7 +84,7 @@ async def _run(
         return_value=ShadowResponse(topic="t", payload={"state": {"reported": _STATE}})
     )
     rest = MagicMock(spec=PrimeRestClient)
-    rest.get_active_map_versions = AsyncMock(return_value=_MAPS)
+    rest.list_maps = AsyncMock(return_value=parse_active_map_versions(_MAPS))
     rest.get_favorites = AsyncMock(return_value=[FavoriteV1(
         name="Evening", favorite_id="FAV1",
         command_defs=[RoutineCommand(
@@ -522,13 +523,17 @@ def _schedule(name: str, day: int, suffix: str) -> dict[str, Any]:
     }}
 
 
-def _household_robot(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any], AsyncMock]:
+def _household_robot(
+    monkeypatch: pytest.MonkeyPatch, schedules: list[dict[str, Any]] | None = None,
+) -> tuple[dict[str, Any], AsyncMock]:
+    if schedules is None:
+        schedules = [_schedule("Hall", 0, "K1"), _schedule("Kitchen", 1, "K2")]
     rest, request = _map_rest(monkeypatch, {
         "/v1/user/households": {"household_id": "HOME", "household_robots": [{"robot_id": _BLID}]},
         "/households/HOME/settings/dnd": {},
         "/settings/schedule": {"household_schedule_id": _GROUP, "household_schedules": [{
             "household_schedule_id": _GROUP,
-            "schedules": [_schedule("Hall", 0, "K1"), _schedule("Kitchen", 1, "K2")],
+            "schedules": schedules,
         }]},
         f"/settings/schedule/{_GROUP}": {},
     })
@@ -555,6 +560,15 @@ async def test_change_a_schedule_sends_the_whole_group(monkeypatch: pytest.Monke
     assert request.await_args.kwargs["body"] == {
         "schedules": [changed, _schedule("Kitchen", 1, "K2")]
     }
+
+
+@pytest.mark.asyncio
+async def test_an_account_without_a_schedule_is_told_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    names, request = _household_robot(monkeypatch, schedules=[])
+    await _run("Change a schedule", "settings.md", **names)
+    with pytest.raises(SystemExit, match="first schedule"):
+        await _run("Add or delete a schedule", "settings.md", **names)
+    assert {call.args[0] for call in request.await_args_list} == {"GET"}
 
 
 @pytest.mark.asyncio
@@ -654,7 +668,7 @@ async def test_change_a_favorite_sends_all_of_it() -> None:
 @pytest.mark.asyncio
 async def test_create_a_favorite_gives_it_a_command() -> None:
     rest = MagicMock(spec=PrimeRestClient)
-    rest.get_active_map_versions = AsyncMock(return_value=_MAPS)
+    rest.list_maps = AsyncMock(return_value=parse_active_map_versions(_MAPS))
     rest.create_favorite = AsyncMock(return_value={"favorite_id": "FAV3"})
     await _run("Create a favorite", "favorites.md", rest=rest, blid=_BLID)
     body = rest.create_favorite.await_args.args[0].to_json()

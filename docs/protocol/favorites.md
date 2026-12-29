@@ -64,11 +64,11 @@ from roombapy_prime.models import (
     RoutineCommand,
 )
 
-maps = await rest.get_active_map_versions(blid)
+maps = await rest.list_maps(blid)
 command = RoutineCommand(
     command_type=MissionCommandType.START,
     asset_id=blid,
-    map_id=maps[0]["p2map_id"],
+    map_id=maps[0].p2map_id,
     regions=[Region("11", RegionType.RID)],
 )
 created = await rest.create_favorite(FavoriteV1(name="Kitchen", command_defs=[command]))

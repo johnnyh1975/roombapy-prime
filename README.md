@@ -4,7 +4,7 @@
 [![Python](https://img.shields.io/pypi/pyversions/roombapy-prime)](https://pypi.org/project/roombapy-prime/)
 [![Downloads](https://img.shields.io/pypi/dm/roombapy-prime)](https://pypi.org/project/roombapy-prime/)
 [![CI](https://github.com/johnnyh1975/roombapy-prime/actions/workflows/ci.yml/badge.svg)](https://github.com/johnnyh1975/roombapy-prime/actions/workflows/ci.yml)
-[![License](https://img.shields.io/pypi/l/roombapy-prime)](LICENSE)
+[![License](https://img.shields.io/pypi/l/roombapy-prime)](https://github.com/johnnyh1975/roombapy-prime/blob/main/LICENSE)
 
 An independent, async Python client library for **iRobot's cloud**, for both
 robot generations:
@@ -45,19 +45,19 @@ document and in [What it can do](#what-it-can-do).
 
 | | Prime | Classic | Read more |
 |---|---|---|---|
-| log in once for all robots of an account | yes | yes | [Login and connection](docs/protocol/connection.md) |
-| battery, dock, state; be told of changes | yes | with roombapy | [Status](docs/protocol/status.md) |
-| start, stop, pause, dock, find | yes | with roombapy | [Commands](docs/protocol/commands.md) |
-| clean single rooms and zones | yes | with roombapy | [Commands](docs/protocol/commands.md#clean-rooms) |
-| past missions | yes | yes | [Missions](docs/protocol/missions.md) |
-| follow a mission and the position live | yes | no | [Missions](docs/protocol/missions.md#follow-it-live), [Maps](docs/protocol/maps.md#follow-the-robot) |
-| read maps, rooms and floor plans | yes | yes | [Maps](docs/protocol/maps.md) |
-| change rooms, zones and virtual walls | yes | no | [Maps](docs/protocol/maps.md#edit-commands) |
-| settings, schedules, quiet times | yes | no | [Settings](docs/protocol/settings.md) |
-| favorites | read and change | read | [Favorites](docs/protocol/favorites.md) |
-| parts and how worn they are | yes | yes | [Parts](docs/protocol/parts.md) |
-| photos of obstacles | no | with a camera | [Obstacle photos](docs/protocol/obstacle-images.md) |
-| error texts in eight languages | yes | yes | [Error texts](docs/protocol/error-texts.md) |
+| log in once for all robots of an account | yes | yes | [Login and connection](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md) |
+| battery, dock, state; be told of changes | yes | with roombapy | [Status](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md) |
+| start, stop, pause, dock, find | yes | with roombapy | [Commands](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md) |
+| clean single rooms and zones | yes | with roombapy | [Commands](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#clean-rooms) |
+| past missions | yes | yes | [Missions](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md) |
+| follow a mission and the position live | yes | no | [Missions](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#follow-it-live), [Maps](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#follow-the-robot) |
+| read maps, rooms and floor plans | yes | yes | [Maps](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md) |
+| change rooms, zones and virtual walls | yes | no | [Maps](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#edit-commands) |
+| settings, schedules, quiet times | yes | no | [Settings](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md) |
+| favorites | read and change | read | [Favorites](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md) |
+| parts and how worn they are | yes | yes | [Parts](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/parts.md) |
+| photos of obstacles | no | with a camera | [Obstacle photos](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/obstacle-images.md) |
+| error texts in eight languages | yes | yes | [Error texts](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/error-texts.md) |
 
 ## Installation
 
@@ -77,7 +77,7 @@ pip install roombapy-prime-tools
 
 It brings the library with it. **If you have the tools, upgrade the tools**
 (`pip install --upgrade roombapy-prime-tools`), not the library alone, so that
-both keep the same version. What each tool does: [`tools/README.md`](tools/README.md).
+both keep the same version. What each tool does: [`tools/README.md`](https://github.com/johnnyh1975/roombapy-prime/blob/main/tools/README.md).
 
 ## Quick start
 
@@ -122,7 +122,7 @@ maps = await rest.list_maps(robot.blid)  # list[P2MapVersion]
 await robot.send_simple_command("start")  # or "stop"/"pause"/"resume"/"dock"
 ```
 
-Runnable programs are in [`examples/`](examples/). They read the account from
+Runnable programs are in [`examples/`](https://github.com/johnnyh1975/roombapy-prime/tree/main/examples/). They read the account from
 environment variables, and those that change something ask for a flag.
 
 | Example | Covers |
@@ -147,19 +147,19 @@ login must not be repeated, each attempt counts towards locking the account.
 
 | I want to … | |
 |---|---|
-| find the call for a task | [API guide](docs/API_REFERENCE.md) |
-| know what robots and the cloud send, by topic, with examples | [docs/protocol/](docs/protocol/README.md) |
-| look up a signature | [Reference](docs/reference/api.md), generated from the code |
-| understand how the parts fit together | [Architecture](docs/ARCHITECTURE.md) |
-| see what changed | [Changelog](CHANGELOG.md) |
+| find the call for a task | [API guide](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/API_REFERENCE.md) |
+| know what robots and the cloud send, by topic, with examples | [docs/protocol/](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/README.md) |
+| look up a signature | [Reference](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/reference/api.md), generated from the code |
+| understand how the parts fit together | [Architecture](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/ARCHITECTURE.md) |
+| see what changed | [Changelog](https://github.com/johnnyh1975/roombapy-prime/blob/main/CHANGELOG.md) |
 
 ## What to know before you use it
 
 - **A confirmed command is not an obeyed one.** The cloud confirms that it took
   a message, not that the robot acts on it. Look at the state afterwards:
-  [See what the robot does](docs/protocol/commands.md#see-what-the-robot-does).
+  [See what the robot does](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#see-what-the-robot-does).
 - **Some writes replace a whole list.** Keep-out zones and virtual walls you
-  leave out are deleted: [Change keep-out zones](docs/protocol/maps.md#change-keep-out-zones).
+  leave out are deleted: [Change keep-out zones](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#change-keep-out-zones).
 - **Not every value was seen on a robot.** The tables say where each is known from:
   *seen* on a robot or in an answer of the cloud, or *app* when it was only read
   in iRobot's app.
@@ -191,15 +191,15 @@ pytest roombapy_prime/tests/
 3750+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. How the
-tests are checked themselves: [`docs/MUTATION_TESTING.md`](docs/MUTATION_TESTING.md).
+tests are checked themselves: [`docs/MUTATION_TESTING.md`](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/MUTATION_TESTING.md).
 
 ## Contributing
 
-[`CONTRIBUTING.md`](CONTRIBUTING.md) says how to contribute and how names, errors
-and docs are written; [`AGENTS.md`](AGENTS.md) has the working rules.
+[`CONTRIBUTING.md`](https://github.com/johnnyh1975/roombapy-prime/blob/main/CONTRIBUTING.md) says how to contribute and how names, errors
+and docs are written; [`AGENTS.md`](https://github.com/johnnyh1975/roombapy-prime/blob/main/AGENTS.md) has the working rules.
 
 **You own a Prime robot?** Run `roombapy-prime-validate` from the
-[tools](tools/README.md). It only reads, and its report shows what your model does
+[tools](https://github.com/johnnyh1975/roombapy-prime/blob/main/tools/README.md). It only reads, and its report shows what your model does
 differently. Send the whole output, not a summary: what helped most so far was
 in lines that looked unimportant.
 
@@ -215,9 +215,9 @@ Still open, and worth a try on a robot:
 Everything goes to iRobot's cloud and nowhere else, and the library writes
 nothing to disk unless you ask for it.
 
-- [`docs/DATA_PRIVACY.md`](docs/DATA_PRIVACY.md): which data goes where, and what
+- [`docs/DATA_PRIVACY.md`](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/DATA_PRIVACY.md): which data goes where, and what
   is kept
-- [`SECURITY.md`](SECURITY.md): how credentials and certificates are handled, and
+- [`SECURITY.md`](https://github.com/johnnyh1975/roombapy-prime/blob/main/SECURITY.md): how credentials and certificates are handled, and
   how to report a problem
 
 ## Why not just extend roombapy?
@@ -242,4 +242,4 @@ too little in common for one client.
 
 ## License
 
-MIT, see [`LICENSE`](LICENSE).
+MIT, see [`LICENSE`](https://github.com/johnnyh1975/roombapy-prime/blob/main/LICENSE).

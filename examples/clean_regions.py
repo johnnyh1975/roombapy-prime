@@ -42,7 +42,6 @@ from roombapy_prime.models import (
     RegionType,
     RoutineCommand,
 )
-from roombapy_prime.models.robot_info import parse_active_map_versions
 from roombapy_prime import CloudAccount
 
 
@@ -79,12 +78,7 @@ async def main() -> None:
         await robot.connect()
 
         try:
-            # `get_active_map_versions` returns raw dicts. The parser
-            # turns them into `P2MapVersion` -- reaching for `.p2map_id`
-            # on the raw form fails at runtime, not at import.
-            versions = parse_active_map_versions(
-                await rest.get_active_map_versions(blid)
-            )
+            versions = await rest.list_maps(blid)
             if not versions:
                 print("No active map versions -- has the robot mapped your home?")
                 return

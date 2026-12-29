@@ -601,11 +601,7 @@ class PrimeMqttClient:
         NOT_CONNECTED after disconnect() or before the first connect()."""
         if self._client is None:
             raise ShadowError(
-                "Not connected. This client needs connect() to have been called at least "
-                "once before any shadow read -- named shadows travel over MQTT, not REST. "
-                "If you are running one of the diagnostic scripts, this is a bug in the "
-                "script rather than anything you did: it asked for shadow data without "
-                "opening the connection first.",
+                "Not connected. Call connect() first: shadows are read over MQTT, not REST.",
                 reason=CloudErrorReason.NOT_CONNECTED,
             )
         generation = self._generation if if_generation is None else if_generation
@@ -913,8 +909,9 @@ class PrimeMqttClient:
         self, irbt_topic_prefix: str, command: str, initiator: str = "localApp",
         *, blid: str | None = None,
     ) -> bool:
-        """Publishes `{"command", "initiator", "time"}` on the command topic,
-        `time` in Unix seconds. Returns what publish_cmd_payload() returns."""
+        """Sends a command to the robot, which may start to move:
+        `{"command", "initiator", "time"}` on the command topic, `time` in
+        Unix seconds. Returns what publish_cmd_payload() returns."""
         return await self.publish_cmd_payload(
             irbt_topic_prefix, {"command": command, "initiator": initiator}, blid=blid
         )
@@ -923,8 +920,8 @@ class PrimeMqttClient:
         self, irbt_topic_prefix: str, payload: dict[str, Any], *, confirm_timeout: float = 5.0,
         blid: str | None = None,
     ) -> bool:
-        """Publishes any payload on the command topic and adds `time` (Unix
-        seconds) if it is missing.
+        """Sends any payload to the robot as a command, so it may start to
+        move. Adds `time` (Unix seconds) if it is missing.
 
         Returns whether the broker confirmed it within `confirm_timeout`.
         That is delivery to the broker, not a reaction of the robot; there
@@ -933,9 +930,7 @@ class PrimeMqttClient:
         Raises ShadowError when connect() was never called."""
         if self._client is None:
             raise ShadowError(
-                "Not connected. connect() must have been called before publishing a command "
-                "-- commands go over MQTT. If you are running a diagnostic script, this is a "
-                "bug in the script rather than anything you did.",
+                "Not connected. Call connect() first: commands go over MQTT.",
                 reason=CloudErrorReason.NOT_CONNECTED,
             )
         async with self._lock:
