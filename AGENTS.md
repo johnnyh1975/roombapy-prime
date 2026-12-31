@@ -38,6 +38,8 @@ bash scripts/check_all.sh
 
 It runs the checks of the CI on your Python version. CI repeats the
 tests on Python 3.11 to 3.14; code has to work on all of them.
+`test_mqtt_broker.py` needs Mosquitto (`apt install mosquitto`) and is
+skipped without it; in the CI it always runs.
 
 ## Rules
 

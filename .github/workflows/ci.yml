@@ -37,6 +37,10 @@ jobs:
           pip install -e ".[test,map,images]"
           pip install -e ./tools --no-deps
 
+      # For test_mqtt_broker.py, which runs the connection against a real broker.
+      - name: Install the MQTT broker
+        run: bash .github/install-mosquitto.sh
+
       - name: Compile check (all modules)
         run: python -m compileall roombapy_prime
 
@@ -57,6 +61,8 @@ jobs:
       - name: Run test suite with coverage
         env:
           HYPOTHESIS_PROFILE: ${{ github.event_name == 'schedule' && 'nightly' || 'ci' }}
+          # A broker that is not found fails its tests instead of skipping them.
+          ROOMBAPY_PRIME_REQUIRE_BROKER: "1"
         run: |
           pytest roombapy_prime/tests/ -v --cov=roombapy_prime --cov-report=term-missing --cov-report=html --cov-report=xml
           pytest tools/tests/ -v
@@ -93,7 +99,13 @@ jobs:
           pip install "uv==0.11.32"
           uv pip install --system --resolution lowest-direct -e ".[test,map,images]"
 
+      # For test_mqtt_broker.py, which runs the connection against a real broker.
+      - name: Install the MQTT broker
+        run: bash .github/install-mosquitto.sh
+
       - name: Run the library tests
+        env:
+          ROOMBAPY_PRIME_REQUIRE_BROKER: "1"
         run: pytest roombapy_prime/tests/ -q
 
   lint:

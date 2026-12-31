@@ -190,7 +190,9 @@ pytest roombapy_prime/tests/
 
 3750+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
-robot obeys can only be tried on a robot, for which there are the tools. How the
+robot obeys can only be tried on a robot, for which there are the tools. A few
+run the MQTT connection against a real broker; they are skipped unless
+[Mosquitto](https://mosquitto.org) is installed. How the
 tests are checked themselves: [`docs/MUTATION_TESTING.md`](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/MUTATION_TESTING.md).
 
 ## Contributing
