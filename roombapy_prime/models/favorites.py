@@ -7,9 +7,12 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from ._shape import _as_list
 from .mission_control import RoutineCommand
+from .mission_history import MissionCommandRecord
 
 __all__ = [
+    "ClassicFavorite",
     "FavoriteTimeEstimate",
     "FavoriteV1",
     "TimeEstimateConfidence",
@@ -54,6 +57,39 @@ class FavoriteTimeEstimate:
             "unit": self.unit.value,
             "confidence": self.confidence.value,
         }
+
+
+@dataclass(frozen=True)
+class ClassicFavorite:
+    """A favorite of a Classic account, from `ClassicRestClient.list_favorites()`.
+
+    `commands` says what it cleans. To run it, send the entry of
+    `raw["commanddefs"]` over the local network with roombapy.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md#favorites-of-a-classic-account"""
+
+    favorite_id: str | None = None
+    name: str | None = None
+    #: Hidden in the app. None when the answer does not say.
+    is_hidden: bool | None = None
+    commands: list[MissionCommandRecord] = field(default_factory=list)
+    #: The unchanged answer for this favorite.
+    raw: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_json(cls, data: Any) -> ClassicFavorite:
+        if not isinstance(data, dict):
+            return cls()
+        return cls(
+            favorite_id=data.get("favorite_id"),
+            name=data.get("name"),
+            is_hidden=data.get("hidden"),
+            commands=[
+                MissionCommandRecord.from_json(command)
+                for command in _as_list(data.get("commanddefs"))
+                if isinstance(command, dict)
+            ],
+            raw=data,
+        )
 
 
 @dataclass(frozen=True)

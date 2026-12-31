@@ -3,13 +3,13 @@
 How to read and change the favorites of the app, how to get iRobot's cleaning
 suggestions, and how to find out how long a room takes.
 
-**Applies to:** Prime robots. A Classic account has favorites too; reading them
-works through `account.classic_rest().get_favorites()`, which returns them as
-the cloud sent them. The rest is for Prime only.
+**Applies to:** Prime robots. A Classic account has favorites too, see
+[below](#favorites-of-a-classic-account). The rest is for Prime only.
 
 | I want to … | |
 |---|---|
 | list the favorites | [List favorites](#list-favorites) |
+| list those of a Classic account | [Classic](#favorites-of-a-classic-account) |
 | run one | [Run a favorite](commands.md#run-a-favorite) |
 | change or delete one | [Change a favorite](#change-a-favorite) |
 | create one | [Create a favorite](#create-a-favorite) |
@@ -38,6 +38,21 @@ for favorite in await rest.get_favorites():
 
 Favorites belong to the account. `favorite.command_defs[0].asset_id` says which
 robot one is for.
+
+## Favorites of a Classic account
+
+```python
+classic = account.classic_rest()
+for favorite in await classic.list_favorites():
+    for command in favorite.commands:
+        rooms = [region.region_id for region in command.regions]
+        print(favorite.name, command.robot_id, command.map_id, rooms)
+```
+
+The list is for all robots of the account; `command.robot_id` says which one a
+command is for. To run a favorite, send its entry of `favorite.raw["commanddefs"]`
+over the local network with [roombapy](https://github.com/pschmitt/roombapy).
+`is_hidden` is None when the answer does not say.
 
 ## Change a favorite
 

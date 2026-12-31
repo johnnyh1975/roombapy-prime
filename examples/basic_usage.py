@@ -38,8 +38,9 @@ async def main() -> None:
         await robot.connect()
         print(f"Connected to robot {robot.blid}")
 
-        state = await robot.get_named_shadow("ro-currentstate")
-        print("Current state:", state.payload)
+        state = await robot.get_current_state()
+        mission = state.clean_mission_status
+        print(f"Battery: {state.bat_pct} %, phase: {mission.phase if mission else 'unknown'}")
 
         print("\nWatching for updates (Ctrl+C to stop)...")
         try:

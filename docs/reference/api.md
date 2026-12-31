@@ -93,13 +93,16 @@ A Prime robot over the cloud.
 | `.set_topic_prefix_changed_callback(callback: Callable[[], None] \| None) -> None` | Call `callback` when `topic_prefix_changed` becomes True, at once if it is already. |
 | `await .connect(timeout: float=10.0) -> None` | Open the connection and, with automatic renewal, keep its token fresh. |
 | `await .disconnect() -> None` | Close the connection of this robot. |
+| `await .get_current_state(timeout: float=8.0) -> CurrentStateShadow` | Battery, dock, bin and what the robot is doing, as an object. |
+| `await .get_current_settings(timeout: float=8.0) -> RobotSettings` | The settings of the robot as an object. |
 | `await .get_state(timeout: float=8.0) -> ShadowResponse` | Read the unnamed shadow: identity and capabilities of the robot. |
-| `await .get_settings(timeout: float=8.0) -> ShadowResponse` | Read the settings, the shadow `rw-settings`. |
+| `await .get_settings(timeout: float=8.0) -> ShadowResponse` | Read the shadow `rw-settings` as it was sent. |
 | `await .get_named_shadow(name: str, timeout: float=8.0) -> ShadowResponse` | Read a shadow by name, see `NamedShadow`. |
 | `await .set_setting(key: str, value: object, timeout: float=8.0) -> ShadowResponse` | Changes one setting, by its key on the wire: `set_setting("childLock", True)`. |
 | `await .trigger_echo_via_shadow(value: object=True, timeout: float=8.0) -> ShadowResponse` | Writes `echo` to the shadow `rw-constatus`. |
 | `await .send_simple_command(command: str, initiator: str='localApp') -> bool` | Moves or stops the robot: `start` cleans the whole house, and there are `stop`, `pause`, `resume`, `dock`, `find` and the other `MissionCommandType` values. |
-| `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Makes the robot clean rooms or zones. |
+| `await .clean_rooms(home: P2MapVersion, rooms: Sequence[str \| RoomMetadataEntry], *, ordered: bool=False, params: CommandParams \| None=None) -> bool` | Makes the robot clean these rooms or zones of one map, and no others. |
+| `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Sends a command you built, such as that of a favorite or one with other parameters for each room. |
 | `await .send_umi_get_request(args: list[str], request_id: int=1) -> None` | EXPERIMENTAL. |
 | `await .get_active_map_versions() -> list[dict[str, Any]]` | **Deprecated:** use account.prime_rest().get_active_map_versions(blid). |
 | `await .get_map_metadata(p2map_id: str) -> P2MapData` | **Deprecated:** use account.prime_rest().get_map_metadata(...). |
@@ -218,6 +221,7 @@ Inherits: `CloudRestClient`.
 | `await .download_mission_images(url: str \| SignedUrl) -> bytes` | The encrypted photos. |
 | `await .get_favorites_raw(app_edition: str \| None=None) -> list[dict[str, Any]]` | The favorites as the cloud sent them. |
 | `await .get_favorites() -> list[dict[str, Any]]` | The favorites of a Classic account, as the cloud sent each. |
+| `await .list_favorites() -> list[ClassicFavorite]` | The favorites of a Classic account, for all its robots. |
 | `await .get_automations() -> dict[str, Any]` | The automations of the account as an object; `{}` for any other answer. |
 | `await .list_maps(blid: str) -> list[ClassicMap]` | The maps of a Classic robot, with their rooms and zones. |
 | `await .get_pmaps(blid: str) -> list[dict[str, Any]]` | The maps of a Classic robot as they were sent; `list_maps()` has them as objects. |
@@ -286,7 +290,7 @@ Enums: `FurnitureType`, `NamedShadow`, `RoomCategory`, `RoomType`,
 
 ### `favorites`
 
-Dataclasses: `FavoriteTimeEstimate`, `FavoriteV1`.
+Dataclasses: `ClassicFavorite`, `FavoriteTimeEstimate`, `FavoriteV1`.
 
 Enums: `TimeEstimateConfidence`, `TimeEstimateTimeUnit`.
 
@@ -375,9 +379,9 @@ Dataclasses: `CommandEvent`, `DiscoveryEvent`, `ErrorEvent`, `EvacEvent`,
 `WaypointEvent`, `WetOutEvent`, `ZoneEvent`.
 
 Enums: `CoverageStrategy`, `DoneCode`, `FaultScene`, `Initiator`,
-`MissionType`, `PadWashReason`, `PlanType`, `PlanUpcoming`, `RankOverlap`,
-`RoomStatus`, `TimelineEventPhase`, `TravelDestination`, `TravelReason`,
-`TravelStatus`, `TraversalType`, `WetOutStatus`.
+`MissionResult`, `MissionType`, `PadWashReason`, `PlanType`, `PlanUpcoming`,
+`RankOverlap`, `RoomStatus`, `TimelineEventPhase`, `TravelDestination`,
+`TravelReason`, `TravelStatus`, `TraversalType`, `WetOutStatus`.
 
 Functions: `parse_mission_history`, `parse_mission_timeline`.
 

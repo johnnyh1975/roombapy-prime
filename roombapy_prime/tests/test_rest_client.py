@@ -3611,3 +3611,30 @@ async def test_get_clean_score_and_room_times_are_objects() -> None:
 
     assert scores.clean_scores[0].regions[0].clean_score == 0.0
     assert times.by_region["11"][0].seconds == 600
+
+
+@pytest.mark.asyncio
+async def test_classic_favorites_as_objects() -> None:
+    """SYNTHETIC: made-up values. The keys of the command are those of a
+    favorite recorded on an i7."""
+    entry = {
+        "favorite_id": "F1", "name": "Kitchen", "hidden": False,
+        "commanddefs": [{
+            "command": "start", "robot_id": "0123456789ABCDEF", "pmap_id": "PMAP1",
+            "user_pmapv_id": "V1", "regions": [{"region_id": "3", "type": "rid"}],
+        }, "not a command"],
+    }
+    session = _FakeSession()
+    session.queue_response(raw_body=json.dumps([entry, "not a favorite", {"name": "Bare"}]))
+    client = ClassicRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
+
+    kitchen, bare = await client.list_favorites()
+
+    (command,) = kitchen.commands
+    assert (kitchen.favorite_id, kitchen.name, kitchen.is_hidden) == ("F1", "Kitchen", False)
+    assert (command.robot_id, command.map_id, command.map_version_id) == (
+        "0123456789ABCDEF", "PMAP1", "V1")
+    assert [region.region_id for region in command.regions] == ["3"]
+    assert kitchen.raw == entry
+    assert (bare.is_hidden, bare.commands) == (None, [])
+    assert not session.calls[0].params

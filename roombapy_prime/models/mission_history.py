@@ -67,6 +67,7 @@ __all__ = [
     "MissionCommandRecord",
     "MissionHistoryEntry",
     "MissionMap",
+    "MissionResult",
     "MissionTimelineEvent",
     "MissionTimelineReport",
     "MissionType",
@@ -178,6 +179,44 @@ class FaultScene(IntEnum):
     FLUID_REFILL_TASK = 9
     UPDATE_TASK = 10
     CHARGE_TASK = 11
+
+
+class MissionResult(StrEnum):
+    """How a mission ended, in one word: `MissionHistoryEntry.result`. The app's
+    names for the same are in `DoneCode`."""
+
+    COMPLETED = "completed"
+    #: Stopped by the user in the app or on the robot.
+    CANCELLED_BY_USER = "cancelled_by_user"
+    CANCELLED = "cancelled"
+    STUCK = "stuck"
+    STOPPED_EARLY = "stopped_early"
+    BIN_FULL = "bin_full"
+    BATTERY_EMPTY = "battery_empty"
+    #: A schedule could not start it.
+    NOT_STARTED = "not_started"
+
+
+_RESULTS: dict[DoneCode | str | None, MissionResult] = {
+    # The app counts these five as finished ...
+    DoneCode.OK: MissionResult.COMPLETED,
+    DoneCode.BUSY: MissionResult.COMPLETED,
+    DoneCode.DND_END: MissionResult.COMPLETED,
+    DoneCode.RETURN_HOME_END: MissionResult.COMPLETED,
+    DoneCode.TIMEBOX_END: MissionResult.COMPLETED,
+    # ... and these as cancelled.
+    DoneCode.USER_END: MissionResult.CANCELLED_BY_USER,
+    DoneCode.CANCEL: MissionResult.CANCELLED,
+    DoneCode.USER_SLEEP: MissionResult.CANCELLED,
+    DoneCode.PLACE_DOCK: MissionResult.CANCELLED,
+    DoneCode.USER_SPOT: MissionResult.CANCELLED,
+    DoneCode.BATTERY_CANCEL: MissionResult.CANCELLED,
+    DoneCode.STUCK: MissionResult.STUCK,
+    DoneCode.STOPPED_EARLY: MissionResult.STOPPED_EARLY,
+    DoneCode.FULL: MissionResult.BIN_FULL,
+    DoneCode.BATTERY_EMPTY: MissionResult.BATTERY_EMPTY,
+    DoneCode.SCHEDULE_FAILED: MissionResult.NOT_STARTED,
+}
 
 
 class Initiator(StrEnum):
@@ -339,6 +378,8 @@ class MissionHistoryEntry:
     minutes_done: int | None = None
     done_code: DoneCode | str | None = None
     done_raw: str | None = None
+    #: Not what you want: robots leave it out. Read `end_error_code`. It goes
+    #: with 2.0.
     error_code: int | None = None
     square_feet_covered: int | None = None
     #: `oModeStats`: minutes and area for each mode, such as
@@ -378,6 +419,20 @@ class MissionHistoryEntry:
     wifi_channel: int | None = None
     #: The maps the mission ran on. Room ids only count within one map.
     maps: list[MissionMap] = field(default_factory=list)
+
+    @property
+    def result(self) -> MissionResult | None:
+        """How the mission ended. None for an ending this library does not know;
+        `done_code` has what was sent.
+
+        A mission the user ended counts as such, also where the cloud calls it
+        cancelled or finished."""
+        if self.done_raw == DoneCode.USER_END:
+            return MissionResult.CANCELLED_BY_USER
+        try:
+            return _RESULTS.get(self.done_code)
+        except TypeError:  # An answer can hold a list or an object here.
+            return None
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> MissionHistoryEntry:

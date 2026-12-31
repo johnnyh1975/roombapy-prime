@@ -8960,3 +8960,32 @@ def test_a_wall_without_rings_has_no_points() -> None:
     from roombapy_prime.models.map_editing import VirtualWallRectangleV1
 
     assert VirtualWallRectangleV1("w", Polygon(coordinates=[])).to_json() == ["w", 1]
+
+
+@pytest.mark.parametrize(("done", "done_raw", "result"), [
+    ("ok", "ok", "completed"),
+    ("dndEnd", None, "completed"),
+    ("cncl", "usrEnd", "cancelled_by_user"),
+    ("ok", "usrEnd", "cancelled_by_user"),
+    ("usrEnd", None, "cancelled_by_user"),
+    ("cncl", None, "cancelled"),
+    ("stuck", "stuck", "stuck"),
+    ("inc", None, "stopped_early"),
+    ("full", None, "bin_full"),
+    ("bat", None, "battery_empty"),
+    ("schErr", None, "not_started"),
+    ("somethingNew", None, None),
+    (None, None, None),
+    (["ok"], None, None),
+])
+def test_the_result_of_a_mission(done: object, done_raw: str | None, result: str | None) -> None:
+    """The groups are those of the app, in docs/protocol/missions.md."""
+    mission = MissionHistoryEntry.from_json({"done": done, "done_raw": done_raw})
+
+    assert mission.result == result
+
+
+def test_every_ending_seen_on_a_robot_has_a_result() -> None:
+    seen = ("ok", "cncl", "stuck", "inc", "full", "bat", "schErr")
+
+    assert None not in [MissionHistoryEntry.from_json({"done": d}).result for d in seen]

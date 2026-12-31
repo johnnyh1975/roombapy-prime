@@ -9,6 +9,7 @@ import aiohttp
 from ..auth import DEFAULT_REQUEST_TIMEOUT, CloudCredentials
 from ..errors import InvalidArgumentError
 from ..models import (
+    ClassicFavorite,
     ClassicMap,
     MissionHistoryEntry,
     MissionImageReview,
@@ -224,8 +225,9 @@ class ClassicRestClient(CloudRestClient):
         return await super().get_favorites_raw(app_edition=app_edition)
 
     async def get_favorites(self) -> list[dict[str, Any]]:
-        """The favorites of a Classic account, as the cloud sent each. An answer
-        without a list gives an empty list.
+        """The favorites of a Classic account, as the cloud sent each.
+        `list_favorites()` has them as objects. An answer without a list gives an
+        empty list.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md#list-favorites"""
         url = f"{self._http_base_auth}/v1/user/favorites"
         data = await self._request("GET", url)
@@ -234,6 +236,15 @@ class ClassicRestClient(CloudRestClient):
         if isinstance(data, dict) and isinstance(data.get("favorites"), list):
             return list(data["favorites"])
         return []
+
+    async def list_favorites(self) -> list[ClassicFavorite]:
+        """The favorites of a Classic account, for all its robots.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md#favorites-of-a-classic-account"""
+        return [
+            ClassicFavorite.from_json(entry)
+            for entry in await self.get_favorites()
+            if isinstance(entry, dict)
+        ]
 
     async def get_automations(self) -> dict[str, Any]:
         """The automations of the account as an object; `{}` for any other answer.

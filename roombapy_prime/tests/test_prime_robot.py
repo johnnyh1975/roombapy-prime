@@ -20,7 +20,14 @@ from roombapy_prime._redact import mask_id
 
 import pytest
 
-from roombapy_prime.models import MapUpdateMessage, PositionUpdateMessage
+from roombapy_prime.errors import InvalidArgumentError
+from roombapy_prime.models import (
+    CommandParams,
+    MapUpdateMessage,
+    P2MapVersion,
+    PositionUpdateMessage,
+    RoomMetadataEntry,
+)
 from roombapy_prime.mqtt_client import ShadowResponse
 from roombapy_prime.prime_robot import PrimeRobot
 from roombapy_prime.rest_client import PrimeRestClient
@@ -3145,3 +3152,116 @@ async def test_a_deprecation_warning_points_at_the_caller() -> None:
         await robot.get_favorites()
 
     assert record[0].filename == __file__
+
+
+# --- Reading the state and cleaning rooms with one call ---------------
+
+
+@pytest.mark.asyncio
+async def test_the_current_state_and_settings_are_read_from_their_shadows() -> None:
+    mqtt = _mqtt_mock()
+    robot = PrimeRobot(blid="BLID123", mqtt_client=mqtt, rest_client=MagicMock())
+    mqtt.get_shadow.side_effect = [
+        ShadowResponse("t", {"state": {"reported": {"batPct": 0, "dock": {"state": 301}}}}),
+        ShadowResponse("t", {"state": {"reported": {"childLock": False}}}),
+    ]
+
+    state = await robot.get_current_state()
+    settings = await robot.get_current_settings()
+
+    assert (state.bat_pct, state.dock.state if state.dock else None) == (0, 301)
+    assert settings.child_lock is False
+    assert [call.args[0] for call in mqtt.get_shadow.await_args_list] == [
+        "ro-currentstate", "rw-settings",
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", ["text", {}, {"state": None}, {"state": {"desired": {}}}])
+async def test_an_answer_without_a_report_reads_as_nothing_known(payload: Any) -> None:
+    mqtt = _mqtt_mock()
+    mqtt.get_shadow.return_value = ShadowResponse("t", payload)
+    robot = PrimeRobot(blid="BLID123", mqtt_client=mqtt, rest_client=MagicMock())
+
+    assert (await robot.get_current_state()).bat_pct is None
+
+
+def _home(**changes: Any) -> P2MapVersion:
+    """SYNTHETIC: the keys of a recorded map list, the rooms made up."""
+    return P2MapVersion.from_json({"p2map_id": "MAP1", "rooms_metadata": [
+        {"room_id": "11", "room_metadata": {"name": "Kitchen", "region_type": "rid"}},
+        {"room_id": "12", "room_metadata": {"region_type": "rid"}},
+        {"room_id": "100", "room_metadata": {"name": "Sofa", "region_type": "zid"}},
+        {"room_id": "13", "room_metadata": {"name": "Bath", "region_type": "rid"}},
+        {"room_id": "14", "room_metadata": {"name": "Bath", "region_type": "rid"}},
+        {"room_id": "15", "room_metadata": {"name": "Odd", "region_type": "xid"}},
+        {"room_id": "", "room_metadata": {"name": "No id", "region_type": "rid"}},
+    ], **changes})
+
+
+def _room_robot() -> tuple[PrimeRobot, MagicMock]:
+    mqtt = _mqtt_mock()
+    mqtt.publish_cmd_payload.return_value = True
+    return PrimeRobot(
+        blid="BLID123", mqtt_client=mqtt, rest_client=MagicMock(), irbt_topic_prefix="prefix",
+    ), mqtt
+
+
+@pytest.mark.asyncio
+async def test_clean_rooms_sends_names_entries_and_zones_as_regions_of_the_map() -> None:
+    robot, mqtt = _room_robot()
+    home = _home()
+
+    sent = await robot.clean_rooms(
+        home, ["Sofa", home.rooms_metadata[1], home.rooms_metadata[4]],
+        ordered=True, params=CommandParams(operating_mode=2),
+    )
+
+    assert sent is True
+    prefix, payload = mqtt.publish_cmd_payload.await_args.args
+    how = {"params": {"operatingMode": 2}}
+    assert prefix == "prefix"
+    assert payload == {
+        "command": "start", "robot_id": "BLID123", "p2map_id": "MAP1", "ordered": 1,
+        "select_all": False, "initiator": "localApp",
+        "regions": [
+            {"region_id": "100", "type": "zid", **how},
+            {"region_id": "12", "type": "rid", **how},
+            {"region_id": "14", "type": "rid", **how},
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_clean_rooms_leaves_order_and_settings_to_the_robot() -> None:
+    robot, mqtt = _room_robot()
+
+    await robot.clean_rooms(_home(), ["Kitchen"])
+
+    payload = mqtt.publish_cmd_payload.await_args.args[1]
+    assert payload["ordered"] == 0
+    assert payload["regions"] == [{"region_id": "11", "type": "rid"}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("home", "rooms", "says"), [
+    (_home(), [], "whole house"),
+    (_home(), "Kitchen", "not one text"),
+    (_home(), ["Kitchen", "Attic"], "'Attic' is not on this map"),
+    (_home(), ["11"], "'11' is not on this map"),
+    (_home(), [RoomMetadataEntry(room_id="99")], "'99' is not on this map"),
+    (_home(), [RoomMetadataEntry(room_id="11", name="Attic")], "'11' is not on this map"),
+    (_home(), ["Bath"], "2 times"),
+    (_home(), ["Odd"], "'Odd' has no id, or"),
+    (_home(), ["No id"], "'No id' has no id, or"),
+    (_home(p2map_id=""), ["Kitchen"], "map has no id"),
+], ids=["none", "text", "one-unknown", "an-id", "other-map", "same-id-on-other-map", "twice", "kind", "no-id", "no-map"])
+async def test_clean_rooms_sends_nothing_when_a_room_is_in_doubt(
+    home: P2MapVersion, rooms: Any, says: str
+) -> None:
+    robot, mqtt = _room_robot()
+
+    with pytest.raises(InvalidArgumentError, match=says):
+        await robot.clean_rooms(home, rooms)
+
+    mqtt.publish_cmd_payload.assert_not_awaited()

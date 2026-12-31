@@ -71,8 +71,10 @@ and [status.md](protocol/status.md).
 
 | Call | What it does | Tried |
 |---|---|---|
+| `await robot.get_current_state()` | [battery, dock, mission](protocol/status.md#read-battery-and-state), as an object | the read, yes |
+| `await robot.get_current_settings()` | the [settings](protocol/settings.md#settings), as an object | the read, yes |
 | `await robot.get_named_shadow(name)` | reads one of the [shadows](protocol/connection.md#shadows) | yes |
-| `await robot.get_state()`, `await robot.get_settings()` | the unnamed shadow, and `rw-settings` | yes |
+| `await robot.get_state()`, `await robot.get_settings()` | the unnamed shadow, and `rw-settings`, as they were sent | yes |
 | `await robot.set_setting(key, value)` | changes one [setting](protocol/settings.md#settings) | yes |
 | `robot.watch_named_shadows_updates()` | every change of every shadow | yes |
 | `robot.watch_state()` | only what differs between asked and reported; no battery | yes |
@@ -95,7 +97,8 @@ For Prime robots. Examples: [commands.md](protocol/commands.md).
 |---|---|---|
 | `await robot.send_simple_command(command)` | `start`, `stop`, `pause`, `resume`, `dock`, and `find`, which makes the robot chime | yes |
 | the same with another `MissionCommandType` | for example `reset`, which restarts the robot, or `start_dnd` | no |
-| `await robot.send_routine_command_via_cmd_topic(command)` | cleans rooms or zones, or runs a favorite | yes |
+| `await robot.clean_rooms(home, ["Kitchen"])` | cleans [rooms or zones](protocol/commands.md#clean-rooms) of a map | the command it sends, yes |
+| `await robot.send_routine_command_via_cmd_topic(command)` | sends a command you built, or that of a [favorite](protocol/commands.md#run-a-favorite) | yes |
 
 True means that the cloud took the command, not that the robot obeys. Look at the
 state afterwards.
@@ -132,7 +135,8 @@ replacement.
 | `get_missions(blid, limit=…, before=…)` | [the missions](protocol/missions.md#read-the-history-of-a-classic-robot) | yes |
 | `list_maps(blid)` | [maps with their rooms](protocol/maps.md#read-the-maps-of-a-classic-robot) | yes |
 | `get_pmap_umf(blid, pmap_id, version_id)` | the shapes of the rooms, untyped | yes |
-| `get_favorites()`, `get_automations()` | [favorites](protocol/favorites.md) and rules of other services | yes |
+| `list_favorites()` | [favorites](protocol/favorites.md#favorites-of-a-classic-account) as objects | the read, yes |
+| `get_favorites()`, `get_automations()` | favorites and rules of other services, as they were sent | yes |
 | `get_robot_parts(blid)`, `get_parts_catalog(sku)` | [parts](protocol/parts.md) | yes |
 | `set_robot_part_counter(blid, part_id, counter)` | sets a counter; 0 is new | yes, with 0 |
 | `get_mission_image_review(blid, mission_number)` | [what the robot photographed](protocol/obstacle-images.md) | yes |
@@ -187,7 +191,7 @@ are in the documents.
 | settings, schedules, quiet times | `RobotSettings`, `SchedulesResponse`, `DNDStatusResponse` | [settings.md](protocol/settings.md#reference) |
 | a command | `RoutineCommand`, `Region`, `CommandParams` | [commands.md](protocol/commands.md#reference) |
 | maps, floor plan, live map | `P2MapData`, the classes ending in `Feature`, `PositionUpdateMessage` | [maps.md](protocol/maps.md#reference) |
-| favorites, suggestions | `FavoriteV1`, `RoutinesDefaultsResponse` | [favorites.md](protocol/favorites.md#reference) |
+| favorites, suggestions | `FavoriteV1`, `ClassicFavorite`, `RoutinesDefaultsResponse` | [favorites.md](protocol/favorites.md#reference) |
 | parts | `RobotPartsInfo`, `PartsCatalog`, `RobotSerialInfo` | [parts.md](protocol/parts.md#reference) |
 | photos of obstacles | `MissionImageReview` | [obstacle-images.md](protocol/obstacle-images.md) |
 
