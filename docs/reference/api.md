@@ -101,6 +101,16 @@ A Prime robot over the cloud.
 | `await .send_simple_command(command: str, initiator: str='localApp') -> bool` | Moves or stops the robot: `start` cleans the whole house, and there are `stop`, `pause`, `resume`, `dock`, `find` and the other `MissionCommandType` values. |
 | `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Makes the robot clean rooms or zones. |
 | `await .send_umi_get_request(args: list[str], request_id: int=1) -> None` | EXPERIMENTAL. |
+| `await .get_household_id() -> str \| None` | The id of the household this robot belongs to, for schedules and quiet times. |
+| `await .watch_state(named: str \| None=None, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what differs between the wanted and the reported state of one shadow; `named=None` is the unnamed one. |
+| `await .request_mission_timeline() -> int` | Asks the robot for a mission report now and returns the number of the request. |
+| `await .watch_mission_timeline(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what this robot reports about its mission while it runs. |
+| `await .watch_dock_reports(report_type: str \| None=None, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Reports of the dock: of all kinds, or of one `report_type`. |
+| `await .watch_rejected_commands(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what a robot reports about commands it rejects. |
+| `await .watch_raw_topic(topic: str, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields the messages on any topic. |
+| `await .watch_named_shadows_updates(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields every update of every named shadow, as the robot reports it. |
+| `.reconnect_log -> tuple[dict[str, Any], ...]` (property) | The last 20 reconnects, newest last: when, why, and the seconds each step took. |
+| `await .watch_live_map(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, keep_alive_interval: float=10.0) -> AsyncIterator[PositionUpdateMessage \| MapUpdateMessage]` | Positions and new floor plans while the robot drives, until the caller stops. |
 | `await .get_active_map_versions() -> list[dict[str, Any]]` | **Deprecated:** use account.prime_rest().get_active_map_versions(blid). |
 | `await .get_map_metadata(p2map_id: str) -> P2MapData` | **Deprecated:** use account.prime_rest().get_map_metadata(...). |
 | `await .get_map_region_names(map_id: str, map_version: str) -> dict[str, str]` | **Deprecated:** use account.prime_rest().get_map_region_names(map_id, map_version). |
@@ -115,22 +125,12 @@ A Prime robot over the cloud.
 | `await .create_schedules(household_id: str, schedules: list[ScheduleOptions]) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().create_schedules(...). |
 | `await .update_schedules(household_id: str, household_schedule_id: str, schedules: list[HouseholdSchedule]) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().update_schedules(...). |
 | `await .delete_schedule(household_id: str, household_schedule_id: str) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().delete_schedule(...). |
-| `await .get_household_id() -> str \| None` | The id of the household this robot belongs to, for schedules and quiet times. |
 | `await .get_dnd_settings(household_id: str) -> DNDStatusResponse` | **Deprecated:** use account.prime_rest().get_dnd_settings(household_id). |
 | `await .set_dnd_settings(household_id: str, settings: dict[str, Any]) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().set_dnd_settings(...). |
 | `await .get_robot_parts() -> RobotPartsInfo` | **Deprecated:** use account.prime_rest().get_robot_parts(blid). |
 | `await .reset_robot_parts(part_ids: Sequence[str], counters: Mapping[str, int] \| None=None) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().reset_robot_parts(blid, part_ids). |
 | `await .get_serial_number_data() -> RobotSerialInfo` | **Deprecated:** use account.prime_rest().get_serial_number_data(blid). |
 | `await .get_time_estimates(smart_map_id: str \| None=None, region_id: str \| None=None, zone_id: str \| None=None) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().get_time_estimates(blid, ...). |
-| `await .watch_state(named: str \| None=None, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what differs between the wanted and the reported state of one shadow; `named=None` is the unnamed one. |
-| `await .request_mission_timeline() -> int` | Asks the robot for a mission report now and returns the number of the request. |
-| `await .watch_mission_timeline(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what this robot reports about its mission while it runs. |
-| `await .watch_dock_reports(report_type: str \| None=None, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Reports of the dock: of all kinds, or of one `report_type`. |
-| `await .watch_rejected_commands(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what a robot reports about commands it rejects. |
-| `await .watch_raw_topic(topic: str, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields the messages on any topic. |
-| `await .watch_named_shadows_updates(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields every update of every named shadow, as the robot reports it. |
-| `.reconnect_log -> tuple[dict[str, Any], ...]` (property) | The last 20 reconnects, newest last: when, why, and the seconds each step took. |
-| `await .watch_live_map(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, keep_alive_interval: float=10.0) -> AsyncIterator[PositionUpdateMessage \| MapUpdateMessage]` | Positions and new floor plans while the robot drives, until the caller stops. |
 
 ### `CloudRestClient`
 

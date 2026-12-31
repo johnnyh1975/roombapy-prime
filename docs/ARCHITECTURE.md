@@ -109,7 +109,8 @@ flowchart TB
   addresses of their own), `aws_sigv4` (the signature) and the tables from
   iRobot's app: `vendor_reference`, `vendor_errors`,
   `vendor_errors_classic`.
-- `rest_client`, `diagnostics` and the class `PrimeFactory` only keep old
+- `rest_client`, `diagnostics`, `_robot_rest_calls` (the REST calls
+  `PrimeRobot` had before 1.0) and the class `PrimeFactory` only keep old
   callers going. New code does not go there.
 - `tools/` is a package of its own. It uses the library; the library never
   imports it.
@@ -220,10 +221,7 @@ its `RestError` in `rest/_transport.py`, whichever client sent it.
 
 ## Known weaknesses
 
-- `prime_robot.py`, `mqtt_client.py`, `auth.py` and `rest/prime.py` are
-  large.
-- `PrimeRobot` still passes many REST calls through. They are deprecated;
-  use the REST client.
+- `mqtt_client.py`, `auth.py` and `prime_robot.py` are large.
 - Some REST calls return only the untyped answer: cleaning profiles,
   notifications, the shapes of Classic maps, and the favorites and automations
   of a Classic account.
