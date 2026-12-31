@@ -45,7 +45,7 @@ _DOCK_CODE: Final = re.compile(r"(?<=\()%s(?=\))|%2\$s")
 _NAME: Final = re.compile(r"%1\$s|%s")
 #: French writes a code like a quantity: "(Erreur 1 015)".
 _GROUPED_CODE: Final = re.compile(r"(?<=\d)[   ](?=\d{3}\))")
-_ZERO_WIDTH: Final = "​"
+_ZERO_WIDTH: Final = "\u200b"
 
 
 @cache

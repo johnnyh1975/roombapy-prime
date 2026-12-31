@@ -88,7 +88,7 @@ def test_main_exits_non_zero_on_failure(tmp_path, capsys, monkeypatch) -> None:
     below 95 % -- not an entry of the real floors file missing from this
     small report, which once made this test pass for the wrong reason."""
     guard = _guard()
-    monkeypatch.setattr(guard, "load_floors", lambda: {})
+    monkeypatch.setattr(guard, "load_floors", dict)
     assert guard.main(["check", str(_coverage_xml(tmp_path, {"ok.py": (10, 10)}))]) == 0
     assert guard.main(["check", str(_coverage_xml(tmp_path, {"low.py": (10, 100)}))]) == 1
     assert "FAILED" in capsys.readouterr().out

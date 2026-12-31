@@ -1140,7 +1140,7 @@ class TestPrimaryBlidRefusesToGuess:
 
         result = MagicMock(spec=LoginResult)
         result.robots = {
-            blid: MagicMock(name_=name, sku="s", **{"name": name})
+            blid: MagicMock(name_=name, sku="s", name=name)
             for blid, name in robots.items()
         }
         result.raw = {}

@@ -100,7 +100,23 @@ roombapy_prime = ["py.typed", "vendor_reference.json", "vendor_errors_classic.js
 #      not just accepted on ruff's recommendation alone: no code here
 #      relied on str()/f-string formatting of these enums, and
 #      json.dumps() output is identical either way.
-select = ["F", "B", "C4", "UP"]
+# ASYNC = flake8-async: calls that block the event loop, tasks and
+#      timeouts used wrongly
+# RUF006 = a task that nobody keeps a reference to; Python may drop it
+#      while it runs
+# BLE = `except Exception` without a reason (rule 11 in AGENTS.md)
+# G, LOG = log calls that format their text early or use the wrong logger
+# PIE, PLE = needless code, and the errors of pylint
+select = ["F", "B", "C4", "UP", "ASYNC", "BLE", "G", "LOG", "PIE", "PLE", "RUF006"]
+# ASYNC109 = `timeout=` as an argument of an async function. It is part of
+#      the public API.
+ignore = ["ASYNC109"]
+
+[tool.ruff.lint.per-file-ignores]
+# Command-line programs: while they wait for the keyboard or a file,
+# nothing else has to run.
+"examples/*" = ["ASYNC240", "ASYNC250"]
+"tools/*" = ["ASYNC240", "ASYNC250"]
 
 [tool.mutmut]
 # docs/MUTATION_TESTING.md. The tests live inside the package; they are
