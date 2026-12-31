@@ -40,6 +40,9 @@ _TEST = "roombapy_prime/tests/test_x.py"
     ("roombapy_prime/new_part.py", "x = 1\n", "layers"),
     ("roombapy_prime/prime_robot.py",
      "class PrimeRobot:\n    def maps(self):\n        return self._rest.list_maps()\n", "passthrough"),
+    ("roombapy_prime/prime_robot.py",
+     "class PrimeRobot:\n    def maps(self):\n        warn_deprecated('a', 'b')\n"
+     "        return self._rest.list_maps()\n", "passthrough"),
     (_TEST, "robot = object.__new__(PrimeRobot)\n", "constructor bypassed"),
     (_TEST, "client = PrimeRestClient.__new__(PrimeRestClient)\n", "constructor bypassed"),
     (_TEST, "text = inspect.getsource(auth)\n", "reads source"),
@@ -58,9 +61,6 @@ def test_what_breaks_a_rule_is_found(check, path, text, rule):
     (_LIBRARY, "try:\n    f()\nexcept BaseException:\n    g()\n    raise\n"),
     (_LIBRARY, 'class C:\n    X = 1\n    """What X is."""\n'),
     ("roombapy_prime/rest/prime.py", "from ..models import P2MapData\nfrom .cloud import x\n"),
-    ("roombapy_prime/prime_robot.py",
-     "class PrimeRobot:\n    def maps(self):\n        warn_deprecated('a', 'b')\n"
-     "        return self._rest.list_maps()\n"),
     (_TEST, "def __new__(cls, value):\n    pass\n"),
 ])
 def test_what_is_allowed_is_not_reported(check, path, text):

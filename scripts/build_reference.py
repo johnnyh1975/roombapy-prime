@@ -115,14 +115,17 @@ def _is_classmethod(fn: ast.AST) -> bool:
 
 def _client_section(name: str, obj: type) -> list[str]:
     node = _class_node(obj)
-    bases = [b.__name__ for b in obj.__bases__ if b is not object]
+    # A base from a private module is no name of its own: its calls are
+    # listed with those of the class.
+    private = [b for b in obj.__bases__ if b.__module__.split(".")[-1].startswith("_")]
+    bases = [b.__name__ for b in obj.__bases__ if b is not object and b not in private]
     lines = [f"### `{name}`", ""]
     if summary := _summary(ast.get_docstring(node)):
         lines += [summary, ""]
     if bases:
         lines += [f"Inherits: {', '.join(f'`{b}`' for b in bases)}.", ""]
     rows = []
-    for fn in node.body:
+    for fn in [*node.body, *(fn for b in private for fn in _class_node(b).body)]:
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         if fn.name.startswith("_") and fn.name not in ("__aenter__",):

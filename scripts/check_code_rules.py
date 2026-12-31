@@ -37,7 +37,8 @@ LAYERS: dict[str, set[str]] = {
     "rest": _BASE | {"auth", "models"},
     "content": _BASE | {"auth", "models", "rest"},
     "obstacle_images": _BASE | {"auth", "models", "rest"},
-    "prime_robot": _BASE | {"auth", "models", "rest", "mqtt_client"},
+    "_robot_rest_calls": _BASE | {"auth", "models", "rest"},
+    "prime_robot": _BASE | {"auth", "models", "rest", "mqtt_client", "_robot_rest_calls"},
     "prime_factory": _BASE | {"auth", "models", "rest", "mqtt_client", "prime_robot"},
     "account": _BASE | {"auth", "models", "rest", "mqtt_client", "prime_robot", "prime_factory"},
 }
@@ -128,8 +129,7 @@ def new_passthroughs(tree: ast.Module) -> Iterator[Finding]:
             if not isinstance(method, _FUNCTION) or method.name.startswith("_"):
                 continue
             source = ast.unparse(method)
-            if ("self._rest." in source and "warn_deprecated(" not in source
-                    and method.name not in _REST_IN_ROBOT):
+            if "self._rest." in source and method.name not in _REST_IN_ROBOT:
                 yield method.lineno, "passthrough", f"{method.name}() belongs on the REST client"
 
 
