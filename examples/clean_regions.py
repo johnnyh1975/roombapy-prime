@@ -11,23 +11,9 @@ robot can be told to clean region 15 and nothing else.
 READ-ONLY BY DEFAULT. Without `--clean` it prints the regions on your
 active map and stops.
 
-FOUR THINGS THAT HAVE GONE WRONG HERE
--------------------------------------
-
-**`command_type` is START, not CLEAN.** A `CLEAN` command with
-`map_id=None` returns a PUBACK and cleans the whole house. The broker
-accepts it; the robot does something else entirely.
-
-**`map_id` is required.** Same failure as above. A region id without
-the map it belongs to is not a location.
-
-**Region ids are per map.** `15` on one floor plan and `15` on another
-are different rooms. A household with several maps needs the id
-qualified, and guessing which map means cleaning the wrong floor.
-
-**Rooms are `RID`, zones are `ZID`.** Both are regions and a command
-takes either, but the type has to match what the map says — which is
-why this example reads them rather than letting you type one.
+A room belongs to a map: `15` on one floor plan and `15` on another are
+different rooms. `clean_rooms()` therefore takes the map as well, and sends
+nothing when a room is not on it.
 """
 
 import asyncio
@@ -36,22 +22,9 @@ import sys
 
 import aiohttp
 
-from roombapy_prime.models import (
-    MissionCommandType,
-    Region,
-    RegionType,
-    RoutineCommand,
-)
-from roombapy_prime import CloudAccount
+from roombapy_prime import CloudAccount, InvalidArgumentError
+from roombapy_prime.models import RegionType
 
-
-
-def _region_type(value: RegionType | str | None) -> RegionType | None:
-    """The metadata's region type as the command wants it, or None."""
-    try:
-        return RegionType(value) if value is not None else None
-    except ValueError:
-        return None
 
 async def main() -> None:
     username = os.environ.get("ROOMBAPY_PRIME_USERNAME")
@@ -86,60 +59,32 @@ async def main() -> None:
             # The first active map. A multi-map household has more, and
             # picking one for the user is exactly the guess that cleans
             # the wrong floor -- so this prints which one it chose.
-            version = versions[0]
-            p2map_id = version.p2map_id
-            print(f"Map: {p2map_id}")
+            home = versions[0]
+            print(f"Map: {home.name or home.p2map_id}")
 
-            metadata = await rest.get_map_metadata(p2map_id)
-            regions = metadata.rooms_metadata or []
-
-            if not regions:
-                print("No regions on this map.")
+            if not home.rooms_metadata:
+                print("No rooms on this map.")
                 return
 
-            print(f"\n{len(regions)} region(s):\n")
-            for region in regions:
-                kind = "room" if region.region_type == RegionType.RID else "zone"
-                print(
-                    f"  {region.room_id:>5}  {kind:5s}  {region.name or '(unnamed)'}"
-                )
+            for room in home.rooms_metadata:
+                kind = "zone" if room.region_type == RegionType.ZID else "room"
+                print(f"  {room.room_id:>5}  {kind:5s}  {room.name or '(unnamed)'}")
 
             if not wanted:
                 print("\nRead-only. Pass --clean ID [ID ...] to send a command.")
                 return
 
-            known = {str(r.room_id): r for r in regions}
-            missing = [rid for rid in wanted if rid not in known]
+            by_id = {room.room_id: room for room in home.rooms_metadata}
+            missing = [room_id for room_id in wanted if room_id not in by_id]
             if missing:
-                # Refused rather than sent partially. Cleaning some of
-                # what was asked for looks like success from the outside.
                 print(f"\nNot on this map: {missing}. Nothing sent.")
                 return
-            kinds = {rid: _region_type(known[rid].region_type) for rid in wanted}
-            unknown = [rid for rid, kind in kinds.items() if kind is None]
-            if unknown:
-                # The command needs `rid` or `zid`; guessing one sends a
-                # room id as a zone or the other way round.
-                print(f"\nNo known region type for: {unknown}. Nothing sent.")
+            try:
+                sent = await robot.clean_rooms(home, [by_id[room_id] for room_id in wanted])
+            except InvalidArgumentError as err:
+                print(f"\nNothing sent: {err}")
                 return
-
-            command = RoutineCommand(
-                command_type=MissionCommandType.START,
-                asset_id=robot.blid,
-                map_id=p2map_id,
-                regions=[
-                    Region(
-                        region_id=str(known[rid].room_id),
-                        region_type=kinds[rid] or RegionType.RID,
-                    )
-                    for rid in wanted
-                ],
-            )
-
-            names = ", ".join(known[rid].name or rid for rid in wanted)
-            print(f"\nSending: clean {names}")
-            sent = await robot.send_routine_command_via_cmd_topic(command)
-            print(f"Sent: {sent}")
+            print(f"\nSent: {sent}")
 
             print(
                 "\nSent means the broker accepted it. Watch the robot, "

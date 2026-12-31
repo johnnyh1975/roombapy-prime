@@ -53,18 +53,18 @@ time; in `get_mission_history()` the server ignores `count` and `before`. Treat 
 ## Did it finish?
 
 ```python
-from roombapy_prime.models import DoneCode
+from roombapy_prime.models import MissionResult
 
 mission = missions[0]
-finished = mission.done_code == DoneCode.OK
-stopped_by_user = mission.done_raw == "usrEnd"
+finished = mission.result is MissionResult.COMPLETED
+stopped_by_user = mission.result is MissionResult.CANCELLED_BY_USER
 errors = [event.error.value for event in mission.timeline if event.error]
 ```
 
-`done_code` says how it ended, `done_raw` more exactly. The errors are in the
-timeline. `end_error_code` is the error that ended the mission; it is 0 when there was
-none, and was 0 on some missions that got stuck too. `error_code` is left out by
-the robots. All values:
+`result` says how it ended, None for an ending the library does not know.
+`done_code` and `done_raw` have what was sent. The errors are in the timeline. `end_error_code` is the error that ended the mission; it is 0 when there was
+none, and was 0 on some missions that got stuck too. Do not read `error_code`: the
+robots leave it out, and it goes with 2.0. All values:
 [below](#how-a-mission-ended).
 
 ## Rooms of a mission
@@ -156,16 +156,18 @@ Only in `raw`: `softwareVer`, `startEndWlBars` (bars at the start and the end),
 
 ### How a mission ended
 
-| `done` | Means | Known from |
-|---|---|---|
-| `ok` | finished | seen |
-| `cncl` | cancelled; `done_raw` is `usrEnd` when the user did it | seen |
-| `stuck` | got stuck | seen |
-| `inc` | stopped before it was finished (`DoneCode.STOPPED_EARLY`) | seen |
-| `full` | the bin was full | seen on Classic |
-| `bat`, `schErr` | battery empty; could not start as scheduled (`DoneCode.BATTERY_EMPTY`, `SCHEDULE_FAILED`) | seen on Classic |
-| `dndEnd`, `returnHomeEnd`, `timeboxEnd`, `busy` | the app counts them as finished | app |
-| `usrSlp`, `plcDoc`, `usrEnd`, `usrSpt`, `batcncl` | the app counts them as cancelled | app; `usrEnd` seen in `done_raw` |
+| `result` | `done` | Means | Known from |
+|---|---|---|---|
+| `COMPLETED` | `ok` | finished | seen |
+| | `dndEnd`, `returnHomeEnd`, `timeboxEnd`, `busy` | the app counts them as finished | app |
+| `CANCELLED_BY_USER` | any, with `usrEnd` in `done_raw` | the user ended it | seen |
+| `CANCELLED` | `cncl` | cancelled | seen |
+| | `usrSlp`, `plcDoc`, `usrSpt`, `batcncl` | the app counts them as cancelled | app |
+| `STUCK` | `stuck` | got stuck | seen |
+| `STOPPED_EARLY` | `inc` | stopped before it was finished | seen |
+| `BIN_FULL` | `full` | the bin was full | seen on Classic |
+| `BATTERY_EMPTY` | `bat` | the battery was empty | seen on Classic |
+| `NOT_STARTED` | `schErr` | could not start as scheduled | seen on Classic |
 
 Leave `supported_done_codes` out, or send `dndEnd,returnHomeEnd` as the apps
 do: it tells the server which newer codes the caller knows.

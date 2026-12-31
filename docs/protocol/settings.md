@@ -37,10 +37,7 @@ Complete programs: [`settings.py`](../../examples/settings.py),
 ## Read the settings
 
 ```python
-from roombapy_prime.models import RobotSettings
-
-answer = await robot.get_settings()
-settings = RobotSettings.from_json(answer.payload["state"]["reported"])
+settings = await robot.get_current_settings()
 print(settings.name, settings.child_lock, settings.audio_volume)
 ```
 
@@ -50,14 +47,12 @@ is False or 0.
 ## Change a setting
 
 ```python
-answer = await robot.get_settings()
-before = answer.payload["state"]["reported"].get("childLock")
+before = (await robot.get_current_settings()).child_lock
 
 if before is not None:
     await robot.set_setting("childLock", not before)
 
-    answer = await robot.get_settings()
-    after = answer.payload["state"]["reported"].get("childLock")
+    after = (await robot.get_current_settings()).child_lock
     print("stored" if after != before else "not stored")
 ```
 

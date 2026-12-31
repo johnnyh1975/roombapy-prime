@@ -6,6 +6,19 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ## [Unreleased]
 
+### Added
+
+- **`robot.get_current_state()` and `robot.get_current_settings()`** read battery,
+  dock, mission and settings as objects. Until now the caller had to know the name
+  of the shadow and unpack the answer.
+- **`robot.clean_rooms(home, ["Kitchen", "Hall"])`** cleans rooms and zones by name.
+  It sends nothing when no room is given or one is in doubt; a hand-built command
+  without rooms cleans the whole house.
+- **`classic.list_favorites()`** has the favorites of a Classic account as objects,
+  the new `ClassicFavorite`.
+- **`MissionHistoryEntry.result`** says how a mission ended, as one of the new
+  `MissionResult`.
+
 ## [1.2.0] - 2026-12-29
 
 ### Added

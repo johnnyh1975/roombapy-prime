@@ -19,16 +19,26 @@ from collections.abc import (
     AsyncIterator,
     Awaitable,
     Callable,
+    Sequence,
 )
 from datetime import UTC, datetime
 from typing import Any, TypeVar
 
 from ._robot_rest_calls import DeprecatedRestCalls
 from .auth import LoginResult
-from .errors import RobotNotReadyError
+from .errors import InvalidArgumentError, RobotNotReadyError
 from .models import (
+    CommandParams,
+    CurrentStateShadow,
     MapUpdateMessage,
+    MissionCommandType,
+    NamedShadow,
+    P2MapVersion,
     PositionUpdateMessage,
+    Region,
+    RegionType,
+    RobotSettings,
+    RoomMetadataEntry,
     RoutineCommand,
     parse_livemap_message_data,
 )
@@ -170,6 +180,48 @@ class _ResumeTiming:
 
     def since_start(self) -> float:
         return _time.monotonic() - self.start
+
+
+def _reported(response: ShadowResponse) -> Any:
+    """What the robot reports in the answer of a shadow, None without it."""
+    payload = response.payload
+    state = payload.get("state") if isinstance(payload, dict) else None
+    return state.get("reported") if isinstance(state, dict) else None
+
+
+def _room_on(home: P2MapVersion, wanted: str | RoomMetadataEntry) -> RoomMetadataEntry:
+    """The one room or zone of the map that is meant. Raises InvalidArgumentError:
+    a guess would clean another room, or the whole house."""
+    if isinstance(wanted, str):
+        found = [room for room in home.rooms_metadata if room.name == wanted]
+        shown = repr(wanted)
+    else:
+        # The name too: the same id on another map is another room.
+        found = [
+            room for room in home.rooms_metadata
+            if (room.room_id, room.name) == (wanted.room_id, wanted.name)
+        ]
+        shown = f"the room with the id {wanted.room_id!r}"
+    if not found:
+        raise InvalidArgumentError(
+            f"{shown} is not on this map. Take the name or the entry from its rooms_metadata."
+        )
+    if len(found) > 1:
+        raise InvalidArgumentError(
+            f"{shown} is on this map {len(found)} times. Pass the entry of "
+            "rooms_metadata that you mean instead of the name."
+        )
+    return found[0]
+
+
+def _region_of(room: RoomMetadataEntry, params: CommandParams | None) -> Region:
+    """A room or zone of a map as a command names it."""
+    if not room.room_id or not isinstance(room.region_type, RegionType):
+        raise InvalidArgumentError(
+            f"{room.name or room.room_id!r} has no id, or the map does not say whether it "
+            "is a room or a zone. Build a RoutineCommand yourself if you know it."
+        )
+    return Region(region_id=room.room_id, region_type=room.region_type, params=params)
 
 
 class PrimeRobot(DeprecatedRestCalls):
@@ -394,19 +446,33 @@ class PrimeRobot(DeprecatedRestCalls):
 
     # --- Shadow-based operations (via mqtt_client.py) -----------------
 
+    async def get_current_state(self, timeout: float = 8.0) -> CurrentStateShadow:
+        """Battery, dock, bin and what the robot is doing, as an object.
+
+        What the robot did not report is None. A robot that is offline leaves its
+        last state behind. Raises ShadowError, with the reason TIMEOUT when no
+        answer came.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#read-battery-and-state"""
+        return CurrentStateShadow.from_json(
+            _reported(await self.get_named_shadow(NamedShadow.CURRENT_STATE, timeout))
+        )
+
+    async def get_current_settings(self, timeout: float = 8.0) -> RobotSettings:
+        """The settings of the robot as an object. `set_setting()` changes one.
+        Raises ShadowError."""
+        return RobotSettings.from_json(_reported(await self.get_settings(timeout)))
+
     async def get_state(self, timeout: float = 8.0) -> ShadowResponse:
         """Read the unnamed shadow: identity and capabilities of the robot.
 
         `ClassicShadowState.from_json(answer.payload["state"]["reported"])` reads
-        it. Battery and mission are in `ro-currentstate`, see get_named_shadow().
+        it. For battery and mission use `get_current_state()`.
         Raises ShadowError."""
         return await self._mqtt.get_shadow(None, timeout)
 
     async def get_settings(self, timeout: float = 8.0) -> ShadowResponse:
-        """Read the settings, the shadow `rw-settings`.
-
-        `RobotSettings.from_json(answer.payload["state"]["reported"])` reads it.
-        Raises ShadowError."""
+        """Read the shadow `rw-settings` as it was sent. `get_current_settings()` has
+        it as an object. Raises ShadowError."""
         return await self._mqtt.get_shadow("rw-settings", timeout)
 
     async def get_named_shadow(self, name: str, timeout: float = 8.0) -> ShadowResponse:
@@ -461,9 +527,49 @@ class PrimeRobot(DeprecatedRestCalls):
         prefix = self._require_topic_prefix("send_simple_command")
         return await self._mqtt.publish_cmd(prefix, command, initiator)
 
+    async def clean_rooms(
+        self,
+        home: P2MapVersion,
+        rooms: Sequence[str | RoomMetadataEntry],
+        *,
+        ordered: bool = False,
+        params: CommandParams | None = None,
+    ) -> bool:
+        """Makes the robot clean these rooms or zones of one map, and no others.
+
+        `home` is a map from `account.prime_rest().list_maps(robot.blid)`. `rooms` are
+        names as on that map, or entries of its `rooms_metadata` for a room
+        without a name. `ordered=True` cleans them in this order. `params` says how
+        to clean, the same for all; without it the robot decides.
+
+        Raises InvalidArgumentError and sends nothing when no room is given, or one
+        is not on the map, is there twice or is neither room nor zone. Raises
+        RobotNotReadyError without a topic prefix from the login.
+
+        True means that the broker took the command, not that the robot did it:
+        read `get_current_state()` for that.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#clean-rooms"""
+        if isinstance(rooms, str):
+            raise InvalidArgumentError("rooms is a list of rooms, not one text")
+        if not rooms:
+            raise InvalidArgumentError(
+                "No room was given, and the robot would clean the whole house. For "
+                'that use send_simple_command("start").'
+            )
+        if not home.p2map_id:
+            raise InvalidArgumentError("This map has no id; take one from list_maps()")
+        return await self.send_routine_command_via_cmd_topic(RoutineCommand(
+            command_type=MissionCommandType.START,
+            asset_id=self.blid,
+            map_id=home.p2map_id,
+            ordered=int(ordered),
+            regions=[_region_of(_room_on(home, room), params) for room in rooms],
+        ))
+
     async def send_routine_command_via_cmd_topic(self, command: RoutineCommand) -> bool:
-        """Makes the robot clean rooms or zones. For the whole house use
-        `send_simple_command("start")`.
+        """Sends a command you built, such as that of a favorite or one with other
+        parameters for each room. For rooms use `clean_rooms()`, for the whole
+        house `send_simple_command("start")`.
 
         A form that is confirmed on robots:
 

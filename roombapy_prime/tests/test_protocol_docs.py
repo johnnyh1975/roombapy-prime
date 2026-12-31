@@ -124,11 +124,11 @@ async def test_clean_rooms_names_the_map_and_both_rooms() -> None:
 
 
 @pytest.mark.asyncio
-async def test_choose_how_to_clean_sets_the_mode_on_the_region() -> None:
-    from roombapy_prime.models import Region, RegionType
-
-    scope, _ = await _run("Choose how to clean", Region=Region, RegionType=RegionType)
-    assert scope["region"].to_json()["params"] == {"operatingMode": 2}
+async def test_choose_how_to_clean_sets_the_mode_on_each_region() -> None:
+    _, mqtt = await _run("Choose how to clean")
+    one, two = [call.args[1]["regions"] for call in mqtt.publish_cmd_payload.await_args_list]
+    assert one == [{"region_id": "11", "type": "rid", "params": {"operatingMode": 2}}]
+    assert [region["params"]["operatingMode"] for region in two] == [2, 4]
 
 
 @pytest.mark.asyncio

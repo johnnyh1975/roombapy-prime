@@ -11,7 +11,8 @@ took commands over the cloud, with `account.prime_robot(blid, allow_classic=True
 `account.generation(blid)` says which kind a robot is.
 
 > **A room command without rooms, or without a map, can clean the whole
-> house.** The library does not stop it.
+> house.** `clean_rooms()` refuses to send one; a `RoutineCommand` you build
+> yourself is sent as it is.
 
 | I want to … | |
 |---|---|
@@ -59,41 +60,27 @@ A room is known by its map and its id. The same id on another map is another
 room.
 
 ```python
-from roombapy_prime.models import (
-    MissionCommandType, Region, RegionType, RoutineCommand,
-)
-
 maps = await rest.list_maps(robot.blid)
 home = maps[0]                       # several maps: choose by home.name
-room_ids = {room.name: room.room_id for room in home.rooms_metadata}
-
-command = RoutineCommand(
-    command_type=MissionCommandType.START,
-    asset_id=robot.blid,
-    map_id=home.p2map_id,
-    ordered=1,                       # clean in this order
-    regions=[
-        Region(region_id=room_ids["Kitchen"], region_type=RegionType.RID),
-        Region(region_id=room_ids["Hall"], region_type=RegionType.RID),
-    ],
-)
-await robot.send_routine_command_via_cmd_topic(command)
+await robot.clean_rooms(home, ["Kitchen", "Hall"], ordered=True)
 ```
 
-For a zone use `RegionType.ZID`; `room.region_type` says which one an entry
-is.
-A room that was never named in the app has `name` None; take its `room_id` from
-the list.
+Zones work the same way. With `ordered=True` the robot cleans in this order.
+
+A room that was never named in the app has `name` None. Pass its entry from
+`home.rooms_metadata` instead of a name; names and entries can be mixed.
+
+**Nothing is sent when a room is in doubt**: `clean_rooms()` raises
+`InvalidArgumentError` for an empty list, a name that is not on the map or is
+there twice, and an entry the map calls neither room nor zone.
 
 ## Choose how to clean
-
-Give the region its parameters:
 
 ```python
 from roombapy_prime.models import CommandParams
 
-vacuum_only = CommandParams(operating_mode=2)
-region = Region(region_id="11", region_type=RegionType.RID, params=vacuum_only)
+home = (await rest.list_maps(robot.blid))[0]
+await robot.clean_rooms(home, ["Kitchen"], params=CommandParams(operating_mode=2))
 ```
 
 | `operating_mode` | |
@@ -104,6 +91,24 @@ region = Region(region_id="11", region_type=RegionType.RID, params=vacuum_only)
 | 512 | vacuum first, then mop |
 
 More parameters: [below](#cleaning-parameters).
+
+`params` counts for all rooms of the call. For other parameters in each room build
+the command yourself:
+
+```python
+from roombapy_prime.models import MissionCommandType, Region, RegionType, RoutineCommand
+
+command = RoutineCommand(
+    command_type=MissionCommandType.START,
+    asset_id=robot.blid,
+    map_id=home.p2map_id,
+    regions=[
+        Region("11", RegionType.RID, params=CommandParams(operating_mode=2)),
+        Region("12", RegionType.RID, params=CommandParams(operating_mode=4)),
+    ],
+)
+await robot.send_routine_command_via_cmd_topic(command)
+```
 
 ## Run a favorite
 
@@ -122,14 +127,11 @@ the other is not known.
 
 ## See what the robot does
 
-The two calls return True when the broker took the command. That is not an
+These calls return True when the broker took the command. That is not an
 answer of the robot. Read its state for that:
 
 ```python
-from roombapy_prime.models import CurrentStateShadow
-
-response = await robot.get_named_shadow("ro-currentstate")
-state = CurrentStateShadow.from_json(response.payload["state"]["reported"])
+state = await robot.get_current_state()
 status = state.clean_mission_status
 print(status.phase, status.operating_mode, status.error)
 ```

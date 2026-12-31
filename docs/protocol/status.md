@@ -29,10 +29,7 @@ await robot.connect()
 ## Read battery and state
 
 ```python
-from roombapy_prime.models import CurrentStateShadow
-
-answer = await robot.get_named_shadow("ro-currentstate")
-state = CurrentStateShadow.from_json(answer.payload["state"]["reported"])
+state = await robot.get_current_state()
 mission = state.clean_mission_status
 if mission is not None:
     print(state.bat_pct, "%", mission.phase, mission.cycle)
@@ -49,11 +46,10 @@ To be told of changes see [Watch for changes](connection.md#watch-for-changes).
 ## Ask the dock
 
 ```python
-from roombapy_prime.models import CurrentStateShadow, DockState
+from roombapy_prime.models import DockState
 from roombapy_prime.vendor_errors import vendor_error
 
-answer = await robot.get_named_shadow("ro-currentstate")
-dock = CurrentStateShadow.from_json(answer.payload["state"]["reported"]).dock
+dock = (await robot.get_current_state()).dock
 if dock is not None:
     for part in (dock.state, dock.pw_state, dock.pd_state, dock.fr_state):
         if part is None:
@@ -76,10 +72,9 @@ knows iRobot's text for some of them.
 ## Ask what a dock can do
 
 ```python
-from roombapy_prime.models import CurrentStateShadow, DockPadDrying, DockPadWashing
+from roombapy_prime.models import DockPadDrying, DockPadWashing
 
-answer = await robot.get_named_shadow("ro-currentstate")
-dock = CurrentStateShadow.from_json(answer.payload["state"]["reported"]).dock
+dock = (await robot.get_current_state()).dock
 if dock is not None and dock.cap is not None:
     print("empties the bin:", bool(dock.cap.evac))
     print("dries with warm air:", dock.cap.pad_dry == DockPadDrying.HEATED_AIR)
