@@ -19,37 +19,27 @@ from collections.abc import (
     AsyncIterator,
     Awaitable,
     Callable,
-    Mapping,
     Sequence,
 )
 from datetime import UTC, datetime
 from typing import Any, TypeVar
 
-from ._deprecation import warn_deprecated
+from ._robot_rest_calls import DeprecatedRestCalls
 from .auth import LoginResult
 from .errors import InvalidArgumentError, RobotNotReadyError
 from .models import (
     CommandParams,
     CurrentStateShadow,
-    DNDStatusResponse,
-    FavoriteV1,
-    HouseholdSchedule,
     MapUpdateMessage,
     MissionCommandType,
     NamedShadow,
-    P2MapData,
     P2MapVersion,
     PositionUpdateMessage,
     Region,
     RegionType,
-    RobotPartsInfo,
-    RobotSerialInfo,
     RobotSettings,
     RoomMetadataEntry,
     RoutineCommand,
-    ScheduleOptions,
-    SchedulesResponse,
-    SignedUrl,
     parse_livemap_message_data,
 )
 from .mqtt_client import (
@@ -234,7 +224,7 @@ def _region_of(room: RoomMetadataEntry, params: CommandParams | None) -> Region:
     return Region(region_id=room.room_id, region_type=room.region_type, params=params)
 
 
-class PrimeRobot:
+class PrimeRobot(DeprecatedRestCalls):
     """A Prime robot over the cloud. Build it with
     `CloudAccount.prime_robot()`, then call `connect()`.
 
@@ -618,217 +608,7 @@ class PrimeRobot:
         payload = {"do": "get", "args": args, "id": request_id}
         await self._mqtt.publish_cmd_payload(prefix, payload)
 
-    # --- REST-based p2maps operations (already natively async) -------
-
-    async def get_active_map_versions(self) -> list[dict[str, Any]]:
-        """Deprecated: use `account.prime_rest().get_active_map_versions()`.
-
-        Calls `PrimeRestClient.get_active_map_versions()` with this robot's
-        BLID; see there for the request and the answer. Warns with
-        `DeprecationWarning`; works through 1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.get_active_map_versions()",
-            "use account.prime_rest().get_active_map_versions(blid); REST calls live on the REST client",
-        )
-        return await self._rest.get_active_map_versions(self.blid)
-
-    async def get_map_metadata(self, p2map_id: str) -> P2MapData:
-        """Deprecated: use `account.prime_rest().get_map_metadata()`.
-
-        Calls `PrimeRestClient.get_map_metadata()`; see there for the request
-        and the answer. Warns with `DeprecationWarning`; works through 1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.get_map_metadata()",
-            "use account.prime_rest().get_map_metadata(...); REST calls live on the REST client",
-        )
-        return await self._rest.get_map_metadata(p2map_id)
-
-    async def get_map_region_names(
-        self, map_id: str, map_version: str
-    ) -> dict[str, str]:
-        """Deprecated: use `account.prime_rest().get_map_region_names()`.
-
-        Calls `PrimeRestClient.get_map_region_names()`; see there for the
-        request and the answer. Warns with `DeprecationWarning`; works through
-        1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.get_map_region_names()",
-            "use account.prime_rest().get_map_region_names(map_id, map_version); REST calls live on the REST client",
-        )
-        from .models.robot_info import parse_map_version_regions
-
-        return parse_map_version_regions(
-            await self._rest.get_map_version(map_id, map_version)
-        )
-
-    async def get_map_geojson_link(self, map_id: str, map_version: str) -> dict[str, Any]:
-        """Deprecated: use `account.prime_rest().get_map_link()`.
-
-        Calls `PrimeRestClient.get_map_link()` and returns its raw answer;
-        `get_map_link()` returns a `MapLink`. Warns with `DeprecationWarning`;
-        works through 1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.get_map_geojson_link()",
-            "use account.prime_rest().get_map_link(map_id, map_version), which returns a MapLink; REST calls live on the REST client",
-        )
-        return await self._rest.get_map_geojson_link(map_id, map_version)
-
-    async def download_map_bundle(self, url: str | SignedUrl) -> bytes:
-        """Deprecated: use `account.prime_rest().download_map_bundle()`.
-
-        Calls `PrimeRestClient.download_map_bundle()`; see there for the
-        request and the answer. Warns with `DeprecationWarning`; works through
-        1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.download_map_bundle()",
-            "use account.prime_rest().download_map_bundle(url); REST calls live on the REST client",
-        )
-        return await self._rest.download_map_bundle(url)
-
-    # --- Favorites (FavoriteV1) ------------------------------------------
-
-    async def get_favorites(
-        self, app_edition: str | None = "1"
-    ) -> list[FavoriteV1]:
-        """Deprecated: use `account.prime_rest().get_favorites()`.
-
-        Calls `PrimeRestClient.get_favorites()`; see there for the request and
-        the answer. Warns with `DeprecationWarning`; works through 1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.get_favorites()",
-            "use account.prime_rest().get_favorites(); REST calls live on the REST client",
-        )
-        # Only forwarded when it differs from the client's own default,
-        # so the plain call stays a plain call.
-        if app_edition == "1":
-            return await self._rest.get_favorites()
-        return await self._rest.get_favorites(app_edition)
-
-    async def get_favorites_raw(
-        self, app_edition: str | None = "1"
-    ) -> list[dict[str, Any]]:
-        """Deprecated: use `account.prime_rest().get_favorites_raw()`.
-
-        Calls `PrimeRestClient.get_favorites_raw()`; see there for the request
-        and the answer. Warns with `DeprecationWarning`; works through 1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.get_favorites_raw()",
-            "use account.prime_rest().get_favorites_raw(); REST calls live on the REST client",
-        )
-        if app_edition == "1":
-            return await self._rest.get_favorites_raw()
-        return await self._rest.get_favorites_raw(app_edition)
-
-    async def get_mission_history(
-        self,
-        blid: str | None = None,
-        *,
-        max_reports: int | None = None,
-        max_age: int | None = None,
-        filter_type: str | None = None,
-        exclusive_start_timestamp: int | None = None,
-        supported_done_codes: list[str] | None = None,
-    ) -> Any:
-        """Deprecated: use `account.prime_rest().get_mission_history()`.
-
-        Calls `PrimeRestClient.get_mission_history()` with this robot's BLID;
-        see there for the request and the answer. Warns with
-        `DeprecationWarning`; works through 1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.get_mission_history()",
-            "use account.prime_rest().get_mission_history(blid, ...); REST calls live on the REST client",
-        )
-        return await self._rest.get_mission_history(
-            blid or self.blid,
-            max_reports=max_reports,
-            max_age=max_age,
-            filter_type=filter_type,
-            exclusive_start_timestamp=exclusive_start_timestamp,
-            supported_done_codes=supported_done_codes,
-        )
-
-    async def get_schedules(self, household_id: str) -> SchedulesResponse:
-        """Deprecated: use `account.prime_rest().get_schedules()`.
-
-        Calls `PrimeRestClient.get_schedules()`; see there for the request and
-        the answer. Warns with `DeprecationWarning`; works through 1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.get_schedules()",
-            "use account.prime_rest().get_schedules(household_id); REST calls live on the REST client",
-        )
-        return await self._rest.get_schedules(household_id)
-
-    async def get_clean_score_raw(self, p2map_id: str) -> Any:
-        """Deprecated: use `account.prime_rest().get_clean_score_raw()`.
-
-        Calls `PrimeRestClient.get_clean_score_raw()`; see there for the
-        request and the answer. Warns with `DeprecationWarning`; works through
-        1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.get_clean_score_raw()",
-            "use account.prime_rest().get_clean_score_raw(p2map_id); REST calls live on the REST client",
-        )
-        return await self._rest.get_clean_score_raw(p2map_id)
-
-    async def get_schedules_raw(self, household_id: str) -> Any:
-        """Deprecated: use `account.prime_rest().get_schedules_raw()`.
-
-        Calls `PrimeRestClient.get_schedules_raw()`; see there for the request
-        and the answer. Warns with `DeprecationWarning`; works through 1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.get_schedules_raw()",
-            "use account.prime_rest().get_schedules_raw(household_id); REST calls live on the REST client",
-        )
-        return await self._rest.get_schedules_raw(household_id)
-
-    async def create_schedules(self, household_id: str, schedules: list[ScheduleOptions]) -> dict[str, Any]:
-        """Deprecated: use `account.prime_rest().create_schedules()`.
-
-        Calls `PrimeRestClient.create_schedules()`; see there for the request
-        and the answer. Warns with `DeprecationWarning`; works through 1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.create_schedules()",
-            "use account.prime_rest().create_schedules(...); REST calls live on the REST client",
-        )
-        return await self._rest.create_schedules(household_id, schedules)
-
-    async def update_schedules(
-        self, household_id: str, household_schedule_id: str, schedules: list[HouseholdSchedule]
-    ) -> dict[str, Any]:
-        """Deprecated: use `account.prime_rest().update_schedules()`.
-
-        Calls `PrimeRestClient.update_schedules()`; see there for the request
-        and the answer. Warns with `DeprecationWarning`; works through 1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.update_schedules()",
-            "use account.prime_rest().update_schedules(...); REST calls live on the REST client",
-        )
-        return await self._rest.update_schedules(household_id, household_schedule_id, schedules)
-
-    async def delete_schedule(self, household_id: str, household_schedule_id: str) -> dict[str, Any]:
-        """Deprecated: use `account.prime_rest().delete_schedule()`.
-
-        Calls `PrimeRestClient.delete_schedule()`; see there for the request
-        and the answer. Warns with `DeprecationWarning`; works through 1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.delete_schedule()",
-            "use account.prime_rest().delete_schedule(...); REST calls live on the REST client",
-        )
-        return await self._rest.delete_schedule(household_id, household_schedule_id)
+    # --- Over REST ----------------------------------------------------
 
     async def get_household_id(self) -> str | None:
         """The id of the household this robot belongs to, for schedules and quiet times.
@@ -839,101 +619,6 @@ class PrimeRobot:
             if any(r.robot_id in (self.robot_id, self.blid) for r in household.household_robots):
                 return household.household_id
         return None
-
-    async def get_dnd_settings(self, household_id: str) -> DNDStatusResponse:
-        """Deprecated: use `account.prime_rest().get_dnd_settings()`.
-
-        Calls `PrimeRestClient.get_dnd_settings()`; see there for the request
-        and the answer. Warns with `DeprecationWarning`; works through 1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.get_dnd_settings()",
-            "use account.prime_rest().get_dnd_settings(household_id); REST calls live on the REST client",
-        )
-        return await self._rest.get_dnd_settings(household_id)
-
-    async def set_dnd_settings(self, household_id: str, settings: dict[str, Any]) -> dict[str, Any]:
-        """Deprecated: use `account.prime_rest().set_dnd_settings()`.
-
-        Calls `PrimeRestClient.set_dnd_settings()`; see there for the request
-        and the answer. Warns with `DeprecationWarning`; works through 1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.set_dnd_settings()",
-            "use account.prime_rest().set_dnd_settings(...); REST calls live on the REST client",
-        )
-        return await self._rest.set_dnd_settings(household_id, settings)
-
-    async def get_robot_parts(self) -> RobotPartsInfo:
-        """Deprecated: use `account.prime_rest().get_robot_parts()`.
-
-        Calls `PrimeRestClient.get_robot_parts()` with this robot's BLID; see
-        there for the request and the answer. Warns with `DeprecationWarning`;
-        works through 1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.get_robot_parts()",
-            "use account.prime_rest().get_robot_parts(blid); REST calls live on the REST client",
-        )
-        return await self._rest.get_robot_parts(self.blid)
-
-    async def reset_robot_parts(
-        self,
-        part_ids: Sequence[str],
-        counters: Mapping[str, int] | None = None,
-    ) -> dict[str, Any]:
-        """Deprecated: use `account.prime_rest().reset_robot_parts()`.
-
-        Calls `PrimeRestClient.reset_robot_parts()` with this robot's BLID; see
-        there for the request and the answer. Warns with `DeprecationWarning`;
-        works through 1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.reset_robot_parts()",
-            "use account.prime_rest().reset_robot_parts(blid, part_ids); REST calls live on the REST client",
-        )
-        return await self._rest.reset_robot_parts(self.blid, part_ids, counters)
-
-    async def get_serial_number_data(self) -> RobotSerialInfo:
-        """Deprecated: use `account.prime_rest().get_serial_number_data()`.
-
-        Calls `PrimeRestClient.get_serial_number_data()` with this robot's
-        BLID; see there for the request and the answer. Warns with
-        `DeprecationWarning`; works through 1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.get_serial_number_data()",
-            "use account.prime_rest().get_serial_number_data(blid); REST calls live on the REST client",
-        )
-        return await self._rest.get_serial_number_data(self.blid)
-
-    async def get_time_estimates(
-        self,
-        smart_map_id: str | None = None,
-        region_id: str | None = None,
-        zone_id: str | None = None,
-    ) -> dict[str, Any]:
-        """Deprecated: use `account.prime_rest().get_time_estimates()`.
-
-        Calls `PrimeRestClient.get_time_estimates()` with this robot's BLID;
-        see there for the request and the answer. Warns with
-        `DeprecationWarning`; works through 1.x.
-        """
-        warn_deprecated(
-            "PrimeRobot.get_time_estimates()",
-            "use account.prime_rest().get_time_estimates(blid, ...); REST calls live on the REST client",
-        )
-        # Only what was asked for is forwarded, so the plain call stays
-        # a plain call -- a caller that names nothing produces exactly
-        # the request this library has field-confirmed.
-        narrowing = {
-            k: v for k, v in (
-                ("smart_map_id", smart_map_id),
-                ("region_id", region_id),
-                ("zone_id", zone_id),
-            ) if v is not None
-        }
-        return await self._rest.get_time_estimates(self.blid, **narrowing)
 
     # --- Continuous dispatch loops --------------------------------------
 
