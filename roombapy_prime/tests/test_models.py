@@ -5220,7 +5220,8 @@ class TestParsersSurviveUnexpectedInput:
             for junk in (None, "string", 42, []):
                 try:
                     cls.from_json(junk)
-                except Exception as exc:
+                # Whatever it raises is the finding.
+                except Exception as exc:  # noqa: BLE001
                     broken.append(f"{name}({junk!r}): {type(exc).__name__}")
                     break
 

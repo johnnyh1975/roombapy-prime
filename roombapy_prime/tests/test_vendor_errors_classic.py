@@ -18,7 +18,7 @@ from roombapy_prime.vendor_errors_classic import (
     classic_vendor_error,
 )
 
-_PLACEHOLDER = re.compile(r"%\d?\$?s|%robotName|​")
+_PLACEHOLDER = re.compile(r"%\d?\$?s|%robotName|\u200B")
 
 
 class TestTheClassicNamespace:
