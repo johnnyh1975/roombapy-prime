@@ -8,8 +8,8 @@ and when.
 What Mosquitto cannot stand in for: it does not read the login headers, and it
 refuses a topic with a SUBACK where the cloud may close the connection.
 
-Skipped without `mosquitto`; with ROOMBAPY_PRIME_REQUIRE_BROKER set, as in the
-CI, a missing one is a failure.
+Skipped where `mosquitto` cannot run; with ROOMBAPY_PRIME_REQUIRE_BROKER set, as in the
+CI, that is a failure.
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ import subprocess
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 from unittest.mock import AsyncMock
 
 import aiomqtt
@@ -106,6 +106,12 @@ def _write_certificate(folder: Path) -> None:
     ))
 
 
+def _no_broker(why: str) -> NoReturn:
+    if os.environ.get("ROOMBAPY_PRIME_REQUIRE_BROKER"):
+        pytest.fail(why)
+    pytest.skip(why)
+
+
 class _Mosquitto:
     """A broker of its own, with the cloud's kind of door (MQTT over a secure
     websocket) and a plain one for the test."""
@@ -147,6 +153,9 @@ class _Mosquitto:
                     socket.create_connection(("localhost", port), timeout=1).close()
                     break
                 except OSError:
+                    if "Unable to open config file" in self.log():
+                        # Ubuntu's AppArmor profile, see .github/install-mosquitto.sh.
+                        _no_broker("mosquitto is not allowed to read the test's folder")
                     if self._process.poll() is not None or time.monotonic() > deadline:
                         pytest.fail(f"Mosquitto did not start:\n{self.log()}")
                     time.sleep(0.02)
@@ -177,9 +186,7 @@ class _Mosquitto:
 def broker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Mosquitto]:
     found = _find_mosquitto()
     if found is None:
-        if os.environ.get("ROOMBAPY_PRIME_REQUIRE_BROKER"):
-            pytest.fail("mosquitto or its dynamic security plugin is not installed")
-        pytest.skip("needs mosquitto with its dynamic security plugin")
+        _no_broker("mosquitto or its dynamic security plugin is not installed")
     mosquitto = _Mosquitto(*found, tmp_path)
 
     # The library always uses 443, which a test may not open. Only the port changes.

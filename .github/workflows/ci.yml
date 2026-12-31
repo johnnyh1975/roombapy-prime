@@ -39,9 +39,7 @@ jobs:
 
       # For test_mqtt_broker.py, which runs the connection against a real broker.
       - name: Install the MQTT broker
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mosquitto
+        run: bash .github/install-mosquitto.sh
 
       - name: Compile check (all modules)
         run: python -m compileall roombapy_prime
@@ -103,9 +101,7 @@ jobs:
 
       # For test_mqtt_broker.py, which runs the connection against a real broker.
       - name: Install the MQTT broker
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mosquitto
+        run: bash .github/install-mosquitto.sh
 
       - name: Run the library tests
         env:
