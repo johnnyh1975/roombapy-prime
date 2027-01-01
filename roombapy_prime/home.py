@@ -271,7 +271,7 @@ class Home:
     ) -> Robot:
         """The robot with this name or id; without one the only robot there is. Capitals in
         a name do not count. `of_type` is the class that it has to be, for the calls that only
-        this one has: `home.robot("Rosie", PrimeRobot)`.
+        this one has: `home.robot("Downstairs", PrimeRobot)`.
 
         Raises UnknownRobotError when there is none, InvalidArgumentError when several
         fit, and NotSupportedError when it is of another kind."""
