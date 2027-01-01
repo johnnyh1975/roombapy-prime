@@ -71,8 +71,8 @@ class RobotMap:
     name: str | None
     rooms: list[Room]
     zones: list[Room]
-    #: The one to read the floor plan with. It changes with every edit, and often while the
-    #: robot cleans.
+    #: The one to read the floor plan with: the last that the user's edits made, where the
+    #: cloud names one. None for a map that is not ready.
     version: str | None
     #: The map as the account has it, with more than both kinds have in common.
     stored: P2MapData | ClassicMap = field(repr=False, compare=False)
@@ -506,8 +506,9 @@ class RoomRobot(Robot):
         params: CommandParams | Sequence[CommandParams | None] | None = None,
     ) -> Schedule:
         """Gives one of `list_schedules()` other days, another time, another name or other
-        rooms; what is not given stays. `ordered` and `params` belong to `rooms`. Returns it as
-        it is then. Raises as `add_schedule()`.
+        rooms; what is not given stays. `ordered` and `params` belong to `rooms`; without
+        `params` a room that was in it is cleaned as before. Returns it as it is then. Raises
+        as `add_schedule()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-schedule"""
         raise self._not_supported("change_schedule()")
 

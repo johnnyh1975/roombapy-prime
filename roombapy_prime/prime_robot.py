@@ -31,6 +31,7 @@ from ._commands import (
     Done,
     check_time,
     check_wait,
+    check_new,
     check_when,
     favorite_command,
     has_begun,
@@ -479,7 +480,8 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         household = await self.get_household_id()
         if household is None:
             raise NotSupportedError(
-                f"No household of the account lists {self._label}, so its schedules are not known")
+                f"No household of the account lists {self._label}, and its schedules and quiet "
+                "times belong to one")
         return household
 
     async def get_quiet_times(self) -> DNDStatusResponse:
@@ -521,7 +523,7 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         params: CommandParams | Sequence[CommandParams | None] | None = None,
     ) -> Schedule:
         rest = self._cloud("add_schedule()")
-        days, at = check_when(weekdays, start)
+        days, at = check_new(weekdays, start)
         check_enabled(enabled)
         if rooms is None:
             raise NotSupportedError(
@@ -531,7 +533,7 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         command = await schedule_command(
             rest, await self._rooms_command("add_schedule()", rooms, ordered, params))
         return await add_entry(rest, household, new_options(
-            self.blid, days or [], at or start, name, enabled, command))
+            self.blid, days, at, name, enabled, command))
 
     async def change_schedule(
         self, schedule: Schedule, *, weekdays: Iterable[int] | None = None,
@@ -547,7 +549,8 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         command = None if rooms is None else await schedule_command(
             rest, await self._rooms_command("change_schedule()", rooms, ordered, params))
         return await change_entry(
-            rest, schedule, lambda options: changed_options(options, days, at, name, command))
+            rest, schedule, lambda options: changed_options(
+                options, days, at, name, command, keep_params=params is None))
 
     async def remove_schedule(self, schedule: Schedule) -> None:
         rest = self._cloud("remove_schedule()")

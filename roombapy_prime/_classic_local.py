@@ -361,13 +361,21 @@ class ClassicLocal:
         async with self._changing:
             await self._last_change()
             edit = change(await self._everything())
+            held: list[Schedule] = []
+
+            def done(said: Mapping[str, Any]) -> bool:
+                if edit.is_done(said):
+                    held[:] = [edit.held(said)]
+                return bool(held)
+
             await self._write(edit.desired, edit.is_done)
-            done = await self._until(edit.is_done, _SCHEDULE_TIMEOUT)
-        if not done:
+            await self._until(done, _SCHEDULE_TIMEOUT)
+        if not held:
             raise CommandError(
                 "The schedule was sent, and the robot did not report it within "
-                f"{_SCHEDULE_TIMEOUT:g} s.", reason=CloudErrorReason.ROBOT_DID_NOT_REACT)
-        return edit.schedule
+                f"{_SCHEDULE_TIMEOUT:g} s. Look with list_schedules() before you send it again.",
+                reason=CloudErrorReason.ROBOT_DID_NOT_REACT)
+        return held[0]
 
     @contextlib.contextmanager
     def _news(self, client: RoombaClient) -> Iterator[asyncio.Event]:

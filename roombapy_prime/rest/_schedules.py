@@ -49,7 +49,13 @@ async def add_entry(
     """One more, in a group of its own, as the cloud has it then."""
     answer = await rest.create_schedules(household_id, [options])
     group = answer.get("household_schedule_id")
-    for one in await rest.list_schedules(household_id):
+    try:
+        listed = await rest.list_schedules(household_id)
+    except RestError as err:
+        raise RestError(
+            f"The cloud took the schedule, and could not be read after it ({err}). Look with "
+            "list_schedules() before you add it again.", status=err.status, reason=err.reason) from err
+    for one in listed:
         if one.household_schedule_id == group:
             return one
     raise RestError(
@@ -70,7 +76,8 @@ async def _group_of(rest: PrimeRestClient, schedule: Schedule) -> list[dict[str,
         for entry in entries
         if (known := HouseholdSchedule.from_json(entry)) and isinstance(entry.get("options"), dict)
     ]
-    if schedule.schedule_id not in [one["schedule_id"] for one in readable]:
+    if schedule.schedule_id not in [
+        one["schedule_id"] for one in readable if one["options"].get("deleted") is not True]:
         raise InvalidArgumentError(
             f"The schedule {schedule.name!r} is no longer there; read them again with "
             "list_schedules().")

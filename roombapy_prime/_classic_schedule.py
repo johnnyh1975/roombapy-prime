@@ -11,8 +11,10 @@ from dataclasses import dataclass, replace
 from datetime import time
 from typing import Any
 
+from ._commands import with_old_params
 from .errors import InvalidArgumentError, NotSupportedError
 from .models import Schedule, ScheduleFrequency
+from .models._shape import _as_list
 from .models.schedules_dnd import clock_time
 
 #: An object with one time for each weekday: the 900 series and older.
@@ -113,17 +115,21 @@ def _command_of(entry: Mapping[str, Any]) -> dict[str, Any]:
     return command if isinstance(command, dict) else {}
 
 
-def _what(entry: Any) -> str:
+def _what(entry: Any, *, switch: bool = True) -> str:
     """What counts when an entry is looked for in the answer: on or off, when, and which rooms
-    how. The robot may write the rest in another way."""
+    how. The robot may write the rest in another way. Without `switch`, on or off does not
+    count."""
     if not isinstance(entry, dict):
         return ""
     when, command = entry.get("start"), _command_of(entry)
     when = when if isinstance(when, dict) else {}
     days = when.get("day")
     return json.dumps([
-        entry.get("enabled"), sorted(days, key=str) if isinstance(days, list) else days,
-        when.get("hour"), when.get("min"), command.get("pmap_id"), command.get("regions"),
+        entry.get("enabled") if switch else None, entry.get("type") == _ONCE,
+        sorted(days, key=str) if isinstance(days, list) else days, when.get("hour"), when.get("min"),
+        command.get("pmap_id"), command.get("user_pmapv_id"), bool(command.get("ordered")),
+        [[one.get(key) for key in ("region_id", "type", "params")] if isinstance(one, dict) else one
+         for one in _as_list(command.get("regions"))],
     ], sort_keys=True)
 
 
@@ -157,6 +163,14 @@ class Edit:
             else now.count(one) <= after.count(one)
             for one in {*after, *self.before} if after.count(one) != self.before.count(one))
 
+    def held(self, said: Mapping[str, Any]) -> Schedule:
+        """The schedule as the robot wrote it, which can be another form than the one sent."""
+        entries = said.get(_ENTRIES)
+        for entry in entries if isinstance(entries, list) else []:
+            if _what(entry) == _what(self.schedule.stored):
+                return _from_entry(self.schedule.robot_id or "", copy.deepcopy(entry)) or self.schedule
+        return self.schedule
+
 
 def _gone(schedule: Schedule) -> InvalidArgumentError:
     return InvalidArgumentError(
@@ -169,6 +183,9 @@ def _place(held: list[Any], schedule: Schedule, enabled: bool | None = None) -> 
     stored = schedule.stored or {}
     same = [place for place, entry in enumerate(held)
             if stored and _without_enabled(entry) == _without_enabled(stored)]
+    # The robot may have written it in another way since.
+    same = same or [place for place, entry in enumerate(held)
+                    if stored and _what(entry, switch=False) == _what(stored, switch=False)]
     if not same:
         raise _gone(schedule)
     wanted = [one for one in same if (
@@ -276,9 +293,10 @@ def added(
 
 def changed(
     blid: str, reported: Mapping[str, Any], schedule: Schedule, weekdays: Iterable[int] | None,
-    start: time | None, command: Mapping[str, Any] | None,
+    start: time | None, command: Mapping[str, Any] | None, *, keep_params: bool = False,
 ) -> Edit:
-    """This one at another time, on other days or with other rooms. Raises as `added()`."""
+    """This one at another time, on other days or with other rooms. With `keep_params` a room
+    that it has already is cleaned as before. Raises as `added()`."""
     key = _form(reported)
     held, before = reported[key], _listed(reported)
     then = start or schedule.start or time()
@@ -287,7 +305,12 @@ def changed(
         old = _days_of(held, schedule)
         days = old if weekdays is None else sorted(map(_theirs, weekdays))
         _free(held, set(days) - set(old), then)
-        on = held["cycle"][old[0]] == "start"
+        states = {cleans for day, _hour, _minute, cleans in _by_day(held) if day in old}
+        if len(states) != 1:
+            raise InvalidArgumentError(
+                f"Only some days of the schedule {schedule.schedule_id!r} are still on; read them "
+                "again with list_schedules() and change each.")
+        (on,) = states
         without = _set_days(held, old, schedule.start or time(), on=False)
         return Edit({key: _set_days(without, days, then, on=on)}, before,
                     _schedule(blid, days, then, {"days": days}, enabled=on))
@@ -296,10 +319,12 @@ def changed(
     days = entry["start"]["day"] if weekdays is None else sorted(map(_theirs, weekdays))
     if weekdays is not None or start is not None:
         # What the app has put nearer together may stay so.
-        new = days if start is not None else set(days) - set(entry["start"]["day"])
+        new = days if then != schedule.start else set(days) - set(entry["start"]["day"])
         _far_enough(_with(held, place), new, then)
         entry["start"] |= {"day": days, "hour": then.hour, "min": then.minute}
     if command is not None:
+        if keep_params:
+            command = with_old_params(command, [_command_of(entry)], "pmap_id")
         entry.pop("cmdStr", None)
         entry["cmd"] = {"command": "start", **command}
     return Edit({key: _with(held, place, entry)}, before, _read(blid, entry, days, then))

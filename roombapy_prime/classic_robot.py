@@ -26,6 +26,7 @@ from ._commands import (
     PAUSED,
     Done,
     check_wait,
+    check_new,
     check_when,
     has_begun,
     map_with,
@@ -265,18 +266,18 @@ class ClassicRobot(Robot):
         cleaning: Callable[[], Awaitable[dict[str, Any]]] | None,
     ) -> Schedule:
         """`cleaning` looks up the rooms, when everything else is in order."""
-        days, at = check_when(weekdays, start)
+        days, at = check_new(weekdays, start)
         check_enabled(enabled)
         _no_name(name)
         command = await cleaning() if cleaning else None
         return await way.edit_schedules(
             lambda reported: _classic_schedule.added(
-                self.blid, reported, days or [], at or start, enabled=enabled, command=command))
+                self.blid, reported, days, at, enabled=enabled, command=command))
 
     async def _change(
         self, way: ClassicLocal, schedule: Schedule, weekdays: Iterable[int] | None,
         start: time | None, name: str | None,
-        cleaning: Callable[[], Awaitable[dict[str, Any]]] | None,
+        cleaning: Callable[[], Awaitable[dict[str, Any]]] | None, *, keep_params: bool = False,
     ) -> Schedule:
         self._check_schedule(schedule, self.blid)
         days, at = check_when(weekdays, start)
@@ -285,7 +286,7 @@ class ClassicRobot(Robot):
         command = await cleaning() if cleaning else None
         return await way.edit_schedules(
             lambda reported: _classic_schedule.changed(
-                self.blid, reported, schedule, days, at, command))
+                self.blid, reported, schedule, days, at, command, keep_params=keep_params))
 
     async def is_online(self) -> bool | None:
         return await self._way("is_online()").is_online()
@@ -361,7 +362,7 @@ class ClassicSmartRobot(ClassicRobot, RoomRobot):
     async def _maps(self, name: str) -> list[RobotMap]:
         return [
             RobotMap(
-                map_id=one.map_id, name=one.name, version=one.map_version, stored=one,
+                map_id=one.map_id, name=one.name or None, version=one.map_version, stored=one,
                 rooms=_rooms_of(one, one.map_id, one.rooms, is_zone=False),
                 zones=_rooms_of(one, one.map_id, one.zones, is_zone=True))
             for one in await self._cloud(name).list_maps(self.blid) if one.map_id
@@ -405,7 +406,8 @@ class ClassicSmartRobot(ClassicRobot, RoomRobot):
         way = self._way("change_schedule()")
         check_rooms(rooms, ordered, params)
         return await self._change(way, schedule, weekdays, start, name, None if rooms is None else (
-            partial(self._room_start, way, "change_schedule()", rooms, ordered, params)))
+            partial(self._room_start, way, "change_schedule()", rooms, ordered, params)),
+            keep_params=params is None)
 
     async def _room_start(
         self, way: ClassicLocal, name: str, rooms: Sequence[str | Room], ordered: bool,
@@ -436,8 +438,8 @@ def _rooms_of(
     one: ClassicMap, map_id: str, listed: list[ClassicRoom], *, is_zone: bool
 ) -> list[Room]:
     return [
-        Room(room_id=room.region_id, name=room.name, is_zone=is_zone, map_id=map_id,
-             map_name=one.name)
+        Room(room_id=room.region_id, name=room.name or None, is_zone=is_zone, map_id=map_id,
+             map_name=one.name or None)
         for room in listed if room.region_id is not None
     ]
 

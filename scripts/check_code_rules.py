@@ -63,7 +63,7 @@ LAYERS: dict[str, set[str]] = {
     "_prime_repair": _BASE | {"_prime_session", "_tasks"},
     "_prime_watch": _BASE | {"mqtt_client", "_prime_session", "_prime_repair", "_tasks"},
     "_prime_maps": _BASE | {"models", "rest", "robots"},
-    "_prime_schedules": _BASE | {"models", "rest"},
+    "_prime_schedules": _BASE | {"_commands", "models", "rest"},
     "_prime_live_map": _BASE | {
         "models", "rest", "mqtt_client", "_prime_session", "_prime_repair", "_prime_watch", "_tasks",
     },
@@ -79,7 +79,7 @@ LAYERS: dict[str, set[str]] = {
     "_classic_settings": _BASE | {"models", "_commands"},
     "_classic_heard": set(),
     "_classic_params": _BASE | {"models"},
-    "_classic_schedule": _BASE | {"models"},
+    "_classic_schedule": _BASE | {"_commands", "models"},
     "_classic_local": _BASE | {
         "models", "mqtt_client", "_commands", "_classic_heard", "_classic_params",
         "_classic_schedule", "_classic_settings"},

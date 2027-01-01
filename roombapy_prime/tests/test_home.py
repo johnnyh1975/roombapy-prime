@@ -7,6 +7,7 @@ parts and the map of the Classic robot are recorded ones of an i3+.
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import time
 from contextlib import aclosing
@@ -260,6 +261,24 @@ async def test_maps_read_the_same_for_both_kinds(
     assert classic.zones == []
     assert isinstance(prime.stored, P2MapData) and isinstance(classic.stored, ClassicMap)
     assert classic.version == classic.stored.map_version is not None
+
+
+@pytest.mark.asyncio
+async def test_what_was_never_named_has_no_name(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An empty text on the wire, as in the recorded floor plan of the i3+."""
+    path, room = f"/v1/{CLASSIC}/pmaps", {"room_id": "5", "room_metadata": {"name": "", "region_type": "rid"}}
+    (classic,) = copy.deepcopy(_ANSWERS[path])
+    classic["active_pmapv_details"]["map_header"]["name"] = ""
+    classic["active_pmapv_details"]["regions"][0]["name"] = ""
+    monkeypatch.setitem(_ANSWERS, path, [classic])
+    monkeypatch.setitem(_ANSWERS, "/v1/p2maps", [{"p2map_id": "M1", "name": "", "rooms_metadata": [room]}])
+    monkeypatch.setitem(_ANSWERS, "/v1/p2maps/M1", {"p2map_id": "M1", "name": "", "rooms_metadata": [room]})
+
+    for robot in (home.robot(one, RoomRobot) for one in ("Downstairs", "Upstairs")):
+        (one,) = await robot.get_maps()
+        assert (one.name, one.rooms[0].name, one.rooms[0].map_name) == (None, None, None)
 
 
 @pytest.mark.asyncio
