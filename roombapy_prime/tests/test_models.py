@@ -8991,6 +8991,23 @@ def test_every_ending_seen_on_a_robot_has_a_result() -> None:
     assert None not in [MissionHistoryEntry.from_json({"done": d}).result for d in seen]
 
 
+@pytest.mark.parametrize(("sent", "region_id"), [
+    ({"region_id": "7"}, "7"),
+    ({"id": "4"}, "4"),
+    ({"region_id": 0, "id": "4"}, "0"),
+    ({"name": "Hall"}, None),
+])
+def test_a_classic_room_has_its_id_under_either_key(
+    sent: dict[str, object], region_id: str | None
+) -> None:
+    """Roomba+ reads both, because accounts differ. SYNTHETIC; the recorded map has `id`."""
+    from roombapy_prime.models import ClassicMap
+
+    classic = ClassicMap.from_json({"active_pmapv_details": {"regions": [sent], "zones": [sent]}})
+
+    assert [room.region_id for room in (*classic.rooms, *classic.zones)] == [region_id] * 2
+
+
 @pytest.mark.parametrize(("phase", "cycle", "activity"), [
     ("run", "clean", "cleaning"),
     ("stop", "clean", "paused"),
