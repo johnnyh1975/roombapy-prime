@@ -344,7 +344,7 @@ async def test_all_parts_with_a_prime_robot_of_an_account(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("picked", "sent"), [("1", "Salon"), ("", None)])
+@pytest.mark.parametrize(("picked", "sent"), [("1", "Salon"), ("", None), ("4", None)])
 async def test_advanced_cleans_the_room_that_was_picked(
     home: Home, robots: list[_Robot], questions: dict[str, str],  # noqa: F811
     picked: str, sent: str | None,
@@ -362,6 +362,38 @@ async def test_advanced_cleans_the_room_that_was_picked(
     if sent:
         assert len(starts[1]["regions"]) == 1
     assert robots[0].verbs[-1] == "dock"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("empties", ["during the drive", "during the question"])
+async def test_a_room_is_not_cleaned_with_an_empty_battery(
+    home: Home, robots: list[_Robot], questions: dict[str, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch, empties: str,
+) -> None:
+    """Ready for the first drive, and not for the next one."""
+    questions.update({"put them back": "", "70 more minutes": ""})
+    asked = []
+
+    async def ask(question: str) -> str:
+        asked.append(question)
+        if empties == "during the question":
+            robots[0].report({"batPct": 20})
+        return "1"
+
+    async def go_home(*_args: Any) -> None:
+        robots[0].report({**_mission("charge"), **({"batPct": 20} if "drive" in empties else {})})
+
+    monkeypatch.setattr(_check_advanced, "ask", ask)
+    monkeypatch.setattr(check_robot, "_go_home", go_home)
+    robot = home.robot("Upstairs", ClassicSmartRobot)
+    home.account._login_result.robots[CLASSIC] = replace(robot._entry, password="local")
+    with patch.object(CloudAccount, "login", AsyncMock(return_value=home.account)):
+        found = await _check(no_account=False, advanced=True)
+
+    assert found["Clean one room"][0] == "SKIPPED"
+    assert "battery is at 20 %" in found["Clean one room"][1]
+    assert robots[0].verbs.count("start") == 1
+    assert len(asked) == (1 if empties == "during the question" else 0)
 
 
 def _favorite(name: str, blid: str, region: str) -> dict[str, Any]:
