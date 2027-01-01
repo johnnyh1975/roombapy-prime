@@ -15,6 +15,7 @@ from .auth import RobotCapabilities, RobotLoginEntry, is_classic_sku, is_prime_s
 from .errors import CloudErrorReason, InvalidArgumentError, NotSupportedError
 from .models import (
     ClassicFavorite,
+    CommandParams,
     CommonSettingsChanges,
     CurrentStateShadow,
     FavoriteV1,
@@ -386,21 +387,28 @@ class RoomRobot(Robot):
     @overload
     async def clean_rooms(
         self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: None = None,
+        params: CommandParams | Sequence[CommandParams | None] | None = None,
     ) -> None: ...
 
     @overload
     async def clean_rooms(
         self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: float,
+        params: CommandParams | Sequence[CommandParams | None] | None = None,
     ) -> CurrentStateShadow: ...
 
     async def clean_rooms(
-        self, rooms: Sequence[str | Room], *, ordered: bool = False,
-        wait: float | None = None,
+        self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: float | None = None,
+        params: CommandParams | Sequence[CommandParams | None] | None = None,
     ) -> CurrentStateShadow | None:
         """Cleans these rooms or zones, and no others: names as in the app, or entries of
-        `get_rooms()`. `ordered=True` keeps this order. `wait` as in `start()`.
+        `get_rooms()`. `ordered=True` keeps this order. `params` says how to clean: one for
+        all, or a list with one for each room; without it the robot decides. `wait` as in
+        `start()`.
 
-        Raises InvalidArgumentError and sends nothing when a room is in doubt."""
+        Raises InvalidArgumentError and sends nothing when a room is in doubt or `params` has
+        something that this robot does not take, and NotSupportedError for a cleaning mode
+        that it does not have.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#choose-how-to-clean"""
         raise self._not_supported("clean_rooms()")
 
 

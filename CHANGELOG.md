@@ -23,6 +23,10 @@ What changed for a user of the library. What robots and the cloud send is in
 - `list_schedules()` and `set_schedule_enabled()` work on every robot: on Prime those of the
   household that are for it, on Classic those that the robot keeps itself.
   [`settings.md`](docs/protocol/settings.md#schedules-of-a-classic-robot)
+- `clean_rooms()` takes `params` on every robot that knows rooms, also on a Classic one: the mode, one
+  or two passes, gentle mode, scrubbing and how wet the pad is. `OperatingMode` has names for the
+  modes. A mode that the robot does not have is refused.
+  [`commands.md`](docs/protocol/commands.md#choose-how-to-clean)
 - `RobotSettings` has six settings of Classic robots: `bin_pause`, `open_only`, `gentle`,
   `rank_overlap`, `odoa_mode` and `charge_light`.
 - Tools: simulated Classic robots answer a search on the network, and keep schedules.

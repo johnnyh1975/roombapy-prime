@@ -17,12 +17,14 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from . import _classic_schedule
 from ._classic_heard import Heard
+from ._classic_params import classic_params
 from ._classic_settings import missing, to_wire
 from ._commands import room_on
 from .errors import CloudErrorReason, CommandError, InvalidArgumentError
 from .models import (
     ClassicFavorite,
     ClassicMap,
+    CommandParams,
     CurrentStateShadow,
     P2MapVersion,
     RegionType,
@@ -422,14 +424,18 @@ class ClassicLocal:
                 "The change did not go out, for the connection to the robot broke off. Try again.",
                 reason=CloudErrorReason.PUBLISH_NOT_DELIVERED) from err
 
-    async def passes(self) -> dict[str, bool]:
-        """The robot's own number of passes, as a room command carries it; empty for a
-        robot that does not report it."""
+    async def room_params(
+        self, params: Sequence[CommandParams | None]
+    ) -> list[dict[str, Any]]:
+        """How to clean each room, as its command carries it. Where it is not said, the passes
+        of the robot; nothing for a robot that does not report them. Raises
+        InvalidArgumentError, NotSupportedError and ShadowError."""
         reported = await self._reported("noAutoPasses", "twoPass")
         found = {key: reported.get(key) for key in ("noAutoPasses", "twoPass")}
-        if all(isinstance(value, bool) for value in found.values()):
-            return {key: bool(value) for key, value in found.items()}
-        return {}
+        passes = {key: value for key, value in found.items() if isinstance(value, bool)}
+        cap = reported.get("cap")
+        able = cap.get("oMode") if isinstance(cap, dict) else None
+        return [classic_params(how, passes if len(passes) == 2 else {}, able) for how in params]
 
     async def who(self) -> dict[str, Any]:
         """What a login says about a robot, under the same keys, from the robot itself.
@@ -548,17 +554,17 @@ def with_version(start: dict[str, Any], maps: Sequence[ClassicMap]) -> dict[str,
 
 def classic_room_start(
     one: ClassicMap, rooms: Sequence[str | RoomMetadataEntry],
-    *, ordered: bool, passes: dict[str, bool],
+    *, ordered: bool, params: Sequence[dict[str, Any]],
 ) -> dict[str, Any]:
-    """What a `start` for these rooms carries beside the command. Raises
-    InvalidArgumentError when a room is in doubt."""
+    """What a `start` for these rooms carries beside the command, with `params` for each.
+    Raises InvalidArgumentError when a room is in doubt."""
     home = as_prime_map(one)
     regions = [
         {
             "region_id": room.room_id, "type": str(room.region_type),
-            **({"params": dict(passes)} if passes else {}),
+            **({"params": how} if how else {}),
         }
-        for room in (room_on(home, wanted) for wanted in rooms)
+        for room, how in zip((room_on(home, wanted) for wanted in rooms), params, strict=True)
     ]
     start: dict[str, Any] = {"ordered": int(ordered), "pmap_id": one.map_id, "regions": regions}
     # A robot refuses a version that is not the user's (error 224). Zones go without.

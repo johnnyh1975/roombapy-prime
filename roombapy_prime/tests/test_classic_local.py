@@ -320,7 +320,7 @@ def test_zones_alone_carry_no_version() -> None:
             "regions": [{"id": "5", "name": "Hall"}], "zones": [{"id": "5", "name": "Rug"}]},
     })
     def start(*rooms: str) -> dict[str, Any]:
-        return _classic_local.classic_room_start(one, rooms, ordered=False, passes={})
+        return _classic_local.classic_room_start(one, rooms, ordered=False, params=[{} for _ in rooms])
 
     assert start("Rug") == {
         "ordered": 0, "pmap_id": "M1", "regions": [{"region_id": "5", "type": "zid"}]}
