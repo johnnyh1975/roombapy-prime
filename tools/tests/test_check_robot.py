@@ -796,6 +796,8 @@ async def test_a_late_robot_does_not_keep_the_other_value(
     ({"blid": PRIME, "address": ADDRESS}, "", "is for a Classic robot"),
     ({"blid": None}, "", "no robot chosen"),
     ({"blid": None}, "1", "G185020"),
+    ({"blid": None}, "3", "unknown, "),
+    ({"blid": None}, "4", "no robot chosen"),
     ({"blid": None, "address": ADDRESS}, "", "i355640"),
 ])
 async def test_the_robot_is_named_and_never_guessed(
@@ -951,6 +953,21 @@ async def test_a_robot_that_leaves_late_is_sent_home_again(
     found = await asyncio.wait_for(running, 20)
 
     assert robots[0].verbs.count("dock") == 2
+    assert found["Home again"][0] == "OK" and "Not as before" not in found
+
+
+@pytest.mark.asyncio
+async def test_a_robot_that_never_left_is_not_sent_home_again(
+    robots: list[_Robot], questions: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    questions["put them back"] = ""
+    monkeypatch.setattr(check_robot, "WAIT", 0.1)
+    monkeypatch.setattr(_commands, "_SETTLE", 0.05)
+    _Cleaner.deaf_to = {"start"}
+
+    found = await _check()
+
+    assert robots[0].verbs == ["start", "dock"]
     assert found["Home again"][0] == "OK" and "Not as before" not in found
 
 
