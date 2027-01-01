@@ -422,6 +422,37 @@ async def test_a_request_after_the_login_expired_logs_in_again() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_command_gets_through_after_the_cloud_refused_the_login() -> None:
+    """The token still has most of its hour. The first call may fail, the next ones not."""
+    sim = SimulatedHome(["max"], speed=300, aws=AwsLimits(connects_per_second=100))
+    async with at_home(sim) as home:
+        robot = home.robots[0]
+        await robot.get_state()
+        sim.cloud.expire_logins()
+        sim.cloud.aws.drop_all()
+        for _ in range(3):
+            with contextlib.suppress(CloudError):
+                await robot.get_state()
+        assert (await robot.start(wait=10)).activity is RobotActivity.CLEANING
+    assert sim.cloud.logins == 2
+
+
+@pytest.mark.asyncio
+async def test_a_watch_goes_on_after_the_cloud_refused_the_login() -> None:
+    sim = SimulatedHome(["max"], aws=AwsLimits(connects_per_second=100))
+    async with at_home(sim) as home, contextlib.aclosing(home.watch_current_states()) as watch:
+        await anext(watch)
+        sim.cloud.expire_logins()
+        sim.cloud.aws.drop_all()
+        sim.robots[0].say({"batPct": 42})
+        async with asyncio.timeout(20):
+            async for report in watch:
+                if report.state and report.state.bat_pct == 42:
+                    break
+    assert sim.cloud.logins == 2
+
+
+@pytest.mark.asyncio
 async def test_a_wrong_signature_is_refused() -> None:
     sim = SimulatedHome(["max"])
     async with at_home(sim) as home:

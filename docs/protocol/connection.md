@@ -195,7 +195,7 @@ Everything the cloud can do wrong is a `CloudError` with a `reason`.
 | `RestTimeoutError`, `RestConnectionError` | the same for a REST call | yes, with a growing pause |
 | `ShadowConnectionError` | the same for MQTT | yes, with a growing pause |
 | `AuthSSLError`, `RestSSLError`, `ShadowSSLError` | iRobot's certificate could not be checked | see the reason |
-| `ShadowError` with the reason `CONNECT_REFUSED` | the cloud refuses the token of the login, although its time is not over. A new one comes only when it is due, after up to an hour | after `open_home()` or `CloudAccount.login()` again |
+| `ShadowError` with the reason `CONNECT_REFUSED` | the cloud refuses the token of the login, although its time is not over | yes: a robot of `open_home()`, or one with `auto_refresh=True`, logs in again at the next attempt, for this reason at most every 15 minutes. Without, log in again |
 | `RestClientError` | the request was refused; `status` says how. A 403 comes only after a new login did not help | not unchanged |
 | `RestRateLimitedError` | too many requests | after `retry_after` seconds, if it is given |
 | `RestServerError` | a fault on iRobot's side | later |

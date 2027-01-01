@@ -209,6 +209,12 @@ class PrimeMqttClient:
             return None
         return max(remaining - self.REFRESH_MARGIN_SECONDS, 0.0)
 
+    @property
+    def token_refused(self) -> bool:
+        """Whether the cloud refused the current token at the last attempt to connect. It can
+        do that before the token expires."""
+        return self._connection.token_refused
+
     async def use_token(self, new_token: ConnectionToken) -> None:
         """Take a new token for the next connect(). `replace_token()` is for a connection
         that stands."""
@@ -459,6 +465,10 @@ class RobotChannel:
 
     def seconds_until_token_refresh_due(self) -> float | None:
         return self.connection.seconds_until_token_refresh_due()
+
+    @property
+    def token_refused(self) -> bool:
+        return self.connection.token_refused
 
     async def use_token(self, new_token: ConnectionToken) -> None:
         await self.connection.use_token(new_token)

@@ -11,6 +11,12 @@ What changed for a user of the library. What robots and the cloud send is in
 - Tools: a simulated Max 775 Combo (`775`), which empties its bin and fills its water in the
   middle of a mission.
 
+### Fixed
+
+- A robot comes back when the cloud refuses its login although the login still has time left: it
+  logs in again at the next attempt, for this reason at most every 15 minutes. Before, it could
+  stay away for up to an hour.
+
 ## [1.3.0b2] - 2027-01-01
 
 ### Added

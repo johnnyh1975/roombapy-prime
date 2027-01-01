@@ -54,6 +54,7 @@ def _mqtt_mock() -> MagicMock:
     mqtt.closed = False
     mqtt.ended.return_value = None
     mqtt.disconnect_reason = None
+    mqtt.token_refused = False
 
     async def _backoff(timeout: float) -> None:
         await asyncio.sleep(timeout)
@@ -2775,6 +2776,7 @@ class _ScriptedConnection:
         self.disconnect_reason: str | None = "keepalive timeout"
         self.ends: dict[int, tuple[str, bool]] = {}
         self.token_due = False
+        self.token_refused = False
         self.reconnect_failures: list[Exception] = []
         self.reconnects: list[int | None] = []
         self.tokens: list[str] = []

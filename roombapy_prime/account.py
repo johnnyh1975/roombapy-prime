@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import logging
 import time
 from weakref import WeakSet
 from typing import Any, Protocol, TypeVar
@@ -31,6 +32,8 @@ from .mqtt_client import PrimeMqttClient, RobotChannel
 from .prime_factory import assemble_prime_robot
 from .prime_robot import PrimeRobot
 from .rest import ClassicRestClient, CloudRestClient, PrimeRestClient
+
+_LOGGER = logging.getLogger(__name__)
 
 _ClientT = TypeVar("_ClientT", bound=CloudRestClient)
 
@@ -80,6 +83,8 @@ class CloudAccount:
         self._login_at = time.monotonic()
         #: When a client last had the login renewed after an HTTP 403.
         self._login_for_403_at: float | None = None
+        #: When the login was last renewed because the cloud refused a token that had time left.
+        self._login_for_refused_token_at: float | None = None
         #: One per client id; robots of a token share one.
         self._connections: list[PrimeMqttClient] = []
         # Told after each login, so that they notice a new topic prefix.
@@ -280,10 +285,24 @@ class CloudAccount:
         """A login with a fresh MQTT token for this robot: the current one if
         another robot has just logged in, else a new one."""
         async with self._relogin_lock:
-            remaining = self._login_result.token_for_blid(blid).seconds_until_expiry()
-            if remaining is not None and remaining > self.PRIME_TOKEN_FRESH_SECONDS:
-                return self._login_result
-            await self._login()
+            token = self._login_result.token_for_blid(blid)
+            remaining = token.seconds_until_expiry()
+            refused = any(
+                connection.token_refused and connection._token is token  # noqa: SLF001 - ours
+                for connection in self._connections)
+            if refused:
+                now = time.monotonic()
+                last = self._login_for_refused_token_at
+                if last is not None and now - last < self.REFUSAL_REUSE_SECONDS:
+                    # The last login did not help, so the cause is another one.
+                    return self._login_result
+                _LOGGER.info(
+                    "roombapy-prime: the cloud refused a token before its time was over; "
+                    "logging in again")
+                await self._login()
+                self._login_for_refused_token_at = now
+            elif remaining is None or remaining <= self.PRIME_TOKEN_FRESH_SECONDS:
+                await self._login()
             return self._login_result
 
     async def ensure_mqtt_token(

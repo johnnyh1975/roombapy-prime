@@ -90,10 +90,11 @@ class ConnectionRepair:
                 reported = self._report_drop(current, now_reason, topic) or reported
                 started = time.monotonic()
                 try:
-                    # A new login only when the token is due: with an expired one every attempt
-                    # would fail, and a login for each short drop would be slow.
+                    # A new login only when the token is due or was refused: with such a one
+                    # every attempt would fail, and a login for each short drop would be slow.
                     relogin = self._session.relogin
-                    if relogin is not None and mqtt.seconds_until_token_refresh_due() == 0.0:
+                    if relogin is not None and (
+                            mqtt.token_refused or mqtt.seconds_until_token_refresh_due() == 0.0):
                         login_result = await relogin()
                         timing.login += time.monotonic() - started
                         started = time.monotonic()
