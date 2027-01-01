@@ -210,7 +210,8 @@ as it is now; take that one for the next change.
 
 `rooms` is the whole new list, as in [`clean_rooms()`](commands.md#clean-rooms), and `ordered`
 goes with it. A room that was in the schedule before is cleaned as before, mopping and passes
-included, unless you give `params`; a new one as the robot is set.
+included, unless you give `params`; a new one as the robot is set. That holds for what the
+schedule says about each room, the only form that was seen. Anything else in its command goes.
 
 A Classic robot has no names, so find it by its days and time there. A schedule of a Prime robot
 that cleans once has a date: remove it and add another one.
