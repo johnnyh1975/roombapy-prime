@@ -256,9 +256,10 @@ class IRobotCloud:
 
         answer: dict[str, Any] = {
             "current_deployment": "v007",
+            # Both for every home: a program keeps this answer for the next one.
             "deployments": {
                 prefix.partition("-")[0]: deployment(prefix)
-                for prefix in {"v007-irbthbu", *self._prefixes()}},
+                for prefix in {"v007-irbthbu", "v011-irbthbu", *self._prefixes()}},
         }
         if country not in UNSERVED:
             answer["gigya"] = {"datacenter_domain": GIGYA_DOMAIN, "api_key": "simulated"}

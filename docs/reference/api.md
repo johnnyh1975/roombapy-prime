@@ -121,6 +121,9 @@ One robot, with what all of them can.
 | `await .get_parts() -> RobotPartsInfo` | How worn the parts are. |
 | `await .get_current_state() -> CurrentStateShadow` | Battery, dock and what the robot is doing. |
 | `async for … in .watch_current_state() -> AsyncGenerator[CurrentStateShadow, None]` | The state: as it is now, and again whenever something in it changes. |
+| `await .get_current_settings() -> RobotSettings` | The settings of the robot; None for one that it does not have. |
+| `async for … in .watch_current_settings() -> AsyncGenerator[RobotSettings, None]` | The settings: as they are now, and again whenever one changes, also from the app. |
+| `await .change_settings(*, wait: float \| None=None, **changes: Unpack[CommonSettingsChanges]) -> RobotSettings \| None` | Changes settings, by their names in RobotSettings: `change_settings(eco_charge=True)`. |
 | `await .is_online() -> bool \| None` | Whether the robot can be reached: a Prime robot by iRobot's cloud, a Classic robot at its address. |
 | `async for … in .watch_online() -> AsyncGenerator[bool \| None, None]` | `is_online()`: as it is now, and again whenever it changes. |
 | `await .start(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Cleans the whole house. |
@@ -220,6 +223,7 @@ Inherits: `Robot`.
 | Call | What it does |
 |---|---|
 | `await .use_local(address: str='', *, client: RoombaClient \| None=None) -> None` | Control it on the local network, without the cloud, at this address. |
+| `await .change_settings(*, wait: float \| None=None, **changes: Unpack[ClassicSettingsChanges]) -> RobotSettings \| None` | Changes settings, by their names in RobotSettings: `change_settings(bin_pause=False)`. |
 
 ### `ClassicSmartRobot`
 
@@ -533,7 +537,7 @@ Dataclasses: `CatalogPart`, `PartsCatalog`, `RobotPart`, `RobotPartsInfo`,
 
 ### `robot_settings`
 
-Classes: `SettingsChanges`.
+Classes: `ClassicSettingsChanges`, `CommonSettingsChanges`, `SettingsChanges`.
 
 Dataclasses: `CapabilityFlags`, `CutHeightStatus`, `DigiCap`,
 `FilterPackStatus`, `Langs2Status`, `PrecheckStatus`, `RobotSettings`.

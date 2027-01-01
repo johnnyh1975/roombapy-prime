@@ -80,7 +80,7 @@ Each robot is an object of its kind, and has only the calls that fit this kind:
 
 | Class | `robot.kind` | Robots | Over | More than the others |
 |---|---|---|---|---|
-| `PrimeRobot` | `prime` | Prime | the cloud | `get_rooms()`, `clean_rooms()`, settings, favorites, live map |
+| `PrimeRobot` | `prime` | Prime | the cloud | `get_rooms()`, `clean_rooms()`, favorites, live map, more settings |
 | `ClassicSmartRobot` | `classic_smart` | Classic with maps: i, j and s series, Braava m6 | the local network | `get_rooms()`, `clean_rooms()`, `use_local()` |
 | `ClassicEphemeralRobot` | `classic_ephemeral` | Classic without a lasting map: 600 and 900 series, e series, Essentials | the local network | `use_local()` |
 | `Robot` | `unknown` | a model this library does not know | nothing | |
@@ -144,6 +144,9 @@ The connection is made at the first such call and kept until the home is closed.
 are `start()`, `pause()`, `resume()`, `stop()`, `dock()` and `find()`, and `clean_rooms()`
 for a `RoomRobot`; `wait` and the errors are explained in
 [commands.md](commands.md#know-whether-it-worked).
+
+`get_current_settings()`, `watch_current_settings()` and `change_settings()` work on every
+robot, too; which settings there are differs: [settings.md](settings.md).
 
 Ask `robot.can_control` first. Where it is False these calls raise `NotSupportedError`.
 `robot.connection` says which way they take: `"cloud"`, `"local"` or None.

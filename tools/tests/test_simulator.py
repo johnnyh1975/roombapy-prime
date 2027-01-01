@@ -39,6 +39,7 @@ from roombapy_prime._prime_session import PrimeSession
 from roombapy_prime.models import (
     FavoriteV1,
     MissionCommandType,
+    PadWetnessParam,
     PositionUpdateMessage,
     Region,
     RegionType,
@@ -308,6 +309,23 @@ async def test_a_wrong_local_password_is_refused() -> None:
             robot = await home.add_local(sim.address(sim.robots[0]), sim.robots[0].blid, "wrong")
             await robot.get_current_state()
     assert caught.value.reason is CloudErrorReason.LOCAL_PASSWORD_REJECTED
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("model", "changes"), [
+    ("980", {"two_pass": True, "bin_pause": True}), ("j9", {"open_only": True, "vac_high": True}),
+    ("m6", {"pad_wetness": PadWetnessParam(disposable=1), "rank_overlap": 67}),
+])
+async def test_settings_of_a_classic_robot(model: str, changes: dict[str, Any]) -> None:
+    async with at_home(SimulatedHome([model])) as home:
+        robot = home.robot()
+        before = await robot.get_current_settings()
+        after = await robot.change_settings(wait=5, **changes)
+
+        for name, value in changes.items():
+            now = getattr(after, name)
+            assert (now.disposable if name == "pad_wetness" else now) == (
+                value.disposable if name == "pad_wetness" else value) and now != getattr(before, name)
 
 
 @pytest.mark.asyncio

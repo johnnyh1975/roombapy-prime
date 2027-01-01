@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from roombapy_prime import ClassicRobot, PrimeRobot, Robot
-from roombapy_prime.models.robot_settings import SettingsChanges
+from roombapy_prime.models.robot_settings import CommonSettingsChanges
 
 from ._checks import CheckError, Checks
 
@@ -73,61 +73,29 @@ _PRIME = (
     _Setting("When the pad is washed", ("pad_wash_return",), _next_of(0, 2), advanced=True),
     _Setting("Hours of drying the pad", ("pad_dry_duration",), _next_of(4, 3), advanced=True),
 )
-#: By the keys a Classic robot reports. It ignores half a pair.
 _CLASSIC = (
-    _Setting("Suction", ("carpetBoost", "vacHigh"), lambda boost, _high: (not boost, False),
+    _Setting("Suction", ("carpet_boost", "vac_high"), lambda boost, _high: (not boost, False),
              _classic_suction),
-    _Setting("Passes", ("noAutoPasses", "twoPass"), _other_passes, _passes),
-    _Setting("Child lock", ("childLock",), _opposite),
-    _Setting("Stop at a full bin", ("binPause",), _opposite),
-    _Setting("Edge cleaning", ("openOnly",), _opposite, lambda off: _plain(not off)),
-    _Setting("Save energy on the dock", ("ecoCharge",), _opposite, advanced=True),
+    _Setting("Passes", ("no_auto_passes", "two_pass"), _other_passes, _passes),
+    _Setting("Child lock", ("child_lock",), _opposite),
+    _Setting("Stop at a full bin", ("bin_pause",), _opposite),
+    _Setting("Edge cleaning", ("open_only",), _opposite, lambda off: _plain(not off)),
+    _Setting("Save energy on the dock", ("eco_charge",), _opposite, advanced=True),
 )
 
 
-class _PrimeSettings:
-    """The settings of a Prime robot, with the library's own calls."""
+class _Way:
+    """The settings of a robot, with the library's own calls."""
 
-    known = _PRIME
-
-    def __init__(self, robot: PrimeRobot) -> None:
+    def __init__(self, robot: Robot, known: tuple[_Setting, ...]) -> None:
         self._robot = robot
+        self.known = known
 
     async def read(self) -> dict[str, Any]:
         return dict(vars(await self._robot.get_current_settings()))
 
     async def change(self, values: Mapping[str, object]) -> None:
-        await self._robot.change_settings(wait=SETTING, **cast(SettingsChanges, values))
-
-
-class _ClassicSettings:
-    """Those of a Classic robot. The library has no call for them, its roombapy client has."""
-
-    known = _CLASSIC
-
-    def __init__(self, robot: ClassicRobot) -> None:
-        self._local = robot._way("check")  # noqa: SLF001 - the tools pin this exact core version
-        self._names = [name for one in self.known for name in one.names]
-
-    async def read(self) -> dict[str, Any]:
-        # Waits for those that are still on their way after the connection, and only the
-        # first time for those that this model does not have.
-        found = await self._local._reported(*self._names)  # noqa: SLF001
-        self._names = [name for name in self._names if found.get(name) is not None]
-        return found
-
-    async def change(self, values: Mapping[str, object]) -> None:
-        client = await self._local._connected()  # noqa: SLF001
-        await client.set_preferences(dict(values))  # type: ignore[arg-type]
-        try:
-            async with asyncio.timeout(SETTING):
-                while any(client.reported.get(name) != value for name, value in values.items()):
-                    await asyncio.sleep(0.05)
-        except TimeoutError:
-            raise CheckError(f"the robot did not report it within {SETTING:g} s") from None
-
-
-_Way = _PrimeSettings | _ClassicSettings
+        await self._robot.change_settings(wait=SETTING, **cast(CommonSettingsChanges, values))
 
 
 def _of(one: _Setting, read: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -147,10 +115,9 @@ def _listed(known: tuple[_Setting, ...], read: Mapping[str, Any]) -> str:
 
 async def check_settings(checks: Checks, robot: Robot, *, advanced: bool) -> None:
     """Change each setting, see whether the robot takes it, and put it back."""
-    way: _Way | None = _PrimeSettings(robot) if isinstance(robot, PrimeRobot) else (
-        _ClassicSettings(robot) if isinstance(robot, ClassicRobot) else None)
-    if way is None:
+    if not isinstance(robot, (PrimeRobot, ClassicRobot)):
         return
+    way = _Way(robot, _PRIME if isinstance(robot, PrimeRobot) else _CLASSIC)
     known = way.known
     now = await checks.run("Read the settings", way.read, lambda read: _listed(known, read))
     if now is None:

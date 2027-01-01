@@ -7,16 +7,18 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, overload
+from typing import Literal, Unpack, overload
 
 from ._redact import mask_id
 from .auth import RobotCapabilities, RobotLoginEntry, is_classic_sku, is_prime_sku
 from .errors import InvalidArgumentError, NotSupportedError
 from .models import (
+    CommonSettingsChanges,
     CurrentStateShadow,
     MissionHistoryEntry,
     RegionType,
     RobotPartsInfo,
+    RobotSettings,
     RoomMetadataEntry,
 )
 from .rest import ClassicRestClient, PrimeRestClient
@@ -173,6 +175,43 @@ class Robot:
         """The state: as it is now, and again whenever something in it changes."""
         raise self._not_supported("watch_current_state()")
         yield  # Makes this a generator, as the real ones are.
+
+    async def get_current_settings(self) -> RobotSettings:
+        """The settings of the robot; None for one that it does not have. Raises
+        ShadowError.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#read-the-settings"""
+        raise self._not_supported("get_current_settings()")
+
+    async def watch_current_settings(self) -> AsyncGenerator[RobotSettings, None]:
+        """The settings: as they are now, and again whenever one changes, also from the
+        app."""
+        raise self._not_supported("watch_current_settings()")
+        yield
+
+    @overload
+    async def change_settings(
+        self, *, wait: None = None, **changes: Unpack[CommonSettingsChanges]
+    ) -> None: ...
+
+    @overload
+    async def change_settings(
+        self, *, wait: float, **changes: Unpack[CommonSettingsChanges]
+    ) -> RobotSettings: ...
+
+    async def change_settings(
+        self, *, wait: float | None = None, **changes: Unpack[CommonSettingsChanges]
+    ) -> RobotSettings | None:
+        """Changes settings, by their names in RobotSettings: `change_settings(eco_charge=True)`.
+        `PrimeRobot` and `ClassicRobot` take more than these. Several go out together.
+
+        Without `wait` the call ends when the change was taken. `wait=10` waits up to 10
+        seconds until the robot reports the new values, and returns its settings.
+
+        Raises InvalidArgumentError and sends nothing for a name that cannot be changed and
+        for None, CommandError when the robot did not report the change in time, and
+        ShadowError.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-setting"""
+        raise self._not_supported("change_settings()")
 
     async def is_online(self) -> bool | None:
         """Whether the robot can be reached: a Prime robot by iRobot's cloud, a Classic

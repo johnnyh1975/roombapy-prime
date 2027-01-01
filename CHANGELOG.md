@@ -8,6 +8,12 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ### Added
 
+- `get_current_settings()`, `watch_current_settings()` and `change_settings()` work on every
+  robot, also on a Classic one on the local network. What a Classic robot takes only in pairs
+  goes out in pairs, and a setting it does not have is refused instead of dropped without a
+  word. [`settings.md`](docs/protocol/settings.md#settings-of-a-classic-robot) has the names.
+- `RobotSettings` has six settings of Classic robots: `bin_pause`, `open_only`, `gentle`,
+  `rank_overlap`, `odoa_mode` and `charge_light`.
 - Tools: a simulated Max 775 Combo (`775`), which empties its bin and fills its water in the
   middle of a mission.
 
@@ -22,6 +28,9 @@ What changed for a user of the library. What robots and the cloud send is in
 - A value the cloud did not send is None: `estimate`, `unit` and `confidence` of a `TimeEstimate`
   (before 0.0 and an empty text), `is_default`, `is_deleted` and `is_hidden` of a favorite that
   was read (before False). A type checker may now ask you to handle None.
+
+- Tools: a simulated Prime robot takes commands also when the same program had a simulated home
+  without one before.
 
 ### Changed
 

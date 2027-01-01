@@ -62,7 +62,8 @@ flowchart TB
 |---|---|---|
 | Live state and commands | `PrimeRobot`, over MQTT | `ClassicRobot`, through roombapy on the local network |
 | Rooms, history, parts | `PrimeRobot` | the same calls on `ClassicRobot`; only `ClassicSmartRobot` has rooms |
-| Settings and favorites | `PrimeRobot` | favorites with `home.account.classic_rest()` |
+| Settings | `PrimeRobot` | `ClassicRobot`, on the local network |
+| Favorites | `PrimeRobot` | `home.account.classic_rest()` |
 | Maps, photos and the rest of the cloud | `home.account.prime_rest()` | `home.account.classic_rest()` |
 | Schedules | `home.account.prime_rest()` | not there |
 
@@ -117,7 +118,7 @@ flowchart TB
     end
     subgraph device["Robot"]
         R["prime_robot<br/>and its parts _prime_*"]
-        C["classic_robot<br/>_classic_local"]
+        C["classic_robot<br/>_classic_local<br/>_classic_settings"]
         B["robots<br/>what all of them can"]
     end
     subgraph transport["Transport"]
@@ -330,7 +331,7 @@ have a `NotSupportedError`. Nothing was sent then.
 ## Known weaknesses
 
 - `auth.py` is large.
-- There is no call for the settings and the schedules of a Classic robot. Those of a Prime
-  robot's schedules are at the account, not at the robot.
+- There is no call for the schedules of a Classic robot. Those of a Prime robot are at the
+  account, not at the robot.
 - Some REST calls return only the untyped answer: cleaning profiles,
   notifications, the shapes of Classic maps, and the automations of a Classic account.
