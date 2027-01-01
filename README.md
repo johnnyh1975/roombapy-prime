@@ -45,7 +45,7 @@ document and in [What it can do](#what-it-can-do).
 
 | | Prime | Classic | Read more |
 |---|---|---|---|
-| log in once for all robots of an account | yes | yes | [Login and connection](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md) |
+| log in once for all robots of an account, and use them with the same calls | yes | yes | [All robots of a home](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md) |
 | battery, dock, state; be told of changes | yes | with roombapy | [Status](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md) |
 | start, stop, pause, dock, find | yes | with roombapy | [Commands](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md) |
 | clean single rooms and zones | yes | with roombapy | [Commands](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#clean-rooms) |
@@ -83,49 +83,48 @@ both keep the same version. What each tool does: [`tools/README.md`](https://git
 
 ```python
 import asyncio
-import aiohttp
-from roombapy_prime import CloudAccount
+from roombapy_prime import open_home
 
 async def main():
-    async with aiohttp.ClientSession() as session:
-        account = await CloudAccount.login(session, "you@example.com", "hunter2", "US")
-        print(account.robots)  # {blid: RobotLoginEntry(sku=...)} for every robot
+    async with open_home("you@example.com", "hunter2", "US") as home:
+        for robot in home.robots:  # Prime and Classic
+            print(robot.name, robot.generation)
+            for mission in await robot.get_missions(limit=3):
+                print(mission.started_at, mission.result)
 
-        async with account:  # closes the robots and connections at the end
-            robot = await account.prime_robot("0123456789ABCDEF", auto_refresh=True)
-            await robot.connect()
+        # State and commands: Prime robots. These move your robot.
+        rosie = home.robot("Rosie")
+        await rosie.clean_rooms(["Kitchen"], wait=60)  # until it starts, at most a minute
+        await rosie.dock(wait=30)
 
-            async for state in robot.watch_current_state():  # until cancelled
-                print(state.bat_pct, state.activity)  # 80 cleaning
+        async for report in home.watch_current_states():  # until cancelled
+            if report.state:
+                print(report.robot.name, report.state.bat_pct, report.state.activity)
 
 asyncio.run(main())
 ```
 
-One login serves every robot of the account: `account.prime_robot()`
-for each Prime robot (they share one MQTT connection), `account.rest(blid)`
-for the REST calls of either generation. `auto_refresh=True` renews the
-MQTT token before it expires.
-
-REST calls go through the account's REST client, no robot connection
-needed; the robot object is the MQTT side:
+One login serves every robot of the account. The rest is one step away:
 
 ```python
-rest = account.prime_rest()
-favorites = await rest.get_favorites()
-missions = await rest.get_missions(robot.blid, limit=10)
-maps = await rest.list_maps(robot.blid)  # list[P2MapVersion]
+prime = await home.robot("Rosie").prime()  # the PrimeRobot: settings, live map
+await prime.change_settings(child_lock=True, wait=10)
 
-# These move your robot.
-await robot.clean_rooms(["Kitchen"])
-await robot.start()  # or stop(), pause(), resume()
-await robot.dock(wait=30)  # until it is on its way, at most 30 seconds
+rest = home.account.prime_rest()  # maps, favorites, schedules, quiet times
+favorites = await rest.get_favorites()
+await prime.run_favorite(favorites[0])
 ```
+
+More: [All robots of a home](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md).
+A program that manages the login itself starts with
+[`CloudAccount`](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md).
 
 Runnable programs are in [`examples/`](https://github.com/johnnyh1975/roombapy-prime/tree/main/examples/). They read the account from
 environment variables, and those that change something ask for a flag.
 
 | Example | Covers |
 |---|---|
+| `home.py` | All robots of an account, both kinds: rooms, history, state |
 | `basic_usage.py` | Log in, connect, read state, watch for updates |
 | `classic_cloud.py` | Classic robots' cloud side: one login for the account, maps, mission history, part counters |
 | `clean_regions.py` | Send the robot to named rooms and zones |
@@ -187,7 +186,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-3910+ tests for the library, and more for the tools. They compare what the
+3930+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. A few
 run the MQTT connection against a real broker; they are skipped unless
