@@ -51,6 +51,15 @@ What changed for a user of the library. What robots and the cloud send is in
 - **`MissionHistoryEntry.result`** says how a mission ended, as one of the new
   `MissionResult`.
 
+### Fixed
+
+- **Rooms of a Classic map had no id on some accounts.** They send it as `region_id`
+  instead of `id`; only the second was read.
+- **Registering for obstacle photos** (`roombapy_prime.obstacle_images`, not part of
+  the stable API) sends the field names the service takes and reads the certificate
+  from its answer, as seen on a j7 (#145). `register_device()` asks the robot for
+  nothing when the account is registered with it already, so `fetch_epoch` is optional.
+
 ## [1.2.0] - 2026-12-29
 
 ### Added

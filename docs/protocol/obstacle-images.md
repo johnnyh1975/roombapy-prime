@@ -8,8 +8,9 @@ photos themselves.
 has no such review.
 
 **How sure this is:** the requests and the encryption were read in the Classic
-app 7.18.0. A Combo j9+ answered the list of photos. No photo has been decrypted
-with this library yet.
+app 7.18.0. A Combo j9+ answered the list of photos. On a j7, another program
+registered an app and decrypted its photos; the names it sent and received are the
+ones used here. No photo has been decrypted with this library yet.
 
 | I want to … | |
 |---|---|
@@ -64,7 +65,9 @@ photos = decrypt_mission_images(files, review, registration.key(), app_id)
 
 - `app_id` must be the app id of the login that asks for the photos later. Keep
   it and the `registration` together, as safe as the password.
-- `fetch_epoch` is yours to write: it sends the message it is given to the
+- `fetch_epoch` is needed only for a robot the account was never registered with
+  (`user_cert` is false in the login); leave it out otherwise. It is yours to
+  write: it sends the message it is given to the
   robot over the local network (topic `delta`) and returns the
   `epochseedencr` from the answer. This library has no local connection to
   Classic robots.
@@ -79,6 +82,7 @@ in any release. A complete program is the tool `roombapy-prime-obstacle-images`.
 |---|---|---|
 | `ReviewStatus.NO_IMAGES` | the robot photographed nothing, or the cloud has no review | nothing to do |
 | `ReviewStatus.TIME_EXPIRED` | older than 7 days; the app stops showing it then | the data may still be there |
+| HTTP 404 right after the mission | the cloud has not processed the photos yet | try again later |
 | `get_mission_images_url()` is None though photos are listed | this app id has no registered key | register first |
 | `ImageBundleError`: no image key for this app id | the mission was before the registration | take a later mission |
 | `ImageBundleError`: unknown layout | nobody has seen the real one yet | report the message; it holds no secrets |
@@ -112,15 +116,16 @@ missions in a row. What they mean is not known.
 
 ### The encryption
 
-1. The robot answers `getEpoch` on its local connection with `epochseedencr`,
-   encrypted (AES-256, ECB, no padding) with the key from the request.
-2. `CreateAppCertificate` on the address `httpProdSecBaseAuth` of the login
-   answer: app id, user id, epoch and public key, signed with the new key. The
-   answer holds a certificate.
-3. `AssociateUserToRobot`: robot id, user id and epoch with that certificate.
-4. The downloaded file is a tar in gzip. `edek_list_kek` holds, for each app id,
+1. `CreateAppCertificate` on the address `httpProdSecBaseAuth` of the login
+   answer: app id, user id, the epoch `1` and the public key, signed with the new
+   key. `certification` in the answer is the certificate, as text.
+2. Only when the login says `user_cert` false for the robot: the robot answers
+   `getEpoch` on its local connection with `epochseedencr`, encrypted (AES-256,
+   ECB, no padding) with the key from the request. Then `AssociateUserToRobot`
+   with robot id, user id, that epoch and the certificate.
+3. The downloaded file is a tar in gzip. `edek_list_kek` holds, for each app id,
    the key of `edek_list`, encrypted with RSA. `edek_list` holds the key of each
-   photo. Everything after the first step is AES-256-CBC, checked with SHA-256.
+   photo. The list and the photos are AES-256-CBC, checked with SHA-256.
 
 Approving a review in the app sends iRobot the decrypted keys. The library does
 not offer that.
@@ -131,9 +136,14 @@ not offer that.
   `ObstacleDataFileManager`) and its sample answers.
 - A Combo j9+ on 30 November 2026: the list held a photo, the address of the
   photos answered 404 for an app id without a key.
-- **Not known:** the names `token` and `dataCenter` in the certificate request,
-  the value the app sends as `cloudEnv`, the field names inside `edek_list`
-  (found by name or by size), and whether the decrypted list is a list or an
-  object that holds one.
+- A j7, firmware 24.29.3, app 7.18.0, on 31 December 2026, with a program of
+  @BookCatKid ([#145](https://github.com/johnnyh1975/roombapy-prime/issues/145)):
+  `algInfo` and `dc` in the certificate request, Base64 without line breaks, the
+  epoch `1`, the certificate as text, `edek_list`, `edek_list_iv` and
+  `edek_list_hash` in the file `edek_list`, and a decrypted list of `dek`,
+  `dek_iv`, `image_id` and `image_hash`. Three photos matched their hashes. No
+  recording of it is in this repository.
+- **Not known:** the value the app sends as `cloudEnv`, and whether
+  `AssociateUserToRobot` takes the same names; nobody has run that step.
 - There is no call to take a registration back, neither in the app nor known
   elsewhere.
