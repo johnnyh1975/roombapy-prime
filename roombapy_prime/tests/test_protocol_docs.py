@@ -282,21 +282,15 @@ async def test_connect_and_read_asks_whether_the_robot_is_online(
 
 
 @pytest.mark.asyncio
-async def test_watch_for_changes_names_the_shadow(capsys: pytest.CaptureFixture[str]) -> None:
-    async def updates() -> AsyncIterator[ShadowResponse]:
-        yield ShadowResponse(
-            topic=f"$aws/things/{_BLID}/shadow/name/ro-currentstate/update/accepted",
-            payload={"state": {"reported": {"batPct": 80}}},
-        )
-        yield ShadowResponse(
-            topic=f"$aws/things/{_BLID}/shadow/name/rw-settings/update/accepted",
-            payload={"state": {"desired": {"childLock": True}}},
-        )
+async def test_watch_for_changes(capsys: pytest.CaptureFixture[str]) -> None:
+    async def shadow(name: str) -> AsyncIterator[dict[str, Any]]:
+        assert name == "rw-software"
+        yield {"softwareVer": "1", "a": None}
 
     robot = MagicMock(spec=PrimeRobot)
-    robot.watch_named_shadows_updates = updates
+    robot.watch_shadow = shadow
     await _run("Watch for changes", "connection.md", robot=robot)
-    assert capsys.readouterr().out == "ro-currentstate ['batPct']\nrw-settings []\n"
+    assert capsys.readouterr().out == "['a', 'softwareVer']\n"
 
 
 @pytest.mark.asyncio

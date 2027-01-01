@@ -17,9 +17,11 @@ What changed for a user of the library. What robots and the cloud send is in
 - **`robot.watch_current_state()`** yields the whole state, now and after each
   change, also across a lost connection. Until now the caller had to put the updates
   together. `watch_current_settings()`, `watch_mission()` and `watch_dock()` have
-  settings, mission and dock reports as objects.
+  settings, mission and dock reports as objects, and `watch_shadow(name)` does the same
+  for any other shadow.
 - **`state.activity`** says what the robot is doing, as one of the new
-  `RobotActivity`: cleaning, paused, returning, docked and so on.
+  `RobotActivity`: cleaning, paused, returning, docked and so on. A robot that charges
+  in the middle of its mission is `recharging`, not `docked`.
 - **`async with` connects and disconnects a robot.**
 - **`classic.list_favorites()`** has the favorites of a Classic account as objects,
   the new `ClassicFavorite`.

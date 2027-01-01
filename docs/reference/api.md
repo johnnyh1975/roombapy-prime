@@ -107,6 +107,7 @@ A Prime robot over the cloud.
 | `await .get_household_id() -> str \| None` | The id of the household this robot belongs to, for schedules and quiet times. |
 | `await .watch_current_state() -> AsyncGenerator[CurrentStateShadow, None]` | Battery, dock and what the robot is doing: as it is now, and again whenever something in it changes. |
 | `await .watch_current_settings() -> AsyncGenerator[RobotSettings, None]` | The settings: as they are now, and again whenever one changes, also from the app. |
+| `await .watch_shadow(name: str) -> AsyncGenerator[dict[str, Any], None]` | What the robot reports in any shadow (`NamedShadow`), for those without a call of their own: as it is now, and again after each update. |
 | `await .watch_mission() -> AsyncGenerator[MissionTimelineReport, None]` | What the robot reports about its mission while it runs: which room, what came before. |
 | `await .watch_dock() -> AsyncGenerator[DockReport, None]` | What the dock reports about its work, such as drying the pad. |
 | `await .watch_state(named: str \| None=None, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what differs between the wanted and the reported state of one shadow; `named=None` is the unnamed one. |

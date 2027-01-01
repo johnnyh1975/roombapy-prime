@@ -295,8 +295,10 @@ class RobotActivity(StrEnum):
     PAUSED = "paused"
     #: Drives to the dock, also in the middle of a mission to charge.
     RETURNING = "returning"
-    #: On the dock, charging or full.
+    #: On the dock without a mission, charging or full.
     DOCKED = "docked"
+    #: On the dock in the middle of a mission, which goes on afterwards.
+    RECHARGING = "recharging"
     EMPTYING_BIN = "emptying_bin"
     WASHING_PAD = "washing_pad"
     DRYING_PAD = "drying_pad"
@@ -364,9 +366,17 @@ class CleanMissionStatus:
     def activity(self) -> RobotActivity | None:
         """What the robot is doing, from `phase` and `cycle`. None for a phase that
         this library does not know; `phase` has it."""
-        if self.phase == "stop" and self.cycle == "clean":
-            return RobotActivity.PAUSED
-        return _ACTIVITIES.get(self.phase) if isinstance(self.phase, str) else None
+        known = _ACTIVITIES.get(self.phase) if isinstance(self.phase, str) else None
+        if self.cycle == "clean":
+            # The mission is still open.
+            if known is RobotActivity.STOPPED:
+                return RobotActivity.PAUSED
+            if known is RobotActivity.DOCKED:
+                return RobotActivity.RECHARGING
+        elif self.cycle == "none" and known is RobotActivity.RETURNING:
+            # The phase can stay at the way home when the robot is there.
+            return RobotActivity.DOCKED
+        return known
 
     @property
     def error_text(self) -> dict[str, str] | None:

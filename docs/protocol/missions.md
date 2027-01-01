@@ -257,12 +257,17 @@ app (`TravelStatus`).
 | `cleaning` | `run`, `room`, `zone` | cleans | seen |
 | `paused` | `stop` while `cycle` is `clean`; `pause` | paused | seen |
 | `stopped` | `stop` otherwise | stands still without a mission | seen |
-| `docked` | `charge` | on the dock, charging or full | seen |
+| `docked` | `charge`; also `hmUsrDock`, `hmPostMsn`, `hmMidMsn` while `cycle` is `none` | on the dock, charging or full | seen |
+| `recharging` | `charge` while `cycle` is `clean` | on the dock in the middle of a mission, which goes on afterwards | seen |
 | `emptying_bin`, `washing_pad`, `refilling_tank` | `evac`, `padWash`, `refill` | at the dock | seen |
 | `drying_pad` | `padDry` | at the dock | app |
-| `returning` | `hmUsrDock`, `hmPostMsn` | drives home: sent by the user, or done | seen |
-| `returning`, `stuck` | `hmMidMsn`, `stuck` | drives home to continue later; stuck | seen on Classic |
+| `returning` | `hmUsrDock`, `hmPostMsn` otherwise | drives home: sent by the user, or done | seen |
+| `returning`, `stuck` | `hmMidMsn` otherwise, `stuck` | drives home to continue later; stuck | seen on Classic |
 | None | any other | look at `phase` | |
+
+`cycle` has the last word, because Roomba+ saw the phase alone mislead on Prime robots: one
+that charged during its mission looked docked, and another looked as if it drove home while
+it stood on its dock.
 
 | Attribute | Is |
 |---|---|

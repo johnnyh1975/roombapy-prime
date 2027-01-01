@@ -78,6 +78,7 @@ and [status.md](protocol/status.md).
 | `await robot.set_setting(key, value)` | changes one [setting](protocol/settings.md#settings) | yes |
 | `robot.watch_current_state()` | [the whole state](protocol/status.md#follow-the-state), now and after each change | no |
 | `robot.watch_current_settings()` | the same for the settings | no |
+| `robot.watch_shadow(name)` | the same for any [shadow](protocol/connection.md#watch-for-changes), as the robot reports it | no |
 | `robot.watch_mission()` | the [mission](protocol/missions.md#follow-it-live) while it runs, as objects | no; the messages behind it, yes |
 | `robot.watch_dock()` | [reports of the dock](protocol/status.md#dock-reports), as objects | no; the messages behind it, yes |
 | `robot.watch_named_shadows_updates()` | every change of every shadow, as it was sent | yes |

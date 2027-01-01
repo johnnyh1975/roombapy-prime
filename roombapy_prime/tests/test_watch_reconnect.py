@@ -1308,3 +1308,23 @@ async def test_async_with_connects_and_disconnects() -> None:
         assert client.connected
     assert client.closed
     assert broker.open_connections() == []
+
+
+@pytest.mark.asyncio
+async def test_any_shadow_can_be_watched_whole() -> None:
+    robot, _, broker = await _setup()
+    cloud = _Cloud(broker)
+    cloud.reported = {"softwareVer": "1", "other": {"a": 1, "b": 2}}
+    watch = _Watch(robot.watch_shadow("rw-software"))
+    await _until(lambda: len(watch.got) == 1)
+
+    cloud.report(broker.live, name="rw-settings", childLock=True)
+    cloud.report(broker.live, name="rw-software", other={"b": 3})
+    await _until(lambda: len(watch.got) == 2)
+
+    assert watch.got == [
+        {"softwareVer": "1", "other": {"a": 1, "b": 2}},
+        {"softwareVer": "1", "other": {"a": 1, "b": 3}},
+    ]
+    await watch.stop()
+    await robot.disconnect()

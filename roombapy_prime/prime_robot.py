@@ -638,7 +638,7 @@ class PrimeRobot(DeprecatedRestCalls):
         Raises ShadowError when the first read fails.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#follow-the-state"""
         last: CurrentStateShadow | None = None
-        async with contextlib.aclosing(self._watch_shadow(NamedShadow.CURRENT_STATE)) as inner:
+        async with contextlib.aclosing(self.watch_shadow(NamedShadow.CURRENT_STATE)) as inner:
             async for reported in inner:
                 state = CurrentStateShadow.from_json(reported)
                 if state != last:
@@ -649,12 +649,51 @@ class PrimeRobot(DeprecatedRestCalls):
         """The settings: as they are now, and again whenever one changes, also from the
         app. Otherwise like `watch_current_state()`."""
         last: RobotSettings | None = None
-        async with contextlib.aclosing(self._watch_shadow(NamedShadow.SETTINGS)) as inner:
+        async with contextlib.aclosing(self.watch_shadow(NamedShadow.SETTINGS)) as inner:
             async for reported in inner:
                 settings = RobotSettings.from_json(reported)
                 if settings != last:
                     last = settings
                     yield settings
+
+    async def watch_shadow(self, name: str) -> AsyncGenerator[dict[str, Any], None]:
+        """What the robot reports in any shadow (`NamedShadow`), for those without a
+        call of their own: as it is now, and again after each update. Each time the
+        whole. Otherwise like `watch_current_state()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#watch-for-changes"""
+        # Listens before it reads, so that nothing falls between the two. All names at
+        # once, because then the watchers share one subscription and no message comes
+        # twice.
+        view = ShadowView()
+        topic = f"$aws/things/{self.blid}/shadow/name/+/update/accepted"
+        wanted = f"/shadow/name/{name}/update/accepted"
+        have_read = False
+        incomplete = True
+        async with contextlib.aclosing(self._watch_topic_and_gaps(
+            topic, queue_maxsize=DEFAULT_WATCH_QUEUE_MAXSIZE,
+            max_reconnect_backoff=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS,
+        )) as inner:
+            async for message in inner:
+                if message is None:
+                    incomplete = True
+                elif not message.topic.endswith(wanted):
+                    continue
+                if incomplete:
+                    try:
+                        view.replace((await self.get_named_shadow(name)).payload)
+                        have_read, incomplete = True, False
+                    except ShadowError as exc:
+                        if not have_read:
+                            raise
+                        # The next update tries again.
+                        _LOGGER.warning(
+                            "roombapy-prime: could not read %s again after a gap (%s); "
+                            "what changed meanwhile is missing until the next update",
+                            name, exc,
+                        )
+                if message is not None:
+                    view.update(message.payload)
+                yield view.reported
 
     async def watch_mission(self) -> AsyncGenerator[MissionTimelineReport, None]:
         """What the robot reports about its mission while it runs: which room, what
@@ -850,43 +889,6 @@ class PrimeRobot(DeprecatedRestCalls):
             async for response in inner:
                 if response is not None:
                     yield response
-
-    async def _watch_shadow(self, name: str) -> AsyncGenerator[dict[str, Any], None]:
-        """The whole reported state of a shadow: now, and after each update.
-
-        Listens before it reads, so that nothing falls between the two, and reads
-        again wherever updates can be missing. All names at once, because then the
-        watchers share one subscription and no message comes twice."""
-        view = ShadowView()
-        topic = f"$aws/things/{self.blid}/shadow/name/+/update/accepted"
-        wanted = f"/shadow/name/{name}/update/accepted"
-        have_read = False
-        incomplete = True
-        async with contextlib.aclosing(self._watch_topic_and_gaps(
-            topic, queue_maxsize=DEFAULT_WATCH_QUEUE_MAXSIZE,
-            max_reconnect_backoff=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS,
-        )) as inner:
-            async for message in inner:
-                if message is None:
-                    incomplete = True
-                elif not message.topic.endswith(wanted):
-                    continue
-                if incomplete:
-                    try:
-                        view.replace((await self.get_named_shadow(name)).payload)
-                        have_read, incomplete = True, False
-                    except ShadowError as exc:
-                        if not have_read:
-                            raise
-                        # The next update tries again.
-                        _LOGGER.warning(
-                            "roombapy-prime: could not read %s again after a gap (%s); "
-                            "what changed meanwhile is missing until the next update",
-                            name, exc,
-                        )
-                if message is not None:
-                    view.update(message.payload)
-                yield view.reported
 
     async def _watch_topic_and_gaps(
         self,

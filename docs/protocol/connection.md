@@ -98,22 +98,23 @@ yourself; `await account.close()` ends the connections of all robots.
 ## Watch for changes
 
 For battery, state and settings use [`watch_current_state()`](status.md#follow-the-state)
-and `watch_current_settings()`, which do the work below for you. For every other
-shadow:
+and `watch_current_settings()`, which yield objects. Every other shadow:
 
 ```python
-async for message in robot.watch_named_shadows_updates():
-    shadow = message.topic.split("/")[5]
-    changed = message.payload["state"].get("reported") or {}
-    print(shadow, sorted(changed))
+from roombapy_prime.models import NamedShadow
+
+async for reported in robot.watch_shadow(NamedShadow.SOFTWARE):
+    print(sorted(reported))
 ```
 
-- **Read first, then watch.** Only what changes from now on arrives.
-- **A message holds what the robot sent with it**, not the whole shadow. Merge
-  it into what you have.
-- **After a drop, read again.** The loop carries on by itself, but what changed
-  during the gap is not sent again. `robot.reconnect_log` grows with each
-  drop.
+It yields everything the robot reports in this shadow: at once, and again after each
+update. After a drop it reads again by itself. Several loops share one subscription, so
+one for each shadow costs no more than one.
+
+**The messages behind it** come from `robot.watch_named_shadows_updates()`, for all
+shadows together. A message holds only what the robot sent with it. Read the shadows
+first, merge the messages into them, and read again after each drop, which
+`robot.reconnect_log` shows.
 
 `robot.watch_state()` is not a substitute. It delivers only the difference
 between what was asked for and what the robot reports, so a battery level
