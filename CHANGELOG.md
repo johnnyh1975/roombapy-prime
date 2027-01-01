@@ -14,6 +14,8 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ### Changed
 
+- Several Prime robots of an account are read side by side. Before, each waited for the answer
+  to the others.
 - A login refused for a wrong e-mail address or password now says so, and what to check, in
   place of "Gigya login failed: Invalid LoginID". The exception and its `reason` are the same.
 - Tools: `roombapy-prime-check` finds a Classic robot of the account on the network by itself;
@@ -30,6 +32,9 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ### Fixed
 
+- After a read or a change of a Prime robot was cancelled, or got no answer in time, every
+  later one of the same shadow could end in a timeout until the next connection. The same
+  after a watcher of `…/accepted` had ended.
 - Tools: `roombapy-prime-check` waited five seconds at each reading of the settings for those
   that a Classic robot does not have.
 - Tools: `verify-map-edit`, `verify-virtual-wall-write` and `verify-mission-timeline` put the map

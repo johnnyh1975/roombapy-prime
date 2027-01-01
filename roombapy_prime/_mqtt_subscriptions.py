@@ -15,6 +15,7 @@ import paho.mqtt.client as mqtt
 from aiomqtt import MqttCodeError, MqttError
 
 from ._mqtt_connection import MqttConnection
+from ._mqtt_turns import Turns
 from ._redact import redact_topic, redact_topics
 from .errors import CloudErrorReason, ShadowError, SubscriptionRejectedError
 
@@ -49,23 +50,22 @@ def _suback_is_failure(reason_code: Any) -> bool:
 
 class MqttSubscriptions:
     """The watchers, who get every message on their topic, and those who wait for one
-    answer. `requesting` is held while somebody waits for one."""
+    answer."""
 
     def __init__(
-        self, connection: MqttConnection, requesting: asyncio.Lock,
-        suback_timeout: Callable[[], float],
+        self, connection: MqttConnection, turns: Turns, suback_timeout: Callable[[], float],
     ) -> None:
         self._connection = connection
         connection.listener = self
-        self._requesting = requesting
+        self._turns = turns
         self._suback_timeout = suback_timeout
         #: Waiters for one answer, removed by the first message on their topic.
         self.waiters: dict[str, list[Callable[[ShadowResponse], None]]] = {}
         #: Callbacks of the watchers, until unsubscribe().
         self.watchers: dict[str, list[Callable[[ShadowResponse], None]]] = {}
-        #: Answer topics that are subscribed, longest unused first. Subscribing one
-        #: again can leave the next read without an answer.
-        self.answers: dict[str, None] = {}
+        #: Answer topics that are subscribed or about to be, longest unused first. False
+        #: where that is not certain: the next request makes it anew.
+        self.answers: dict[str, bool] = {}
         #: Subscriptions by topic; those still running have no SUBACK yet.
         self.tasks: dict[str, asyncio.Task[Any]] = {}
         #: Subscriptions without a SUBACK. Cancelled only when the connection ends:
@@ -217,6 +217,15 @@ class MqttSubscriptions:
                 "absence of traffic on it."
             )
 
+    def accepted(self, topic: str) -> bool:
+        """Whether the broker may have this subscription: not when it refused it, or when
+        the request was never sent."""
+        task = self.tasks.get(topic)
+        if task is None or not task.done() or task.cancelled():
+            return True
+        return task.exception() is None and not any(
+            _suback_is_failure(code) for code in task.result() or ())
+
     def _late_suback(self, topic: str, task: asyncio.Task[Any]) -> None:
         """Log a confirmation that came after the wait."""
         if task.cancelled() or task.exception() is not None:
@@ -281,11 +290,12 @@ class MqttSubscriptions:
         self.tasks.pop(topic, None)
         # A request may rely on this subscription for its answer, see `_mqtt_requests.py`.
         if any(mqtt.topic_matches_sub(topic, answer) for answer in self.waiters):
-            async with self._requesting:
+            async with self._turns.alone():
                 pass
         connection = self._connection
         if connection.client is None or not connection.connected or topic in self.watchers:
             return
+        self.answers.pop(topic, None)
         try:
             await connection.client.unsubscribe(topic, timeout=3.0)
         except MqttError as exc:

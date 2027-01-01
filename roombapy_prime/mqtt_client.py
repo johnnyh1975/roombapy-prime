@@ -26,6 +26,7 @@ from ._mqtt_connection import MqttConnection
 from ._mqtt_requests import ShadowRequests
 from ._mqtt_subscriptions import ShadowResponse as ShadowResponse
 from ._mqtt_subscriptions import MqttSubscriptions
+from ._mqtt_turns import Turns
 from ._redact import mask_id as mask_id
 from ._redact import redact_topic as redact_topic
 from ._redact import redact_topics as redact_topics
@@ -66,6 +67,9 @@ class PrimeMqttClient:
 
     REFRESH_MARGIN_SECONDS = 300
     SUBACK_TIMEOUT_SECONDS = 3.0
+    #: Answer topics that stay subscribed between requests. AWS IoT allows 50
+    #: subscriptions per connection; the others are for the watchers. One token covers five
+    #: robots, and a request has up to three answer topics.
     GET_SUBSCRIPTION_CACHE = 16
 
     def __init__(self, token: ConnectionToken, endpoint: str, blid: str) -> None:
@@ -74,12 +78,12 @@ class PrimeMqttClient:
         self._channels: list[RobotChannel] = []
         self._connection = MqttConnection(token, endpoint, blid)
         #: Keeps shadow requests and token swaps out of each other's way.
-        self._lock = asyncio.Lock()
+        self._turns = Turns()
         self._subscriptions = MqttSubscriptions(
-            self._connection, self._lock, lambda: self.SUBACK_TIMEOUT_SECONDS
+            self._connection, self._turns, lambda: self.SUBACK_TIMEOUT_SECONDS
         )
         self._requests = ShadowRequests(
-            self._connection, self._subscriptions, self._lock, lambda: self.GET_SUBSCRIPTION_CACHE
+            self._connection, self._subscriptions, self._turns, lambda: self.GET_SUBSCRIPTION_CACHE
         )
 
     @property
@@ -206,13 +210,13 @@ class PrimeMqttClient:
     async def use_token(self, new_token: ConnectionToken) -> None:
         """Take a new token for the next connect(). `replace_token()` is for a connection
         that stands."""
-        async with self._lock:
+        async with self._turns.alone():
             self._connection.token = new_token
 
     async def replace_token(self, new_token: ConnectionToken, timeout: float = 10.0) -> None:
         """Reconnect with a new token and restore the subscriptions. Waits for a
         running read or write, and the next one waits for it."""
-        async with self._lock:
+        async with self._turns.alone():
             self._connection.token = new_token
             await self.reconnect(timeout=timeout, force=True)
 
@@ -340,14 +344,10 @@ class PrimeMqttClient:
                 "Not connected. Call connect() first: commands go over MQTT.",
                 reason=CloudErrorReason.NOT_CONNECTED,
             )
-        # Only without a connection: a stop() must not wait for the answer to a read.
+        # Without a turn: a stop() must not wait for the answer to a read.
         if not self._connection.connected:
-            async with self._lock:
-                if not self._connection.connected:
-                    _LOGGER.info(
-                        "roombapy-prime: connection was not alive before publish -- reconnecting"
-                    )
-                    await self.reconnect(timeout=confirm_timeout)
+            _LOGGER.info("roombapy-prime: connection was not alive before publish -- reconnecting")
+            await self.reconnect(timeout=confirm_timeout)
 
         topic = self.cmd_topic(irbt_topic_prefix, blid=blid)
         full_payload = {**payload}
