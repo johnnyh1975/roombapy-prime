@@ -4,6 +4,7 @@ The keys are those that the app and Roomba+ sent in recordings of a j7 and a Bra
 `gentleMode` from a schedule of a j7+, `swScrub` and `padWetness` as Roomba+ sends them."""
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -99,8 +100,12 @@ async def test_a_mode_that_the_robot_does_not_have_is_refused(
     able: int | None, cannot: set[str],
 ) -> None:
     """It would do something else: vacuum where it was told to mop."""
-    _reports(monkeypatch, cap={"pmaps": 5} if able is None else {"pmaps": 5, "oMode": able})
+    monkeypatch.setattr(_Robot, "first", {
+        key: value for key, value in _STATE.items() if key != "cap"})
     await upstairs.use_local(ADDRESS)
+    cap = {"pmaps": 5} if able is None else {"pmaps": 5, "oMode": able}
+    # Later than the rest: until then it is not known what the robot can do.
+    asyncio.get_running_loop().call_later(0.1, robots[0].report, {"cap": cap})
     refused = set()
 
     for mode in OperatingMode:
