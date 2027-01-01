@@ -462,8 +462,9 @@ class RoomRobot(Robot):
         params: CommandParams | Sequence[CommandParams | None] | None = None,
     ) -> Schedule:
         """Gives one of `list_schedules()` other days, another time, another name or other
-        rooms; what is not given stays. `ordered` and `params` belong to `rooms`. Returns it as
-        it is then. Raises as `add_schedule()`.
+        rooms; what is not given stays. `ordered` and `params` belong to `rooms`; without
+        `params` a room that was in it is cleaned as before. Returns it as it is then. Raises
+        as `add_schedule()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-schedule"""
         raise self._not_supported("change_schedule()")
 

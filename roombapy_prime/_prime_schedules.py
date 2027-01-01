@@ -9,8 +9,10 @@ from dataclasses import replace
 from datetime import time
 from typing import Any
 
+from ._commands import with_old_params
 from .errors import NotSupportedError
 from .models import RoutineCommand, ScheduleFrequency, ScheduleOptions, ScheduleTime
+from .models._shape import _as_list
 from .rest import PrimeRestClient
 
 #: What the app writes for one that the user did not name.
@@ -37,10 +39,11 @@ def new_options(
 
 def changed_options(
     options: dict[str, Any], weekdays: Sequence[int] | None, start: time | None,
-    name: str | None, command: RoutineCommand | None,
+    name: str | None, command: RoutineCommand | None, *, keep_params: bool,
 ) -> dict[str, Any]:
-    """The same with these changes; what is None stays as it was sent. Raises
-    NotSupportedError for the time of one that cleans once: its date is in another field."""
+    """The same with these changes; what is None stays as it was sent. With `keep_params` a
+    room that it has already is cleaned as before. Raises NotSupportedError for the time of
+    one that cleans once: its date is in another field."""
     changed = dict(options)
     if weekdays is not None or start is not None:
         if options.get("frequency") == ScheduleFrequency.ONCE:
@@ -55,8 +58,16 @@ def changed_options(
     if name is not None:
         changed["name"] = name
     if command is not None:
-        changed["commands"] = [{"command": command.to_json()}]
+        new = command.to_json()
+        if keep_params:
+            new = with_old_params(new, _commands_of(options), "p2map_id")
+        changed["commands"] = [{"command": new}]
     return changed
+
+
+def _commands_of(options: dict[str, Any]) -> list[dict[str, Any]]:
+    wrapped = [one.get("command") for one in _as_list(options.get("commands")) if isinstance(one, dict)]
+    return [one for one in wrapped if isinstance(one, dict)]
 
 
 def _from_sunday(weekdays: Sequence[int]) -> list[int]:

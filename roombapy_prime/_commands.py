@@ -25,6 +25,7 @@ from .models import (
     RoutineCommand,
     SettingsChanges,
 )
+from .models._shape import _as_list
 from .models.shadow_state import OPEN_CYCLES
 
 #: Whether the robot has done it, from the state before the command and the one now.
@@ -285,22 +286,55 @@ def map_with(
     )
 
 
+def with_old_params(
+    command: Mapping[str, Any], before: Iterable[Mapping[str, Any]], map_key: str
+) -> dict[str, Any]:
+    """The command, with each room that was cleaned before cleaned as it was then. `map_key`
+    is the name of the map in both: the ids of rooms count for one map only."""
+    def room(region: Mapping[str, Any]) -> tuple[str, Any]:
+        return str(region.get("region_id")), region.get("type") or RegionType.RID
+
+    old = {
+        room(region): region["params"]
+        for one in before if one.get(map_key) == command.get(map_key)
+        for region in _as_list(one.get("regions"))
+        if isinstance(region, dict) and region.get("params")
+    }
+    return {**command, "regions": [
+        {**region, "params": old[room(region)]} if room(region) in old else region
+        for region in command["regions"]]}
+
+
 def check_when(
     weekdays: Iterable[int] | None, start: time | None
 ) -> tuple[list[int] | None, time | None]:
-    """The days in order, each once. Raises InvalidArgumentError for one that is none, and for
-    no days at all; None stays None."""
+    """The days in order, each once, and the time to the minute, as robots keep it. Raises
+    InvalidArgumentError for one that is none, and for no days at all; None stays None."""
     days: list[int] | None = None
     if weekdays is not None:
         days = list(weekdays) if isinstance(weekdays, Iterable) else []
-        if not days or any(type(day) is not int or not 0 <= day < 7 for day in days):
+        # calendar.MONDAY is an int of its own from Python 3.12 on.
+        if not days or any(
+            isinstance(day, bool) or not isinstance(day, int) or not 0 <= day < 7 for day in days
+        ):
             raise InvalidArgumentError(
                 f"weekdays is a list of numbers from 0, Monday, to 6, Sunday; not {weekdays!r}")
-        days = sorted(set(days))
-    if start is not None and (not isinstance(start, time) or start.tzinfo is not None):
+        days = sorted(set(map(int, days)))
+    if start is None:
+        return days, None
+    if not isinstance(start, time) or start.tzinfo is not None:
         raise InvalidArgumentError(
             f"start is a datetime.time on the robot's clock, without a time zone; not {start!r}")
-    return days, start
+    return days, time(start.hour, start.minute)
+
+
+def check_new(weekdays: Iterable[int], start: time) -> tuple[list[int], time]:
+    """As `check_when()`, for a schedule that needs both."""
+    if weekdays is None or start is None:
+        raise InvalidArgumentError("A new schedule needs weekdays and a start")
+    days, at = check_when(weekdays, start)
+    assert days is not None and at is not None
+    return days, at
 
 
 def params_by_room(
