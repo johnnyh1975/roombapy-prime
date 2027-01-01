@@ -206,8 +206,11 @@ print(hall.weekdays, hall.start)
 ```
 
 What you do not give stays as it is, and so do all other schedules. The answer is the schedule
-as it is now; take that one for the next change. `rooms`, with `ordered` and `params`, replaces
-what the schedule cleans, as in [`clean_rooms()`](commands.md#clean-rooms).
+as it is now; take that one for the next change.
+
+`rooms` is the whole new list, as in [`clean_rooms()`](commands.md#clean-rooms), and `ordered`
+goes with it. A room that was in the schedule before is cleaned as before, mopping and passes
+included, unless you give `params`; a new one as the robot is set.
 
 A Classic robot has no names, so find it by its days and time there. A schedule of a Prime robot
 that cleans once has a date: remove it and add another one.
@@ -237,10 +240,12 @@ await robot.remove_schedule(saturday)
 | how many | not known | 21 | one for each day |
 
 What the robot cannot keep raises `NotSupportedError`, and what has no place on it
-`InvalidArgumentError`. Nothing is sent then.
+`InvalidArgumentError`. Nothing is sent then. `rooms` and what goes with it exist only on a robot
+with rooms (`RoomRobot`).
 
 **Tried:** the form for Prime is one that the cloud took on a Y351020, in three rounds of create,
-read and delete. Roomba+ writes the forms for Classic. The calls themselves have run against
+read and delete. There each room had its `params`; whether the cloud takes rooms without them is
+not known. Roomba+ writes the forms for Classic. The calls themselves have run against
 simulated robots, not yet on a robot. A Prime robot has not been seen to start by itself from a
 schedule made this way; if yours does, [tell us](https://github.com/johnnyh1975/roombapy-prime/issues).
 
@@ -286,6 +291,8 @@ for `rest.set_dnd_settings()`; never send both forms.
 | a schedule runs a day late or early | in `options` the week starts on Sunday | `(weekday + 1) % 7` |
 | `NotSupportedError`, "reports no schedule" | this Classic robot sends neither of the two keys | the app; and [tell us the model](https://github.com/johnnyh1975/roombapy-prime/issues) |
 | a schedule is gone after `update_schedules()` | only some entries of its group were sent | send all of them, or use `robot.change_schedule()` |
+| "The cloud took the schedule, and could not be read after it" | the connection failed between the two | look with `list_schedules()` before you add it again |
+| "Only some days of the schedule … are still on" | somebody turned one day of several off, on a 600 or 900 | `list_schedules()`, and change each day |
 | "Another cleaning is planned for …" | a Classic robot needs three hours between two cleanings of a day | another time or another day |
 | `create_schedules()` or `delete_schedule()` gives HTTP 500 | too few fields; or `schedule_id` instead of `household_schedule_id` | [Add or delete a schedule](#add-or-delete-a-schedule) |
 | the app still shows the old schedule | its page does not always refresh | read it again with `get_schedules()` |
