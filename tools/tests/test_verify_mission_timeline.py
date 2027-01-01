@@ -19,7 +19,6 @@ from roombapy_prime_tools.verify_mission_timeline import (
     _add_topic_grouped_views,
     _build_watch_specs,
     _end_watches,
-    confirm,
     _watch_one,
 )
 
@@ -128,6 +127,8 @@ def test_build_watch_specs_remaining_flags_combine_without_interfering() -> None
 )
 def test_confirm_only_accepts_explicit_affirmatives(answer, expected, monkeypatch) -> None:
     monkeypatch.setattr("builtins.input", lambda _prompt: answer)
+    from roombapy_prime_tools._cli import confirm
+
     assert confirm("Proceed?") is expected
 
 
@@ -323,7 +324,7 @@ class TestARun:
         robot.disconnect = AsyncMock()
         robot.watch_mission_timeline = lambda: _FakeAsyncGenWrapper([{"phase": "run"}])
         monkeypatch.setattr(tool, "connected_robot", _Connected(robot, report))
-        monkeypatch.setattr(tool, "confirm", lambda _prompt: agreed)
+        monkeypatch.setattr(tool, "yes", AsyncMock(return_value=agreed))
         real_sleep = asyncio.sleep
 
         async def sleep(seconds):
@@ -367,8 +368,7 @@ class TestRejectedReportIsOptedIn:
 
     watch_rejected_commands() is EXPLORATORY, never confirmed live, and
     across five real runs by three testers has produced zero messages.
-    So it moved behind its own flag here too, matching the same fix in
-    verify_region_commands.py."""
+    So it moved behind its own flag here too,"""
 
     def test_default_omits_the_unconfirmed_channel(self):
         from roombapy_prime_tools.verify_mission_timeline import _build_watch_specs

@@ -170,7 +170,7 @@ jobs:
           # rather than the not-yet-existing git tag.
           /tmp/install-check-tools/bin/pip install dist/*.whl
           /tmp/install-check-tools/bin/pip install dist-tools/*.whl --no-deps
-          /tmp/install-check-tools/bin/roombapy-prime-verify-region-commands --help > /dev/null
+          /tmp/install-check-tools/bin/roombapy-prime-check --help > /dev/null
 
       - name: Check for a matching release-notes file
         env:

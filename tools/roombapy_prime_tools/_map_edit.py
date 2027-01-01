@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Any
 
@@ -9,7 +10,7 @@ from roombapy_prime import InvalidArgumentError
 from roombapy_prime.models import MapEditResult, MapEditStatus
 from roombapy_prime.rest_client import RestHTTPError
 
-from ._cli import finish
+from ._stop import finish
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,8 @@ async def send_edit(robot: Any, p2map_id: str, command: Any, **options: Any) -> 
             robot.edit_map(p2map_id, command, **options),
             "Waiting for the answer to what was sent, so that the map can be put back.",
         )
+    except asyncio.CancelledError:
+        return EditOutcome(error="ended by you before the answer came")
     except Exception as exc:  # noqa: BLE001 - whatever fails is the result
         refused = isinstance(exc, InvalidArgumentError) or (
             isinstance(exc, RestHTTPError) and 400 <= exc.status < 500

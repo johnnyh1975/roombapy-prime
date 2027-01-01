@@ -27,31 +27,10 @@ from roombapy_prime_tools.diagnostics import Report
 # (module name, no-action argv, action-without-gate argv, the gate flag)
 _SCRIPTS = [
     (
-        "verify_schedule_write",
-        ["--blid", "B"],
-        # --update-unchanged takes the household id as its value here,
-        # unlike the same-named flag in verify_virtual_wall_write. Worth
-        # noting: two scripts, one flag name, two different shapes.
-        ["--blid", "B", "--update-unchanged", "HOUSEHOLD"],
-        "--i-understand-this-changes-a-real-schedule",
-    ),
-    (
         "verify_virtual_wall_write",
         ["--blid", "B"],
         ["--blid", "B", "--update-unchanged", "--p2map-id", "M", "--p2mapv-id", "V"],
         "--i-understand-this-changes-real-map-zones",
-    ),
-    (
-        "verify_favorite_write",
-        ["--blid", "B"],
-        ["--blid", "B", "--create-and-delete-test"],
-        "--i-understand-this-changes-a-real-favorite",
-    ),
-    (
-        "verify_settings_write",
-        ["--blid", "B"],
-        ["--blid", "B", "--toggle", "child_lock"],
-        "--i-understand-this-changes-a-real-setting",
     ),
     (
         "verify_classic_cloud",

@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 #: its number; lower it when you fix things.
 BASELINES = {
     "examples": 0,
-    "tools/roombapy_prime_tools": 73,
+    "tools/roombapy_prime_tools": 21,
 }
 
 _FOUND = re.compile(r"Found (\d+) errors? in")

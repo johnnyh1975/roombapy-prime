@@ -24,8 +24,6 @@ from roombapy_prime_tools.diagnostics import Report
 
 # (module, extra argv to get past its gates, whether confirm() is asked)
 _SCRIPTS = [
-    ("verify_named_shadows", [], False),
-    ("verify_mission_commands", ["--i-understand-this-will-move-my-robot"], True),
     ("verify_map_edit", ["--i-understand-this-will-edit-my-map"], True),
     ("verify_map_edit", ["--i-understand-this-will-edit-my-map", "--test-category"], True),
     ("verify_mission_timeline", ["--duration", "1"], False),

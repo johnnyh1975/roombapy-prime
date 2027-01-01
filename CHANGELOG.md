@@ -6,18 +6,35 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ## [Unreleased]
 
+### Added
+
+- Tools: `roombapy-prime-check --advanced` starts a favorite of a Prime robot that you choose,
+  and its long watch covers all Prime robots of the account. `roombapy-prime-validate` reads
+  all nine parts of the robot's state.
+
 ### Changed
 
 - A login refused for a wrong e-mail address or password now says so, and what to check, in
   place of "Gigya login failed: Invalid LoginID". The exception and its `reason` are the same.
 - Tools: `roombapy-prime-check` finds a Classic robot of the account on the network by itself;
-  it asks for the address of one that it does not find, for example in another VLAN. Its report lists the settings it read.
-  With `--no-account` it says what the local password of a robot is and how to get it.
+  it asks for the address of one that it does not find, for example in another VLAN. Its
+  report lists the settings it read. With `--no-account` it says what the local password of a
+  robot is and how to get it.
+
+### Removed
+
+- Tools: `verify-commands`, `verify-settings-write`, `verify-region-commands`,
+  `verify-region-commands-session`, `verify-shared-connection`, `verify-favorite-write`,
+  `verify-schedule-write` and `verify-named-shadows`. `roombapy-prime-check` and
+  `roombapy-prime-validate` do what they did; the README of the tools says which for what.
 
 ### Fixed
 
 - Tools: `roombapy-prime-check` waited five seconds at each reading of the settings for those
   that a Classic robot does not have.
+- Tools: `verify-map-edit`, `verify-virtual-wall-write` and `verify-mission-timeline` put the map
+  back, or send the robot home, also after a second Ctrl+C and when the terminal is closed.
+  Until now that left the map changed or the robot driving.
 
 ## [1.3.0b1] - 2027-01-01
 

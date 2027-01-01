@@ -14,8 +14,8 @@ Three parts, about five minutes:
   3. Start, pause, resume, stop and send home. Asks first.
 
 `--advanced` adds response times, maps and schedules to part 1, more settings to part 2, one
-room that you choose to part 3, and at the end, if you want, 70 minutes of watching, in which
-a Prime robot needs a new token.
+room and one favorite that you choose to part 3, and at the end, if you want, 70 minutes of
+watching, in which a Prime robot needs a new token. That watches all Prime robots of the account.
 
 A Classic robot takes one local connection: turn its entry in Home Assistant off for the
 run, and close the iRobot app.
@@ -44,7 +44,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
-from typing import Any, TextIO, cast
+from typing import Any, TextIO, TypeVar, cast
 
 from roombapy_prime import (
     ClassicRobot,
@@ -64,12 +64,20 @@ from roombapy_prime import (
 )
 from roombapy_prime.models import CurrentStateShadow
 
-from ._check_advanced import check_connection, check_more_reads, choose_room, noted_states
+from ._check_advanced import (
+    check_connection,
+    check_more_reads,
+    choose_favorite,
+    choose_room,
+    noted_states,
+)
 from ._check_settings import check_settings
 from ._checks import CheckError, Checks, shown
 from ._cli import add_account_arguments, resolve_credentials, run_and_keep, save_and_share
 from ._stop import Screen, ask, leave, yes
 from .diagnostics import Report
+
+_T = TypeVar("_T")
 
 #: How long a command may take until the robot does it.
 WAIT = 60.0
@@ -191,17 +199,30 @@ async def check_commands(checks: Checks, robot: Robot) -> None:
     ])
 
 
-async def check_room(checks: Checks, robot: Robot) -> None:
-    """One room, and home from the middle of it."""
+async def _drive_chosen(
+    checks: Checks, robot: Robot, name: str, choose: Callable[[], Awaitable[_T | None]],
+    start: Callable[[_T], Awaitable[CurrentStateShadow]],
+) -> None:
+    """What the person chooses, and home from the middle of it."""
     why = await why_not(checks, robot, LOWEST_BATTERY)
-    room = await choose_room(checks, robot) if why is None else None
-    if room is not None:
+    chosen = await choose() if why is None else None
+    if chosen is not None:
         why = await why_not(checks, robot, LOWEST_BATTERY)
     if why is not None:
-        checks.add("Clean one room", "SKIPPED", why)
-    elif room is not None and isinstance(robot, RoomRobot):
-        await _drive(checks, robot, [
-            ("Clean one room", lambda: robot.clean_rooms([room], wait=WAIT))])
+        checks.add(name, "SKIPPED", why)
+    elif chosen is not None:
+        await _drive(checks, robot, [(name, lambda: start(chosen))])
+
+
+async def check_chosen(checks: Checks, home: Home, robot: Robot) -> None:
+    """One room and one favorite."""
+    await _drive_chosen(
+        checks, robot, "Clean one room", lambda: choose_room(checks, robot),
+        lambda room: cast(RoomRobot, robot).clean_rooms([room], wait=WAIT))
+    if home.has_account:
+        await _drive_chosen(
+            checks, robot, "Run a favorite", lambda: choose_favorite(checks, home, robot),
+            lambda favorite: cast(PrimeRobot, robot).run_favorite(favorite, wait=WAIT))
 
 
 async def _drive(checks: Checks, robot: Robot, steps: _Steps) -> None:
@@ -387,7 +408,7 @@ async def _parts(checks: Checks, args: argparse.Namespace, home: Home, robot: Ro
                   "minutes? The floor has to be free."):
         await check_commands(checks, robot)
         if args.advanced:
-            await check_room(checks, robot)
+            await check_chosen(checks, home, robot)
     if args.advanced and robot.can_control and await _may(
             checks, "Long connection", args, robot, None,
             "Watch the robot for 70 more minutes, to see whether the connection holds?"):

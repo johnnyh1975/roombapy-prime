@@ -239,7 +239,7 @@ async def test_get_shadow_named_responds_on_smart_tier(fixtures_dir: Path) -> No
 @pytest.mark.asyncio
 async def test_get_shadow_reconnects_first_when_connection_known_down(fixtures_dir: Path) -> None:
     """A caller doing sequential get_shadow() calls with no reconnect
-    logic of its own (verify_named_shadows.py) would, after one silent
+    logic of its own would, after one silent
     mid-run disconnect, time out forever. get_shadow() reconnects when it
     already knows the connection is down."""
     client, fake = _connected_client()

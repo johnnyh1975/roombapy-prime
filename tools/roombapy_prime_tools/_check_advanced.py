@@ -8,8 +8,17 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 
-from roombapy_prime import ClassicSmartRobot, Home, PrimeRobot, Robot, Room, RoomRobot
-from roombapy_prime.models import CurrentStateShadow
+from roombapy_prime import (
+    ClassicSmartRobot,
+    Home,
+    InvalidArgumentError,
+    PrimeRobot,
+    Robot,
+    Room,
+    RoomRobot,
+)
+from roombapy_prime._commands import favorite_command
+from roombapy_prime.models import CurrentStateShadow, FavoriteV1
 
 from ._checks import CheckError, Checks, shown
 from ._stop import ask
@@ -53,6 +62,42 @@ def _spread(times: list[float]) -> str:
             f"slowest {max(times):.2f} s")
 
 
+async def _pick(question: str, lines: list[str]) -> int | None:
+    """Which of these lines the person picks; None without one."""
+    for number, line in enumerate(lines, 1):
+        print(f"  [{number}] {line}")
+    picked = await ask(f"{question} Enter for none: ")
+    chosen = int(picked) - 1 if picked and picked.isdecimal() else -1
+    return chosen if 0 <= chosen < len(lines) else None
+
+
+async def choose_favorite(checks: Checks, home: Home, robot: Robot) -> FavoriteV1 | None:
+    """The favorite of this robot that the person picks; None without one."""
+    def fits(one: FavoriteV1) -> bool:
+        try:
+            favorite_command(robot.blid, one)
+        except InvalidArgumentError:
+            return False
+        return not one.is_hidden
+
+    if not isinstance(robot, PrimeRobot):
+        checks.add(
+            "Run a favorite", "SKIPPED", "the library runs favorites of Prime robots only")
+        return None
+    found = await checks.run(
+        "Favorites to choose from", home.account.prime_rest().list_favorites,
+        lambda found: f"{sum(map(fits, found))} of {len(found)} are for this robot")
+    checks.hide(*(one.name for one in found or ()))
+    fitting = [one for one in found or () if fits(one)]
+    picked = await _pick(
+        "Which one is the robot to start for a moment?",
+        [one.name or "(without a name)" for one in fitting]) if fitting else None
+    if picked is not None:
+        return fitting[picked]
+    checks.add("Run a favorite", "SKIPPED", "not wanted" if fitting else "no favorite to start")
+    return None
+
+
 async def choose_room(checks: Checks, robot: Robot) -> Room | None:
     """The room the person picks from the list; None without one."""
     if not isinstance(robot, RoomRobot) or not robot.on_account:
@@ -60,27 +105,34 @@ async def choose_room(checks: Checks, robot: Robot) -> Room | None:
         return None
     rooms = await checks.run("Rooms to choose from", robot.get_rooms, lambda found: f"{len(found)}")
     checks.hide(*(text for one in rooms or () for text in (one.name, one.map_name, one.map_id)))
-    for number, room in enumerate(rooms or (), 1):
-        print(f"  [{number}] {room.name}{' (zone)' if room.is_zone else ''}")
-    picked = await ask(
-        "Which one is the robot to clean for a moment? Enter for none: ") if rooms else ""
-    if rooms and picked and picked.isdecimal() and 1 <= int(picked) <= len(rooms):
-        return rooms[int(picked) - 1]
+    picked = await _pick(
+        "Which one is the robot to clean for a moment?",
+        [f"{one.name}{' (zone)' if one.is_zone else ''}" for one in rooms]) if rooms else None
+    if rooms and picked is not None:
+        return rooms[picked]
     checks.add("Clean one room", "SKIPPED", "not wanted" if rooms else "no rooms known")
     return None
 
 
 async def check_connection(checks: Checks, home: Home, robot: Robot) -> None:
-    """Whether the connection holds for more than an hour."""
+    """Whether the connection holds for more than an hour, for every Prime robot on it."""
     print(f"Watching the robot for {HOLD / 60:.0f} minutes. Ctrl+C ends this part earlier.")
     begun = time.monotonic()
     states, problems = 0, []
+    # All Prime robots of an account share one connection and its token.
+    others = {one: 0 for one in home.robots if one is not robot and isinstance(
+        one, PrimeRobot) and isinstance(robot, PrimeRobot) and one.can_control}
+    errors: list[str] = []
 
     async def watch() -> None:
         nonlocal states
         online: bool | None = True
         async with asyncio.timeout(HOLD), aclosing(home.watch_current_states()) as reports:
             async for one in reports:
+                if one.robot in others:
+                    others[one.robot] += one.state is not None
+                    if one.error is not None:
+                        errors.append(str(one.error.reason))
                 if one.robot is not robot:
                     continue
                 states += one.state is not None
@@ -115,6 +167,22 @@ async def check_connection(checks: Checks, home: Home, robot: Robot) -> None:
     await checks.run(
         "Long connection", hold,
         lambda state: f"{_held(begun, states, problems)}, then {shown(state)}")
+    if others:
+        await checks.run(
+            "Other Prime robots on it", lambda: _still_there(others, errors),
+            lambda said: said)
+
+
+async def _still_there(others: dict[PrimeRobot, int], errors: list[str]) -> str:
+    """Whether each of them was heard, and answers now, after the token was renewed."""
+    silent = sum(not states for states in others.values())
+    said = (f"{len(others)} robots, {sum(others.values())} reports, {silent} without one, "
+            f"problems: {', '.join(errors) or 'none'}")
+    if silent or errors:
+        raise CheckError(said)
+    for one in others:
+        await one.get_current_state()
+    return f"{said}, all answer at the end"
 
 
 def _last_drop(robot: Robot) -> int | None:

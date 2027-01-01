@@ -100,21 +100,6 @@ def field(obj, name: str, default=None):
     return getattr(obj, name, default)
 
 
-#: What Ctrl+C becomes: the first inside a request, the second at a question.
-INTERRUPTS = (KeyboardInterrupt, EOFError, asyncio.CancelledError)
-
-
-async def finish(work, note: str):
-    """The result of `work`, waited for also after a Ctrl+C, which prints `note`."""
-    task = asyncio.ensure_future(work)
-    while not task.done():
-        try:
-            await asyncio.wait({task})
-        except asyncio.CancelledError:
-            print(f"\nInterrupted. {note}")
-    return task.result()
-
-
 def run_script(coro: Coroutine[Any, Any, object]) -> int:
     """Runs a tool and returns its exit code. After an error it says first that what
     was printed above still counts, then shows the traceback."""
@@ -131,7 +116,7 @@ def run_and_keep(coro: Coroutine[Any, Any, _T]) -> tuple[int, _T | None]:
         with asyncio.Runner(
                 loop_factory=asyncio.SelectorEventLoop if sys.platform == "win32" else None) as runner:
             result = runner.run(coro)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, asyncio.CancelledError):
         print("\nInterrupted. Anything already reported above still stands.")
         return 130, None
     # The edge of the program: every error gets the same frame.

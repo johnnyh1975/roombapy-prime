@@ -19,6 +19,7 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#ch
 from __future__ import annotations
 
 import argparse
+import asyncio
 import dataclasses
 import json
 import sys
@@ -26,9 +27,7 @@ from collections.abc import Coroutine
 from typing import Any
 
 from ._cli import (
-    INTERRUPTS,
     add_account_arguments,
-    confirm,
     connected_robot,
     field,
     require_blid,
@@ -39,6 +38,7 @@ from roombapy_prime.models import PolicyZoneFeature, parse_map_bundle
 from roombapy_prime.models.geometry import LineString, Polygon
 from roombapy_prime.models.map_editing import SetVirtualWallsV1, policy_zones_to_virtual_walls
 from roombapy_prime_tools._map_edit import EditOutcome, send_edit
+from roombapy_prime_tools._stop import leave, stoppable, yes
 from roombapy_prime_tools.diagnostics import Report
 
 _GEOMETRY_FIELDS = ("polygon", "geometry", "line")
@@ -212,6 +212,7 @@ def _print_message(walls: list[Any]) -> None:
     print(json.dumps(SetVirtualWallsV1(walls=walls).to_v1_command_body(), indent=2, ensure_ascii=False))
 
 
+@stoppable
 async def send_update_unchanged(
     username: str, password: str, country_code: str, blid: str, p2map_id: str, p2mapv_id: str,
     only_first_wall: bool = False,
@@ -230,7 +231,7 @@ async def send_update_unchanged(
         else:
             print(f"\nAll {len(walls)} wall(s) are sent as they were read:")
         _print_message(walls)
-        if not confirm("\nSend this EXACT payload now? This changes real map zones."):
+        if not await yes("\nSend this EXACT payload now? This changes real map zones."):
             print("Aborted by user -- nothing sent.")
             return
 
@@ -258,7 +259,7 @@ async def _send_change(
     _print_message(original)
     print("\nAbout to send:")
     _print_message(changed)
-    if not confirm(f"\n{question}"):
+    if not await yes(f"\n{question}"):
         print("Aborted by user -- nothing sent.")
         return None
     outcome = await send_edit(robot, p2map_id, SetVirtualWallsV1(walls=changed))
@@ -319,6 +320,7 @@ def _is_index(index: int, walls: list[Any]) -> bool:
     return False
 
 
+@stoppable
 async def send_drop_one_wall(
     username: str, password: str, country_code: str, blid: str,
     p2map_id: str, p2mapv_id: str, index: int,
@@ -352,7 +354,7 @@ async def send_drop_one_wall(
             await _count_walls(
                 robot, report, p2map_id, changed.new_version, "Verify removal", len(walls) - 1
             )
-        except INTERRUPTS:
+        except asyncio.CancelledError:
             print("\nInterrupted. The zone is put back first.")
         restored = await _restore(robot, report, p2map_id, walls, "YOUR MAP IS MISSING ONE ZONE.")
         if restored.error:
@@ -398,6 +400,7 @@ def wall_extent(wall: Any) -> float:
     return 0.0
 
 
+@stoppable
 async def send_move_one_wall(
     username: str, password: str, country_code: str, blid: str,
     p2map_id: str, p2mapv_id: str, index: int, delta: float | None,
@@ -441,8 +444,8 @@ async def send_move_one_wall(
             "\nDid the zone move, how far compared with its own width, and in which direction?"
         )
         try:
-            confirm("\nSeen it? Press Enter to restore the original position.")
-        except INTERRUPTS:
+            await yes("\nSeen it? Press Enter to restore the original position.")
+        except asyncio.CancelledError:
             print("\nInterrupted. The zone is moved back first.")
         restored = await _restore(robot, report, p2map_id, walls, "ONE ZONE IS IN THE WRONG PLACE.")
         if not restored.error:
@@ -528,7 +531,7 @@ def main() -> None:
         print("Aborted: --i-understand-this-changes-real-map-zones is missing.")
         sys.exit(1)
     username, password = resolve_credentials(args)
-    sys.exit(run_script(_action(args, username, password)))
+    leave(run_script(_action(args, username, password)))
 
 
 if __name__ == "__main__":

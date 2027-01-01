@@ -30,27 +30,7 @@ if str(_CORE_TESTS) not in sys.path:
 import pytest  # noqa: E402
 from conftest import *  # noqa: E402, F403
 
-from roombapy_prime_tools import verify_region_commands  # noqa: E402
 
-
-@pytest.fixture(autouse=True)
-def _no_real_sleeping(monkeypatch):
-    """Shrinks the send path's deliberate pauses to near-zero for tests.
-
-    Those pauses are real and correct in production -- one lets a
-    subscription reach the broker before publishing, the other lets a
-    near-instant robot-side refusal land before it is read. But six
-    tests were spending 3-4 seconds EACH sleeping through them, 21 of
-    the suite's 23 seconds, and that cost would compound with every
-    future test on this path.
-
-    Patched here rather than in individual tests so it cannot be
-    forgotten: a new test touching this code gets the speedup by
-    default. Any test that genuinely needs the real timing can set the
-    constants back explicitly.
-    """
-    monkeypatch.setattr(verify_region_commands, "SUBSCRIBE_SETTLE_SECONDS", 0.001)
-    monkeypatch.setattr(verify_region_commands, "STATUS_SNAPSHOT_DELAY_SECONDS", 0.001)
 """Build a real map bundle, for tests that must not mock the parser.
 
 WHY THIS EXISTS.
