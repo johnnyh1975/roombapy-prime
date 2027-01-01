@@ -89,8 +89,12 @@ def profile(model: str, folder: Path) -> dict[str, Any]:
         # The recording begins in the middle; the robot stood on the dock at its end.
         for _t, change in course:
             state.update(change)
+    # Only some models do: 600, 980 and the Prime robots.
+    tells_area = any("sqft" in one.get("cleanMissionStatus", {})
+                     for one in (state, *(said for _t, said in _states(recording))))
     state["cleanMissionStatus"] = {
-        "initiator": "localApp", "missionId": "", "mssnStrtTm": 0, "nMssn": 100, "sqft": 0,
+        "initiator": "localApp", "missionId": "", "mssnStrtTm": 0, "nMssn": 100,
+        **({"sqft": 0} if tells_area else {}),
         **_status(state["cleanMissionStatus"]),
     }
     for key in ("lastCommand", "pmaps", "mssnNavStats"):

@@ -272,10 +272,10 @@ block of the same name inside it, mostly zeros, meaning not known.
 | `bbsys` | `hours`, `minutes` | time switched on | seen |
 | `bbchg` | `n_chg_ok`, `n_chg_err` | charges, failed charges | seen |
 | | `aborts`, `chg_err`, `n_chatters`, `n_knockoffs`, `n_lith_f`, `smberr` | details; the first two are lists | Classic |
-| `bbchg3` | `n_avail`, `hours_on_dock` | not known on Prime; on Classic the second is hours on the dock | seen |
+| `bbchg3` | `n_avail`, `hours_on_dock` | the second is hours on the dock: on a 775 Combo it rose by 17 between two missions 18 hours apart. The first is not known on Prime | seen |
 | | `est_capacity`, `avg_minutes` | estimated capacity, average minutes | Classic |
 | | `n_docks`, `n_lith_chrg`, `n_nimh_chrg` | times docked, charges by kind of battery | app |
-| `bbpause` | `pauses` | the last ten reasons for a pause, numbers like [`end_error_code`](missions.md#fields-of-a-mission); newest first on Classic | seen |
+| `bbpause` | `pauses` | the last ten reasons for a pause, numbers like [`end_error_code`](missions.md#fields-of-a-mission); newest first | seen |
 | `bbrstinfo` | `n_nav_rst` | restarts of the navigation | seen |
 | | `n_mob_rst`, `n_saf_rst`, `saf_causes`, `n_oom_rst`, `n_map_load_rst` | other restarts; `n_oom_rst` for lack of memory | Classic |
 | | `causes` | not known | app |

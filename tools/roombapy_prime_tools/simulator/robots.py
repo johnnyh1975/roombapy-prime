@@ -22,6 +22,8 @@ _PROFILES = Path(__file__).parent / "profiles"
 CLEANING = ("run",)
 #: Seconds from any place in the home to the dock, as in the recordings.
 WAY_HOME = 60.0
+#: The error of a robot that somebody lifted, and the `notReady` beside it (recorded).
+LIFTED, LIFTED_NOT_READY = 1, 22
 #: Square feet in a minute. Made up; the recordings lie between 3 and 15.
 PACE = 8
 
@@ -85,11 +87,27 @@ class _Mission:
     interrupted: str | None = None
     going: asyncio.Event = field(default_factory=asyncio.Event)
     cleaned_seconds: float = 0.0
+    #: How much of it the robot has told.
+    told_seconds: float = 0.0
+    #: Pauses, errors and commands of its timeline, newest first. An open one has no `ets`.
+    events: list[dict[str, Any]] = field(default_factory=list)
+
+    def note(self, kind: str, **values: Any) -> None:
+        self.events.insert(0, {"ts": int(time.time()), "type": kind, **values})
+
+    def close(self, *kinds: str) -> None:
+        """End what is open of these kinds."""
+        for event in self.events:
+            if event["type"] in kinds:
+                event.setdefault("ets", int(time.time()))
 
 
 class SimulatedRobot:
     """One robot in the simulated home. Change what it does next with the attributes and
     `get_stuck()`, and see what it got in `commands`."""
+
+    #: Seconds of cleaning until it tells the cleaned area again.
+    area_every = 30.0
 
     def __init__(
         self, profile: Profile, *, blid: str, name: str, password: str, clock: Clock,
@@ -232,22 +250,30 @@ class SimulatedRobot:
         """Whether a start in an open mission begins a new one."""
         return False
 
-    def _pause(self, _command: dict[str, Any]) -> None:
+    def _pause(self, command: dict[str, Any]) -> None:
         if self.mission and self.status["cycle"] == "clean" and self.phase != "stop":
-            self.mission.interrupted = self.phase
-            self.mission.going.clear()
+            self._interrupt(self.mission)
+            self.mission.note("cmd", cmd=command)
             self.say_status(phase="stop")
 
-    def _resume(self, _command: dict[str, Any]) -> None:
+    def _interrupt(self, mission: _Mission) -> None:
+        if mission.interrupted is None:
+            mission.interrupted = self.phase
+            mission.going.clear()
+            mission.note("pause")
+
+    def _resume(self, command: dict[str, Any]) -> None:
         if self.mission and self.mission.interrupted:
             phase, self.mission.interrupted = self.mission.interrupted, None
-            self.say_status(phase=phase, error=0)
+            self.mission.close("pause", "error", "kidnap")
+            self.mission.note("cmd", cmd=command)
+            self.say_status(phase=phase, error=0, notReady=0)
             self.mission.going.set()
 
     def _stop(self, _command: dict[str, Any]) -> None:
         if self.mission:
             self._over("cncl")
-            self.say_status(cycle="none", phase="stop", error=0)
+            self.say_status(cycle="none", phase="stop", error=0, notReady=0)
 
     def _dock(self, _command: dict[str, Any]) -> None:
         if self.phase in ("charge", "hmUsrDock", "evac"):
@@ -257,7 +283,7 @@ class SimulatedRobot:
 
     async def _drive_home(self) -> None:
         """Recorded on a Roomba Mini."""
-        self.say_status(cycle="dock", phase="hmUsrDock", error=0)
+        self.say_status(cycle="dock", phase="hmUsrDock", error=0, notReady=0)
         await self.clock.sleep(WAY_HOME)
         if self.phase == "hmUsrDock":
             self.say_status(cycle="none", phase="stop")
@@ -265,11 +291,23 @@ class SimulatedRobot:
 
     def get_stuck(self, error: int = 9) -> None:
         """It hangs somewhere, with one of iRobot's error numbers, until it is told to
-        resume, stop or go home."""
+        resume, stop or go home. Recorded: the number can change meanwhile. Somebody who
+        lifts it gets 1, and the one before when it stands again."""
         if self.mission:
-            self.mission.interrupted = self.phase
-            self.mission.going.clear()
-            self.say_status(phase="stuck", error=error)
+            self._interrupt(self.mission)
+            self.mission.close("kidnap")
+            if error == LIFTED:
+                self.mission.note("kidnap")
+            elif not any(one["type"] == "error" and "ets" not in one for one in self.mission.events):
+                self.mission.note("error", error={"value": error})
+            self._count_pause(error)
+            self.say_status(
+                phase="stuck", error=error, notReady=LIFTED_NOT_READY if error == LIFTED else 0)
+
+    def _count_pause(self, error: int) -> None:
+        """Recorded on both kinds: the last ten reasons for a pause, newest first."""
+        if isinstance(pauses := self.state.get("bbpause"), dict):
+            self.say({"bbpause": {"pauses": [error, *pauses.get("pauses", [])][:10]}})
 
     # -- a mission ---------------------------------------------------------------
 
@@ -292,8 +330,9 @@ class SimulatedRobot:
                     **self.status, **status, **ids,
                     "nMssn": mission.number if begun else self.status["nMssn"],
                     "mssnStrtTm": mission.began if begun else 0,
-                    "sqft": self._area(mission),
                 }
+                if "sqft" in self.status:
+                    change["cleanMissionStatus"]["sqft"] = self._area(mission)
                 if status["cycle"] == "none" and self.mission is mission:
                     self._over("ok")
             self.say(change)
@@ -311,7 +350,9 @@ class SimulatedRobot:
             await mission.going.wait()
             if self.phase in CLEANING:
                 mission.cleaned_seconds += step
-                if "sqft" in self.status and step == 30.0:
+                if ("sqft" in self.status
+                        and mission.cleaned_seconds - mission.told_seconds >= self.area_every):
+                    mission.told_seconds = mission.cleaned_seconds
                     self.say_status(sqft=self._area(mission))
             seconds -= step
 
@@ -368,8 +409,15 @@ class SimulatedRobot:
                 "ts": begin, "ets": mission.began + math.floor((index + 1) * length),
                 "type": "room", "room": self._visit(room, mission, done, index == len(rooms) - 1),
             })
+        if not done:
+            del events[0]["ets"]
+        events = [*map(dict, mission.events), *events]
+        still_open = [one for one in events if one["type"] in ("pause", "error", "kidnap", "room")
+                      and "ets" not in one]
         return {
-            "cmd": mission.command, "event": [{"ts": now, "type": "fin"}], "finEvents": events,
+            "cmd": mission.command,
+            "event": [{"ts": now, "type": "fin"}] if done else still_open,
+            "finEvents": [one for one in events if done or one not in still_open],
             "mission_id": mission.id, "nMssn": mission.number, "ver": "2.13",
         }
 

@@ -796,7 +796,7 @@ class PolygonEvent:
 
 @dataclass(frozen=True)
 class RefillEvent:
-    """The dock refills water. Known from the app only."""
+    """The robot takes water from the dock."""
 
     error: int | None = None
     fluid_amount: int | None = None

@@ -41,6 +41,7 @@ from roombapy_prime.models import (
     RegionType,
     RoutineCommand,
     SetRoomMetadataV1,
+    StatsShadow,
     parse_map_bundle,
 )
 from roombapy_prime.rest_client import RestClientError
@@ -212,6 +213,60 @@ async def test_a_stuck_robot_can_be_sent_home() -> None:
             await home.robots[0].start(wait=10)
             sim.robots[0].get_stuck(error=9)
             assert (await home.robots[0].dock(wait=10)).activity is RobotActivity.RETURNING
+
+
+@pytest.mark.asyncio
+async def test_a_stuck_robot_that_is_freed_goes_on_as_the_recorded_one() -> None:
+    """A Combo 775 with something in its brushes: lifted once, put down, resumed."""
+    async with SimulatedHome(["combo"], speed=60) as sim:
+        async with open_home(sim.username, sim.password, "DE") as home:
+            robot, simulated = home.robots[0], sim.robots[0]
+            assert isinstance(robot, PrimeRobot)
+            before = await counters(robot)
+            await robot.start(wait=10)
+            reported: list[tuple[Any, ...]] = []
+            async with asyncio.timeout(20), contextlib.aclosing(robot.watch_mission()) as timeline:
+                first = asyncio.ensure_future(anext(timeline))
+                await asyncio.sleep(0.3)
+                for error in (2, 1, 2):
+                    simulated.get_stuck(error)
+                    status = (await robot.get_current_state()).clean_mission_status
+                    assert status is not None
+                    reported.append((status.phase, status.cycle, status.error, status.not_ready))
+                resumed = (await robot.resume(wait=10)).clean_mission_status
+                reports = [await first, *[await anext(timeline) for _ in range(3)]]
+            after = await counters(robot)
+    assert reported == [("stuck", "clean", 2, 0), ("stuck", "clean", 1, 22), ("stuck", "clean", 2, 0)]
+    assert resumed is not None
+    assert (resumed.cycle, resumed.error, resumed.not_ready) == ("clean", 0, 0)
+    assert [[event.event_type for event in one.event] for one in reports] == [
+        ["error", "pause", "room"], ["kidnap", "error", "pause", "room"],
+        ["error", "pause", "room"], ["room"]]
+    assert [event.event_type for event in reports[3].fin_events][:4] == [
+        "cmd", "kidnap", "error", "pause"]
+    assert after.bbpause is not None and after.bbpause.pauses[:3] == [2, 1, 2]
+    # A mission counts from its beginning, its result from its end.
+    assert before.bbmssn is not None and after.bbmssn is not None
+    assert after.bbmssn.n_mssn == (before.bbmssn.n_mssn or 0) + 1
+    assert after.bbmssn.n_mssn_ok == before.bbmssn.n_mssn_ok
+
+
+async def counters(robot: PrimeRobot) -> StatsShadow:
+    answer = await robot.get_named_shadow("ro-stats")
+    return StatsShadow.from_json(answer.payload["state"]["reported"])
+
+
+@pytest.mark.asyncio
+async def test_only_some_robots_tell_the_area_while_they_clean() -> None:
+    """Recorded: a 600 does, an i7 does not."""
+    sim = SimulatedHome(["600", "i7"], speed=600)
+    async with at_home(sim) as home:
+        for robot, told in zip(home.robots, (True, False), strict=True):
+            await robot.start(wait=10)
+            await asyncio.sleep(0.5)
+            state = await robot.get_current_state()
+            assert state.clean_mission_status is not None
+            assert bool(state.clean_mission_status.sqft) is told, robot.sku
 
 
 # -- the cloud and AWS IoT ----------------------------------------------------------------------
