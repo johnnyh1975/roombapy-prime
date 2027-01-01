@@ -12,6 +12,9 @@ from collections.abc import Mapping, Sequence
 from datetime import time
 from typing import Any
 
+import aiohttp
+
+from ..auth import DEFAULT_REQUEST_TIMEOUT, CloudCredentials
 from ..errors import InvalidArgumentError
 from ..models import (
     CleanScoreResponse,
@@ -53,6 +56,7 @@ from .cloud import (
     MISSION_HISTORY_DONE_CODES,
     MISSION_HISTORY_FILTER,
     CloudRestClient,
+    Relogin,
     _either,
 )
 from .content import _get_content
@@ -64,8 +68,17 @@ class PrimeRestClient(CloudRestClient):
     Get it from `CloudAccount.prime_rest()`. What can be done with it:
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/README.md"""
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        http_base_auth: str,
+        credentials: CloudCredentials,
+        relogin: Relogin | None = None,
+        *,
+        request_timeout: float | None = DEFAULT_REQUEST_TIMEOUT,
+    ) -> None:
+        super().__init__(
+            session, http_base_auth, credentials, relogin, request_timeout=request_timeout)
         #: One change of a group of schedules at a time. The clients of an account
         #: share it.
         self._schedule_lock = asyncio.Lock()
@@ -136,18 +149,25 @@ class PrimeRestClient(CloudRestClient):
         When the second cannot be read, that list alone, with a warning in the log.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#list-maps-and-rooms"""
         details = await self.get_map_metadata(map_id)
-        version = details.current_map_version
-        if not version:
-            return list(details.rooms_metadata)
         try:
-            document = await self.get_map_version(map_id, version)
+            return await self._rooms_now(map_id, details)
         except RestError as err:
             _LOGGER.warning(
                 "roombapy-prime: could not read the current version of map %s (%s); its rooms "
                 "may be out of date", mask_id(map_id), err,
             )
             return list(details.rooms_metadata)
-        return rooms_of_map(details, document)
+
+    async def _rooms_now(self, map_id: str, details: P2MapData) -> list[RoomMetadataEntry]:
+        version = details.current_map_version
+        if not version:
+            return list(details.rooms_metadata)
+        return rooms_of_map(details, await self.get_map_version(map_id, version))
+
+    async def _rooms_to_clean(self, map_id: str) -> list[RoomMetadataEntry]:
+        """`get_rooms()` for a command: an id from a list that is out of date can be
+        another room by now, so this raises RestError instead."""
+        return await self._rooms_now(map_id, await self.get_map_metadata(map_id))
 
     async def get_map_raw_link(
         self, map_id: str, map_version: str, response_type: str | None = "link"
@@ -736,7 +756,8 @@ class PrimeRestClient(CloudRestClient):
                     "valid JSON on favorite %s",
                     _either(data, "favoriteid", "favorite_id", "id"),
                 )
-        command_defs_raw = [c for c in decoded if isinstance(c, dict)]
+        readable = [c for c in decoded if isinstance(c, dict)]
+        unreadable = len(command_defs_raw) - len(readable)
         return FavoriteV1(
             favorite_id=_either(data, "favoriteid", "favorite_id", "id"),
             name=data.get("name"),
@@ -771,10 +792,11 @@ class PrimeRestClient(CloudRestClient):
                     initiator=c.get("initiator") or "localApp",
                     command_id=c.get("id"),
                 )
-                for c in command_defs_raw
+                for c in readable
             ],
             creation_timestamp=data.get("creation_timestamp"),
             last_user_modified=data.get("last_user_modified"),
             last_modified=data.get("last_modified"),
             time_estimates=None,
+            unreadable_commands=unreadable,
         )

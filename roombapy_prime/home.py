@@ -10,28 +10,36 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, overload
 
 import aiohttp
 
-from ._classic_local import ClassicLocal, as_prime_map, classic_room_start, need_roombapy
+from ._classic_local import (
+    RETRY_FIRST,
+    RETRY_MOST,
+    ClassicLocal,
+    as_prime_map,
+    classic_room_start,
+    closed_error,
+    need_roombapy,
+)
 from ._commands import (
     DOCKING,
     PAUSED,
     RESUMED,
-    STOPPED,
     Done,
     has_begun,
     loosely,
     map_with,
     params_by_room,
     send_and_wait,
+    stopped,
 )
 from ._redact import mask_id
 from .account import CLASSIC, DEFAULT_APP_ID, PRIME, CloudAccount
-from .auth import DEFAULT_REQUEST_TIMEOUT, RobotCapabilities, RobotLoginEntry
+from .auth import DEFAULT_REQUEST_TIMEOUT, RobotCapabilities, RobotLoginEntry, is_prime_sku
 from .errors import (
     CloudError,
     CloudErrorReason,
@@ -43,7 +51,6 @@ from .errors import (
 from .models import (
     CurrentStateShadow,
     MissionHistoryEntry,
-    P2MapVersion,
     RegionType,
     RobotActivity,
     RobotPartsInfo,
@@ -81,56 +88,87 @@ class RobotReport:
     robot: HomeRobot
     state: CurrentStateShadow | None = None
     error: CloudError | None = None
-    #: As `HomeRobot.is_online()`; None when that is not known, and with an `error`.
-    #: The state of a robot that is not online is its last one.
+    #: As `HomeRobot.is_online()`; None when that is not known. The state of a robot that
+    #: is not online is its last one.
     online: bool | None = None
+
+
+def _online_after(robot: HomeRobot, error: CloudError) -> bool | None:
+    """What an error says about `online`: a local robot that cannot be reached is not."""
+    lost = robot.connection == "local" and error.reason in (
+        CloudErrorReason.CONNECTION_FAILED, CloudErrorReason.NOT_CONNECTED)
+    return False if lost else None
 
 
 class _Newest:
     """The newest report of one robot, put together from its state and its connection, for
-    a caller who takes it when there is time."""
+    a caller who takes it when there is time. A robot that cannot be reached is tried
+    again, except after a refused login: each attempt counts towards locking the account."""
 
     def __init__(self, robot: HomeRobot, news: asyncio.Event) -> None:
+        #: What is followed; after use_local() it is another.
+        self.source = robot._source()
+        self._robot = robot
         self._report = RobotReport(robot)
         self._news = news
         self._waiting = False
         self._connection_known = False
-        connection = asyncio.ensure_future(self._watch_connection())
-        self.tasks = [asyncio.ensure_future(self._watch_state(connection)), connection]
-        for task in self.tasks:
-            task.add_done_callback(lambda _done: news.set())
+        self._connection: asyncio.Future[None] | None = None
+        self.task = self._started(self._follow())
+
+    def _started(self, work: Coroutine[Any, Any, None]) -> asyncio.Future[None]:
+        task = asyncio.ensure_future(work)
+        task.add_done_callback(lambda _done: self._news.set())
+        return task
 
     def _set(self, **new: Any) -> None:
         self._report = replace(self._report, **new)
-        self._waiting = self._report.state is not None or self._report.error is not None
+        # Only a state ends an error, not a connection that stands again.
+        self._waiting = self._report.state is not None or "error" in new
         self._news.set()
 
-    async def _watch_state(self, connection: asyncio.Future[None]) -> None:
-        try:
-            async with contextlib.aclosing(self._report.robot.watch_current_state()) as states:
-                async for state in states:
-                    self._set(state=state)
-        except CloudError as err:
-            self._set(state=None, online=None, error=err)
-        finally:
-            connection.cancel()
+    async def _follow(self) -> None:
+        pause = RETRY_FIRST
+        while True:
+            self._connection_known = False
+            self._connection = connection = self._started(self._watch_connection())
+            try:
+                async with contextlib.aclosing(self._robot.watch_current_state()) as states:
+                    async for state in states:
+                        pause = RETRY_FIRST
+                        # A robot that reports here is there.
+                        here = {"online": True} if self._robot.connection == "local" else {}
+                        self._set(state=state, error=None, **here)
+            except CloudError as err:
+                # Once, and not again with every attempt.
+                if self._report.error is None or self._report.error.reason is not err.reason:
+                    self._set(state=None, online=_online_after(self._robot, err), error=err)
+                if err.reason is CloudErrorReason.CREDENTIALS_REJECTED:
+                    return
+            finally:
+                connection.cancel()
+                await asyncio.wait({connection})
+            await asyncio.sleep(pause)
+            pause = min(2 * pause, RETRY_MOST)
 
     async def _watch_connection(self) -> None:
         try:
-            async with contextlib.aclosing(self._report.robot.watch_online()) as changes:
+            async with contextlib.aclosing(self._robot.watch_online()) as changes:
                 async for online in changes:
                     self._connection_known = True
                     self._set(online=online)
         except CloudError as err:
             _LOGGER.debug("roombapy-prime: whether %s is online is not known: %s",
-                          mask_id(self._report.robot.blid), err)
-            self._set(online=None)
-        finally:
-            self._connection_known = True
+                          mask_id(self._robot.blid), err)
+        self._connection_known = True
+        self._news.set()
 
     def take(self) -> RobotReport | None:
-        """The report if it is a new one. The first waits until the connection is known."""
-        if not self._waiting or not self._connection_known:
+        """The report if it is a new one. A state waits until the connection is known."""
+        for task in (self.task, self._connection):
+            if task is not None and task.done() and not task.cancelled():
+                task.result()  # An error nobody expected reaches the caller.
+        if not self._waiting or (self._report.error is None and not self._connection_known):
             return None
         self._waiting = False
         return self._report
@@ -151,18 +189,31 @@ class HomeRobot:
         """`entry` is for a robot that the account does not have."""
         self._account = account
         self._own_entry = entry
+        self._last_listed: RobotLoginEntry | None = None
+        self._closed = False
+        #: Tells the home that the way to the robot is another one.
+        self._way_changed: Callable[[], None] = lambda: None
         self.blid = blid
 
     def __repr__(self) -> str:
-        return f"<{type(self).__name__} {self.name!r} {self.sku} {mask_id(self.blid)}>"
+        named = repr(self._entry.name) if self._entry.name else "without a name"
+        return f"<{type(self).__name__} {named} {self.sku} {mask_id(self.blid)}>"
 
     @property
     def _entry(self) -> RobotLoginEntry:
         listed = self._account.robots.get(self.blid) if self._account is not None else None
-        entry = listed or self._own_entry
-        if entry is None:
-            raise UnknownRobotError(f"{mask_id(self.blid)} is no longer on the account")
-        return entry
+        # A robot that has left the account keeps its name for whoever still holds it.
+        self._last_listed = listed or self._last_listed
+        return listed or self._own_entry or self._last_listed or RobotLoginEntry()
+
+    @property
+    def _label(self) -> str:
+        """The name for messages, which end up in logs: never the whole id."""
+        return repr(self._entry.name) if self._entry.name else mask_id(self.blid)
+
+    def _source(self) -> object | None:
+        """What the state comes from, None without one."""
+        return None
 
     @property
     def on_account(self) -> bool:
@@ -183,7 +234,7 @@ class HomeRobot:
     @property
     def generation(self) -> str | None:
         """"prime", "classic", or None when the model is not known."""
-        return self._account.generation(self.blid) if self._account is not None else None
+        return None
 
     @property
     def can_control(self) -> bool:
@@ -197,14 +248,14 @@ class HomeRobot:
 
     def _not_supported(self, what: str) -> NotSupportedError:
         return NotSupportedError(
-            f"{what} does not work for {self.name!r} ({self.sku}), a robot of the kind "
+            f"{what} does not work for {self._label} ({self.sku}), a robot of the kind "
             f"{self.generation or 'unknown'}"
         )
 
     def _cloud(self, what: str) -> CloudAccount:
         if self._account is None or not self.on_account:
             raise NotSupportedError(
-                f"{what} reads iRobot's cloud, and {self.name!r} is not on an account of this "
+                f"{what} reads iRobot's cloud, and {self._label} is not on an account of this "
                 "home: open the home with the account it is registered to")
         return self._account
 
@@ -230,7 +281,8 @@ class HomeRobot:
     # --- the robot itself -------------------------------------------------
 
     async def _close(self) -> None:
-        """End a connection that the account does not know."""
+        """End the connection for good."""
+        self._closed = True
 
     async def get_current_state(self) -> CurrentStateShadow:
         """Battery, dock and what the robot is doing. Raises ShadowError."""
@@ -308,7 +360,16 @@ class PrimeHomeRobot(RoomRobot):
     ) -> None:
         super().__init__(account, blid, entry)
         self._robot: PrimeRobot | None = None
+        #: The newest, with its connection or still without one, and older ones.
+        self._made: list[PrimeRobot] = []
         self._connecting = asyncio.Lock()
+
+    @property
+    def generation(self) -> str | None:
+        return PRIME
+
+    def _source(self) -> object | None:
+        return self
 
     @property
     def connection(self) -> Literal["local", "cloud"] | None:
@@ -334,12 +395,27 @@ class PrimeHomeRobot(RoomRobot):
         """The connected `PrimeRobot` behind this one, for all that only Prime robots
         have. Raises ShadowError when it cannot be connected."""
         async with self._connecting:
-            if self._robot is None:
-                robot = await self._cloud("prime()").prime_robot(
-                    self.blid, auto_refresh=True)
-                await robot.connect()
-                self._robot = robot
-            return self._robot
+            if self._closed:
+                raise closed_error("This home")
+            if self._robot is not None and not self._robot.topic_prefix_changed:
+                return self._robot
+            if not self._made or self._made[-1] is self._robot:
+                # The older one stays connected for those who watch it: only commands
+                # need the new topic prefix.
+                self._made.append(
+                    await self._cloud("prime()").prime_robot(self.blid, auto_refresh=True))
+            robot = self._made[-1]
+            await robot.connect()
+            if self._closed:
+                await robot.disconnect()
+                raise closed_error("This home")
+            self._robot = robot
+            return robot
+
+    async def _close(self) -> None:
+        self._closed = True
+        for robot in self._made:
+            await robot.disconnect()
 
     async def get_current_state(self) -> CurrentStateShadow:
         return await (await self.prime()).get_current_state()
@@ -382,11 +458,17 @@ class PrimeHomeRobot(RoomRobot):
         wait: float | None = None,
     ) -> CurrentStateShadow | None:
         map_id = one_map_of(rooms)
+        entries = _as_entries(rooms)
+        home = None
+        if map_id is not None:
+            maps = await self._rest("clean_rooms()").list_maps(self.blid)
+            home = next((one for one in maps if one.p2map_id == map_id), None)
+            if home is None:
+                raise InvalidArgumentError(
+                    f"These rooms are on a map that {self._label} does not have. Take them "
+                    "from the get_rooms() of this robot")
         return await (await self.prime()).clean_rooms(
-            _as_entries(rooms),
-            home=P2MapVersion(p2map_id=map_id) if map_id is not None else None,
-            ordered=ordered, wait=wait,
-        )
+            entries, home=home, ordered=ordered, wait=wait)
 
 
 class ClassicHomeRobot(HomeRobot):
@@ -398,6 +480,12 @@ class ClassicHomeRobot(HomeRobot):
     ) -> None:
         super().__init__(account, blid, entry)
         self._local: ClassicLocal | None = None
+        self._switching = asyncio.Lock()
+        #: The one that is just asked who it is.
+        self._tried: ClassicLocal | None = None
+
+    def _source(self) -> object | None:
+        return self._local
 
     @property
     def generation(self) -> str | None:
@@ -411,9 +499,11 @@ class ClassicHomeRobot(HomeRobot):
         return self._cloud(what).classic_rest()
 
     def _way(self, what: str) -> ClassicLocal:
+        if self._closed:
+            raise closed_error("This home")
         if self._local is None:
             raise NotSupportedError(
-                f"{what} needs the address of {self.name!r}, a Classic robot: call use_local() "
+                f"{what} needs the address of {self._label}, a Classic robot: call use_local() "
                 "first")
         return self._local
 
@@ -429,20 +519,46 @@ class ClassicHomeRobot(HomeRobot):
             need_roombapy()
             if not password:
                 raise InvalidArgumentError(
-                    f"No local password is known for {self.name!r}; pass a RoombaClient")
+                    f"No local password is known for {self._label}; pass a RoombaClient")
         if not isinstance(robot, str) and robot.blid != self.blid:
-            raise InvalidArgumentError(f"This RoombaClient is not the one of {self.name!r}")
+            raise InvalidArgumentError(f"This RoombaClient is not the one of {self._label}")
         await self._control(_local_way(robot, self.blid, password or ""))
 
-    async def _control(self, local: ClassicLocal) -> None:
-        # The old connection first: a robot takes only one.
-        await self._close()
+    def _take(self, local: ClassicLocal | None) -> None:
         self._local = local
+        self._way_changed()
+
+    async def _control(self, local: ClassicLocal, *, ask: bool = False) -> dict[str, Any]:
+        """Takes the new way instead of the old one, with `ask` only when the robot
+        answers there; what it says about itself comes back."""
+        async with self._switching:
+            if self._closed:
+                raise closed_error("This home")
+            old, self._tried = self._local, local
+            try:
+                # The old connection first: a robot takes only one.
+                self._take(None)
+                if old is not None:
+                    await old.close()
+                said = await _who(local) if ask else {}
+            except BaseException:
+                await local.close()
+                if old is not None and not self._closed:
+                    self._take(old.again())
+                raise
+            finally:
+                self._tried = None
+            self._take(local)
+            return said
 
     async def _close(self) -> None:
-        local, self._local = self._local, None
-        if local is not None:
-            await local.close()
+        self._closed = True
+        if self._tried is not None:
+            await self._tried.close()
+        async with self._switching:
+            local, self._local = self._local, None
+            if local is not None:
+                await local.close()
 
     async def get_current_state(self) -> CurrentStateShadow:
         async with contextlib.aclosing(self._way("get_current_state()").watch()) as states:
@@ -479,7 +595,7 @@ class ClassicHomeRobot(HomeRobot):
         return await self._command("resume", wait, RESUMED)
 
     async def stop(self, *, wait: float | None = None) -> CurrentStateShadow | None:
-        return await self._command("stop", wait, STOPPED)
+        return await self._command("stop", wait, stopped)
 
     async def dock(self, *, wait: float | None = None) -> CurrentStateShadow | None:
         self._way("dock()")
@@ -490,7 +606,7 @@ class ClassicHomeRobot(HomeRobot):
             except CommandError as err:
                 if err.reason is not CloudErrorReason.ROBOT_DID_NOT_REACT:
                     raise
-                await self._command("stop", None, STOPPED)
+                await self._command("stop", None, stopped)
         return await self._command("dock", wait, DOCKING)
 
     async def find(self) -> None:
@@ -545,7 +661,26 @@ def _local_way(robot: str | RoombaClient, blid: str, password: str) -> ClassicLo
     return ClassicLocal(address=robot, blid=blid, password=password)
 
 
+async def _who(local: ClassicLocal) -> dict[str, Any]:
+    """What the robot says it is. Raises ShadowError, and NotSupportedError for a Prime
+    robot."""
+    said = await local.who()
+    _refuse_prime(said.get("sku"))
+    return said
+
+
+def _refuse_prime(sku: str | None) -> None:
+    if is_prime_sku(sku):
+        raise NotSupportedError(
+            f"add_local() is for Classic robots, and {sku} is a Prime robot: it is controlled "
+            "over the cloud, so open the home with its account")
+
+
 def _as_entries(rooms: Sequence[str | HomeRoom]) -> list[str | RoomMetadataEntry]:
+    for room in rooms:
+        if not isinstance(room, (str, HomeRoom)):
+            raise InvalidArgumentError(
+                f"A room is a name or an entry of get_rooms(), not a {type(room).__name__}")
     return [
         room if isinstance(room, str) else RoomMetadataEntry(
             room_id=room.room_id, name=room.name,
@@ -567,8 +702,9 @@ def one_map_of(rooms: Sequence[str | HomeRoom]) -> str | None:
 
 
 #: First letters of Classic models that keep no map, for a robot that does not say: seen
-#: on a 980, a 600 and a Combo Essential; the Vac Essential from iRobot's description.
-_NO_MAPS = ("R", "Y", "Q")
+#: on a 980, a 600 and a Combo Essential; the Vac Essential and the e series from iRobot's
+#: descriptions. Any other counts as one with maps: without one it has just no rooms.
+_NO_MAPS = ("R", "Y", "Q", "E")
 
 _KindT = TypeVar("_KindT", bound=HomeRobot)
 
@@ -597,6 +733,21 @@ class Home:
     def __init__(self, account: CloudAccount | None = None) -> None:
         self._account = account
         self._robots: dict[str, HomeRobot] = {}
+        self._closed = False
+        #: One add_local() at a time for each robot.
+        self._adding: dict[str, asyncio.Lock] = {}
+        self._asked: set[ClassicLocal] = set()
+        #: Those who watch all robots and have to learn of another one.
+        self._watching: set[asyncio.Event] = set()
+
+    def _changed(self) -> None:
+        for news in self._watching:
+            news.set()
+
+    def _keep(self, robot: HomeRobot) -> None:
+        robot._way_changed = self._changed
+        self._robots[robot.blid] = robot
+        self._changed()
 
     @property
     def has_account(self) -> bool:
@@ -614,55 +765,70 @@ class Home:
 
     @property
     def robots(self) -> list[HomeRobot]:
-        """All robots: those of the account first, then those only known locally."""
+        """All robots: those of the account first, then those only known locally. One that
+        leaves the account stays here while it is controlled locally."""
         listed = self._account.robots if self._account is not None else {}
         for blid, entry in listed.items():
             if self._account is not None and blid not in self._robots:
                 kind = _kind(self._account.generation(blid), entry)
-                self._robots[blid] = kind(self._account, blid)
+                self._keep(kind(self._account, blid))
         return [self._robots[blid] for blid in listed] + [
             one for blid, one in self._robots.items()
-            if blid not in listed and one._own_entry is not None]
+            if blid not in listed and (one._own_entry or one.connection == "local")]
 
     async def add_local(
-        self, robot: str | RoombaClient, blid: str = "", password: str = ""
+        self, robot: str | RoombaClient, blid: str = "", password: str = "", *,
+        sku: str | None = None, name: str | None = None,
     ) -> ClassicHomeRobot:
-        """Add a Classic robot on the local network, and return it connected. It needs no
-        account. `robot` is its address, with the robot's id and its local password, or a
-        connected RoombaClient. The robot says itself what it is called and can do.
+        """Add a Classic robot on the local network. It needs no account. `robot` is its
+        address, with the robot's id and its local password, or a connected RoombaClient.
 
-        One that the account has too stays one robot, and its password is known then.
+        Without `sku` this connects, and the robot says itself what it is called and can
+        do. With its model as `sku`, and a `name`, nothing is sent yet: that is for a robot
+        you know from last time, which may be switched off now.
+
+        One that the account has too stays one robot, and its password is known then. When
+        this fails, a robot that was here before is controlled as before.
 
         Raises ShadowError when it does not answer, InvalidArgumentError without an id or
         a password, NotSupportedError for a Prime robot, and ImportError without the extra
         `roombapy-prime[local]`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#a-robot-without-an-account"""
-        if not isinstance(robot, str):
-            blid = robot.blid
-        known = next((one for one in self.robots if one.blid == blid), None)
-        if known is not None and known.generation == PRIME:
-            raise known._not_supported("add_local()")
-        if isinstance(robot, str):
-            password = password or (known is not None and known._entry.password) or ""
-            if not blid or not password:
-                raise InvalidArgumentError(
-                    "add_local() needs the robot's id and its local password")
-        local = _local_way(robot, blid, password)
-        if isinstance(known, ClassicHomeRobot):
-            await known._control(local)
-            entry = RobotLoginEntry.from_json(await local.who())
-            if known._own_entry is not None:
-                known._own_entry = entry
-            return known
+        blid = blid if isinstance(robot, str) else robot.blid
+        _refuse_prime(sku)
+        async with self._adding.setdefault(blid, asyncio.Lock()):
+            if self._closed:
+                raise closed_error("This home")
+            known = next((one for one in self.robots if one.blid == blid), None)
+            if isinstance(known, PrimeHomeRobot):
+                raise known._not_supported("add_local()")
+            if isinstance(robot, str):
+                password = password or (known is not None and known._entry.password) or ""
+                if not blid or not password:
+                    raise InvalidArgumentError(
+                        "add_local() needs the robot's id and its local password")
+            local = _local_way(robot, blid, password)
+            given = {"id": blid, "password": password, "sku": sku, "name": name}
+            if isinstance(known, ClassicHomeRobot):
+                said = await known._control(local, ask=not sku)
+                if known._own_entry is not None:
+                    known._own_entry = RobotLoginEntry.from_json(said or given)
+                return known
+            entry = RobotLoginEntry.from_json(given if sku else await self._ask(local))
+            added = _classic_kind(entry)(self._account, blid, entry)
+            added._local = local
+            self._keep(added)
+            return added
+
+    async def _ask(self, local: ClassicLocal) -> dict[str, Any]:
+        self._asked.add(local)
         try:
-            entry = RobotLoginEntry.from_json(await local.who())
+            return await _who(local)
         except BaseException:
             await local.close()
             raise
-        added = _classic_kind(entry)(self._account, blid, entry)
-        await added._control(local)
-        self._robots[blid] = added
-        return added
+        finally:
+            self._asked.discard(local)
 
     @overload
     def robot(self, name: str | None = None) -> HomeRobot: ...
@@ -691,11 +857,11 @@ class Home:
         found = [one for one in named if isinstance(one, kind)]
         if len(found) == 1:
             return found[0]
-        known = ", ".join(repr(one.name) for one in robots) or "none"
+        known = ", ".join(one._label for one in robots) or "none"
         if not named:
             raise UnknownRobotError(f"No robot {name!r} in this home. It has: {known}.")
         if not found:
-            others = ", ".join(f"{one.name!r} is a {type(one).__name__}" for one in named)
+            others = ", ".join(f"{one._label} is a {type(one).__name__}" for one in named)
             raise NotSupportedError(f"No {kind.__name__} here: {others}")
         raise InvalidArgumentError(f"Several robots fit; say which by its name or id: {known}.")
 
@@ -706,7 +872,7 @@ class Home:
             try:
                 state = await robot.get_current_state()
             except CloudError as err:
-                return RobotReport(robot, error=err)
+                return RobotReport(robot, online=_online_after(robot, err), error=err)
             try:
                 return RobotReport(robot, state=state, online=await robot.is_online())
             except CloudError:
@@ -716,49 +882,57 @@ class Home:
 
     async def watch_current_states(self) -> AsyncGenerator[RobotReport, None]:
         """The state of every robot that `can_control`: each one as it is now, and again
-        whenever something in it changes or it goes on or offline. Ends when you leave it.
+        whenever something in it changes or it goes on or offline. Ends when you leave it
+        or the home is closed.
 
-        A robot that cannot be watched reports its `error` once, and the others go on."""
+        A robot that cannot be reached reports its `error` once and is tried again, first
+        after 5 seconds and later every minute; one that refuses the login or its password
+        is not. Robots that get controllable later are followed, too."""
         # One place for each robot: a slow caller gets the newest state of each, and
         # none is lost to a robot that reports more often.
         news = asyncio.Event()
-        followed = [_Newest(one, news) for one in self.robots if one.can_control]
-        tasks = [task for one in followed for task in one.tasks]
+        self._watching.add(news)
+        followed: dict[HomeRobot, _Newest] = {}
         try:
-            while True:
+            while not self._closed:
                 # Cleared before it looks, so that nothing arrives unnoticed.
                 news.clear()
-                over = all(task.done() for task in tasks)
-                for one in followed:
-                    report = one.take()
+                robots = self.robots
+                for robot, one in list(followed.items()):
+                    if robot not in robots or robot._source() is not one.source:
+                        await _stop(followed.pop(robot))
+                for robot in robots:
+                    if robot not in followed and robot._source() is not None:
+                        followed[robot] = _Newest(robot, news)
+                for robot, one in list(followed.items()):
+                    # The caller may have changed the way with the last report.
+                    report = one.take() if robot._source() is one.source else None
                     if report is not None:
                         yield report
-                for task in tasks:
-                    if task.done() and not task.cancelled():
-                        task.result()  # An error nobody expected reaches the caller.
-                if over:
-                    break
-                await news.wait()
+                if not self._closed:
+                    await news.wait()
         finally:
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            self._watching.discard(news)
+            await asyncio.gather(*(_stop(one) for one in followed.values()))
 
     async def close(self) -> None:
-        """End the connections of all robots."""
-        robots = list(self._robots.values())
-        self._robots.clear()
-        try:
-            await asyncio.gather(*(one._close() for one in robots))
-        finally:
-            if self._account is not None:
-                await self._account.close()
+        """End the connections of all robots, and every `watch_current_states()`. Nothing
+        connects again. An account that you gave to `Home()` stays open."""
+        self._closed = True
+        self._changed()
+        await asyncio.gather(
+            *(one.close() for one in self._asked), *(one._close() for one in self._robots.values()))
 
     async def __aenter__(self) -> Home:
         return self
 
     async def __aexit__(self, *exc_info: object) -> None:
         await self.close()
+
+
+async def _stop(one: _Newest) -> None:
+    one.task.cancel()
+    await asyncio.wait({one.task})
 
 
 #: Not None: a variable of the environment that is missing must not open an empty home.
@@ -819,4 +993,5 @@ async def open_home(
             session, username, password, country_code,
             app_id=app_id, request_timeout=request_timeout,
         )
+        await stack.enter_async_context(account)
         yield await stack.enter_async_context(Home(account))

@@ -29,7 +29,6 @@ from ._commands import (
     DOCKING,
     PAUSED,
     RESUMED,
-    STOPPED,
     Done,
     favorite_command,
     has_begun,
@@ -39,6 +38,7 @@ from ._commands import (
     send_and_wait,
     settings_not_in,
     settings_to_wire,
+    stopped,
 )
 from ._robot_rest_calls import DeprecatedRestCalls
 from ._shadow_view import ShadowView, reported_of
@@ -569,7 +569,8 @@ class PrimeRobot(DeprecatedRestCalls):
     async def _command(
         self, name: str, send: Callable[[], Awaitable[bool]], wait: float | None, done: Done,
     ) -> CurrentStateShadow | None:
-        return await send_and_wait(name, send, self.watch_current_state, wait, done)
+        return await send_and_wait(
+            name, send, self.watch_current_state, wait, done, self.is_online)
 
     async def start(self, *, wait: float | None = None) -> CurrentStateShadow | None:
         """Makes the robot clean the whole house, with its own settings.
@@ -600,7 +601,7 @@ class PrimeRobot(DeprecatedRestCalls):
         """Ends the mission; the robot stays where it is. `wait` and errors as in
         `start()`."""
         return await self._command(
-            "stop", lambda: self.send_simple_command("stop"), wait, STOPPED)
+            "stop", lambda: self.send_simple_command("stop"), wait, stopped)
 
     async def dock(self, *, wait: float | None = None) -> CurrentStateShadow | None:
         """Sends the robot to its dock. `wait` waits until it is on its way or there;
@@ -640,7 +641,7 @@ class PrimeRobot(DeprecatedRestCalls):
             raise InvalidArgumentError("This map has no id; take one from rest.list_maps()")
         maps = [home] if home is not None else await self._rest.list_maps(self.blid)
         maps = [one for one in maps if one.p2map_id]
-        found = await asyncio.gather(*(self._rest.get_rooms(one.p2map_id) for one in maps))
+        found = await asyncio.gather(*(self._rest._rooms_to_clean(one.p2map_id) for one in maps))
         maps = [
             replace(one, rooms_metadata=listed) for one, listed in zip(maps, found, strict=True)
         ]

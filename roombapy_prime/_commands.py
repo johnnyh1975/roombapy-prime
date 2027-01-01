@@ -8,7 +8,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequen
 from dataclasses import replace
 from typing import Any
 
-from .errors import CloudErrorReason, CommandError, InvalidArgumentError
+from .errors import CloudError, CloudErrorReason, CommandError, InvalidArgumentError
 from .models import (
     CommandParams,
     CurrentStateShadow,
@@ -39,19 +39,37 @@ def _one_of(*activities: RobotActivity) -> Done:
 
 PAUSED = _one_of(RobotActivity.PAUSED, RobotActivity.STOPPED)
 RESUMED = _one_of(RobotActivity.CLEANING, RobotActivity.RETURNING)
-STOPPED = _one_of(RobotActivity.STOPPED, *_AT_THE_DOCK)
 DOCKING = _one_of(RobotActivity.RETURNING, RobotActivity.RECHARGING, *_AT_THE_DOCK)
+
+#: How long a robot that seems to have done it already may take to say otherwise.
+_SETTLE = 3.0
+
+
+def _mission_is_open(state: CurrentStateShadow) -> bool:
+    return state.clean_mission_status is not None and state.clean_mission_status.cycle == "clean"
+
+
+def stopped(_before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
+    """Whether the mission is over. A robot also goes to its dock in the middle of one,
+    to empty its bin or to wash the pad."""
+    return now.activity is RobotActivity.STOPPED or (
+        now.activity in _AT_THE_DOCK and not _mission_is_open(now))
 
 
 def has_begun(before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
-    """Whether a new mission runs. A robot that was cleaning already proves nothing,
-    so there the number or the id of the mission has to change. It can also begin at
-    the dock, for example by washing the pad."""
+    """Whether a new mission runs. It can begin at the dock, for example by washing the
+    pad. While an older one was open, a robot that cleans proves nothing: the number or
+    the id of the mission has to change."""
     old, new = before.clean_mission_status, now.clean_mission_status
+    comparable = False
     if old is not None and new is not None and new.cycle == "clean":
         for was, now_is in ((old.mission_id, new.mission_id), (old.n_missions, new.n_missions)):
-            if was is not None and now_is is not None and was != now_is:
-                return True
+            if was is not None and now_is is not None:
+                comparable = True
+                if was != now_is:
+                    return True
+    if comparable and _mission_is_open(before):
+        return False
     return now.activity is RobotActivity.CLEANING and before.activity is not RobotActivity.CLEANING
 
 
@@ -59,10 +77,12 @@ async def send_and_wait(
     name: str, send: Callable[[], Awaitable[bool]],
     watch: Callable[[], AsyncGenerator[CurrentStateShadow, None]],
     wait: float | None, done: Done,
+    is_online: Callable[[], Awaitable[bool | None]] | None = None,
 ) -> CurrentStateShadow | None:
     """Send a command, and with `wait` watch the state until the robot has done it.
 
-    Listens first, so that a quick robot is not missed. Raises CommandError."""
+    Listens first, so that a quick robot is not missed. `is_online` is for a robot whose
+    last state can still be read when it is switched off. Raises CommandError."""
     async def send_it() -> None:
         if not await send():
             raise CommandError(
@@ -75,22 +95,60 @@ async def send_and_wait(
         await send_it()
         return None
     async with contextlib.aclosing(watch()) as states:
-        now = before = await anext(states)
+        before = await anext(states)
         await send_it()
-        try:
-            async with asyncio.timeout(wait):
-                while not done(before, now):
-                    now = await anext(states)
-        except TimeoutError:
-            status = now.clean_mission_status
+        now = await _last_state(states, before, wait, done)
+    if not done(before, now):
+        raise CommandError(
+            f"{name}() was sent, and the robot did not do it within {wait:g} s. {_report(now)}",
+            reason=CloudErrorReason.ROBOT_DID_NOT_REACT,
+        )
+    if now is before and is_online is not None:
+        online = None
+        with contextlib.suppress(CloudError):
+            online = await is_online()
+        if online is False:
             raise CommandError(
-                f"{name}() was sent, and the robot did not do it within {wait:g} s. It "
-                f"reports: {now.activity or 'unknown'}, not ready: "
-                f"{_named(status.not_ready, status.not_ready_text) if status else None}, error: "
-                f"{_named(status.error, status.error_text) if status else None}.",
+                f"{name}() was sent, and the robot is offline. {_report(now)}",
                 reason=CloudErrorReason.ROBOT_DID_NOT_REACT,
-            ) from None
-        return now
+            )
+    return now
+
+
+async def _last_state(
+    states: AsyncGenerator[CurrentStateShadow, None], before: CurrentStateShadow,
+    wait: float, done: Done,
+) -> CurrentStateShadow:
+    """The state with which the robot has done it, or the last one within `wait`.
+
+    One that seems to have done it before the command was sent can still be about to
+    leave that state, after a start() a moment ago. So it gets `_SETTLE` to say so."""
+    clock = asyncio.get_running_loop().time
+    now, settled = before, clock() + (_SETTLE if done(before, before) else 0)
+    coming: asyncio.Future[CurrentStateShadow] | None = None
+    try:
+        async with asyncio.timeout(wait):
+            while not done(before, now) or clock() < settled:
+                coming = coming or asyncio.ensure_future(anext(states))
+                await asyncio.wait(
+                    {coming}, timeout=settled - clock() if done(before, now) else None)
+                if coming.done():
+                    now, coming = coming.result(), None
+    except TimeoutError:
+        pass
+    finally:
+        if coming is not None:
+            coming.cancel()
+            await asyncio.wait({coming})
+    return now
+
+
+def _report(state: CurrentStateShadow) -> str:
+    status = state.clean_mission_status
+    not_ready, error = (
+        (_named(status.not_ready, status.not_ready_text), _named(status.error, status.error_text))
+        if status else (None, None))
+    return f"It reports: {state.activity or 'unknown'}, not ready: {not_ready}, error: {error}."
 
 
 def _named(number: int | None, text: dict[str, str] | None) -> str:
@@ -178,6 +236,10 @@ def params_by_room(
     rooms, and when the two lists do not fit."""
     if isinstance(rooms, str):
         raise InvalidArgumentError("rooms is a list of rooms, not one text")
+    for room in rooms:
+        if not isinstance(room, (str, RoomMetadataEntry)):
+            raise InvalidArgumentError(
+                f"A room is a name or an entry of rest.get_rooms(), not a {type(room).__name__}")
     if not rooms:
         raise InvalidArgumentError(
             "No room was given, and the robot would clean the whole house. For "
@@ -218,18 +280,39 @@ def room_command(
     )
 
 
+def _names_regions(command: RoutineCommand) -> bool:
+    """Whether each region is one that can be sent. What the cloud stored is not checked
+    when it is read."""
+    regions: Any = command.regions
+    return isinstance(regions, list) and bool(regions) and all(
+        isinstance(one, Region) or (isinstance(one, dict) and bool(one.get("region_id")))
+        for one in regions)
+
+
 def favorite_command(blid: str, favorite: FavoriteV1) -> RoutineCommand:
     """The stored command of a favorite. Raises InvalidArgumentError when there is not
-    exactly one, or when it is for another robot."""
+    exactly one, when it is for another robot, and when it names places that cannot be
+    sent: without them the robot would clean the whole house."""
+    def refuse(why: str) -> InvalidArgumentError:
+        return InvalidArgumentError(f"The favorite {favorite.name!r} {why}")
+
+    if favorite.unreadable_commands:
+        raise refuse("holds a command that could not be read; the rest would be half of it")
     if len(favorite.command_defs) != 1:
-        raise InvalidArgumentError(
-            f"The favorite {favorite.name!r} holds {len(favorite.command_defs)} commands, and "
-            "it is not known how the app runs those. Send the ones you want with "
-            "send_routine_command_via_cmd_topic()."
+        raise refuse(
+            f"holds {len(favorite.command_defs)} commands, and it is not known how the app "
+            "runs those. Send the ones you want with send_routine_command_via_cmd_topic()."
         )
     command = favorite.command_defs[0]
-    if command.asset_id and command.asset_id != blid:
-        raise InvalidArgumentError(f"The favorite {favorite.name!r} is for another robot")
+    if not command.asset_id:
+        raise refuse("does not say for which robot it is")
+    if command.asset_id != blid:
+        raise refuse("is for another robot")
+    if command.regions is not None and not (_names_regions(command) or (
+            command.regions == [] and command.clean_all)):
+        raise refuse("names rooms in a form that cannot be sent")
+    if (command.regions or command.id_multipolys) and not command.map_id:
+        raise refuse("names rooms and not their map, and the robot would clean the whole house")
     return replace(command, asset_id=blid, favorite_id=favorite.favorite_id)
 
 

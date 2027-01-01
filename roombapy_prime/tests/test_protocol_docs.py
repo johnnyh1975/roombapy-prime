@@ -94,7 +94,8 @@ async def _run(
     )
     rest = MagicMock(spec=PrimeRestClient)
     rest.list_maps = AsyncMock(return_value=parse_active_map_versions(_MAPS))
-    rest.get_rooms = AsyncMock(return_value=rest.list_maps.return_value[0].rooms_metadata)
+    rest._rooms_to_clean = rest.get_rooms = AsyncMock(
+        return_value=rest.list_maps.return_value[0].rooms_metadata)
     rest.get_favorites = AsyncMock(return_value=[FavoriteV1(
         name="Evening", favorite_id="FAV1",
         command_defs=[RoutineCommand(
@@ -116,7 +117,7 @@ async def _run(
 
 @pytest.mark.asyncio
 async def test_simple_commands() -> None:
-    robot = MagicMock(spec=PrimeRobot)
+    robot = MagicMock(spec=PrimeRobot, topic_prefix_changed=False)
     await _run("Simple commands", robot=robot)
     robot.start.assert_awaited_once_with(wait=60)
 
@@ -152,7 +153,7 @@ async def test_run_a_favorite_sends_the_stored_command_with_its_id() -> None:
 
 @pytest.mark.asyncio
 async def test_know_whether_it_worked(capsys: pytest.CaptureFixture[str]) -> None:
-    robot = MagicMock(spec=PrimeRobot)
+    robot = MagicMock(spec=PrimeRobot, topic_prefix_changed=False)
     docked = CurrentStateShadow.from_json({"cleanMissionStatus": {"phase": "charge"}})
     robot.dock = AsyncMock(side_effect=[
         docked, CommandError("busy"),
@@ -231,7 +232,7 @@ async def test_follow_it_live_ends_with_the_mission(capsys: pytest.CaptureFixtur
                 "event": [{"type": kind, "ts": 1100}], "finEvents": [{"type": "start", "ts": 1000}],
             })
 
-    robot = MagicMock(spec=PrimeRobot)
+    robot = MagicMock(spec=PrimeRobot, topic_prefix_changed=False)
     robot.watch_mission = reports
     await _run("Follow it live", "missions.md", robot=robot)
     assert capsys.readouterr().out == "room after 1 earlier events\nfin after 1 earlier events\n"
@@ -306,7 +307,7 @@ async def test_watch_for_changes(capsys: pytest.CaptureFixture[str]) -> None:
         assert name == "rw-software"
         yield {"softwareVer": "1", "a": None}
 
-    robot = MagicMock(spec=PrimeRobot)
+    robot = MagicMock(spec=PrimeRobot, topic_prefix_changed=False)
     robot.watch_shadow = shadow
     await _run("Watch for changes", "connection.md", robot=robot)
     assert capsys.readouterr().out == "['a', 'softwareVer']\n"
@@ -429,7 +430,7 @@ async def test_follow_the_robot_tells_positions_from_maps(
         ):
             yield parse_livemap_message_data(message)
 
-    robot = MagicMock(spec=PrimeRobot)
+    robot = MagicMock(spec=PrimeRobot, topic_prefix_changed=False)
     robot.watch_live_map = watch
     await _run("Follow the robot", "maps.md", robot=robot, rest=rest)
     assert capsys.readouterr().out == (
@@ -582,7 +583,7 @@ def _home_with(robot: MagicMock) -> Home:
 
 @pytest.mark.asyncio
 async def test_open_a_home(capsys: pytest.CaptureFixture[str]) -> None:
-    home = _home_with(MagicMock(spec=PrimeRobot))
+    home = _home_with(MagicMock(spec=PrimeRobot, topic_prefix_changed=False))
     with patch.object(CloudAccount, "login", AsyncMock(return_value=home.account)):
         await _run("Open a home", "home.md")
     assert capsys.readouterr().out == "Rosie G185020 prime True\n"
@@ -591,7 +592,8 @@ async def test_open_a_home(capsys: pytest.CaptureFixture[str]) -> None:
 @pytest.mark.asyncio
 async def test_which_kind_of_robot(capsys: pytest.CaptureFixture[str]) -> None:
     scope, _ = await _run(
-        "Which kind of robot", "home.md", home=_home_with(MagicMock(spec=PrimeRobot)))
+        "Which kind of robot", "home.md",
+        home=_home_with(MagicMock(spec=PrimeRobot, topic_prefix_changed=False)))
     assert capsys.readouterr().out == "Rosie can be sent to a room\n"
     assert type(scope["rosie"]) is PrimeHomeRobot
 
@@ -604,7 +606,7 @@ async def test_read_any_robot(
         "/missionhistory": [{"startTime": 1000, "done": "ok"}], "/parts": {"parts": []},
         "/v1/p2maps": _MAPS, "/p2maps/MAP1": _MAPS[0],
     })
-    home = _home_with(MagicMock(spec=PrimeRobot))
+    home = _home_with(MagicMock(spec=PrimeRobot, topic_prefix_changed=False))
     monkeypatch.setattr(home.account, "prime_rest", lambda: rest)
     await _run("Read any robot", "home.md", home=home)
     assert capsys.readouterr().out.splitlines() == [
@@ -615,7 +617,7 @@ async def test_read_any_robot(
 
 @pytest.mark.asyncio
 async def test_control_a_robot_of_a_home(capsys: pytest.CaptureFixture[str]) -> None:
-    robot = MagicMock(spec=PrimeRobot)
+    robot = MagicMock(spec=PrimeRobot, topic_prefix_changed=False)
     robot.get_current_state.return_value = CurrentStateShadow(bat_pct=80)
     await _run("Control a robot", "home.md", home=_home_with(robot))
     assert capsys.readouterr().out == "80 None\n"
@@ -643,8 +645,16 @@ async def test_a_robot_without_an_account(
 
 
 @pytest.mark.asyncio
-async def test_follow_all_robots(capsys: pytest.CaptureFixture[str]) -> None:
+async def test_follow_all_robots(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("roombapy_prime.home.RETRY_FIRST", 0.01)
+    begun: list[int] = []
+
     async def states() -> AsyncIterator[CurrentStateShadow]:
+        begun.append(1)
+        if len(begun) == 2:
+            await home.close()
         yield CurrentStateShadow(bat_pct=80)
         await asyncio.sleep(0.01)
         raise ShadowError("gone")
@@ -654,10 +664,11 @@ async def test_follow_all_robots(capsys: pytest.CaptureFixture[str]) -> None:
         await asyncio.sleep(0.005)
         yield False
 
-    robot = MagicMock(spec=PrimeRobot)
+    robot = MagicMock(spec=PrimeRobot, topic_prefix_changed=False)
     robot.watch_current_state = states
     robot.watch_online = connection
-    await _run("Follow all robots", "home.md", home=_home_with(robot))
+    home = _home_with(robot)
+    await _run("Follow all robots", "home.md", home=home)
     assert capsys.readouterr().out.splitlines() == [
         "Rosie 80 None", "Rosie is offline", "Rosie cannot be watched: gone"]
 
@@ -665,7 +676,7 @@ async def test_follow_all_robots(capsys: pytest.CaptureFixture[str]) -> None:
 @pytest.mark.asyncio
 async def test_go_deeper_reaches_the_robot_and_the_account(monkeypatch: pytest.MonkeyPatch) -> None:
     names, _ = _household_robot(monkeypatch)
-    robot = MagicMock(spec=PrimeRobot)
+    robot = MagicMock(spec=PrimeRobot, topic_prefix_changed=False)
     home = _home_with(robot)
     monkeypatch.setattr(home.account, "prime_rest", lambda: names["rest"])
     scope, _ = await _run("Go deeper", "home.md", home=home)
@@ -753,7 +764,7 @@ async def test_follow_the_state_prints_each_state(capsys: pytest.CaptureFixture[
                 {"batPct": level, "cleanMissionStatus": {"phase": "run", "cycle": "clean"}}
             )
 
-    robot = MagicMock(spec=PrimeRobot)
+    robot = MagicMock(spec=PrimeRobot, topic_prefix_changed=False)
     robot.watch_current_state = states
     await _run("Follow the state", "status.md", robot=robot)
     assert capsys.readouterr().out == "72 % cleaning\n71 % cleaning\n"

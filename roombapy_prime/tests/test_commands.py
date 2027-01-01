@@ -5,6 +5,7 @@ states and maps are SYNTHETIC; their keys are those of recorded answers.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 from collections.abc import AsyncIterator
 from dataclasses import replace
@@ -14,7 +15,13 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 import pytest_asyncio
 
-from roombapy_prime import CloudErrorReason, CommandError, InvalidArgumentError, ShadowError
+from roombapy_prime import (
+    CloudErrorReason,
+    CommandError,
+    InvalidArgumentError,
+    ShadowError,
+    _commands,
+)
 from roombapy_prime._commands import _SETTING_KEYS
 from roombapy_prime.models import (
     CommandParams,
@@ -92,6 +99,11 @@ async def test_a_command_is_sent_by_its_name(fake: _Robot, command: str) -> None
     assert [sent["command"] for sent in fake.commands] == [command]
 
 
+@pytest.fixture(autouse=True)
+def _quick(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_commands, "_SETTLE", 0.05)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("command", "before", "reacts", "activity"), [
     ("start", _DOCKED, [{"phase": "padWash"}, _CLEANING], RobotActivity.WASHING_PAD),
@@ -133,6 +145,48 @@ async def test_a_robot_that_does_not_react_is_an_error(
 
     assert caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
     assert len(fake.commands) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["evac", "padWash", "padDry", "refill"])
+async def test_stop_is_not_confirmed_by_a_robot_that_is_at_its_dock_between_two_rooms(
+    fake: _Robot, phase: str
+) -> None:
+    fake.status = _CLEANING
+    fake.reacts = [{**_CLEANING, "phase": phase}]
+
+    with pytest.raises(CommandError):
+        await fake.robot.stop(wait=0.05)
+
+
+@pytest.mark.asyncio
+async def test_an_older_mission_that_goes_on_is_no_start(fake: _Robot) -> None:
+    fake.status = {**_CLEANING, "phase": "stop"}
+    fake.reacts = [_CLEANING]
+
+    with pytest.raises(CommandError, match="cleaning"):
+        await fake.robot.start(wait=0.05)
+
+
+@pytest.mark.asyncio
+async def test_a_robot_that_was_just_told_to_start_has_not_stopped_yet(fake: _Robot) -> None:
+    """Its state is still the one from before the start."""
+    fake.reacts = [_CLEANING, {"phase": "stop"}, {"cycle": "none"}]
+
+    state = await fake.robot.stop(wait=2)
+
+    assert state is not None and state.activity is RobotActivity.STOPPED
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("online", "confirmed"), [(True, True), (None, True), (False, False)])
+async def test_the_last_state_of_a_robot_that_is_offline_confirms_nothing(
+    fake: _Robot, monkeypatch: pytest.MonkeyPatch, online: bool | None, confirmed: bool
+) -> None:
+    monkeypatch.setattr(fake.robot, "is_online", AsyncMock(return_value=online))
+
+    with contextlib.nullcontext() if confirmed else pytest.raises(CommandError, match="offline"):
+        await fake.robot.dock(wait=0.05)
 
 
 @pytest.mark.asyncio
@@ -196,7 +250,7 @@ def _account_has(fake: _Robot, *maps: P2MapVersion) -> AsyncMock:
     rooms = {one.p2map_id: one.rooms_metadata for one in maps}
     listed = AsyncMock(return_value=[replace(one, rooms_metadata=[]) for one in maps])
     fake.robot._rest = MagicMock(
-        spec=PrimeRestClient, list_maps=listed, get_rooms=AsyncMock(side_effect=rooms.get))
+        spec=PrimeRestClient, list_maps=listed, _rooms_to_clean=AsyncMock(side_effect=rooms.get))
     return listed
 
 
@@ -370,6 +424,13 @@ async def test_run_favorite_sends_its_stored_command(fake: _Robot) -> None:
     ([], "holds 0 commands"),
     ([_STORED, _STORED], "holds 2 commands"),
     ([replace(_STORED, asset_id="OTHER")], "another robot"),
+    ([replace(_STORED, asset_id="")], "which robot"),
+    # As a Classic favorite, whose map is under the older key.
+    ([replace(_STORED, map_id=None)], "not their map"),
+    ([replace(_STORED, regions=None, id_multipolys=[{}], map_id=None)], "not their map"),
+    ([replace(_STORED, regions=[None])], "form that cannot be sent"),
+    ([replace(_STORED, regions={"region_id": "11"})], "form that cannot be sent"),
+    ([replace(_STORED, regions=[])], "form that cannot be sent"),
 ])
 async def test_run_favorite_sends_nothing_it_is_not_sure_of(
     fake: _Robot, commands: list[RoutineCommand], says: str
@@ -378,6 +439,36 @@ async def test_run_favorite_sends_nothing_it_is_not_sure_of(
         await fake.robot.run_favorite(replace(_FAVORITE, command_defs=commands))
 
     assert fake.commands == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("regions", [None, []])
+async def test_a_favorite_for_the_whole_house_is_sent(
+    fake: _Robot, regions: list[Any] | None
+) -> None:
+    everything = replace(_STORED, regions=regions, map_id=None, clean_all=True)
+
+    await fake.robot.run_favorite(replace(_FAVORITE, command_defs=[everything]))
+
+    assert [one["select_all"] for one in fake.commands] == [True]
+
+
+@pytest.mark.asyncio
+async def test_half_a_favorite_is_not_sent(fake: _Robot) -> None:
+    favorite = PrimeRestClient._favorite_from_json({
+        "name": "Evening", "commanddefs": [_STORED.to_json(), "{not json"]})
+
+    assert (len(favorite.command_defs), favorite.unreadable_commands) == (1, 1)
+    with pytest.raises(InvalidArgumentError, match="could not be read"):
+        await fake.robot.run_favorite(favorite)
+
+
+@pytest.mark.asyncio
+async def test_what_is_no_room_of_a_map_is_an_error(fake: _Robot) -> None:
+    _account_has(fake, _home())
+
+    with pytest.raises(InvalidArgumentError, match="not a int"):
+        await fake.robot.clean_rooms([11])  # type: ignore[list-item]
 
 
 # --- settings -------------------------------------------------------------
