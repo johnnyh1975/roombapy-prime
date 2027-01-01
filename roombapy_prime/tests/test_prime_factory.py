@@ -49,11 +49,11 @@ async def test_create_prime_robot_wires_blid_and_endpoints(monkeypatch: pytest.M
     )
 
     assert robot.blid == "BLID123"
-    assert robot._mqtt._blid == "BLID123"
-    assert robot._mqtt._connection._endpoint == "mqtt.example.invalid"
+    assert robot._session.mqtt._blid == "BLID123"
+    assert robot._session.mqtt._connection._endpoint == "mqtt.example.invalid"
     assert robot._rest._http_base_auth == "https://http-base-auth.example.invalid"
     assert robot._rest._credentials.access_key_id == "ak"
-    assert robot._irbt_topic_prefix == "irbt-fake-prefix"
+    assert robot._session.prefix == "irbt-fake-prefix"
 
 
 @pytest.mark.asyncio
@@ -107,7 +107,7 @@ async def test_create_prime_robot_accepts_pre_fetched_login_result(monkeypatch: 
 
     assert login_call_count == 0, "login() should never be called when login_result is provided"
     assert robot.blid == "BLID123"
-    assert robot._mqtt._connection._endpoint == "mqtt.example.invalid"
+    assert robot._session.mqtt._connection._endpoint == "mqtt.example.invalid"
 
 
 @pytest.mark.asyncio
@@ -146,7 +146,7 @@ async def test_create_prime_robot_default_has_no_relogin(monkeypatch: pytest.Mon
         session=object(), username="u", password="p", country_code="DE",
     )
 
-    assert robot._relogin is None
+    assert robot._session.relogin is None
 
 
 @pytest.mark.asyncio
@@ -166,11 +166,11 @@ async def test_create_prime_robot_auto_refresh_wires_relogin_closure(monkeypatch
     )
 
     assert login_call_count == 1  # only the initial login so far
-    assert robot._relogin is not None
+    assert robot._session.relogin is not None
 
     # calling relogin() re-runs the full login flow (re-using the same
     # closed-over credentials) rather than doing anything token-specific
-    second_result = await robot._relogin()
+    second_result = await robot._session.relogin()
     assert login_call_count == 2
     assert isinstance(second_result, LoginResult)
 
@@ -193,7 +193,7 @@ async def test_the_robot_publishes_under_its_own_deployment() -> None:
         session=object(), username="user@example.invalid", password="hunter2",
         country_code="FR", login_result=moved,
     )
-    assert robot._irbt_topic_prefix == "v011-irbthbu"
+    assert robot._session.prefix == "v011-irbthbu"
     # 0.8.3: and it knows its deployment, for the diagnostics.
     assert robot.svc_deployment_id == "v011"
 
@@ -214,8 +214,8 @@ async def test_standalone_rest_renewal_exposes_prefix_signal(monkeypatch, deploy
         login_result=before, auto_refresh=True)
     await robot.get_robot_parts()
     assert robot.topic_prefix_changed is True
-    assert robot._irbt_topic_prefix == 'v007-irbthbu'
-    assert robot._mqtt._connection.client is None
+    assert robot._session.prefix == 'v007-irbthbu'
+    assert robot._session.mqtt._connection.client is None
     authenticate.assert_awaited_once()
 
 
@@ -238,7 +238,7 @@ async def test_app_id_and_request_timeout_reach_the_logins_and_the_rest_client(
         session=object(), username="user@example.invalid", password="hunter2",
         country_code="DE", auto_refresh=True, app_id="IOS-APP", request_timeout=10.0,
     )
-    await robot._relogin()
+    await robot._session.relogin()
 
     assert calls == [("IOS-APP", 10.0), ("IOS-APP", 10.0)]
     assert robot._rest._request_timeout == 10.0
@@ -322,5 +322,5 @@ async def test_every_login_gets_the_callers_account_and_the_robot_its_own_token_
 
     expected = ((session, "user@example.com", "hunter2", "DE", "APP"), {"request_timeout": 9.0})
     assert calls == [expected, expected]
-    assert robot._mqtt._token is tokens[1]
+    assert robot._session.mqtt._token is tokens[1]
     assert robot.robot_id == "id-2"

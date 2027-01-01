@@ -25,7 +25,7 @@ from roombapy_prime_tools.verify_mission_timeline import (
 
 def _fake_robot() -> MagicMock:
     robot = MagicMock()
-    robot._irbt_topic_prefix = "v011-irbthbu"
+    robot.irbt_topic_prefix = "v011-irbthbu"
     robot.blid = "BLID123"
     return robot
 

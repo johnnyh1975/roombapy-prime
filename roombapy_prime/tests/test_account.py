@@ -132,8 +132,8 @@ async def test_prime_robot_reuses_the_login_and_refuses_a_classic_robot() -> Non
         login.assert_not_awaited()
 
         login.return_value = account.login_result
-        assert robot._relogin is not None
-        await robot._relogin()
+        assert robot._session.relogin is not None
+        await robot._session.relogin()
         # The account's login with its app id and timeout, not one of the robot's own.
         assert login.await_args.kwargs["app_id"] == "IOS-APP"
         assert login.await_args.kwargs["request_timeout"] == account.request_timeout
@@ -293,7 +293,7 @@ class TestOneLoginForEveryPrimeRobot:
         fake_login = AsyncMock(return_value=fresh)
 
         with patch.object(account_module, "login", fake_login):
-            got = await asyncio.gather(first._relogin(), second._relogin())
+            got = await asyncio.gather(first._session.relogin(), second._session.relogin())
 
         fake_login.assert_awaited_once()
         assert got[0] is fresh and got[1] is fresh
@@ -306,7 +306,7 @@ class TestOneLoginForEveryPrimeRobot:
         fake_login = AsyncMock()
 
         with patch.object(account_module, "login", fake_login):
-            got = await robot._relogin()
+            got = await robot._session.relogin()
 
         fake_login.assert_not_awaited()
         assert got is account.login_result
@@ -320,7 +320,7 @@ class TestOneLoginForEveryPrimeRobot:
         fresh = _prime_login("new", expires_in=3600)
 
         with patch.object(account_module, "login", AsyncMock(return_value=fresh)):
-            assert await robot._relogin() is fresh
+            assert await robot._session.relogin() is fresh
 
     @pytest.mark.asyncio
     async def test_the_robots_rest_client_relogs_through_the_account(self) -> None:
@@ -340,7 +340,7 @@ class TestOneLoginForEveryPrimeRobot:
         account = _account(_prime_login("t", expires_in=3600))
         robot = await account.prime_robot(_PRIME_BLID)
 
-        assert robot._relogin is None
+        assert robot._session.relogin is None
 
     @pytest.mark.asyncio
     async def test_a_failed_login_answers_for_half_a_minute(self) -> None:
@@ -354,7 +354,7 @@ class TestOneLoginForEveryPrimeRobot:
         with patch.object(account_module, "login", fake_login):
             for _ in range(3):
                 with pytest.raises(AuthRateLimitedError):
-                    await robot._relogin()
+                    await robot._session.relogin()
 
         fake_login.assert_awaited_once()
 
@@ -368,10 +368,10 @@ class TestOneLoginForEveryPrimeRobot:
 
         with patch.object(account_module, "login", AsyncMock(side_effect=AuthRateLimitedError("x"))):
             with pytest.raises(AuthRateLimitedError):
-                await robot._relogin()
+                await robot._session.relogin()
         account._failure = (account._failure[0] - 31, account._failure[1])
         with patch.object(account_module, "login", AsyncMock(return_value=fresh)):
-            assert await robot._relogin() is fresh
+            assert await robot._session.relogin() is fresh
 
 
     @pytest.mark.asyncio
@@ -390,7 +390,7 @@ class TestOneLoginForEveryPrimeRobot:
             for minute in range(15):
                 clock.return_value = 1000.0 + 60 * minute
                 with pytest.raises(AuthCredentialsError) as caught:
-                    await robot._relogin()
+                    await robot._session.relogin()
                 assert caught.value is refused
             assert fake_login.await_count == 1
 
@@ -401,7 +401,7 @@ class TestOneLoginForEveryPrimeRobot:
 
             clock.return_value += 15 * 60 + 1
             with pytest.raises(AuthCredentialsError):
-                await robot._relogin()
+                await robot._session.relogin()
             assert fake_login.await_count == 3
 
 
@@ -462,7 +462,7 @@ async def test_login_signals_changed_companions_without_blocking_construction(de
     first, second = await account.prime_robot(a), await account.prime_robot(b)
     calls = []
     second.set_topic_prefix_changed_callback(lambda: calls.append('B'))
-    await first._share.lock.acquire()  # represents existing persistent recovery
+    await first._session.share.lock.acquire()  # represents existing persistent recovery
     try:
         third = await asyncio.wait_for(account.prime_robot(b), .5)
         with patch.object(account_module, 'login', AsyncMock(return_value=deployment_login({a: 'v007', b: 'v011'}))):
@@ -472,10 +472,10 @@ async def test_login_signals_changed_companions_without_blocking_construction(de
         assert calls == ['B']
         fresh = await asyncio.wait_for(account.prime_robot(b), .5)
         assert fresh.topic_prefix_changed is False
-        assert fresh._irbt_topic_prefix == 'v011-irbthbu'
-        assert second._irbt_topic_prefix == 'v007-irbthbu'
+        assert fresh._session.prefix == 'v011-irbthbu'
+        assert second._session.prefix == 'v007-irbthbu'
     finally:
-        first._share.lock.release()
+        first._session.share.lock.release()
 
 
 @pytest.mark.asyncio
@@ -493,14 +493,14 @@ async def test_rest_relogin_notifies_only_changed_handles_on_shared_or_separate_
     session = _Session(expired={'old'})
     account = _account(before, session)
     first, second = await account.prime_robot(a), await account.prime_robot(b)
-    assert (first._mqtt.connection is second._mqtt.connection) is not separate
+    assert (first._session.mqtt.connection is second._session.mqtt.connection) is not separate
     with patch.object(account_module, 'login', AsyncMock(return_value=after)) as authenticate:
         await account.prime_rest().get_robot_parts_raw(a)
     authenticate.assert_awaited_once()
     assert account.login_result is after
     assert first.topic_prefix_changed is False
     assert second.topic_prefix_changed is True
-    assert second._irbt_topic_prefix == 'v007-irbthbu'
+    assert second._session.prefix == 'v007-irbthbu'
     assert all(c._connection.client is None for c in account._connections)  # signal opens nothing
 
 
@@ -573,16 +573,16 @@ async def test_signal_follows_the_prefix_a_rebuild_resolves(case, before, after,
     blid = '0123456789ABCDEF'
     account = _account(_discovery(*before))
     robot = await account.prime_robot(blid)
-    assert robot._irbt_topic_prefix == account.login_result.irbt_topic_prefix_for(blid)
+    assert robot._session.prefix == account.login_result.irbt_topic_prefix_for(blid)
     renewed = _discovery(*after)
     with patch.object(account_module, 'login', AsyncMock(return_value=renewed)):
         await account.relogin()
     assert robot.topic_prefix_changed is signalled
     assert caplog.text.count('MQTT topic prefix changed') == int(signalled)
     rebuilt = await account.prime_robot(blid)
-    assert rebuilt._irbt_topic_prefix == renewed.irbt_topic_prefix_for(blid)
+    assert rebuilt._session.prefix == renewed.irbt_topic_prefix_for(blid)
     if signalled:
-        assert rebuilt._irbt_topic_prefix != robot._irbt_topic_prefix
+        assert rebuilt._session.prefix != robot._session.prefix
     with patch.object(account_module, 'login', AsyncMock(return_value=_discovery(*after))):
         await account.relogin()
     assert rebuilt.topic_prefix_changed is False
@@ -610,7 +610,7 @@ async def test_an_own_prefix_named_unlike_its_deployment_is_not_replaced_by_the_
     before = replace(before, deployments={**before.deployments, 'v011': {'irbtTopics': 'v028-irbthbu'}})
     account = _account(before)
     robot = await account.prime_robot(blid)
-    assert robot._irbt_topic_prefix == 'v028-irbthbu'
+    assert robot._session.prefix == 'v028-irbthbu'
     with patch.object(account_module, 'login', AsyncMock(return_value=_discovery('v011', None, ('v011',)))):
         await account.relogin()
     assert robot.topic_prefix_changed is False
@@ -627,7 +627,7 @@ async def test_closing_the_account_closes_its_robots_and_connections() -> None:
     async with account:
         pass
 
-    assert robot._mqtt.closed and connection.closed
+    assert robot._session.mqtt.closed and connection.closed
     assert account._connections == []
     await account.close()  # again: nothing left to close
 
@@ -638,7 +638,7 @@ async def test_closing_the_account_ends_the_renewal_of_its_robots() -> None:
     account = _account()
     robot = await account.prime_robot(_PRIME_BLID, auto_refresh=True)
     renewal = asyncio.ensure_future(asyncio.sleep(3600))
-    robot._refresh_task = renewal
+    robot._session._refresh_task = renewal
     await account.close()
     assert renewal.cancelled()
 
@@ -903,8 +903,8 @@ class TestEachRobotByItsOwnToken:
         fresh = _tokens({"P1": None, "P2": None})
         with patch.object(account_module, "login", AsyncMock(return_value=fresh)) as login:
             robot = await account.prime_robot("P2", auto_refresh=True)
-            assert robot._relogin is not None
-            assert await robot._relogin() is fresh
+            assert robot._session.relogin is not None
+            assert await robot._session.relogin() is fresh
 
         assert login.await_args.args == (session, "user@example.com", "secret", "DE")
         assert robot._rest._session is session

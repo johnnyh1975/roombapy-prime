@@ -44,8 +44,8 @@ def _home() -> Home:
 
 def _robot(home: Home) -> PrimeRobot:
     robot = home.robot("Downstairs", PrimeRobot)
-    robot._FIRST_RECONNECT_BACKOFF = 0.01
-    robot._SUBACK_RECHECK_SECONDS = 0.01
+    robot._repair._FIRST_RECONNECT_BACKOFF = 0.01
+    robot._repair._SUBACK_RECHECK_SECONDS = 0.01
     return robot
 
 
@@ -317,7 +317,7 @@ async def test_closing_the_home_ends_its_watchers_beside_a_robot_of_the_account(
 
     await asyncio.wait({task}, timeout=1)
     assert isinstance(task.exception(), ShadowError)
-    assert other._mqtt.connected
+    assert other._session.mqtt.connected
     await other.disconnect()
 
 

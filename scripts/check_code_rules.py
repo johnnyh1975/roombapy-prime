@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fail when the code breaks a rule about the code itself (AGENTS.md).
 
-- A function has at most 100 lines.
+- A function has at most 100 lines, a class 500 without comments and docstrings.
 - `except Exception` has a comment that says why; so has every other way to
   catch everything (a bare `except:`, `BaseException`, either in a tuple),
   unless it ends by raising the same error again.
@@ -24,6 +24,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LIBRARY = "roombapy_prime"
 MAX_LINES = 100
+#: Without docstrings, comments and blank lines: a class with many small calls is
+#: mostly documentation.
+MAX_CLASS_LINES = 500
 
 _BASE = {"errors", "_redact", "_deprecation", "ids", "aws_sigv4",
          "vendor_errors", "vendor_errors_classic", "vendor_reference"}
@@ -46,9 +49,16 @@ LAYERS: dict[str, set[str]] = {
     "obstacle_images": _BASE | {"auth", "models", "rest"},
     "_robot_rest_calls": _BASE | {"auth", "models", "rest"},
     "_commands": _BASE | {"models"}, "_shadow_view": set(),
+    "_tasks": set(),
+    "_prime_session": _BASE | {"auth", "mqtt_client", "_tasks"},
+    "_prime_repair": _BASE | {"_prime_session", "_tasks"},
+    "_prime_watch": _BASE | {"mqtt_client", "_prime_session", "_prime_repair", "_tasks"},
+    "_prime_live_map": _BASE | {
+        "models", "rest", "mqtt_client", "_prime_session", "_prime_repair", "_prime_watch", "_tasks",
+    },
     "prime_robot": _BASE | {
         "auth", "models", "rest", "mqtt_client", "_commands", "_robot_rest_calls",
-        "_shadow_view", "robots",
+        "_shadow_view", "robots", "_prime_session", "_prime_repair", "_prime_watch", "_prime_live_map",
     },
     "robots": _BASE | {"auth", "models", "rest"},
     "prime_factory": _BASE | {
@@ -80,6 +90,25 @@ def long_functions(tree: ast.Module) -> Iterator[Finding]:
             lines = (node.end_lineno or node.lineno) - node.lineno + 1
             if lines > MAX_LINES:
                 yield node.lineno, "long function", f"{node.name}() has {lines} lines"
+
+
+def _docstring_lines(node: ast.AST) -> Iterator[int]:
+    for one in ast.walk(node):
+        if isinstance(one, (*_FUNCTION, ast.ClassDef)) and ast.get_docstring(one, clean=False) is not None:
+            yield from range(one.body[0].lineno, (one.body[0].end_lineno or one.body[0].lineno) + 1)
+
+
+def large_classes(tree: ast.Module, text: str) -> Iterator[Finding]:
+    lines = text.splitlines()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            counted = set(range(node.lineno, (node.end_lineno or node.lineno) + 1))
+            code = [
+                lines[number - 1] for number in counted.difference(_docstring_lines(node))
+                if lines[number - 1].strip() and not lines[number - 1].lstrip().startswith("#")
+            ]
+            if len(code) > MAX_CLASS_LINES:
+                yield node.lineno, "large class", f"{node.name} has {len(code)} lines of code"
 
 
 def _catches_everything(caught: ast.expr | None) -> bool:
@@ -168,7 +197,7 @@ def check_text(path: str, text: str) -> list[Finding]:
     if "/tests/" in path:
         return list(test_habits(text, path))
     tree = ast.parse(text)
-    found = [*long_functions(tree), *silent_catches(tree, text), *loose_strings(tree)]
+    found = [*long_functions(tree), *large_classes(tree, text), *silent_catches(tree, text), *loose_strings(tree)]
     if path.startswith(f"{LIBRARY}/"):
         module = path.removeprefix(f"{LIBRARY}/").removesuffix(".py").replace("/", ".")
         found += wrong_imports(tree, module)

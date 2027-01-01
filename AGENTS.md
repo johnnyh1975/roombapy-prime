@@ -77,7 +77,8 @@ skipped without it; in the CI it always runs.
     [`docs/protocol/`](docs/protocol/README.md) with its source, history
     into git and the changelog
     (`scripts/check_history_markers.py`).
-11. **Keep it small.** Split a function before it passes 100 lines.
+11. **Keep it small.** Split a function before it passes 100 lines and a
+    class before 500 lines of code (without comments and docstrings).
     Catch the errors you expect; `except Exception` only at the edge of
     a background task or a caller's callback, with a comment why.
 12. **A restructuring and a fix are never the same pull request.**

@@ -2,7 +2,7 @@
 
 Get one from a `Home` or from `CloudAccount.prime_robot()`. Each `watch_*()` call has its own
 queue. When the connection drops, one watcher repairs it and the others carry on
-with the new one, see `_resume_after_end()`.
+with the new one, see `_prime_repair`.
 
 With automatic renewal, the account keeps user name and password in memory as
 long as it exists.
@@ -13,7 +13,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import time as _time
 from collections.abc import (
     AsyncGenerator,
     AsyncIterator,
@@ -22,8 +21,7 @@ from collections.abc import (
     Sequence,
 )
 from dataclasses import replace
-from datetime import UTC, datetime
-from typing import Any, Literal, Self, TypeVar, Unpack, overload
+from typing import Any, Literal, Self, Unpack, overload
 
 from ._commands import (
     DONE,
@@ -37,15 +35,17 @@ from ._commands import (
     settings_not_in,
     settings_to_wire,
 )
+from ._prime_live_map import LiveMap
+from ._prime_repair import ConnectionRepair
+from ._prime_session import PrimeSession
+from ._prime_session import Relogin as Relogin
+from ._prime_watch import TopicWatch
 from ._robot_rest_calls import DeprecatedRestCalls
 from ._shadow_view import ShadowView, reported_of
-from .auth import LoginResult
 from .errors import (
-    CloudError,
     CloudErrorReason,
     CommandError,
     NotSupportedError,
-    RobotNotReadyError,
 )
 from .models import (
     ConnectionStatusShadow,
@@ -61,18 +61,13 @@ from .models import (
     RobotSettings,
     RoutineCommand,
     SettingsChanges,
-    parse_livemap_message_data,
 )
 from .mqtt_client import (
-    ConnectionShare,
     PrimeMqttClient,
     RobotChannel,
     ShadowError,
     ShadowResponse,
     closed_error,
-    mask_id,
-    redact_topic,
-    redact_topics,
 )
 from .rest import PrimeRestClient
 from .robots import (
@@ -88,133 +83,9 @@ from .robots import (
 _LOGGER = logging.getLogger(__name__)
 
 
-#: How long before the end of the live map stream it is asked for again.
-_LIVEMAP_REFRESH_WINDOW_S: float = 10.0
-
-
-class _StreamExpiry:
-    """When the robot stops sending its live map, as it last said. Written and read
-    in the event loop, so it needs no lock."""
-
-    def __init__(self) -> None:
-        self._expires_at: datetime | None = None
-
-    def set_result_if_pending(self, expires_at: datetime) -> None:
-        self._expires_at = expires_at
-
-    def next_delay(self, fallback: float) -> float:
-        """Seconds until the next request; `fallback` while the robot has not said
-        when it stops. Between a second and an hour, so that a wrong time neither
-        floods the server nor leaves the stream alone."""
-        if self._expires_at is None:
-            return fallback
-        remaining = (
-            self._expires_at - datetime.now(tz=UTC)
-        ).total_seconds() - _LIVEMAP_REFRESH_WINDOW_S
-        return min(max(remaining, 1.0), 3600.0)
-
-
-def _live_map_receiver(
-    queue: asyncio.Queue[PositionUpdateMessage | MapUpdateMessage | Exception],
-    expiry: _StreamExpiry, topic: str,
-) -> Callable[[ShadowResponse], None]:
-    """The callback of the live map topic: reads a message and puts it, or the
-    error, into `queue`. Called in the event loop it will be read in."""
-    loop = asyncio.get_running_loop()
-
-    def on_message(response: ShadowResponse) -> None:
-        item: PositionUpdateMessage | MapUpdateMessage | Exception
-        if not isinstance(response.payload, dict):
-            item = ValueError(
-                f"Expected JSON object on livemap topic, got: {response.payload!r}"
-            )
-        else:
-            try:
-                item = parse_livemap_message_data(response.payload)
-            except ValueError as exc:
-                item = exc
-        expires = getattr(item, "expires_at", None)
-        if expires is not None:
-            loop.call_soon_threadsafe(expiry.set_result_if_pending, expires)
-        loop.call_soon_threadsafe(_put_with_backpressure, queue, item, topic)
-
-    return on_message
-
-
-async def _first_of(*tasks: asyncio.Future[Any]) -> set[asyncio.Future[Any]]:
-    """Wait for the first task, then cancel the others and wait for their end.
-
-    asyncio.wait() raises only our own cancellation, not theirs, so that one is
-    not mistaken for the other."""
-    try:
-        done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-    except BaseException:
-        for task in tasks:
-            task.cancel()
-        raise
-    for task in pending:
-        task.cancel()
-    if pending:
-        await asyncio.wait(pending)
-    return done
-
-Relogin = Callable[[], Awaitable[LoginResult]]
-
 #: Messages a slow caller may have waiting before the oldest is dropped.
 DEFAULT_WATCH_QUEUE_MAXSIZE = 100
 DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS = 60.0
-
-
-_QueueItemT = TypeVar("_QueueItemT")
-
-
-def _put_with_backpressure(
-    queue: asyncio.Queue[_QueueItemT], item: _QueueItemT, topic: str
-) -> bool:
-    """Put an item into a watcher's queue; a full one loses its oldest item,
-    which is logged. For state and position the newest counts. Returns whether
-    one was lost."""
-    lost = queue.full()
-    if lost:
-        try:
-            dropped = queue.get_nowait()
-            if isinstance(dropped, Exception):
-                _LOGGER.error(
-                    "watch_*() queue for topic %s full -- an ERROR was dropped "
-                    "while discarding the oldest entry (not just a routine "
-                    "message): %r. The caller missed this error signal.",
-                    redact_topic(topic),
-                    dropped,
-                )
-            else:
-                _LOGGER.warning(
-                    "watch_*() queue for topic %s full -- oldest entry "
-                    "dropped to make room (consumer is falling behind)",
-                    redact_topic(topic),
-                )
-        except asyncio.QueueEmpty:
-            pass
-    queue.put_nowait(item)
-    return lost
-
-
-class _ResumeTiming:
-    """Seconds spent in each step of a resume after a drop."""
-
-    __slots__ = ("start", "waiting", "login", "connecting", "backoff",
-                 "subscriptions", "failed_attempts")
-
-    def __init__(self, start: float) -> None:
-        self.start = start
-        self.waiting = 0.0
-        self.login = 0.0
-        self.connecting = 0.0
-        self.backoff = 0.0
-        self.subscriptions = 0.0
-        self.failed_attempts = 0
-
-    def since_start(self) -> float:
-        return _time.monotonic() - self.start
 
 
 def _online_of(reported: dict[str, Any]) -> bool | None:
@@ -260,78 +131,19 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         super().__init__(blid, listed=listed)
         if from_classic:
             self.kind = classic_kind_of(self._entry)
-        # The part of iRobot's cloud this robot lives in; decides its prefix.
-        self.svc_deployment_id = svc_deployment_id
         self.robot_id = robot_id or blid
         self._from_classic = from_classic
-        self._channel = mqtt_client
-        self._open_channel = open_channel
-        self._connecting = asyncio.Lock()
-        #: How often connecting has failed, and why the last time.
-        self._failed_connects: tuple[int, CloudError | None] = (0, None)
-        #: Set when the home is closed.
-        self._gone = asyncio.Event()
-        #: Set when this connection still listens to the topics of an old prefix; the
-        #: generation that does.
-        self._topics_moved = asyncio.Event()
-        self._moved_generation = 0
-        # For a client without a share, such as a stand-in in a test.
-        self._own_share = ConnectionShare()
-        self._reconnect_log: list[dict[str, Any]] = []
         self._rest = rest_client
-        self._relogin = relogin
-        self._irbt_topic_prefix = irbt_topic_prefix
-        self._topic_prefix_changed = False
-        self._topic_prefix_changed_callback: Callable[[], None] | None = None
-        # In a row, see watch_live_map().
-        self._live_map_ping_failures = 0
-        if relogin is not None:
-            async def observed_relogin() -> LoginResult:
-                result = await relogin()
-                self._check_topic_prefix(result)
-                return result
-
-            self._relogin = observed_relogin
+        self._session = PrimeSession(
+            blid, mqtt_client, open_channel, relogin, prefix=irbt_topic_prefix,
+            deployment=deployment or {}, svc_deployment_id=svc_deployment_id,
+            is_closed=lambda: self._closed,
+        )
+        self._repair = ConnectionRepair(self._session)
+        self._watch = TopicWatch(self._session, self._repair)
+        self._live_map = LiveMap(self._session, self._repair, self._watch, rest_client)
         # Counts up, as in the app; a report carries the id of its request.
         self._timeline_request_id = 0
-        self.deployment = deployment or {}
-        self._refresh_task: asyncio.Task[None] | None = None
-
-    @property
-    def _mqtt(self) -> PrimeMqttClient | RobotChannel:
-        # Not before it is needed: an account whose login gave no token can still have
-        # Classic robots.
-        if self._channel is None:
-            assert self._open_channel is not None  # invariant: one of the two is given
-            self._channel = self._open_channel()
-        return self._channel
-
-    async def _ready(self) -> PrimeMqttClient | RobotChannel:
-        """The connection for a call; a robot of a home opens it now if need be."""
-        if self._open_channel is None:
-            return self._mqtt
-        failed_before, _ = self._failed_connects
-        async with self._connecting:
-            if self._closed:
-                raise closed_error("This home")
-            failed, error = self._failed_connects
-            if error is not None and failed != failed_before:
-                # It failed while this call waited. Without the old traceback, which would
-                # grow with each call.
-                raise error.with_traceback(None)
-            try:
-                if self._mqtt.closed:
-                    await self.connect()
-                else:
-                    # The connection may have been down for longer than its token lasts.
-                    await self._renew_expired_token()
-            except CloudError as err:
-                self._failed_connects = (failed + 1, err)
-                raise
-            if self._closed:
-                await self.disconnect()
-                raise closed_error("This home")
-            return self._mqtt
 
     def _source(self) -> object | None:
         return self
@@ -353,23 +165,32 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
 
     async def _close(self) -> None:
         self._closed = True
-        self._gone.set()
-        await self.disconnect()
+        await self._session.close()
 
     @property
     def irbt_topic_prefix(self) -> str | None:
         """The start of this robot's topics, from the login. None when the login
         gave none; calls that need it then raise RobotNotReadyError."""
-        return self._irbt_topic_prefix
+        return self._session.prefix
+
+    @property
+    def svc_deployment_id(self) -> str | None:
+        """The part of iRobot's cloud this robot lives in; decides its prefix."""
+        return self._session.svc_deployment_id
+
+    @property
+    def deployment(self) -> dict[str, Any]:
+        """What the login said about that part, for diagnostics."""
+        return self._session.deployment
 
     @property
     def token_expires_at(self) -> float | None:
         """When the MQTT token expires, in epoch seconds. None when not known."""
-        return self._mqtt._token.expires  # noqa: SLF001 - own transport
+        return self._session.mqtt._token.expires  # noqa: SLF001 - own transport
 
     def token_seconds_remaining(self, now: float | None = None) -> float | None:
         """Seconds until the MQTT token expires. None when not known."""
-        return self._mqtt._token.seconds_until_expiry(now)  # noqa: SLF001 - own transport
+        return self._session.mqtt._token.seconds_until_expiry(now)  # noqa: SLF001 - own transport
 
     @property
     def topic_prefix_changed(self) -> bool:
@@ -377,7 +198,7 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         under the old one are ignored: build the robot again. Stays True.
 
         Always False for a robot of a home, which takes the new one itself."""
-        return self._topic_prefix_changed
+        return self._session.prefix_changed
 
     def set_topic_prefix_changed_callback(self, callback: Callable[[], None] | None) -> None:
         """Call `callback` when `topic_prefix_changed` becomes True, at once if it
@@ -385,123 +206,19 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
 
         It runs on the event loop, possibly during a login. It must not block;
         schedule the rebuild instead."""
-        if self._topic_prefix_changed_callback is callback:
-            return
-        self._topic_prefix_changed_callback = callback
-        if self._topic_prefix_changed:
-            self._notify_topic_prefix_changed()
-
-    def _notify_topic_prefix_changed(self) -> None:
-        if self._topic_prefix_changed_callback is not None:
-            try:
-                self._topic_prefix_changed_callback()
-            except Exception:  # noqa: BLE001 - an observer must not break authentication
-                _LOGGER.warning("roombapy-prime: topic prefix change observer failed")
-
-    def _fallback_is_evidence(self, fallback: Any, deployment_id: str | None) -> bool:
-        """Whether the account's prefix, taken when the new login lists none for this
-        robot, shows a move.
-
-        Only for a robot that was built from the account's prefix itself. Else the
-        discovery is incomplete, and a rebuild would trade a known prefix for a
-        guess."""
-        if not isinstance(fallback, str) or not fallback:
-            return False
-        # Built from its own deployment.
-        if self._irbt_topic_prefix != self.deployment.get("irbtTopics"):
-            return False
-        # The same, when that one had the account's prefix.
-        built_id = self.svc_deployment_id
-        built_prefix = self._irbt_topic_prefix or ""
-        if isinstance(built_id, str) and built_id and built_prefix.startswith(f"{built_id}-"):
-            return False
-        # A prefix of another deployment may be wrong for this robot.
-        return deployment_id is None or fallback.startswith(f"{deployment_id}-")
-
-    def _check_topic_prefix(self, result: LoginResult) -> None:
-        if not self._irbt_topic_prefix and self._open_channel is not None:
-            self._irbt_topic_prefix = result.irbt_topic_prefix_for(self.blid)
-        if self._topic_prefix_changed or not self._irbt_topic_prefix:
-            return
-        entry = result.robots.get(self.blid)
-        if entry is None:
-            return
-        # The prefix LoginResult.irbt_topic_prefix_for() would give a rebuild,
-        # without its logs: the robot's own deployment first.
-        deployment_id = getattr(entry, "svc_deployment_id", None)
-        if not isinstance(deployment_id, str) or not deployment_id:
-            deployment_id = None
-        deployment = result.deployments.get(deployment_id) if deployment_id else None
-        known_prefix = deployment.get("irbtTopics") if isinstance(deployment, dict) else None
-        if not isinstance(known_prefix, str) or not known_prefix:
-            known_prefix = result.irbt_topic_prefix
-            if not self._fallback_is_evidence(known_prefix, deployment_id):
-                return
-        if known_prefix == self._irbt_topic_prefix:
-            return
-        if self._open_channel is not None:
-            old = self._irbt_topic_prefix
-            self._irbt_topic_prefix = known_prefix
-            if old and known_prefix:
-                self._move_topics(old, known_prefix)
-            self.svc_deployment_id = deployment_id
-            self.deployment = result.deployment or {}
-            return
-        self._topic_prefix_changed = True
-        _LOGGER.warning(
-            "roombapy-prime: MQTT topic prefix changed for robot %s in a renewed "
-            "login; rebuild the robot to use it",
-            mask_id(self.blid),
-        )
-        self._notify_topic_prefix_changed()
-
-    @property
-    def _share(self) -> ConnectionShare:
-        """The connection's lock and record of drops, this robot's own for a client
-        without one."""
-        share = getattr(self._mqtt, "share", None)
-        return share if isinstance(share, ConnectionShare) else self._own_share
-
-    #: Pause after a failed renewal of the token.
-    _REFRESH_RETRY_SECONDS = 60.0
+        self._session.on_prefix_changed(callback)
 
     async def connect(self, timeout: float = 10.0) -> None:
         """Open the connection and, with automatic renewal, keep its token fresh.
 
         Raises ShadowError or a subclass, and AuthError when an expired token cannot be
         renewed."""
-        await self._renew_expired_token()
-        if self._closed:
-            raise closed_error("This home")
-        await self._mqtt.connect(timeout)
-        # One loop however often connect() is called, and none for a client that
-        # was closed meanwhile: it would log in every hour for nothing.
-        if (
-            self._relogin is not None
-            and not self._mqtt.closed
-            and (self._refresh_task is None or self._refresh_task.done())
-        ):
-            self._refresh_task = asyncio.ensure_future(self._refresh_loop())
-
-    #: A token with less than this left is renewed before the connect.
-    _TOKEN_TOO_OLD_SECONDS = 30.0
-
-    async def _renew_expired_token(self) -> None:
-        remaining = self.token_seconds_remaining()
-        if self._relogin is None or self._mqtt.connected or remaining is None:
-            return
-        if remaining < self._TOKEN_TOO_OLD_SECONDS:
-            await self._mqtt.use_token((await self._relogin()).token_for_blid(self.blid))
+        await self._session.connect(timeout)
 
     async def disconnect(self) -> None:
         """Close the connection of this robot. Running watchers wait until it is connected
         again: with connect(), and for a robot of a home also with its next call."""
-        if self._refresh_task is not None:
-            self._refresh_task.cancel()
-            await asyncio.wait({self._refresh_task})
-            self._refresh_task = None
-        if self._channel is not None:
-            await self._channel.disconnect()
+        await self._session.disconnect()
 
     async def __aenter__(self) -> Self:
         await self.connect()
@@ -509,64 +226,6 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
 
     async def __aexit__(self, *exc_info: object) -> None:
         await self.disconnect()
-
-    async def _refresh_loop(self) -> None:
-        """Renew the token shortly before it expires, for as long as the robot is
-        connected, and reconnect when its topics have moved. A failed attempt is repeated
-        after a pause."""
-        while True:
-            wait_seconds = self._mqtt.seconds_until_token_refresh_due()
-            if wait_seconds is None and self._open_channel is None:
-                return  # Nothing to wait for: no expiry, and its topics do not move.
-            waits: list[asyncio.Future[Any]] = [asyncio.ensure_future(self._topics_moved.wait())]
-            if wait_seconds is not None:
-                waits.append(asyncio.ensure_future(asyncio.sleep(wait_seconds)))
-            await _first_of(*waits)
-            assert self._relogin is not None  # invariant: only started if set
-            if self._mqtt.closed:
-                return
-            try:
-                # Robots on one connection wake for the same token, and a watcher may have
-                # renewed it. Whoever comes second finds it fresh.
-                async with self._share.lock:
-                    # Another reconnect may have taken the watchers along.
-                    moved = (self._topics_moved.is_set()
-                             and self._mqtt.generation == self._moved_generation)
-                    self._topics_moved.clear()
-                    still_due = self._mqtt.seconds_until_token_refresh_due()
-                    if not moved and still_due is None and self._open_channel is None:
-                        return
-                    if not moved and (still_due is None or still_due > 1.0):
-                        continue
-                    login_result = await self._relogin()
-                    new_token = login_result.token_for_blid(self.blid)
-                    await self._mqtt.replace_token(new_token)
-                # Without this pause the loop would log in as fast as the server answers.
-                if self._mqtt.seconds_until_token_refresh_due() == 0.0:
-                    _LOGGER.warning(
-                        "roombapy-prime: the new token for %s is due for refresh at "
-                        "once -- is the system clock right? Next attempt in %.0fs",
-                        mask_id(self.blid), self._REFRESH_RETRY_SECONDS,
-                    )
-                    await asyncio.sleep(self._REFRESH_RETRY_SECONDS)
-            # Edge of a background task: whatever fails, the next try follows.
-            except Exception as exc:  # noqa: BLE001
-                # Expected now and then, so no traceback.
-                if isinstance(exc, TimeoutError) or "timed out" in str(exc).lower():
-                    _LOGGER.warning(
-                        "roombapy-prime: token refresh for %s timed out -- "
-                        "retrying in %.0fs (the refresh runs %.0fs before "
-                        "expiry, so there is room for this)",
-                        mask_id(self.blid), self._REFRESH_RETRY_SECONDS,
-                        self._mqtt.REFRESH_MARGIN_SECONDS,
-                    )
-                else:
-                    _LOGGER.exception(
-                        "roombapy-prime: proactive token refresh failed for %s -- "
-                        "will retry in %.0fs rather than giving up on future refreshes",
-                        mask_id(self.blid), self._REFRESH_RETRY_SECONDS,
-                    )
-                await asyncio.sleep(self._REFRESH_RETRY_SECONDS)
 
     # --- Shadow-based operations (via mqtt_client.py) -----------------
 
@@ -600,18 +259,18 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         `ClassicShadowState.from_json(answer.payload["state"]["reported"])` reads
         it. For battery and mission use `get_current_state()`.
         Raises ShadowError."""
-        return await (await self._ready()).get_shadow(None, timeout)
+        return await (await self._session.ready()).get_shadow(None, timeout)
 
     async def get_settings(self, timeout: float = 8.0) -> ShadowResponse:
         """Read the shadow `rw-settings` as it was sent. `get_current_settings()` has
         it as an object. Raises ShadowError."""
-        return await (await self._ready()).get_shadow("rw-settings", timeout)
+        return await (await self._session.ready()).get_shadow("rw-settings", timeout)
 
     async def get_named_shadow(self, name: str, timeout: float = 8.0) -> ShadowResponse:
         """Read a shadow by name, see `NamedShadow`. Raises ShadowError, with the
         reason TIMEOUT when no answer came.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#shadows"""
-        return await (await self._ready()).get_shadow(name, timeout)
+        return await (await self._session.ready()).get_shadow(name, timeout)
 
     @overload
     async def change_settings(
@@ -639,11 +298,11 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-setting"""
         desired = settings_to_wire(changes)
         if wait is None:
-            await (await self._ready()).update_shadow(desired, NamedShadow.SETTINGS)
+            await (await self._session.ready()).update_shadow(desired, NamedShadow.SETTINGS)
             return None
         async with contextlib.aclosing(self.watch_current_settings()) as reports:
             now = await anext(reports)
-            await (await self._ready()).update_shadow(desired, NamedShadow.SETTINGS)
+            await (await self._session.ready()).update_shadow(desired, NamedShadow.SETTINGS)
             try:
                 async with asyncio.timeout(wait):
                     while missing := settings_not_in(now, changes):
@@ -667,21 +326,12 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
 
         Keys, values and what was seen to work:
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#settings"""
-        return await (await self._ready()).update_shadow({key: value}, "rw-settings", timeout)
+        return await (await self._session.ready()).update_shadow({key: value}, "rw-settings", timeout)
 
     async def trigger_echo_via_shadow(self, value: object = True, timeout: float = 8.0) -> ShadowResponse:
         """Writes `echo` to the shadow `rw-constatus`. The robot takes it and does NOT
         make a sound; to find it use `find()`."""
-        return await (await self._ready()).update_shadow({"echo": value}, "rw-constatus", timeout)
-
-    def _require_topic_prefix(self, caller: str) -> str:
-        if self._irbt_topic_prefix is None:
-            raise RobotNotReadyError(
-                f"{caller}() needs a topic prefix, and the login gave none for this "
-                "robot. Log in again; a PrimeRobot built by hand takes it as "
-                "irbt_topic_prefix."
-            )
-        return self._irbt_topic_prefix
+        return await (await self._session.ready()).update_shadow({"echo": value}, "rw-constatus", timeout)
 
     async def send_simple_command(self, command: str, initiator: str = "localApp") -> bool:
         """Sends any command by its name, see `MissionCommandType`; it can move the
@@ -700,8 +350,8 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
 
         When a robot does not react:
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#when-it-goes-wrong"""
-        mqtt = await self._ready()
-        prefix = self._require_topic_prefix("send_simple_command")
+        mqtt = await self._session.ready()
+        prefix = self._session.require_prefix("send_simple_command")
         return await mqtt.publish_cmd(prefix, command, initiator)
 
     async def _command(
@@ -818,8 +468,8 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         Raises RobotNotReadyError without a topic prefix from the login.
         How to find room ids, and what to do when nothing happens:
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md"""
-        mqtt = await self._ready()
-        prefix = self._require_topic_prefix("send_routine_command_via_cmd_topic")
+        mqtt = await self._session.ready()
+        prefix = self._session.require_prefix("send_routine_command_via_cmd_topic")
         # A stored favorite says "rmtApp", the app that created it. Sent as it
         # is, the app's activity log would name the app for a start from here.
         # The robot does not check the value. Only the payload is changed:
@@ -833,8 +483,8 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         (`{"do": "get", "args": [...], "id": n}`) on the command topic. No
         robot is known to answer it. For the position use
         `watch_live_map()`."""
-        mqtt = await self._ready()
-        prefix = self._require_topic_prefix("send_umi_get_request")
+        mqtt = await self._session.ready()
+        prefix = self._session.require_prefix("send_umi_get_request")
         payload = {"do": "get", "args": args, "id": request_id}
         await mqtt.publish_cmd_payload(prefix, payload)
 
@@ -903,7 +553,7 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         wanted = f"/shadow/name/{name}/update/accepted"
         have_read = False
         incomplete = True
-        async with contextlib.aclosing(self._watch_topic_and_gaps(
+        async with contextlib.aclosing(self._watch.messages_and_gaps(
             topic, queue_maxsize=DEFAULT_WATCH_QUEUE_MAXSIZE,
             max_reconnect_backoff=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS,
         )) as inner:
@@ -936,10 +586,10 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         The mission is over with the event `fin`. Goes on by itself after a lost
         connection. Raises RobotNotReadyError without a topic prefix from the login.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#follow-it-live"""
-        topic = self._mqtt.mission_timeline_topic(
-            self._require_topic_prefix("watch_mission"), report=True
+        topic = self._session.mqtt.mission_timeline_topic(
+            self._session.require_prefix("watch_mission"), report=True
         )
-        async with contextlib.aclosing(self._watch_topic(
+        async with contextlib.aclosing(self._watch.messages(
             topic, queue_maxsize=DEFAULT_WATCH_QUEUE_MAXSIZE,
             max_reconnect_backoff=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS,
         )) as inner:
@@ -951,8 +601,8 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         """What the dock reports about its work, such as drying the pad. Otherwise like
         `watch_mission()`. For the state of the dock use `watch_current_state()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#dock-reports"""
-        topic = self._mqtt.dock_report_topic(self._require_topic_prefix("watch_dock"), None)
-        async with contextlib.aclosing(self._watch_topic(
+        topic = self._session.mqtt.dock_report_topic(self._session.require_prefix("watch_dock"), None)
+        async with contextlib.aclosing(self._watch.messages(
             topic, queue_maxsize=DEFAULT_WATCH_QUEUE_MAXSIZE,
             max_reconnect_backoff=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS,
         )) as inner:
@@ -972,11 +622,11 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
 
         Values a robot only reports, such as the battery, never appear here. Use
         `watch_named_shadows_updates()` for those. Reconnects on its own."""
-        topic = self._mqtt.shadow_topic("update/delta", named=named)
+        topic = self._session.mqtt.shadow_topic("update/delta", named=named)
         # A bare `async for` would not close the inner generator, and the
         # subscription would stay.
         async with contextlib.aclosing(
-            self._watch_topic(
+            self._watch.messages(
                 topic, queue_maxsize=queue_maxsize, max_reconnect_backoff=max_reconnect_backoff
             )
         ) as inner:
@@ -992,8 +642,8 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         Raises RobotNotReadyError without a topic prefix from the login."""
         self._timeline_request_id += 1
         request_id = self._timeline_request_id
-        mqtt = await self._ready()
-        prefix = self._require_topic_prefix("request_mission_timeline")
+        mqtt = await self._session.ready()
+        prefix = self._session.require_prefix("request_mission_timeline")
         await mqtt.request_mission_timeline(prefix, request_id)
         return request_id
 
@@ -1010,13 +660,13 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         Reconnects on its own. Raises RobotNotReadyError without a topic prefix from the
         login.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#follow-it-live"""
-        prefix = self._require_topic_prefix("watch_mission_timeline")
-        topic = self._mqtt.mission_timeline_topic(prefix, report=True)
+        prefix = self._session.require_prefix("watch_mission_timeline")
+        topic = self._session.mqtt.mission_timeline_topic(prefix, report=True)
         # See watch_state()'s equivalent comment -- aclosing() is required,
         # not a bare `async for`, for the inner generator's cleanup to run
         # reliably when THIS generator is closed.
         async with contextlib.aclosing(
-            self._watch_topic(
+            self._watch.messages(
                 topic, queue_maxsize=queue_maxsize, max_reconnect_backoff=max_reconnect_backoff
             )
         ) as inner:
@@ -1035,10 +685,10 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         The messages as they were sent; `watch_dock()` has them as objects. Reports about
         emptying the bin come on another topic, see `watch_raw_topic()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#dock-reports"""
-        prefix = self._require_topic_prefix("watch_dock_reports")
-        topic = self._mqtt.dock_report_topic(prefix, report_type)
+        prefix = self._session.require_prefix("watch_dock_reports")
+        topic = self._session.mqtt.dock_report_topic(prefix, report_type)
         async with contextlib.aclosing(
-            self._watch_topic(
+            self._watch.messages(
                 topic, queue_maxsize=queue_maxsize, max_reconnect_backoff=max_reconnect_backoff
             )
         ) as inner:
@@ -1057,10 +707,10 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
 
         Reconnects on its own, like the other watch_*() methods. Raises
         RobotNotReadyError without a topic prefix from the login."""
-        prefix = self._require_topic_prefix("watch_rejected_commands")
-        topic = self._mqtt.rejected_report_topic(prefix)
+        prefix = self._session.require_prefix("watch_rejected_commands")
+        topic = self._session.mqtt.rejected_report_topic(prefix)
         async with contextlib.aclosing(
-            self._watch_topic(
+            self._watch.messages(
                 topic, queue_maxsize=queue_maxsize, max_reconnect_backoff=max_reconnect_backoff
             )
         ) as inner:
@@ -1080,7 +730,7 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         not allow. Raises SubscriptionRejectedError when it refuses it.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#topics"""
         async with contextlib.aclosing(
-            self._watch_topic(
+            self._watch.messages(
                 topic, queue_maxsize=queue_maxsize, max_reconnect_backoff=max_reconnect_backoff
             )
         ) as inner:
@@ -1103,350 +753,20 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#watch-for-changes"""
         topic = f"$aws/things/{self.blid}/shadow/name/+/update/accepted"
         async with contextlib.aclosing(
-            self._watch_topic(
+            self._watch.messages(
                 topic, queue_maxsize=queue_maxsize, max_reconnect_backoff=max_reconnect_backoff
             )
         ) as inner:
             async for response in inner:
                 yield response
 
-    async def _watch_topic(
-        self,
-        topic: str,
-        *,
-        queue_maxsize: int,
-        max_reconnect_backoff: float,
-    ) -> AsyncGenerator[ShadowResponse, None]:
-        """The messages of a topic, see _watch_topic_and_gaps()."""
-        async with contextlib.aclosing(self._watch_topic_and_gaps(
-            topic, queue_maxsize=queue_maxsize, max_reconnect_backoff=max_reconnect_backoff
-        )) as inner:
-            async for response in inner:
-                if response is not None:
-                    yield response
-
-    async def _watch_topic_and_gaps(
-        self,
-        topic: str,
-        *,
-        queue_maxsize: int,
-        max_reconnect_backoff: float,
-    ) -> AsyncGenerator[ShadowResponse | None, None]:
-        """The loop behind the `watch_*()` calls: yields the messages of a topic and
-        carries on after a drop. Ends only when the caller leaves it.
-
-        None stands where messages can be missing: at the start, after a drop of the
-        connection, and where a slow caller lost some."""
-        loop = asyncio.get_running_loop()
-        queue: asyncio.Queue[ShadowResponse] = asyncio.Queue(maxsize=queue_maxsize)
-
-        lost = False
-
-        def _put(response: ShadowResponse) -> None:
-            nonlocal lost
-            lost = _put_with_backpressure(queue, response, topic) or lost
-
-        def _on_message(response: ShadowResponse) -> None:
-            loop.call_soon_threadsafe(_put, response)
-
-        prefix = self._irbt_topic_prefix
-        mqtt = await self._ready()
-        await self._subscribe(topic, prefix, _on_message)
-        generation = mqtt.generation
-        try:
-            yield None
-            while True:
-                get_task = asyncio.ensure_future(queue.get())
-                done = await _first_of(get_task, *self._ends_of(generation))
-                if self._closed:
-                    raise closed_error("This home")
-
-                if get_task in done:
-                    # A drop that came with this message is reported by the next wait.
-                    if lost:
-                        lost = False
-                        yield None
-                    yield get_task.result()
-                    continue
-
-                generation = await self._resume_after_end(
-                    generation, self._moved(topic, prefix), max_reconnect_backoff
-                )
-                yield None
-        finally:
-            await self._mqtt.unsubscribe(self._moved(topic, prefix), _on_message)
-
-    def _ends_of(self, generation: int) -> tuple[asyncio.Future[Any], ...]:
-        """What ends the wait for a message: the end of this connection, or of the home."""
-        return (asyncio.ensure_future(self._mqtt.wait_for_disconnect(generation)),
-                asyncio.ensure_future(self._gone.wait()))
-
-    def _moved(self, topic: str, old: str | None) -> str:
-        """The topic under the prefix of today. A robot of a home can have got another one
-        with a new login."""
-        new = self._irbt_topic_prefix
-        if new == old or not old or not new or not topic.startswith(f"{old}/"):
-            return topic
-        return new + topic[len(old):]
-
-    async def _subscribe(
-        self, topic: str, prefix: str | None, on_message: Callable[[ShadowResponse], None]
-    ) -> None:
-        now = self._irbt_topic_prefix
-        await self._mqtt.subscribe(self._moved(topic, prefix), on_message)
-        if now and self._irbt_topic_prefix and now != self._irbt_topic_prefix:
-            self._move_topics(now, self._irbt_topic_prefix)
-
-    def _move_topics(self, old: str, new: str) -> None:
-        """Take the running watchers to the topics of a new prefix. Before the reconnect:
-        the cloud closes a connection that asks for a topic it does not allow."""
-        if isinstance(self._channel, RobotChannel):
-            self._channel.move_topics(old, new)
-            # After a login that renewed no token nothing would reconnect.
-            self._moved_generation = self._channel.generation
-            self._topics_moved.set()
-
-    #: How often a watcher reconnects because a restored subscription was not
-    #: confirmed. Some sessions never confirm and still deliver.
-    _MAX_UNCONFIRMED_RETRIES = 2
-    #: When the restored subscriptions are looked at again after a reconnect.
-    _SUBACK_RECHECK_SECONDS = 1.0
-    _FIRST_RECONNECT_BACKOFF = 1.0
-
-    def _report_drop(self, generation: int, reason: str, topic: str) -> bool:
-        """Log the end of a connection, once for all watchers. Returns whether this
-        call did."""
-        share = self._share
-        if generation <= share.drop_reported_generation:
-            return False
-        share.drop_reported_generation = generation
-        _LOGGER.warning(
-            "roombapy-prime: MQTT connection dropped (%s) while watching %s -- reconnecting",
-            reason, redact_topic(topic),
-        )
-        # A single drop is normal. Several in five minutes point to another program
-        # with the same client id.
-        now = _time.monotonic()
-        recent = [t for t in share.recent_drops if now - t < 300.0]
-        recent.append(now)
-        share.recent_drops = recent
-        if len(recent) >= 3:
-            _LOGGER.warning(
-                "roombapy-prime: %d disconnections in five minutes on "
-                "%s -- faster than a session lifetime, so something is "
-                "cutting them short. Our own token refresh is no "
-                "longer a candidate: those are recognised and not "
-                "reported here. Another client on the same account (a "
-                "second one of yours, or the iRobot app) is the thing to rule out -- AWS IoT "
-                "evicts the older connection when a second one uses "
-                "the same client_id, and this server assigns it. Each "
-                "drop reconnects on its own; watch for the 'watch "
-                "resumed' line.",
-                len(recent), redact_topic(topic),
-            )
-        return True
-
-    async def _resume_after_end(
-        self, generation: int, topic: str, max_reconnect_backoff: float
-    ) -> int:
-        """Return the connection to watch next, after `generation` has ended.
-        Repairs it unless somebody else does.
-
-        One watcher at a time: two would tear down each other's connection. After
-        disconnect() it waits for connect()."""
-        mqtt = self._mqtt
-        timing = _ResumeTiming(_time.monotonic())
-        # A reconnect in progress finishes first; its result may do.
-        await mqtt.wait_until_settled()
-        reported = False
-        reason: str | None = None
-        async with self._share.lock:
-            timing.waiting = timing.since_start()
-            backoff = self._FIRST_RECONNECT_BACKOFF
-            while not mqtt.closed:
-                current = mqtt.generation
-                if mqtt.connected and current != generation:
-                    # Repaired by somebody else. A deliberate end is not logged.
-                    end = mqtt.ended(generation)
-                    if end is not None and not end[1]:
-                        reason = end[0]
-                        reported = self._report_drop(generation, end[0], topic) or reported
-                    if reported:
-                        self._resumed(topic, timing, reason, rebuilt_by="another_caller")
-                    else:
-                        _LOGGER.debug(
-                            "roombapy-prime: resuming %s on connection %d",
-                            redact_topic(topic), current,
-                        )
-                    return current
-
-                now_reason = mqtt.disconnect_reason or "unknown"
-                reason = reason or now_reason
-                reported = self._report_drop(current, now_reason, topic) or reported
-                started = _time.monotonic()
-                try:
-                    # A new login only when the token is due: with an expired one every attempt
-                    # would fail, and a login for each short drop would be slow.
-                    relogin = self._relogin
-                    if relogin is not None and mqtt.seconds_until_token_refresh_due() == 0.0:
-                        login_result = await relogin()
-                        timing.login += _time.monotonic() - started
-                        started = _time.monotonic()
-                        await mqtt.replace_token(login_result.token_for_blid(self.blid))
-                    else:
-                        await mqtt.reconnect(if_generation=current)
-                    timing.connecting += _time.monotonic() - started
-                # Edge of a background task: whatever fails, the next try follows.
-                except Exception as exc:  # noqa: BLE001
-                    timing.connecting += _time.monotonic() - started
-                    if mqtt.closed:
-                        break
-                    timing.failed_attempts += 1
-                    _LOGGER.warning(
-                        "roombapy-prime: MQTT reconnect attempt failed (%s) -- retrying in %.0fs",
-                        exc, backoff,
-                    )
-                    started = _time.monotonic()
-                    # Ends early when a read or a command has repaired it.
-                    await _first_of(
-                        asyncio.ensure_future(mqtt.wait_for_state_change(backoff)),
-                        asyncio.ensure_future(self._gone.wait()))
-                    timing.backoff += _time.monotonic() - started
-                    backoff = min(backoff * 2, max_reconnect_backoff)
-                    continue
-
-                started = _time.monotonic()
-                await self._confirm_subscriptions(topic, backoff, max_reconnect_backoff)
-                timing.subscriptions = _time.monotonic() - started
-                if reported:
-                    self._resumed(topic, timing, reason, rebuilt_by="this_watcher")
-                return mqtt.generation
-
-        await _first_of(asyncio.ensure_future(mqtt.wait_until_open()),
-                        asyncio.ensure_future(self._gone.wait()))
-        if self._closed:
-            raise closed_error("This home")
-        return mqtt.generation
-
-    RECONNECT_LOG_SIZE = 20
+    RECONNECT_LOG_SIZE = ConnectionRepair.LOG_SIZE
 
     @property
     def reconnect_log(self) -> tuple[dict[str, Any], ...]:
         """The last 20 reconnects, newest last: when, why, and the seconds each
         step took. Holds no topic, id or message."""
-        return tuple(dict(entry) for entry in self._reconnect_log)
-
-    def _resumed(
-        self, topic: str, timing: _ResumeTiming, reason: str | None, *, rebuilt_by: str
-    ) -> None:
-        """Log that watching goes on, and add the entry to `reconnect_log`."""
-        total = timing.since_start()
-        if rebuilt_by == "another_caller":
-            _LOGGER.warning(
-                "roombapy-prime: MQTT reconnected, watch resumed for %s after %.1fs "
-                "(rebuilt by another caller; waited %.1fs for it)",
-                redact_topic(topic), total, timing.waiting,
-            )
-        else:
-            _LOGGER.warning(
-                "roombapy-prime: MQTT reconnected, watch resumed for %s after %.1fs "
-                "(waiting for another reconnect %.1fs, login %.1fs, connecting %.1fs, "
-                "%d failed attempt(s) with %.1fs backoff, subscriptions %.1fs)",
-                redact_topic(topic), total, timing.waiting, timing.login,
-                timing.connecting, timing.failed_attempts, timing.backoff,
-                timing.subscriptions,
-            )
-        self._reconnect_log.append({
-            "at": datetime.now(UTC).isoformat(timespec="seconds"),
-            "reason": reason,
-            "rebuilt_by": rebuilt_by,
-            "total_s": round(total, 3),
-            "waiting_s": round(timing.waiting, 3),
-            "login_s": round(timing.login, 3),
-            "connecting_s": round(timing.connecting, 3),
-            "failed_attempts": timing.failed_attempts,
-            "backoff_s": round(timing.backoff, 3),
-            "subscriptions_s": round(timing.subscriptions, 3),
-        })
-        del self._reconnect_log[: -self.RECONNECT_LOG_SIZE]
-
-    async def _confirm_subscriptions(
-        self, topic: str, backoff: float, max_reconnect_backoff: float
-    ) -> None:
-        """Check that the restored subscriptions were confirmed. If not, reconnect,
-        at most _MAX_UNCONFIRMED_RETRIES times, then carry on: a session that
-        delivers without confirming must not be torn down for ever."""
-        mqtt = self._mqtt
-        for attempt in range(self._MAX_UNCONFIRMED_RETRIES + 1):
-            await asyncio.sleep(self._SUBACK_RECHECK_SECONDS)
-            generation = mqtt.generation
-            unconfirmed = mqtt.resubscribe_still_unconfirmed()
-            if not unconfirmed or not mqtt.connected:
-                return
-            if attempt == self._MAX_UNCONFIRMED_RETRIES:
-                _LOGGER.warning(
-                    "roombapy-prime: after %d reconnects, %d subscription(s) are still "
-                    "unacknowledged (%s) -- resuming anyway. Some sessions deliver "
-                    "without a visible SUBACK; if %s stays silent, this is why.",
-                    attempt, len(unconfirmed), redact_topics(unconfirmed), redact_topic(topic),
-                )
-                return
-            _LOGGER.warning(
-                "roombapy-prime: MQTT reconnected for %s but %d subscription(s) were "
-                "never acknowledged (%s) -- reconnecting again in %.0fs (%d of %d)",
-                redact_topic(topic), len(unconfirmed), redact_topics(unconfirmed), backoff,
-                attempt + 1, self._MAX_UNCONFIRMED_RETRIES,
-            )
-            # The cloud is refusing or ignoring us already.
-            await asyncio.sleep(backoff)
-            backoff = min(backoff * 2, max_reconnect_backoff)
-            try:
-                await mqtt.reconnect(if_generation=generation)
-            # Edge of a background task: whatever fails, the next try follows.
-            except Exception as exc:  # noqa: BLE001
-                _LOGGER.warning(
-                    "roombapy-prime: MQTT reconnect attempt failed (%s)", exc
-                )
-                return
-
-    async def _keep_live_map_alive(
-        self, expiry: _StreamExpiry, reconnected: asyncio.Event, interval: float
-    ) -> None:
-        """Ask the robot for its live map, again and again, until cancelled."""
-        while True:
-            # Ask first, then wait: without a request nothing arrives.
-            backoff: float | None = None
-            try:
-                await self._rest.get_live_map_stream(self.blid)
-                self._live_map_ping_failures = 0
-            # Edge of a background task: whatever fails, the next try follows.
-            except Exception as exc:
-                self._live_map_ping_failures += 1
-                status = getattr(exc, "status", None)
-                attempt = min(self._live_map_ping_failures, 6)
-                backoff = min(interval * (2 ** attempt), 300.0)
-                # The limit counts for the whole account, so give other watchers room.
-                if status == 429:
-                    backoff = min(max(backoff, 60.0), 300.0)
-                _LOGGER.warning(
-                    "watch_live_map(): keep-alive ping failed (%d in a row, "
-                    "HTTP %s), retrying in %.0fs -- the robot only publishes "
-                    "while these pings succeed, so a run of failures means a "
-                    "silent, empty stream rather than a slow one",
-                    self._live_map_ping_failures, status or "?", backoff,
-                    exc_info=True,
-                )
-            # A reconnect ends the wait early, but not a back-off.
-            if backoff is not None:
-                await asyncio.sleep(backoff)
-            else:
-                try:
-                    await asyncio.wait_for(
-                        reconnected.wait(), timeout=expiry.next_delay(interval)
-                    )
-                except TimeoutError:
-                    pass
-            reconnected.clear()
+        return tuple(dict(entry) for entry in self._repair.log)
 
     async def watch_live_map(
         self,
@@ -1465,42 +785,8 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         message of an unknown shape raises ValueError. Raises RobotNotReadyError when
         the login gave no topic prefix.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#follow-the-robot"""
-        mqtt = await self._ready()
-        topic = mqtt.livemap_topic(self._require_topic_prefix("watch_live_map"))
-        prefix = self._irbt_topic_prefix
-        queue: asyncio.Queue[PositionUpdateMessage | MapUpdateMessage | Exception] = asyncio.Queue(
-            maxsize=queue_maxsize
-        )
-        expiry = _StreamExpiry()
-        # After a reconnect the robot only sends again once it is asked.
-        reconnected = asyncio.Event()
-        on_message = _live_map_receiver(queue, expiry, topic)
-
-        await self._subscribe(topic, prefix, on_message)
-        generation = mqtt.generation
-        keep_alive_task = asyncio.ensure_future(
-            self._keep_live_map_alive(expiry, reconnected, keep_alive_interval)
-        )
-        try:
-            while True:
-                get_task = asyncio.ensure_future(queue.get())
-                done = await _first_of(get_task, *self._ends_of(generation))
-                if self._closed:
-                    raise closed_error("This home")
-
-                # The connection dropped; asking over REST would still succeed.
-                if get_task not in done:
-                    generation = await self._resume_after_end(
-                        generation, self._moved(topic, prefix), max_reconnect_backoff=60.0
-                    )
-                    reconnected.set()
-                    continue
-
-                item = get_task.result()
-                if isinstance(item, Exception):
-                    raise item
-                yield item
-        finally:
-            keep_alive_task.cancel()
-            await asyncio.wait({keep_alive_task})
-            await self._mqtt.unsubscribe(self._moved(topic, prefix), on_message)
+        async with contextlib.aclosing(
+            self._live_map.messages(queue_maxsize, keep_alive_interval)
+        ) as inner:
+            async for message in inner:
+                yield message

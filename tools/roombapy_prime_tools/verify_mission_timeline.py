@@ -85,12 +85,12 @@ def _build_watch_specs(
     if watch_rejected:
         watch_specs.append((robot.watch_rejected_commands, "rejected/report"))
     if watch_wildcard:
-        wildcard_topic = f"{robot._irbt_topic_prefix}/things/{robot.blid}/#"
+        wildcard_topic = f"{robot.irbt_topic_prefix}/things/{robot.blid}/#"
         watch_specs.append((lambda: robot.watch_raw_topic(wildcard_topic), wildcard_topic))
     if watch_shadow_delta:
         watch_specs.append((robot.watch_state, "$aws/things/{blid}/shadow/update/delta"))
     if watch_rrtp_candidate:
-        rrtp_topic = f"{robot._irbt_topic_prefix}/things/{robot.blid}/mission/rrtp/report/update"
+        rrtp_topic = f"{robot.irbt_topic_prefix}/things/{robot.blid}/mission/rrtp/report/update"
         watch_specs.append((lambda: robot.watch_raw_topic(rrtp_topic), rrtp_topic))
     return watch_specs
 
@@ -172,7 +172,7 @@ async def run(
     ) as (robot, report):
         _report_topic_prefix_status(report, robot)
         raw_capture["Discovery deployment object (for irbt_topic_prefix)"] = robot.deployment
-        if getattr(robot, "_irbt_topic_prefix", None) is None:
+        if getattr(robot, "irbt_topic_prefix", None) is None:
             print("\nThe login gave no topic prefix, which these topics need.")
             report.add("Watch mission timeline", "SKIPPED", "irbt_topic_prefix missing -- see report above")
             await robot.disconnect()

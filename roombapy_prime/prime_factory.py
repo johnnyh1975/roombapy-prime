@@ -100,7 +100,7 @@ def assemble_prime_robot(
         open_channel=open_channel,
     )
     # Renewals by REST alone notice a new topic prefix too.
-    rest_client._relogin = robot._relogin
+    rest_client._relogin = robot._session.relogin
     return robot
 
 

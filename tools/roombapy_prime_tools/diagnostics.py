@@ -236,7 +236,7 @@ def _report_robot_deployment(report: Report, prefix: str, robot_depl: Any) -> No
 def _report_topic_prefix_status(report: Report, robot: Any) -> None:
     """Whether the login gave a topic prefix, and if not, which keys it has instead. Keys
     only: the values can hold addresses."""
-    prefix = getattr(robot, "_irbt_topic_prefix", None)
+    prefix = getattr(robot, "irbt_topic_prefix", None)
     if prefix is not None:
         report.add("irbt_topic_prefix (from discovery response)", "OK", f"found: {prefix!r}")
         _report_robot_deployment(report, prefix, getattr(robot, "svc_deployment_id", None))

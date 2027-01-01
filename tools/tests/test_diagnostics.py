@@ -297,7 +297,7 @@ async def test_check_candidate_shadows_reports_failure_without_crashing() -> Non
 
 class _FakeRobotForTopicPrefix:
     def __init__(self, irbt_topic_prefix: str | None, deployment: dict | None = None) -> None:
-        self._irbt_topic_prefix = irbt_topic_prefix
+        self.irbt_topic_prefix = irbt_topic_prefix
         self.deployment = deployment or {}
 
 
@@ -882,7 +882,7 @@ class TestAWholeRun:
                 **answers,
             }
         )
-        robot._irbt_topic_prefix = "v1-irbthbu"
+        robot.irbt_topic_prefix = "v1-irbthbu"
         robot.deployment = {}
         robot.svc_deployment_id = "v1"
         robot.watch_state = _nothing

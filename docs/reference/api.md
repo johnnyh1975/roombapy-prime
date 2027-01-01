@@ -149,6 +149,8 @@ Inherits: `RoomRobot`.
 | Call | What it does |
 |---|---|
 | `.irbt_topic_prefix -> str \| None` (property) | The start of this robot's topics, from the login. |
+| `.svc_deployment_id -> str \| None` (property) | The part of iRobot's cloud this robot lives in; decides its prefix. |
+| `.deployment -> dict[str, Any]` (property) | What the login said about that part, for diagnostics. |
 | `.token_expires_at -> float \| None` (property) | When the MQTT token expires, in epoch seconds. |
 | `.token_seconds_remaining(now: float \| None=None) -> float \| None` | Seconds until the MQTT token expires. |
 | `.topic_prefix_changed -> bool` (property) | Whether a newer login gave this robot another topic prefix. |
