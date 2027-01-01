@@ -47,8 +47,7 @@ for one in await robot.get_maps():
 Rooms and zones have separate numbers: room 5 and zone 5 can be on one map. Each of them can go
 into [`clean_rooms()`](commands.md#clean-rooms) as it is. It is the same for Prime and Classic.
 
-A map has an id that stays and a version that changes with every edit and often while
-the robot cleans. Other calls need both:
+A map has an id that stays and a version that changes with every edit. Other calls need both:
 
 ```python
 map_id, version = one.map_id, one.version
@@ -257,7 +256,7 @@ A `ClassicMap`, from the answer of `/v1/{blid}/pmaps`. Seen on an i3+.
 | `user_map_version` | `user_pmapv_id`, or `last_user_pmapv_id` in `active_pmapv` | the last version a user made |
 | `robot_map_version` | `robot_pmapv_id` | the last version the robot saved |
 | `name` | `active_pmapv_details.map_header.name` | the name in the app |
-| `rooms`, `zones` | `regions`, `zones` in `active_pmapv_details` | a `ClassicRoom` each, with `region_id` (`region_id` or `id`, depending on the account), `name` and `region_type` (the kind of room). No zone was in the recorded answer, so its keys are assumed to be those of a room |
+| `rooms`, `zones` | `regions`, `zones` in `active_pmapv_details` | a `ClassicRoom` each, with `region_id` (`region_id` or `id`, depending on the account), `name` and `region_type` (the kind of room). No zone was in the recorded answer; its id is also read from `zone_id` and its kind from `zone_type`, as Roomba+ does |
 | `visible`, `state` | the same | shown in the app; `active` |
 | `create_time` | `create_time` | seconds since 1970 |
 | `learning_percentage` | in `map_header` | 100 when the robot knows the map |

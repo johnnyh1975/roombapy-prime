@@ -475,7 +475,8 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         household = await self.get_household_id()
         if household is None:
             raise NotSupportedError(
-                f"No household of the account lists {self._label}, so its schedules are not known")
+                f"No household of the account lists {self._label}, and its schedules and quiet "
+                "times belong to one")
         return household
 
     async def get_quiet_times(self) -> DNDStatusResponse:

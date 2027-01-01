@@ -70,8 +70,8 @@ class RobotMap:
     name: str | None
     rooms: list[Room]
     zones: list[Room]
-    #: The one to read the floor plan with. It changes with every edit, and often while the
-    #: robot cleans.
+    #: The one to read the floor plan with: the last that the user's edits made, where the
+    #: cloud names one. None for a map that is not ready.
     version: str | None
     #: The map as the account has it, with more than both kinds have in common.
     stored: P2MapData | ClassicMap = field(repr=False, compare=False)

@@ -23,11 +23,11 @@ def _robot_map(
 ) -> RobotMap:
     rooms = [
         Room(
-            room_id=str(room.room_id), name=room.name, is_zone=room.region_type == RegionType.ZID,
-            map_id=one.p2map_id, map_name=one.name)
+            room_id=str(room.room_id), name=room.name or None, is_zone=room.region_type == RegionType.ZID,
+            map_id=one.p2map_id, map_name=one.name or None)
         for room in listed
     ]
     return RobotMap(
-        map_id=one.p2map_id, name=one.name, version=details.current_map_version, stored=details,
+        map_id=one.p2map_id, name=one.name or None, version=details.current_map_version, stored=details,
         rooms=[room for room in rooms if not room.is_zone],
         zones=[room for room in rooms if room.is_zone])
