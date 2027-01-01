@@ -33,6 +33,14 @@ What changed for a user of the library. What robots and the cloud send is in
   `RobotActivity`: cleaning, paused, returning, docked and so on. A robot that charges
   in the middle of its mission is `recharging`, not `docked`.
 - **`async with` connects and disconnects a robot.**
+- **`rest.list_schedules()`** has the schedules of all groups as objects, the new
+  `Schedule`, with Python's weekdays and times. **`rest.set_schedule_enabled()`** turns
+  one on or off and sends the rest of its group back unchanged; a caller who forgot
+  that deleted the others.
+- **`rest.set_quiet_times(time(22), time(7, 30))`**, and `start` and `end` of the quiet
+  times as clock times.
+- **`started_at`, `ended_at` and `error_text` of a mission.** The times are in UTC.
+- **`map_id`** of a Prime map, as on a Classic map.
 - **`classic.list_favorites()`** has the favorites of a Classic account as objects,
   the new `ClassicFavorite`.
 - **`MissionHistoryEntry.result`** says how a mission ended, as one of the new

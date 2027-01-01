@@ -77,6 +77,11 @@ class P2MapData:
     p2mapv_id: str | None = None
 
     @property
+    def map_id(self) -> str | None:
+        """`p2map_id`, by the name it has on a `ClassicMap`."""
+        return self.p2map_id or None
+
+    @property
     def current_map_version(self) -> str | None:
         """The version to read now: the one the user's edits made, else the active
         one, else `p2mapv_id`."""
@@ -202,6 +207,11 @@ class P2MapVersion:
     name: str | None = None
     rooms_metadata: list[RoomMetadataEntry] = field(default_factory=list)
     user_orientation_rad: float | None = None
+
+    @property
+    def map_id(self) -> str | None:
+        """`p2map_id`, by the name it has on a `ClassicMap`."""
+        return self.p2map_id or None
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> P2MapVersion:

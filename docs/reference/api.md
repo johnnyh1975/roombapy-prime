@@ -195,6 +195,8 @@ Inherits: `CloudRestClient`.
 | `await .order_favorite(favorite_id: str, *, insert_at: int \| None=None, insert_before: str \| None=None, insert_after: str \| None=None) -> dict[str, Any]` | Move a favorite in the list. |
 | `await .get_missions(blid: str, *, limit: int \| None=None, before: int \| None=None, include_canceled: bool=False) -> list[MissionHistoryEntry]` | The missions of a Prime robot as objects, in the order of the answer. |
 | `await .get_mission_history(blid: str, *, max_reports: int \| None=None, max_age: int \| None=None, filter_type: str \| None=None, exclusive_start_timestamp: int \| None=None, supported_done_codes: list[str] \| None=None) -> Any` | The missions of a Prime robot, as the list iRobot sends. |
+| `await .list_schedules(household_id: str \| None=None) -> list[Schedule]` | The schedules of a household: of the only one on the account, or of `household_id`. |
+| `await .set_schedule_enabled(schedule: Schedule, enabled: bool) -> None` | Turns a schedule of `list_schedules()` on or off. |
 | `await .get_schedules(household_id: str) -> SchedulesResponse` | The schedules of a household, in groups. |
 | `await .get_schedules_raw(household_id: str) -> Any` | The answer behind `get_schedules()`, unread. |
 | `await .delete_schedule(household_id: str, household_schedule_id: str) -> dict[str, Any]` | Deletes a group of schedules by its `household_schedule_id`. |
@@ -203,6 +205,7 @@ Inherits: `CloudRestClient`.
 | `await .get_households() -> list[Household]` | The households of the account, with their robots and users. |
 | `await .get_user_households() -> dict[str, Any]` | The household as it was sent; `get_households()` has it as an object. |
 | `await .get_dnd_settings(household_id: str) -> DNDStatusResponse` | The quiet times of a household. |
+| `await .set_quiet_times(start: time, end: time, household_id: str \| None=None) -> None` | Keeps the robots of a household quiet every day from `start` to `end`: `set_quiet_times(time(22), time(7, 30))`. |
 | `await .get_dnd_settings_raw(household_id: str) -> Any` | The answer behind `get_dnd_settings()`, unread. |
 | `await .set_dnd_settings(household_id: str, settings: dict[str, Any]) -> dict[str, Any]` | Sets the quiet times. |
 | `await .get_cleaning_profiles(asset_id: str, p2map_id: str \| None=None) -> dict[str, Any]` | What the levels of cleaning mean on a robot, as the cloud sent it. |
@@ -451,8 +454,8 @@ Functions: `parse_default_routines`.
 
 Dataclasses: `Automation`, `DNDDailySchedule`, `DNDEndsAt`,
 `DNDStatusResponse`, `HouseholdSchedule`, `HouseholdScheduleUpdate`,
-`ScheduleDateEntry`, `ScheduleOptions`, `SchedulesList`, `SchedulesResponse`,
-`ScheduleTime`.
+`Schedule`, `ScheduleDateEntry`, `ScheduleOptions`, `SchedulesList`,
+`SchedulesResponse`, `ScheduleTime`.
 
 Enums: `ScheduleFrequency`.
 

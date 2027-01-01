@@ -216,6 +216,7 @@ from iRobot's app and not seen on a robot.
 | Attribute | Key | Is | Known from |
 |---|---|---|---|
 | `p2map_id` | `p2map_id` | the id of the map | seen |
+| `map_id` | `p2map_id` | the same id, by the name it has on a Classic map | |
 | `active_p2mapv_id`, `user_p2mapv_id`, `p2mapv_id` | the same | versions; `current_map_version` takes the user's first | seen |
 | `name` | `name` | name of the map | seen |
 | `robot_id`, `sku` | the same | which robot it belongs to | seen |

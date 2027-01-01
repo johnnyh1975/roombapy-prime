@@ -42,7 +42,8 @@ else:
 error. Show the number then. 0 means that there is none.
 
 `CleanMissionStatus.error_text` and `DockStatus.error_text` give the English
-text beside the number they hold.
+text beside the number they hold, and so does `error_text` of a mission from
+`get_missions()`, for both kinds of robots.
 
 ## Name an error of a Classic robot
 

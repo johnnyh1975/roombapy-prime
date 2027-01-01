@@ -9020,3 +9020,47 @@ def test_what_a_robot_is_doing(phase: object, cycle: object, activity: str | Non
 
 def test_without_a_mission_status_it_is_not_known_what_a_robot_does() -> None:
     assert CurrentStateShadow.from_json({"batPct": 80}).activity is None
+
+
+def test_the_times_of_a_recorded_mission_know_their_zone() -> None:
+    from datetime import UTC, datetime
+    from pathlib import Path
+
+    recorded = json.loads(
+        (Path(__file__).parent / "fixtures" / "classic_missionhistory_i3plus.json")
+        .read_text(encoding="utf-8"))
+    mission = MissionHistoryEntry.from_json(recorded[0])
+
+    assert mission.started_at == datetime(2026, 8, 24, 9, 5, 22, tzinfo=UTC)
+    assert mission.ended_at == datetime(2026, 8, 24, 9, 15, 45, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("value", [None, 0, -5, True, "1787562322", 10**18, [1]])
+def test_what_is_no_time_reads_as_none(value: object) -> None:
+    mission = MissionHistoryEntry.from_json({"startTime": value, "timestamp": value})
+
+    assert (mission.started_at, mission.ended_at) == (None, None)
+
+
+@pytest.mark.parametrize(("from_classic", "code", "title"), [
+    (False, 2, "Main Brush stuck"), (True, 2, "Brushes need cleaning"), (None, 2, None),
+    (False, 0, None), (True, 0, None),
+    (True, None, None),
+])
+def test_an_error_has_the_text_of_its_kind_of_robot(
+    from_classic: bool | None, code: int | None, title: str | None
+) -> None:
+    from roombapy_prime.models import parse_mission_history
+
+    (mission,) = parse_mission_history([{"pauseId": code}], from_classic=from_classic)
+
+    text = mission.error_text
+    assert (text["title"] if text else None) == title
+
+
+def test_a_prime_map_has_its_id_under_the_name_of_a_classic_one() -> None:
+    from roombapy_prime.models import P2MapData, P2MapVersion
+
+    for model in (P2MapData, P2MapVersion):
+        assert model.from_json({"p2map_id": "M"}).map_id == "M"
+        assert model.from_json({}).map_id is None

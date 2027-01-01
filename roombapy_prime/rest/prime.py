@@ -5,14 +5,17 @@ SigV4; a 403 causes one new login and one more try.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 from collections.abc import Mapping, Sequence
+from datetime import time
 from typing import Any
 
 from ..errors import InvalidArgumentError
 from ..models import (
     CleanScoreResponse,
+    DNDDailySchedule,
     DNDStatusResponse,
     FavoriteV1,
     FirmwareItem,
@@ -29,6 +32,7 @@ from ..models import (
     RobotSerialInfo,
     RoutineCommand,
     RoutinesDefaultsResponse,
+    Schedule,
     ScheduleOptions,
     SchedulesResponse,
     SignedUrl,
@@ -41,6 +45,7 @@ from ..models import (
 )
 from ..models.enums_common import _enum_or_none
 from ..models.p2map_info import RoomMetadataEntry, rooms_of_map
+from ..models.schedules_dnd import read_schedules
 from ._transport import _LOGGER, _path_segment
 from .errors import RestError
 from .._redact import mask_id
@@ -58,6 +63,12 @@ class PrimeRestClient(CloudRestClient):
 
     Get it from `CloudAccount.prime_rest()`. What can be done with it:
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/README.md"""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        #: One change of a group of schedules at a time. The clients of an account
+        #: share it.
+        self._schedule_lock = asyncio.Lock()
 
     async def get_map_metadata(self, p2map_id: str) -> P2MapData:
         """One map with its rooms. Use its `current_map_version` for the other calls.
@@ -323,7 +334,8 @@ class PrimeRestClient(CloudRestClient):
                 blid, max_reports=limit, exclusive_start_timestamp=before,
                 filter_type=None if include_canceled else MISSION_HISTORY_FILTER,
                 supported_done_codes=list(MISSION_HISTORY_DONE_CODES),
-            )
+            ),
+            from_classic=False,
         )
 
     async def get_mission_history(
@@ -361,8 +373,77 @@ class PrimeRestClient(CloudRestClient):
             query["supportedDoneCodes"] = ",".join(supported_done_codes)
         return await self._request("GET", url, query=query)
 
+    async def _household(self, household_id: str | None) -> str:
+        """The household that is meant: this one, or the only one there is."""
+        if household_id is not None:
+            return household_id
+        known = [one.household_id for one in await self.get_households() if one.household_id]
+        if len(known) != 1:
+            raise InvalidArgumentError(
+                f"The account has {len(known)} households. Pass household_id=; "
+                "get_households() lists them."
+            )
+        return known[0]
+
+    async def list_schedules(self, household_id: str | None = None) -> list[Schedule]:
+        """The schedules of a household: of the only one on the account, or of
+        `household_id`. They are for all its robots; `robot_id` says for which.
+
+        Raises InvalidArgumentError when the account has several households and none was
+        given.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#read-the-schedule"""
+        household = await self._household(household_id)
+        return read_schedules(household, await self.get_schedules(household))
+
+    async def set_schedule_enabled(self, schedule: Schedule, enabled: bool) -> None:
+        """Turns a schedule of `list_schedules()` on or off. Nothing else changes, also
+        for the others of its group.
+
+        The cloud takes a group only as a whole. So this reads it again first, and two
+        changes at once through one account wait for each other; a change in the app at
+        the same moment can be lost.
+
+        Raises InvalidArgumentError and sends nothing when the schedule is gone.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#turn-a-schedule-on-or-off"""
+        async with self._schedule_lock:
+            response = await self.get_schedules(schedule.household_id)
+            entries = next((
+                group.schedules for group in response.household_schedules
+                if group.household_schedule_id == schedule.household_schedule_id
+            ), [])
+            # As they were sent, so that nothing this library does not know gets lost.
+            changed = [
+                {"schedule_id": known.schedule_id, "options": {
+                    **entry["options"],
+                    **({"enabled": enabled} if known.schedule_id == schedule.schedule_id else {}),
+                }}
+                for entry in entries
+                if (known := HouseholdSchedule.from_json(entry)) and isinstance(
+                    entry.get("options"), dict)
+            ]
+            if schedule.schedule_id not in [one["schedule_id"] for one in changed]:
+                raise InvalidArgumentError(
+                    f"The schedule {schedule.name!r} is no longer there; read them again with "
+                    "list_schedules()."
+                )
+            if len(changed) != len(entries):
+                raise RestError(
+                    "The group of this schedule holds an entry that cannot be read, and sending "
+                    "the others back would delete it. Nothing was sent.",
+                    raw_response=str(entries)[:300],
+                )
+            await self._put_schedules(
+                schedule.household_id, schedule.household_schedule_id, changed)
+
+    async def _put_schedules(
+        self, household_id: str, household_schedule_id: str, schedules: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        url = f"{self._http_base_auth}/v1/households/{_path_segment(household_id)}/settings/schedule/{_path_segment(household_schedule_id)}"
+        return await self._request_object("PUT", url, body={"schedules": schedules})
+
     async def get_schedules(self, household_id: str) -> SchedulesResponse:
-        """The schedules of a household, in groups.
+        """The schedules of a household, in groups. `list_schedules()` has them as
+        objects.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#read-the-schedule"""
         url = f"{self._http_base_auth}/v1/households/{_path_segment(household_id)}/settings/schedule"
         data = await self._request("GET", url)
@@ -401,8 +482,8 @@ class PrimeRestClient(CloudRestClient):
     ) -> dict[str, Any]:
         """Replaces the entries of a group. Send ALL of them, changed or not.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-schedule"""
-        url = f"{self._http_base_auth}/v1/households/{_path_segment(household_id)}/settings/schedule/{_path_segment(household_schedule_id)}"
-        return await self._request_object("PUT", url, body={"schedules": [s.to_json() for s in schedules]})
+        return await self._put_schedules(
+            household_id, household_schedule_id, [s.to_json() for s in schedules])
 
     async def get_households(self) -> list[Household]:
         """The households of the account, with their robots and users.
@@ -422,6 +503,18 @@ class PrimeRestClient(CloudRestClient):
         url = f"{self._http_base_auth}/v1/households/{_path_segment(household_id)}/settings/dnd"
         data = await self._request("GET", url)
         return DNDStatusResponse.from_json(data)
+
+    async def set_quiet_times(
+        self, start: time, end: time, household_id: str | None = None
+    ) -> None:
+        """Keeps the robots of a household quiet every day from `start` to `end`:
+        `set_quiet_times(time(22), time(7, 30))`. The household as in
+        `list_schedules()`.
+
+        Nobody has done it successfully yet; `get_dnd_settings()` says whether it took.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#set-quiet-times"""
+        quiet = DNDDailySchedule.from_clock(start.hour, start.minute, end.hour, end.minute)
+        await self.set_dnd_settings(await self._household(household_id), quiet.to_json())
 
     async def get_dnd_settings_raw(self, household_id: str) -> Any:
         """The answer behind `get_dnd_settings()`, unread."""

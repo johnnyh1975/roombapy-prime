@@ -15,7 +15,8 @@ kinds: `get_automations_raw()`, see [Automations](#automations).
 | change one | [Change a setting](#change-a-setting) |
 | know what this robot can do | [Ask what a robot can do](#ask-what-a-robot-can-do) |
 | read the cleaning schedule | [Read the schedule](#read-the-schedule) |
-| turn a scheduled cleaning on or off | [Change a schedule](#change-a-schedule) |
+| turn a scheduled cleaning on or off | [Turn a schedule on or off](#turn-a-schedule-on-or-off) |
+| give one another time or name | [Change a schedule](#change-a-schedule) |
 | add or delete one | [Add or delete a schedule](#add-or-delete-a-schedule) |
 | set quiet times | [Set quiet times](#set-quiet-times) |
 | find out why nothing changed | [When it goes wrong](#when-it-goes-wrong) |
@@ -88,46 +89,64 @@ app.
 ## Read the schedule
 
 ```python
-from roombapy_prime.models import HouseholdSchedule
+DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
-DAYS = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
-
-household_id = await robot.get_household_id()
-schedules = await rest.get_schedules(household_id)
-for group in schedules.household_schedules:
-    for entry in map(HouseholdSchedule.from_json, group.schedules):
-        options = entry.options
-        days = [DAYS[day] for day in options.start.day]
-        print(options.name, options.enabled, days, options.start.hour, options.start.min)
+for schedule in await rest.list_schedules():
+    days = [DAYS[day] for day in schedule.weekdays]
+    print(schedule.name, schedule.enabled, days, schedule.start)
 ```
 
-A schedule belongs to the household, not to one robot; `options.asset_id` says
+`weekdays` counts as Python does: 0 is Monday. `start` is a `datetime.time` on the
+robot's clock. A schedule belongs to the household, not to one robot; `robot_id` says
 which robot it is for.
 
-**The week starts on Sunday**: 0 is Sunday, 6 is Saturday. Python's
-`datetime.weekday()` starts on Monday; convert with `(weekday + 1) % 7`.
+With several households on the account, say which: `rest.list_schedules(household_id)`.
+`await robot.get_household_id()` gives that of a robot, `rest.get_households()` lists
+all.
+
+**On the wire the week starts on Sunday**: in `schedule.options` 0 is Sunday and 6 is
+Saturday. `(weekday + 1) % 7` makes one of Python's number.
+
+## Turn a schedule on or off
+
+```python
+schedules = await rest.list_schedules()
+hall = next(schedule for schedule in schedules if schedule.name == "Hall")
+await rest.set_schedule_enabled(hall, False)
+```
+
+The cloud takes a group of schedules only as a whole, and deletes what is missing. The
+call reads the group again and sends all of it back with this one change. Changes
+through one `CloudAccount` wait for each other. One that somebody makes in the app at the
+same moment can be lost.
+
+This is also the way to pause a schedule. `schedHold` does not do it.
 
 ## Change a schedule
+
+Another time, other days or another name:
 
 ```python
 from dataclasses import replace
 
 from roombapy_prime.models import HouseholdSchedule
 
-household_id = await robot.get_household_id()
-schedules = await rest.get_schedules(household_id)
-for group in schedules.household_schedules:
-    entries = [HouseholdSchedule.from_json(entry) for entry in group.schedules]
-    for i, entry in enumerate(entries):
-        if entry.options.name == "Hall":
-            entries[i] = replace(entry, options=replace(entry.options, enabled=False))
-            await rest.update_schedules(household_id, group.household_schedule_id, entries)
+hall = next(one for one in await rest.list_schedules() if one.name == "Hall")
+response = await rest.get_schedules(hall.household_id)
+group = next(
+    one for one in response.household_schedules
+    if one.household_schedule_id == hall.household_schedule_id
+)
+entries = [HouseholdSchedule.from_json(entry) for entry in group.schedules]
+for i, entry in enumerate(entries):
+    if entry.schedule_id == hall.schedule_id:
+        start = replace(entry.options.start, hour=10, min=30)
+        entries[i] = replace(entry, options=replace(entry.options, start=start))
+await rest.update_schedules(hall.household_id, hall.household_schedule_id, entries)
 ```
 
 **Send every entry of the group back**, not only the changed one. What the
 library does not know in an entry (`options.unknown_fields`) is sent back too.
-
-This is also the way to pause a schedule. `schedHold` does not do it.
 
 ## Add or delete a schedule
 
@@ -136,19 +155,15 @@ This makes the robot clean at that time.
 ```python
 from dataclasses import replace
 
-from roombapy_prime.models import HouseholdSchedule
-
-household_id = await robot.get_household_id()
-schedules = await rest.get_schedules(household_id)
-groups = [group for group in schedules.household_schedules if group.schedules]
-if not groups:
+schedules = await rest.list_schedules()
+if not schedules:
     raise SystemExit("Make the first schedule in the iRobot app; this starts from it.")
-known = HouseholdSchedule.from_json(groups[0].schedules[0])
+known = schedules[0]
 
 options = replace(known.options, name="Saturday", start=replace(known.options.start, day=[6]))
-created = await rest.create_schedules(household_id, [options])
+created = await rest.create_schedules(known.household_id, [options])
 
-await rest.delete_schedule(household_id, created["household_schedule_id"])
+await rest.delete_schedule(known.household_id, created["household_schedule_id"])
 ```
 
 - **Start from a schedule that exists.** One with too few fields is answered
@@ -161,22 +176,22 @@ await rest.delete_schedule(household_id, created["household_schedule_id"])
 ## Set quiet times
 
 ```python
-from roombapy_prime.models import DNDDailySchedule
+from datetime import time
+
+await rest.set_quiet_times(time(22), time(7, 30))
 
 household_id = await robot.get_household_id()
-current = await rest.get_dnd_settings(household_id)
-print(current.daily_start, current.daily_end, current.ends_at)
-
-quiet = DNDDailySchedule.from_clock(22, 0, 7, 30)
-await rest.set_dnd_settings(household_id, quiet.to_json())
+quiet = await rest.get_dnd_settings(household_id)
+print(quiet.start, quiet.end)
 ```
 
 **Nobody has done this successfully yet.** The form comes from the app; the
 only attempt sent both forms at once and was refused with HTTP 400. If it works
 for you, [tell us](https://github.com/johnnyh1975/roombapy-prime/issues).
 
-It applies to every robot of the household. Send either `DNDDailySchedule`
-(every day) or `DNDEndsAt` (once, until a moment), never both.
+It applies to every robot of the household, every day. Several households: as in
+[Read the schedule](#read-the-schedule). For once, until a moment, there is `DNDEndsAt`
+for `rest.set_dnd_settings()`; never send both forms.
 
 ## When it goes wrong
 
@@ -186,7 +201,7 @@ It applies to every robot of the household. Send either `DNDDailySchedule`
 | the app shows "not set" for a value you wrote | the app has no name for that value; the robot keeps it | use a value the app offers for this model |
 | a setting times out | another program uses the same connection, or the robot has no `rw-settings` | close other programs, see [connection.md](connection.md#several-robots-several-programs) |
 | a level or an interval is not offered in the app | models differ in what they accept | [Values](#values), and the capability beside it |
-| a schedule runs a day late or early | the week starts on Sunday | `(weekday + 1) % 7` |
+| a schedule runs a day late or early | in `options` the week starts on Sunday | `(weekday + 1) % 7` |
 | a schedule is gone after a change | only some entries of its group were sent | send all of them |
 | `create_schedules()` or `delete_schedule()` gives HTTP 500 | too few fields; or `schedule_id` instead of `household_schedule_id` | [Add or delete a schedule](#add-or-delete-a-schedule) |
 | the app still shows the old schedule | its page does not always refresh | read it again with `get_schedules()` |
@@ -326,7 +341,9 @@ the key in snake case (`dSpot` is `d_spot`); exceptions are named.
 | `after`, `until`, `append`, `exclude`, `reminder` | the same | first and last day, exceptions, reminder; no longer in app 3.0.0 | app |
 | `unknown_fields` | everything else | sent back unchanged, for example `is_smart_clean_fav` | seen |
 
-`HouseholdSchedule` is one entry: `schedule_id` and `options`. App 3.0.0 has
+`Schedule`, from `list_schedules()`, has the first ones with Python's weekdays and times,
+and all of them as `options`. `HouseholdSchedule` is one entry as it is sent:
+`schedule_id` and `options`. App 3.0.0 has
 the id inside `options`; both places are read.
 
 ### Fields of quiet times
@@ -337,6 +354,7 @@ none set:
 | Attribute | Key | Is |
 |---|---|---|
 | `daily_start`, `daily_end` | `dailyStart`, `dailyEnd` | minutes since midnight: 22:00 is 1320 |
+| `start`, `end` | the same two | as a `datetime.time` |
 | `ends_at` | `endsAt` | a moment, probably in milliseconds since 1970 |
 | `status` | `status` | not known |
 

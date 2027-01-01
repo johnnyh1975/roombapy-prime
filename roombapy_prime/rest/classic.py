@@ -77,7 +77,7 @@ class ClassicRestClient(CloudRestClient):
                 page_size=self.MISSION_HISTORY_COUNT if limit is None else limit,
                 filter_type=filter_type,
             )
-        return parse_mission_history(answer)
+        return parse_mission_history(answer, from_classic=True)
 
     async def get_mission_history(
         self,
