@@ -100,6 +100,9 @@ PARTIAL: dict[str, tuple[str, frozenset[str], str]] = {
 #: "I searched for the field name and found nothing" is NOT a reason --
 #: that is precisely the failure this file exists to prevent.
 NO_VENDOR_ENUM: dict[str, str] = {
+    "RobotActivity": (
+        "The library's own words for what a robot is doing, never on the wire."
+    ),
     "MissionResult": (
         "The library's own words for how a mission ended, never on the wire. "
         "The values the cloud sends are in DoneCode, which is checked."

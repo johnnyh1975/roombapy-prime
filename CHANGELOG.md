@@ -14,6 +14,15 @@ What changed for a user of the library. What robots and the cloud send is in
 - **`robot.clean_rooms(home, ["Kitchen", "Hall"])`** cleans rooms and zones by name.
   It sends nothing when no room is given or one is in doubt; a hand-built command
   without rooms cleans the whole house.
+- **`robot.watch_current_state()`** yields the whole state, now and after each
+  change, also across a lost connection. Until now the caller had to put the updates
+  together. `watch_current_settings()`, `watch_mission()` and `watch_dock()` have
+  settings, mission and dock reports as objects, and `watch_shadow(name)` does the same
+  for any other shadow.
+- **`state.activity`** says what the robot is doing, as one of the new
+  `RobotActivity`: cleaning, paused, returning, docked and so on. A robot that charges
+  in the middle of its mission is `recharging`, not `docked`.
+- **`async with` connects and disconnects a robot.**
 - **`classic.list_favorites()`** has the favorites of a Classic account as objects,
   the new `ClassicFavorite`.
 - **`MissionHistoryEntry.result`** says how a mission ended, as one of the new
@@ -23,6 +32,10 @@ What changed for a user of the library. What robots and the cloud send is in
 
 - **Rooms of a Classic map had no id on some accounts.** They send it as `region_id`
   instead of `id`; only the second was read.
+- **Registering for obstacle photos** (`roombapy_prime.obstacle_images`, not part of
+  the stable API) sends the field names the service takes and reads the certificate
+  from its answer, as seen on a j7 (#145). `register_device()` asks the robot for
+  nothing when the account is registered with it already, so `fetch_epoch` is optional.
 
 ## [1.2.0] - 2026-12-29
 

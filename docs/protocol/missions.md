@@ -86,10 +86,7 @@ appear several times, once for each pass or visit.
 ## Follow it live
 
 ```python
-from roombapy_prime.models import MissionTimelineReport
-
-async for message in robot.watch_mission_timeline():
-    report = MissionTimelineReport.from_json(message.payload)
+async for report in robot.watch_mission():
     now = report.event[0].event_type if report.event else None
     print(now, "after", len(report.fin_events), "earlier events")
     if now == "fin":
@@ -252,16 +249,25 @@ app (`TravelStatus`).
 
 ### Status now
 
-`clean_mission_status` in `ro-currentstate`:
+`clean_mission_status` in `ro-currentstate`. `activity` is the same as
+`state.activity`:
 
-| `phase` | Means | Known from |
-|---|---|---|
-| `run` | cleans | seen |
-| `stop` | paused while `cycle` is `clean`, otherwise stopped | seen |
-| `charge` | on the dock, charging or full | seen |
-| `evac`, `padWash` | empties the bin, washes the pads | seen |
-| `hmUsrDock`, `hmPostMsn` | drives home: sent by the user, or done | seen |
-| `hmMidMsn`, `stuck` | drives home to continue later; stuck | seen on Classic |
+| `activity` | `phase` | Means | Known from |
+|---|---|---|---|
+| `cleaning` | `run`, `room`, `zone` | cleans | seen |
+| `paused` | `stop` while `cycle` is `clean`; `pause` | paused | seen |
+| `stopped` | `stop` otherwise | stands still without a mission | seen |
+| `docked` | `charge`; also `hmUsrDock`, `hmPostMsn`, `hmMidMsn` while `cycle` is `none` | on the dock, charging or full | seen |
+| `recharging` | `charge` while `cycle` is `clean` | on the dock in the middle of a mission, which goes on afterwards | seen |
+| `emptying_bin`, `washing_pad`, `refilling_tank` | `evac`, `padWash`, `refill` | at the dock | seen |
+| `drying_pad` | `padDry` | at the dock | app |
+| `returning` | `hmUsrDock`, `hmPostMsn` otherwise | drives home: sent by the user, or done | seen |
+| `returning`, `stuck` | `hmMidMsn` otherwise, `stuck` | drives home to continue later; stuck | seen on Classic |
+| None | any other | look at `phase` | |
+
+`cycle` has the last word, because Roomba+ saw the phase alone mislead on Prime robots: one
+that charged during its mission looked docked, and another looked as if it drove home while
+it stood on its dock.
 
 | Attribute | Is |
 |---|---|

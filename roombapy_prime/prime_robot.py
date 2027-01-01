@@ -22,16 +22,19 @@ from collections.abc import (
     Sequence,
 )
 from datetime import UTC, datetime
-from typing import Any, TypeVar
+from typing import Any, Self, TypeVar
 
 from ._robot_rest_calls import DeprecatedRestCalls
+from ._shadow_view import ShadowView, reported_of
 from .auth import LoginResult
 from .errors import InvalidArgumentError, RobotNotReadyError
 from .models import (
     CommandParams,
     CurrentStateShadow,
+    DockReport,
     MapUpdateMessage,
     MissionCommandType,
+    MissionTimelineReport,
     NamedShadow,
     P2MapVersion,
     PositionUpdateMessage,
@@ -46,6 +49,7 @@ from .mqtt_client import (
     ConnectionShare,
     PrimeMqttClient,
     RobotChannel,
+    ShadowError,
     ShadowResponse,
     mask_id,
     redact_topic,
@@ -138,10 +142,12 @@ _QueueItemT = TypeVar("_QueueItemT")
 
 def _put_with_backpressure(
     queue: asyncio.Queue[_QueueItemT], item: _QueueItemT, topic: str
-) -> None:
+) -> bool:
     """Put an item into a watcher's queue; a full one loses its oldest item,
-    which is logged. For state and position the newest counts."""
-    if queue.full():
+    which is logged. For state and position the newest counts. Returns whether
+    one was lost."""
+    lost = queue.full()
+    if lost:
         try:
             dropped = queue.get_nowait()
             if isinstance(dropped, Exception):
@@ -161,6 +167,7 @@ def _put_with_backpressure(
         except asyncio.QueueEmpty:
             pass
     queue.put_nowait(item)
+    return lost
 
 
 class _ResumeTiming:
@@ -180,13 +187,6 @@ class _ResumeTiming:
 
     def since_start(self) -> float:
         return _time.monotonic() - self.start
-
-
-def _reported(response: ShadowResponse) -> Any:
-    """What the robot reports in the answer of a shadow, None without it."""
-    payload = response.payload
-    state = payload.get("state") if isinstance(payload, dict) else None
-    return state.get("reported") if isinstance(state, dict) else None
 
 
 def _room_on(home: P2MapVersion, wanted: str | RoomMetadataEntry) -> RoomMetadataEntry:
@@ -226,7 +226,8 @@ def _region_of(room: RoomMetadataEntry, params: CommandParams | None) -> Region:
 
 class PrimeRobot(DeprecatedRestCalls):
     """A Prime robot over the cloud. Build it with
-    `CloudAccount.prime_robot()`, then call `connect()`.
+    `CloudAccount.prime_robot()` and connect it with `async with robot:`, or with
+    `connect()` and `disconnect()`.
 
     Calls that need the topic prefix (commands, live map, mission timeline,
     dock reports) raise RobotNotReadyError when the login gave none.
@@ -393,6 +394,13 @@ class PrimeRobot(DeprecatedRestCalls):
             self._refresh_task = None
         await self._mqtt.disconnect()
 
+    async def __aenter__(self) -> Self:
+        await self.connect()
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        await self.disconnect()
+
     async def _refresh_loop(self) -> None:
         """Renew the token shortly before it expires, for as long as the robot is
         connected. A failed attempt is repeated after a pause. Ends when the token
@@ -454,13 +462,13 @@ class PrimeRobot(DeprecatedRestCalls):
         answer came.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#read-battery-and-state"""
         return CurrentStateShadow.from_json(
-            _reported(await self.get_named_shadow(NamedShadow.CURRENT_STATE, timeout))
+            reported_of((await self.get_named_shadow(NamedShadow.CURRENT_STATE, timeout)).payload)
         )
 
     async def get_current_settings(self, timeout: float = 8.0) -> RobotSettings:
         """The settings of the robot as an object. `set_setting()` changes one.
         Raises ShadowError."""
-        return RobotSettings.from_json(_reported(await self.get_settings(timeout)))
+        return RobotSettings.from_json(reported_of((await self.get_settings(timeout)).payload))
 
     async def get_state(self, timeout: float = 8.0) -> ShadowResponse:
         """Read the unnamed shadow: identity and capabilities of the robot.
@@ -622,6 +630,102 @@ class PrimeRobot(DeprecatedRestCalls):
 
     # --- Continuous dispatch loops --------------------------------------
 
+    async def watch_current_state(self) -> AsyncGenerator[CurrentStateShadow, None]:
+        """Battery, dock and what the robot is doing: as it is now, and again whenever
+        something in it changes. Each time the whole state.
+
+        Goes on by itself after a lost connection, and reads again what it missed.
+        Raises ShadowError when the first read fails.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#follow-the-state"""
+        last: CurrentStateShadow | None = None
+        async with contextlib.aclosing(self.watch_shadow(NamedShadow.CURRENT_STATE)) as inner:
+            async for reported in inner:
+                state = CurrentStateShadow.from_json(reported)
+                if state != last:
+                    last = state
+                    yield state
+
+    async def watch_current_settings(self) -> AsyncGenerator[RobotSettings, None]:
+        """The settings: as they are now, and again whenever one changes, also from the
+        app. Otherwise like `watch_current_state()`."""
+        last: RobotSettings | None = None
+        async with contextlib.aclosing(self.watch_shadow(NamedShadow.SETTINGS)) as inner:
+            async for reported in inner:
+                settings = RobotSettings.from_json(reported)
+                if settings != last:
+                    last = settings
+                    yield settings
+
+    async def watch_shadow(self, name: str) -> AsyncGenerator[dict[str, Any], None]:
+        """What the robot reports in any shadow (`NamedShadow`), for those without a
+        call of their own: as it is now, and again after each update. Each time the
+        whole. Otherwise like `watch_current_state()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#watch-for-changes"""
+        # Listens before it reads, so that nothing falls between the two. All names at
+        # once, because then the watchers share one subscription and no message comes
+        # twice.
+        view = ShadowView()
+        topic = f"$aws/things/{self.blid}/shadow/name/+/update/accepted"
+        wanted = f"/shadow/name/{name}/update/accepted"
+        have_read = False
+        incomplete = True
+        async with contextlib.aclosing(self._watch_topic_and_gaps(
+            topic, queue_maxsize=DEFAULT_WATCH_QUEUE_MAXSIZE,
+            max_reconnect_backoff=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS,
+        )) as inner:
+            async for message in inner:
+                if message is None:
+                    incomplete = True
+                elif not message.topic.endswith(wanted):
+                    continue
+                if incomplete:
+                    try:
+                        view.replace((await self.get_named_shadow(name)).payload)
+                        have_read, incomplete = True, False
+                    except ShadowError as exc:
+                        if not have_read:
+                            raise
+                        # The next update tries again.
+                        _LOGGER.warning(
+                            "roombapy-prime: could not read %s again after a gap (%s); "
+                            "what changed meanwhile is missing until the next update",
+                            name, exc,
+                        )
+                if message is not None:
+                    view.update(message.payload)
+                yield view.reported
+
+    async def watch_mission(self) -> AsyncGenerator[MissionTimelineReport, None]:
+        """What the robot reports about its mission while it runs: which room, what
+        came before. Silent until it does; `request_mission_timeline()` asks.
+
+        The mission is over with the event `fin`. Goes on by itself after a lost
+        connection. Raises RobotNotReadyError without a topic prefix from the login.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#follow-it-live"""
+        topic = self._mqtt.mission_timeline_topic(
+            self._require_topic_prefix("watch_mission"), report=True
+        )
+        async with contextlib.aclosing(self._watch_topic(
+            topic, queue_maxsize=DEFAULT_WATCH_QUEUE_MAXSIZE,
+            max_reconnect_backoff=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS,
+        )) as inner:
+            async for message in inner:
+                if isinstance(message.payload, dict):
+                    yield MissionTimelineReport.from_json(message.payload)
+
+    async def watch_dock(self) -> AsyncGenerator[DockReport, None]:
+        """What the dock reports about its work, such as drying the pad. Otherwise like
+        `watch_mission()`. For the state of the dock use `watch_current_state()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#dock-reports"""
+        topic = self._mqtt.dock_report_topic(self._require_topic_prefix("watch_dock"), None)
+        async with contextlib.aclosing(self._watch_topic(
+            topic, queue_maxsize=DEFAULT_WATCH_QUEUE_MAXSIZE,
+            max_reconnect_backoff=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS,
+        )) as inner:
+            async for message in inner:
+                if isinstance(message.payload, dict):
+                    yield DockReport.from_json(message.payload)
+
     async def watch_state(
         self,
         named: str | None = None,
@@ -667,9 +771,8 @@ class PrimeRobot(DeprecatedRestCalls):
         """Yields what this robot reports about its mission while it runs.
         Reads only.
 
-        `models.MissionTimelineReport.from_json(message.payload)` reads a
-        message; the mission is over when its `event` is `fin`. Reconnects on
-        its own. Raises RobotNotReadyError without a topic prefix from the
+        The messages as they were sent; `watch_mission()` has them as objects.
+        Reconnects on its own. Raises RobotNotReadyError without a topic prefix from the
         login.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#follow-it-live"""
         prefix = self._require_topic_prefix("watch_mission_timeline")
@@ -694,7 +797,7 @@ class PrimeRobot(DeprecatedRestCalls):
     ) -> AsyncIterator[ShadowResponse]:
         """Reports of the dock: of all kinds, or of one `report_type`.
 
-        `DockReport.from_json(message.payload)` reads them. Reports about
+        The messages as they were sent; `watch_dock()` has them as objects. Reports about
         emptying the bin come on another topic, see `watch_raw_topic()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#dock-reports"""
         prefix = self._require_topic_prefix("watch_dock_reports")
@@ -759,8 +862,9 @@ class PrimeRobot(DeprecatedRestCalls):
         `message.topic` names the shadow; the payload holds what was sent with this
         update, not the whole shadow.
 
-        Only changes from now on arrive, so read the shadows first. Reconnects on its
-        own.
+        Only changes from now on arrive, so read the shadows first. For battery, state
+        and settings use `watch_current_state()` and `watch_current_settings()`, which
+        do that. Reconnects on its own.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#watch-for-changes"""
         topic = f"$aws/things/{self.blid}/shadow/name/+/update/accepted"
         async with contextlib.aclosing(
@@ -778,17 +882,42 @@ class PrimeRobot(DeprecatedRestCalls):
         queue_maxsize: int,
         max_reconnect_backoff: float,
     ) -> AsyncGenerator[ShadowResponse, None]:
+        """The messages of a topic, see _watch_topic_and_gaps()."""
+        async with contextlib.aclosing(self._watch_topic_and_gaps(
+            topic, queue_maxsize=queue_maxsize, max_reconnect_backoff=max_reconnect_backoff
+        )) as inner:
+            async for response in inner:
+                if response is not None:
+                    yield response
+
+    async def _watch_topic_and_gaps(
+        self,
+        topic: str,
+        *,
+        queue_maxsize: int,
+        max_reconnect_backoff: float,
+    ) -> AsyncGenerator[ShadowResponse | None, None]:
         """The loop behind the `watch_*()` calls: yields the messages of a topic and
-        carries on after a drop. Ends only when the caller leaves it."""
+        carries on after a drop. Ends only when the caller leaves it.
+
+        None stands where messages can be missing: at the start, after a drop of the
+        connection, and where a slow caller lost some."""
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue[ShadowResponse] = asyncio.Queue(maxsize=queue_maxsize)
 
+        lost = False
+
+        def _put(response: ShadowResponse) -> None:
+            nonlocal lost
+            lost = _put_with_backpressure(queue, response, topic) or lost
+
         def _on_message(response: ShadowResponse) -> None:
-            loop.call_soon_threadsafe(_put_with_backpressure, queue, response, topic)
+            loop.call_soon_threadsafe(_put, response)
 
         await self._mqtt.subscribe(topic, _on_message)
         generation = self._mqtt.generation
         try:
+            yield None
             while True:
                 get_task = asyncio.ensure_future(queue.get())
                 end_task = asyncio.ensure_future(self._mqtt.wait_for_disconnect(generation))
@@ -796,12 +925,16 @@ class PrimeRobot(DeprecatedRestCalls):
 
                 if get_task in done:
                     # A drop that came with this message is reported by the next wait.
+                    if lost:
+                        lost = False
+                        yield None
                     yield get_task.result()
                     continue
 
                 generation = await self._resume_after_end(
                     generation, topic, max_reconnect_backoff
                 )
+                yield None
         finally:
             await self._mqtt.unsubscribe(topic, _on_message)
 
