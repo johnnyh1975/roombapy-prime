@@ -28,9 +28,9 @@ In the tables, `account`, `robot`, `rest` and `classic` are:
 ```python
 async with open_home(username, password, "DE") as home:
     account = home.account
-    robot = await home.robot("Rosie").prime()  # a PrimeRobot, connected
-    rest = account.prime_rest()                # for Prime robots, needs no connection
-    classic = account.classic_rest()           # for Classic robots
+    robot = await home.robot("Rosie", PrimeHomeRobot).prime()  # a PrimeRobot, connected
+    rest = account.prime_rest()       # for Prime robots, needs no connection
+    classic = account.classic_rest()  # for Classic robots
 ```
 
 A Classic robot is controlled on the local network: in a [home](#home) after
@@ -47,12 +47,14 @@ For both kinds of robots; the place to start. Examples: [home.md](protocol/home.
 | Call | What it does | Tried |
 |---|---|---|
 | `async with open_home(username, password, country_code) as home` | logs in, and closes everything at the end | no; the login, yes |
-| `home.robots`, `home.robot("Rosie")` | all robots, or one by name or id | no |
-| `await robot.get_missions()`, `get_rooms()`, `get_parts()` | history, rooms and parts of either kind | the reads behind them, yes |
+| `async with open_home() as home`, `await home.add_local(address, blid, password)` | a [home without an account](protocol/home.md#a-robot-without-an-account), and a Classic robot for it | no |
+| `home.robots`, `home.robot("Rosie")`, `home.robot("Rosie", PrimeHomeRobot)` | all robots, or one by name or id, and of this [kind](protocol/home.md#which-kind-of-robot) | no |
+| `await robot.get_missions()`, `get_parts()` | history and parts of any robot | the reads behind them, yes |
+| `await robot.get_rooms()`, `clean_rooms()` | the rooms, for a `RoomRobot` | the reads and the command behind them, yes |
 | `await robot.start()` and the other [commands](#commands) | as on a `PrimeRobot`, where `robot.can_control` | the commands they send, yes |
 | `await home.get_current_states()`, `home.watch_current_states()` | the state of all robots at once | no |
-| `await robot.use_local("192.0.2.20")` | controls a Classic robot on the local network; needs the extra `[local]` | no |
-| `await robot.prime()`, `home.account` | the `PrimeRobot` and the account behind it | no |
+| `await robot.use_local("192.0.2.20")` | controls a `ClassicHomeRobot` on the local network; needs the extra `[local]` | no |
+| `await robot.prime()`, `home.account` | the `PrimeRobot` behind a `PrimeHomeRobot`, and the account | no |
 
 ## Account
 

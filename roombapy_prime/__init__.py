@@ -61,7 +61,18 @@ from .errors import (
     RobotNotReadyError,
     UnknownRobotError,
 )
-from .home import Home, HomeRobot, HomeRoom, RobotReport, open_home
+from .home import (
+    ClassicEphemeralHomeRobot,
+    ClassicHomeRobot,
+    ClassicSmartHomeRobot,
+    Home,
+    HomeRobot,
+    HomeRoom,
+    PrimeHomeRobot,
+    RobotReport,
+    RoomRobot,
+    open_home,
+)
 from .rest import (
     ClassicRestClient,
     CloudRestClient,
@@ -93,7 +104,10 @@ __all__ = [
     "AuthRateLimitedError",
     "AuthSSLError",
     "AuthTimeoutError",
+    "ClassicEphemeralHomeRobot",
+    "ClassicHomeRobot",
     "ClassicRestClient",
+    "ClassicSmartHomeRobot",
     "CloudAccount",
     "CloudError",
     "CloudErrorReason",
@@ -106,6 +120,7 @@ __all__ = [
     "LoginResult",
     "NotSupportedError",
     "PrimeFactory",
+    "PrimeHomeRobot",
     "PrimeRestClient",
     "PrimeRobot",
     "id_problem",
@@ -121,6 +136,7 @@ __all__ = [
     "RestTimeoutError",
     "RobotLoginEntry",
     "RobotReport",
+    "RoomRobot",
     "UnknownRobotError",
     "RobotNotReadyError",
     "count_associated_robots",

@@ -21,7 +21,10 @@ docstring and the README; the guide with examples is
 | `AuthSSLError` | exception | iRobot's certificate could not be checked. |
 | `AuthTimeoutError` | exception | iRobot's cloud did not answer in time. |
 | `CLASSIC_SKU_PREFIXES` | constant |  |
+| `ClassicEphemeralHomeRobot` | class | A Classic robot that keeps no map, so it cannot be sent to a room: the 600 and 900 series and the Essentials. |
+| `ClassicHomeRobot` | class | A Classic robot: history and parts from the cloud, state and commands on the local network. |
 | `ClassicRestClient` | class | The cloud calls of Classic robots (900, i, s and j series). |
+| `ClassicSmartHomeRobot` | class | A Classic robot that keeps maps of rooms: the i, j and s series, the Braava m6 and the Combos of the j series. |
 | `CloudAccount` | class | An iRobot account after login, for Prime and Classic robots. |
 | `CloudCredentials` | dataclass | AWS keys from the login that sign the REST requests of both generations. |
 | `CloudError` | exception | Base of every error raised for iRobot's cloud -- login, REST, MQTT. |
@@ -30,8 +33,8 @@ docstring and the README; the guide with examples is
 | `CommandError` | exception | A command was not confirmed (PUBLISH_NOT_DELIVERED), or the robot did not do in time what it was told (ROBOT_DID_NOT_REACT). |
 | `ConnectionToken` | dataclass | What opens an MQTT connection, for the robots in `devices`. |
 | `count_associated_robots` | function | How many robots an answer of `get_associated_robots_raw()` lists. |
-| `Home` | class | The robots of one account. |
-| `HomeRobot` | class | One robot of a home, of either kind. |
+| `Home` | class | The robots of an iRobot account, and those added with `add_local()`. |
+| `HomeRobot` | class | One robot of a home. |
 | `HomeRoom` | dataclass | A room or a zone. |
 | `id_problem` | function | What is wrong with an id of a mission or deployment, None if nothing is. |
 | `InvalidArgumentError` | exception | An argument cannot be sent. |
@@ -45,6 +48,7 @@ docstring and the README; the guide with examples is
 | `open_home` | function | Log in, and close everything afterwards: `async with open_home(username, password, "DE") as home:`. |
 | `PRIME_SKU_PREFIXES` | constant |  |
 | `PrimeFactory` | class | Deprecated: use `CloudAccount.login()` and `account.prime_robot()`. |
+| `PrimeHomeRobot` | class | A Prime robot, over the cloud. |
 | `PrimeRestClient` | class | The cloud calls of Prime robots. |
 | `PrimeRobot` | class | A Prime robot over the cloud. |
 | `RestClientError` | exception | 4xx other than 429: the request was refused, for example not found or not allowed. |
@@ -58,6 +62,7 @@ docstring and the README; the guide with examples is
 | `RobotLoginEntry` | dataclass | One robot of the account, from `LoginResult.robots`. |
 | `RobotNotReadyError` | exception | The login did not give what this call needs, usually the topic prefix. |
 | `RobotReport` | dataclass | What one robot of a home reports: its state, or why there is none. |
+| `RoomRobot` | class | A robot that keeps maps and can be sent to a room: every Prime robot, and a Classic robot with Smart Maps. |
 | `ShadowConnectionError` | exception | No connection could be made. |
 | `ShadowError` | exception | A connection, a shadow read or write, or a publish failed. |
 | `ShadowResponse` | dataclass | A message: the topic it came on, and its content as an object, or as text when it is not a JSON object. |

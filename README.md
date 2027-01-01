@@ -84,7 +84,7 @@ both keep the same version. What each tool does: [`tools/README.md`](https://git
 
 ```python
 import asyncio
-from roombapy_prime import open_home
+from roombapy_prime import PrimeHomeRobot, open_home
 
 async def main():
     async with open_home("you@example.com", "hunter2", "US") as home:
@@ -94,10 +94,10 @@ async def main():
                 print(mission.started_at, mission.result)
 
         # A Classic robot is controlled on the local network, with roombapy-prime[local]:
-        # await home.robot("Otto").use_local("192.0.2.20")
+        # await home.robot("Otto", ClassicHomeRobot).use_local("192.0.2.20")
 
         # State and commands. These move your robot.
-        rosie = home.robot("Rosie")
+        rosie = home.robot("Rosie", PrimeHomeRobot)
         await rosie.clean_rooms(["Kitchen"], wait=60)  # until it starts, at most a minute
         await rosie.dock(wait=30)
 
@@ -111,12 +111,20 @@ asyncio.run(main())
 One login serves every robot of the account. The rest is one step away:
 
 ```python
-prime = await home.robot("Rosie").prime()  # the PrimeRobot: settings, live map
+prime = await rosie.prime()  # the PrimeRobot: settings, live map
 await prime.change_settings(child_lock=True, wait=10)
 
 rest = home.account.prime_rest()  # maps, favorites, schedules, quiet times
 favorites = await rest.get_favorites()
 await prime.run_favorite(favorites[0])
+```
+
+A Classic robot works without an iRobot account, too:
+
+```python
+async with open_home() as home:
+    dusty = await home.add_local("192.0.2.20", blid, password)
+    await dusty.start(wait=60)
 ```
 
 More: [All robots of a home](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md).
@@ -129,6 +137,7 @@ environment variables, and those that change something ask for a flag.
 | Example | Covers |
 |---|---|
 | `home.py` | All robots of an account, both kinds: rooms, history, state |
+| `classic_local.py` | A Classic robot on the local network, without an iRobot account |
 | `basic_usage.py` | One Prime robot: connect, read the state, watch for updates |
 | `classic_cloud.py` | Classic robots' cloud side: maps, mission history, part counters |
 | `clean_regions.py` | Send the robot to named rooms and zones |
@@ -190,7 +199,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-3975+ tests for the library, and more for the tools. They compare what the
+3995+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. A few
 run the MQTT connection against a real broker; they are skipped unless

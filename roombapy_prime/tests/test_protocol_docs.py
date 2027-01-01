@@ -19,6 +19,7 @@ from roombapy_prime import (
     AuthConnectionError,
     AuthCredentialsError,
     AuthError,
+    ClassicSmartHomeRobot,
     AuthRateLimitedError,
     CloudAccount,
     CloudCredentials,
@@ -26,7 +27,7 @@ from roombapy_prime import (
     CommandError,
     ConnectionToken,
     Home,
-    HomeRobot,
+    PrimeHomeRobot,
     LoginResult,
     RobotLoginEntry,
     ShadowError,
@@ -53,6 +54,7 @@ from roombapy_prime.models.mission_control import MissionCommandType
 from roombapy_prime.mqtt_client import PrimeMqttClient, ShadowResponse
 from roombapy_prime.prime_robot import PrimeRobot
 from roombapy_prime.rest import ClassicRestClient, PrimeRestClient
+from roombapy_prime.tests.test_classic_local import _Robot
 
 _DOCS = Path(__file__).resolve().parents[2] / "docs" / "protocol"
 _CLASSIC_PMAPS = Path(__file__).parent / "fixtures" / "classic_pmaps_i3plus.json"
@@ -587,6 +589,14 @@ async def test_open_a_home(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 @pytest.mark.asyncio
+async def test_which_kind_of_robot(capsys: pytest.CaptureFixture[str]) -> None:
+    scope, _ = await _run(
+        "Which kind of robot", "home.md", home=_home_with(MagicMock(spec=PrimeRobot)))
+    assert capsys.readouterr().out == "Rosie can be sent to a room\n"
+    assert type(scope["rosie"]) is PrimeHomeRobot
+
+
+@pytest.mark.asyncio
 async def test_read_any_robot(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -615,12 +625,21 @@ async def test_control_a_robot_of_a_home(capsys: pytest.CaptureFixture[str]) -> 
 
 @pytest.mark.asyncio
 async def test_control_a_classic_robot() -> None:
-    otto = MagicMock(spec=HomeRobot)
+    otto = MagicMock(spec=ClassicSmartHomeRobot)
     home = MagicMock(spec=Home)
     home.robot.return_value = otto
     await _run("Control a Classic robot", "home.md", home=home)
     otto.use_local.assert_awaited_once_with("192.0.2.20")
     otto.clean_rooms.assert_awaited_once_with(["Kitchen"], wait=60)
+
+
+@pytest.mark.asyncio
+async def test_a_robot_without_an_account(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("roombapy.RoombaClient", _Robot)
+    await _run("A robot without an account", "home.md")
+    assert capsys.readouterr().out == "Roomba R980040 80\n"
 
 
 @pytest.mark.asyncio

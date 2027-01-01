@@ -15,7 +15,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import PrimeRobot, open_home
+from roombapy_prime import PrimeHomeRobot, PrimeRobot, open_home
 from roombapy_prime.models import MapUpdateMessage, PositionUpdateMessage
 
 
@@ -58,7 +58,8 @@ async def main() -> int:
 
     async with open_home(username, password, country) as home:
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
-        robot = await home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT")).prime()
+        robot = await home.robot(
+            os.environ.get("ROOMBAPY_PRIME_ROBOT"), PrimeHomeRobot).prime()
         print("Watching. Ctrl-C to stop.\n")
 
         # Both streams at once. Each has its own subscription, so one

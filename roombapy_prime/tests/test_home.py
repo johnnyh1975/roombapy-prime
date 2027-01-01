@@ -18,12 +18,18 @@ import pytest
 
 from roombapy_prime import (
     AuthCredentialsError,
+    ClassicEphemeralHomeRobot,
+    ClassicHomeRobot,
+    ClassicSmartHomeRobot,
     CloudAccount,
     CloudErrorReason,
     Home,
+    HomeRobot,
     HomeRoom,
     InvalidArgumentError,
     NotSupportedError,
+    PrimeHomeRobot,
+    RoomRobot,
     ShadowError,
     UnknownRobotError,
     account as account_module,
@@ -71,6 +77,12 @@ def _login(**robots: RobotLoginEntry) -> LoginResult:
     )
 
 
+def _home_of(*entries: RobotLoginEntry) -> Home:
+    return Home(CloudAccount(
+        None, "user@example.com", "pw", "DE",  # type: ignore[arg-type]
+        _login(**{f"ID{i}": one for i, one in enumerate(entries)})))
+
+
 @pytest.fixture
 def home(monkeypatch: pytest.MonkeyPatch) -> Home:
     async def answer(_method: str, url: str, **_: Any) -> Any:
@@ -91,6 +103,53 @@ def test_a_home_has_robots_of_both_kinds(home: Home) -> None:
     assert home.robot("otto ") is home.robot("Otto")
 
 
+@pytest.mark.parametrize(("login", "kind"), [
+    ("login_response_smart_tier.json", ClassicSmartHomeRobot),
+    ("login_response_ephemeral.json", ClassicEphemeralHomeRobot),
+])
+def test_a_recorded_login_makes_a_robot_of_its_kind(login: str, kind: type[HomeRobot]) -> None:
+    """An i7 and a 980."""
+    (answer,) = json.loads((_FIXTURES / login).read_text())["robots"].values()
+    home = _home_of(RobotLoginEntry.from_json(answer))
+
+    robot = home.robot()
+
+    assert type(robot) is kind
+    assert hasattr(robot, "clean_rooms") is isinstance(robot, RoomRobot)
+    assert robot.generation == "classic"
+
+
+@pytest.mark.parametrize(("sku", "cap", "kind"), [
+    ("G185020", {}, PrimeHomeRobot),
+    ("ZZZ9999", {"pmaps": 5}, HomeRobot),
+    # A Combo Essential in a recording of Roomba+: maps, but none of rooms.
+    ("y014020", {"maps": 4}, ClassicEphemeralHomeRobot),
+    ("i355640", {"pmaps": 0, "pose": 1}, ClassicEphemeralHomeRobot),
+    ("i355640", {"pmaps": "5", "pose": 1}, ClassicEphemeralHomeRobot),
+    # Nothing said, as by a 600: the model decides.
+    ("R694020", {}, ClassicEphemeralHomeRobot),
+    ("y014020", None, ClassicEphemeralHomeRobot),
+    ("i355640", {}, ClassicSmartHomeRobot),
+    ("m611020", None, ClassicSmartHomeRobot),
+])
+def test_the_kind_follows_what_the_robot_can(
+    sku: str, cap: dict[str, Any] | None, kind: type[HomeRobot]
+) -> None:
+    """SYNTHETIC, but for what is said about each."""
+    assert type(_home_of(RobotLoginEntry.from_json({"sku": sku, "cap": cap})).robot()) is kind
+
+
+def test_a_robot_can_be_asked_for_by_its_kind(home: Home) -> None:
+    rosie, otto, _ = home.robots
+
+    assert home.robot("Rosie", PrimeHomeRobot) is home.robot("Rosie", RoomRobot) is rosie
+    assert home.robot(kind=ClassicHomeRobot) is otto
+    with pytest.raises(NotSupportedError, match="No PrimeHomeRobot here: 'Otto' is a ClassicSm"):
+        home.robot("Otto", PrimeHomeRobot)
+    with pytest.raises(InvalidArgumentError, match="Several"):
+        home.robot(kind=RoomRobot)
+
+
 @pytest.mark.parametrize(("name", "error", "says"), [
     ("Otti", UnknownRobotError, "No robot 'Otti'.*'Rosie', 'Otto'"),
     (None, InvalidArgumentError, "say which"),
@@ -104,9 +163,7 @@ def test_a_robot_in_doubt_is_an_error(
 
 def test_the_only_robot_needs_no_name_and_two_of_one_name_an_id() -> None:
     def of(*names: str) -> Home:
-        entries = {f"ID{i}": RobotLoginEntry(name=n, sku="G185020") for i, n in enumerate(names)}
-        return Home(CloudAccount(
-            None, "user@example.com", "pw", "DE", _login(**entries)))  # type: ignore[arg-type]
+        return _home_of(*(RobotLoginEntry(name=one, sku="G185020") for one in names))
 
     assert of("Rosie").robot().blid == "ID0"
     with pytest.raises(InvalidArgumentError, match="Several"):
@@ -158,7 +215,7 @@ async def test_what_a_caller_asks_for_reaches_the_cloud(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("call", [
-    "start", "pause", "resume", "stop", "dock", "find", "get_current_state", "prime",
+    "start", "pause", "resume", "stop", "dock", "find", "get_current_state",
 ])
 async def test_what_a_robot_cannot_do_says_so(home: Home, call: str) -> None:
     with pytest.raises(NotSupportedError, match=rf"{call}\(\) (does not|needs).*'Otto'") as caught:
@@ -166,10 +223,10 @@ async def test_what_a_robot_cannot_do_says_so(home: Home, call: str) -> None:
 
     assert caught.value.reason is CloudErrorReason.NOT_SUPPORTED
     with pytest.raises(NotSupportedError):
-        await home.robot("Otto").clean_rooms(["Salon"])
+        await home.robot("Otto", RoomRobot).clean_rooms(["Salon"])
     with pytest.raises(NotSupportedError):
         await anext(home.robot("Otto").watch_current_state())
-    for read in ("get_rooms", "get_missions", "get_parts"):
+    for read in ("get_missions", "get_parts"):
         with pytest.raises(NotSupportedError, match="unknown"):
             await getattr(home.robot(UNKNOWN), read)()
 
@@ -388,6 +445,19 @@ async def test_an_unexpected_error_while_watching_reaches_the_caller(home: Home)
 
 
 # --- open_home ------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("access", [
+    (None, None, None), ("user@example.com",), ("user@example.com", "", "DE"),
+])
+async def test_half_a_login_is_an_error_and_not_an_empty_home(access: tuple[Any, ...]) -> None:
+    """As from variables of the environment that are not set."""
+    with patch.object(account_module, "login", AsyncMock()) as login:
+        with pytest.raises(InvalidArgumentError, match="or none of them"):
+            async with open_home(*access):
+                pass
+    login.assert_not_awaited()
 
 
 @pytest.mark.asyncio
