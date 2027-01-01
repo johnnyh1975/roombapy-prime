@@ -148,7 +148,7 @@ class ShadowConnectionError(ShadowError):
     reason: CloudErrorReason = CloudErrorReason.CONNECTION_FAILED
 
 
-_ErrorT = TypeVar("_ErrorT", bound=Exception)
+_ErrorT = TypeVar("_ErrorT", bound=BaseException)
 
 
 def copy_of(error: _ErrorT) -> _ErrorT:
@@ -157,7 +157,9 @@ def copy_of(error: _ErrorT) -> _ErrorT:
     # Not copy.copy(): it calls the constructor, which can want more than `args`.
     twin = type(error).__new__(type(error), *error.args)
     twin.__dict__.update(error.__dict__)
-    twin.__cause__ = error.__cause__
+    if error.__cause__ is not None:
+        # Its traceback holds the callers too.
+        twin.__cause__ = copy_of(error.__cause__)
     return twin
 
 
