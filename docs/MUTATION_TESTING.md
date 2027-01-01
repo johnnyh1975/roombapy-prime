@@ -125,6 +125,12 @@ Rounds so far:
   again: 819 mutants, 639 killed or timed out. Four more realistic faults have a test now: a
   kind and the passes of a room taken before the robot has said them, abilities that are
   not read, and a cloud call for a robot that is not on the account.
+  After the move to one object per robot, `robots.py`, `classic_robot.py`, `home.py`,
+  `_commands.py` and `_classic_local.py` with the tests of the home, the commands and the
+  two kinds: 1 420 mutants, 1 129 killed or timed out, 291 left. Nine were a realistic
+  fault and have a test now, among them a start that is confirmed by a robot that cleaned
+  already, a wait that goes on to its end at a robot that is docked, and a robot that joins
+  the account and becomes a second object.
 
 A run over everything takes about one hour on two cores;
 most of it is spent on mutants that make a watcher wait for mutmut's

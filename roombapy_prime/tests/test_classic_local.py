@@ -192,6 +192,18 @@ async def test_a_robot_that_does_nothing_is_an_error(upstairs: Any, robots: list
 
 
 @pytest.mark.asyncio
+async def test_a_robot_with_an_error_is_an_error_that_names_it(
+    upstairs: Any, robots: list[_Robot]
+) -> None:
+    await upstairs.use_local(ADDRESS)
+    await upstairs.get_current_state()
+    robots[0].answers["start"] = _mission("stuck", error=2)
+
+    with pytest.raises(CommandError, match=r"error: 2 \(Brushes need cleaning\)"):
+        await upstairs.start(wait=0.02)
+
+
+@pytest.mark.asyncio
 async def test_errors_are_named_as_for_a_classic_robot(
     upstairs: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -228,6 +240,8 @@ async def test_rooms_go_out_as_the_app_sends_them(upstairs: Any, robots: list[_R
             {"region_id": "1", "type": "rid", "params": passes},
         ],
     }
+    await upstairs.clean_rooms([salon])
+    assert robots[0].sent.pop()["ordered"] == 0
     for rooms in ([], "Salon", ["Garage"], [Room("1", "Salon", False, "other", None)]):
         with pytest.raises(InvalidArgumentError):
             await upstairs.clean_rooms(rooms)
@@ -491,6 +505,23 @@ async def test_a_robot_of_the_account_that_is_added_stays_one_robot(
         await other.get_missions()
     with pytest.raises(NotSupportedError, match="'Downstairs'"):
         await home.add_local(ADDRESS, home.robot("Downstairs").blid, "pw")
+
+
+@pytest.mark.asyncio
+async def test_a_robot_that_joins_the_account_before_or_after_is_the_same_one(
+    home: Home, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    on_account = home.account._login_result.robots
+    entry = on_account.pop(CLASSIC)
+    added = await home.add_local(ADDRESS, CLASSIC, "pw", sku="i355640")
+    on_account[CLASSIC] = entry
+    assert home.robot(CLASSIC) is added
+    assert len(await added.get_missions()) > 0
+
+    # New on the account, and nobody has asked the home for its robots since.
+    on_account["0123456789ABCDEF"] = RobotLoginEntry(name="Attic", sku="i355640", password="pw")
+    attic = await home.add_local("192.0.2.21", "0123456789ABCDEF")
+    assert (attic.name, attic.on_account) == ("Attic", True)
 
 
 @pytest.mark.asyncio
@@ -838,6 +869,22 @@ async def test_a_robot_that_left_the_account_stays_while_it_is_controlled_here(
 
 
 # --- robots that are switched off or come later -------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_failed_add_leaves_the_client_of_the_caller_in_use(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mine = _Robot(ADDRESS, CLASSIC, "local")
+    await mine.connect()
+    async with open_home() as home:
+        garage = await home.add_local(mine)
+        monkeypatch.setattr(_Robot, "refuse", RoombaConnectionError("nobody there"))
+        with pytest.raises(ShadowConnectionError):
+            await home.add_local("192.0.2.99", CLASSIC, "pw")
+
+        await garage.find()
+    assert mine.verbs == ["find"]
 
 
 @pytest.mark.asyncio
