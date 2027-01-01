@@ -109,6 +109,22 @@ async def test_every_robot_does_what_it_is_told() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_775_goes_to_its_dock_in_the_middle_and_is_never_stuck_by_itself() -> None:
+    """The mission of a real one: bin and water after 66 minutes, then on with the room. The
+    two minutes in which it was stuck are left out."""
+    sim = SimulatedHome(["775"], speed=6000)
+    async with at_home(sim) as home:
+        seen = phases(sim.robots[0])
+        await home.robots[0].start(wait=10)
+        async with asyncio.timeout(30):
+            while not seen or seen[-1] != "charge/none":
+                await asyncio.sleep(0.05)
+    assert seen == ["run/clean", "padWash/clean", "run/clean", "evac/evac", "run/clean",
+                    "hmPostMsn/clean", "evac/evac", "hmPostMsn/clean", "padWash/clean",
+                    "charge/none"]
+
+
+@pytest.mark.asyncio
 async def test_a_980_reports_what_a_real_one_did() -> None:
     """"Reported on the way" of the check program on a R980040 with 2.4.17-138."""
     sim = SimulatedHome(["980"], speed=600)

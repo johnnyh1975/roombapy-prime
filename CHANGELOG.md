@@ -6,6 +6,11 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ## [Unreleased]
 
+### Added
+
+- Tools: a simulated Max 775 Combo (`775`), which empties its bin and fills its water in the
+  middle of a mission.
+
 ## [1.3.0b2] - 2027-01-01
 
 ### Added

@@ -26,7 +26,7 @@ older 600, 900, e, i, j and s series, the Essentials and the Braava m6. `robot.k
 > [Roomba+](https://github.com/johnnyh1975/ha_roomba_plus) and tried on the
 > robots of about a dozen owners. `open_home()` and the robots it gives are new in 1.3.0: they ran
 > on a Roomba 980 and against [simulated robots](https://github.com/johnnyh1975/roombapy-prime/blob/main/tools/SIMULATORS.md)
-> of twelve models. What they use below, the login, the connection and the commands, is the part that Roomba+ uses.
+> of thirteen models. What they use below, the login, the connection and the commands, is the part that Roomba+ uses.
 
 **Applies to:** both kinds of robots. Which part is for which is said in each
 document and in [What it can do](#what-it-can-do).
