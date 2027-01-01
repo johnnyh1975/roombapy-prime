@@ -36,6 +36,7 @@ from ._commands import (
     map_with,
     params_by_room,
     room_command,
+    send_and_wait,
     settings_not_in,
     settings_to_wire,
 )
@@ -551,37 +552,7 @@ class PrimeRobot(DeprecatedRestCalls):
     async def _command(
         self, name: str, send: Callable[[], Awaitable[bool]], wait: float | None, done: Done,
     ) -> CurrentStateShadow | None:
-        """Send a command, and with `wait` watch the state until the robot has done it.
-
-        Listens first, so that a quick robot is not missed. Raises CommandError."""
-        async def send_it() -> None:
-            if not await send():
-                raise CommandError(
-                    f"{name}() was not confirmed; the robot may not have got it. Check the "
-                    "connection before you send it again.",
-                    reason=CloudErrorReason.PUBLISH_NOT_DELIVERED,
-                )
-
-        if wait is None:
-            await send_it()
-            return None
-        async with contextlib.aclosing(self.watch_current_state()) as states:
-            now = before = await anext(states)
-            await send_it()
-            try:
-                async with asyncio.timeout(wait):
-                    while not done(before, now):
-                        now = await anext(states)
-            except TimeoutError:
-                status = now.clean_mission_status
-                raise CommandError(
-                    f"{name}() was sent, and the robot did not do it within {wait:g} s. It "
-                    f"reports: {now.activity or 'unknown'}, not ready: "
-                    f"{status.not_ready if status else None}, error: "
-                    f"{status.error if status else None}.",
-                    reason=CloudErrorReason.ROBOT_DID_NOT_REACT,
-                ) from None
-            return now
+        return await send_and_wait(name, send, self.watch_current_state, wait, done)
 
     async def start(self, *, wait: float | None = None) -> CurrentStateShadow | None:
         """Makes the robot clean the whole house, with its own settings.
