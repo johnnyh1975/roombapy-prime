@@ -462,6 +462,20 @@ def test_wrong_options_are_refused_before_the_password() -> None:
     assert ended.value.code == 2
 
 
+def test_it_says_which_password_it_asks_for(
+    robots: list[_Robot], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with patch("sys.argv", [
+            "check", "--no-account", "--address", ADDRESS, "--blid", CLASSIC, "--only-read"]), \
+         patch("getpass.getpass", return_value=SECRET), pytest.raises(SystemExit) as ended:
+        check_robot.main()
+
+    shown = capsys.readouterr().out
+    assert ended.value.code == 0
+    assert "not the one of your iRobot account" in shown and "roombapy discover" in shown
+    assert SECRET not in shown
+
+
 def test_the_command_saves_the_report_and_prints_a_link_to_share(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:

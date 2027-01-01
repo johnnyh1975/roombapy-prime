@@ -468,6 +468,18 @@ def _last_words(args: argparse.Namespace, checks: Checks) -> None:
         print(f"\nATTENTION: {checks.left['home']}.")
 
 
+def _local_password() -> str:
+    """The one of the robot, which hardly anybody knows."""
+    if known := os.environ.get("ROOMBA_PASSWORD"):
+        return known
+    print(
+        "\nThe robot has a password of its own. It is not the one of your iRobot account. Put the "
+        "robot on its\ndock, hold its HOME button until it plays tones, and ask it from another "
+        "window:\n\n    pip install \"roombapy[cli]\"\n    roombapy discover ADDRESS\n\nSome models "
+        "give it only to the account: run this program without --no-account then.\n")
+    return getpass.getpass("Local password of the robot, usually :1:...; it is not shown: ")
+
+
 async def _run(args: argparse.Namespace, secrets: tuple[str, str]) -> int:
     print("The iRobot app has to be closed, and the robot's entry in Home Assistant turned off.")
     checks = await check(args, secrets)
@@ -518,8 +530,7 @@ def main() -> None:
     # What the libraries log has addresses in it, and the report says what went wrong.
     logging.getLogger().addHandler(logging.NullHandler())
     try:
-        secrets = ("", os.environ.get("ROOMBA_PASSWORD") or getpass.getpass(
-            "Local password of the robot: ")) if args.no_account else resolve_credentials(args)
+        secrets = ("", _local_password()) if args.no_account else resolve_credentials(args)
     except EOFError:
         parser.error("no keyboard to ask for the password at; set ROOMBA_PASSWORD, or "
                      "ROOMBAPY_PRIME_USERNAME and ROOMBAPY_PRIME_PASSWORD")
