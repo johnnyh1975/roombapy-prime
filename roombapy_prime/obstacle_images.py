@@ -1,7 +1,8 @@
 """Register an app key for obstacle photos, and decrypt the photos.
 
 NOT PART OF THE STABLE API: it is outside `roombapy_prime.__all__` and may
-change in any release, because nobody has decrypted a photo with it yet. For
+change in any release, because nobody has decrypted a photo with it yet. The
+names in the requests were confirmed on a j7 with another program (#145). For
 Classic robots with a camera only. Needs `pip install "roombapy-prime[images]"`.
 
 A registration writes to the account and cannot be undone. The steps, the
@@ -37,12 +38,12 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ALGORITHM_INFO",
+    "APP_CERTIFICATE_EPOCH",
     "DecryptedImage",
     "DeviceKey",
     "DeviceRegistration",
     "ImageBundleError",
     "aes_cbc_decrypt",
-    "android_base64",
     "app_certificate_request",
     "build_cca_request",
     "certificate_from_reply",
@@ -56,10 +57,14 @@ __all__ = [
     "signed_string",
 ]
 
-#: `certification.algorithmInfo`: the DER AlgorithmIdentifier of
+#: `certification.algInfo`: the DER AlgorithmIdentifier of
 #: sha256WithRSAEncryption (OID 1.2.840.113549.1.1.11, NULL), Base64 --
 #: the app's constant, read from libcore_jni.so.
 ALGORITHM_INFO = "MA0GCSqGSIb3DQEBCwUA"
+
+#: The epoch of an app certificate. Only a robot association needs the
+#: robot's own (#145, j7).
+APP_CERTIFICATE_EPOCH = "1"
 
 CREATE_APP_CERTIFICATE_PATH = "/CreateAppCertificate"
 ASSOCIATE_USER_TO_ROBOT_PATH = "/AssociateUserToRobot"
@@ -95,16 +100,6 @@ def _crypto() -> Any:
         asym_padding=asym_padding, rsa=rsa,
         Cipher=Cipher, algorithms=algorithms, modes=modes,
     )
-
-
-def android_base64(data: bytes) -> str:
-    """Base64 as Android's `Base64.encodeToString(data, Base64.DEFAULT)`:
-    lines of 76 characters, each ended by a newline, the last one too.
-
-    The app sends its signatures this way (flag 0), and the newlines are
-    part of what the server sees."""
-    text = base64.b64encode(data).decode("ascii")
-    return "".join(text[i:i + 76] + "\n" for i in range(0, len(text), 76))
 
 
 def _b64decode(value: str | bytes) -> bytes:
@@ -152,21 +147,20 @@ class DeviceKey:
 
     def public_key_base64(self) -> str:
         """What the app sends as `key`: the X.509 SubjectPublicKeyInfo
-        (DER) as android_base64(), with line breaks and no PEM frame
-        (`Base64.encodeToString(getPublic().getEncoded(), 0)`)."""
+        (DER) in Base64, without line breaks and without a PEM frame."""
         c = _crypto()
-        return android_base64(bytes(self._key.public_key().public_bytes(
+        return base64.b64encode(self._key.public_key().public_bytes(
             c.serialization.Encoding.DER,
             c.serialization.PublicFormat.SubjectPublicKeyInfo,
-        )))
+        )).decode("ascii")
 
     def sign(self, text: str) -> str:
-        """SHA256withRSA (PKCS#1 v1.5) over `text`, as android_base64()."""
+        """SHA256withRSA (PKCS#1 v1.5) over `text`, in Base64 without line breaks."""
         c = _crypto()
         signature = self._key.sign(
             text.encode("utf-8"), c.asym_padding.PKCS1v15(), c.hashes.SHA256()
         )
-        return android_base64(signature)
+        return base64.b64encode(signature).decode("ascii")
 
     def decrypt(self, data: bytes) -> bytes:
         """RSA/ECB/PKCS1Padding, as the app unwraps `edek_list_kek`."""
@@ -241,10 +235,10 @@ def build_cca_request(
 
     ```
     {"certification": {"parameters": [{"token", "value"}...],
-                       "algorithmInfo", "signedParameters", "signature",
+                       "algInfo", "signedParameters", "signature",
                        "replyKeys", "certificate"?},
      "cloudEnv": ...,
-     "gigya": {"uid", "signature", "timestamp", "dataCenter"}}
+     "gigya": {"uid", "signature", "timestamp", "dc"}}
     ```
 
     `signedParameters` are the parameters' own names in their order, as
@@ -252,7 +246,7 @@ def build_cca_request(
     signed = [token for token, _ in parameters]
     certification: dict[str, Any] = {
         "parameters": [{"token": token, "value": value} for token, value in parameters],
-        "algorithmInfo": ALGORITHM_INFO,
+        "algInfo": ALGORITHM_INFO,
         "signedParameters": signed,
         "signature": key.sign(signed_string(parameters, signed)),
         "replyKeys": list(reply_keys),
@@ -266,13 +260,13 @@ def build_cca_request(
             "uid": gigya.uid,
             "signature": gigya.signature,
             "timestamp": gigya.timestamp,
-            "dataCenter": gigya.data_center,
+            "dc": gigya.data_center,
         },
     }
 
 
 def app_certificate_request(
-    app_id: str, gigya: GigyaSession, epoch: str, key: DeviceKey, cloud_env: str,
+    app_id: str, gigya: GigyaSession, key: DeviceKey, cloud_env: str,
 ) -> dict[str, Any]:
     """`CreateAppCertificate`: appId, userId, epoch, key; replies userId,
     appId."""
@@ -280,7 +274,7 @@ def app_certificate_request(
         [
             ("appId", app_id),
             ("userId", gigya.uid),
-            ("epoch", epoch),
+            ("epoch", APP_CERTIFICATE_EPOCH),
             ("key", key.public_key_base64()),
         ],
         ["userId", "appId"],
@@ -303,16 +297,12 @@ def robot_association_request(
 
 
 def certificate_from_reply(data: Any) -> str:
-    """The certificate of a `CCACertificateReply`
-    (`certification.certificate`)."""
-    certification = data.get("certification") if isinstance(data, Mapping) else None
-    certificate = (
-        certification.get("certificate") if isinstance(certification, Mapping) else None
-    )
+    """The certificate of an answer: `certification` is the text itself."""
+    certificate = data.get("certification") if isinstance(data, Mapping) else None
     if not isinstance(certificate, str) or not certificate:
         keys = sorted(data) if isinstance(data, Mapping) else type(data).__name__
         raise CloudError(
-            f"The certificate answer has no certification.certificate (keys: {keys})",
+            f"The certificate answer has no certification text (keys: {keys})",
             reason=CloudErrorReason.RESPONSE_MALFORMED,
         )
     return certificate
@@ -354,14 +344,17 @@ async def _post_cca(
 @dataclass(frozen=True)
 class DeviceRegistration:
     """What a registration leaves the caller: the app id it was made
-    for, the robot, the key and both certificates. Store all of it
-    together, as safely as the password; repr shows only the ids."""
+    for, the robot, the key and the certificates. Store all of it
+    together, as safely as the password; repr shows only the app id.
+
+    `registration_certificate` is None when the account was registered
+    with the robot before."""
 
     app_id: str
     blid: str = field(repr=False)
     private_key_pem: bytes = field(repr=False)
     app_certificate: str = field(repr=False)
-    registration_certificate: str = field(repr=False)
+    registration_certificate: str | None = field(default=None, repr=False)
 
     def key(self, password: bytes | None = None) -> DeviceKey:
         return DeviceKey.from_pem(self.private_key_pem, password)
@@ -373,22 +366,23 @@ async def register_device(
     blid: str,
     *,
     app_id: str,
-    fetch_epoch: Callable[[dict[str, Any]], Awaitable[str]],
     cloud_env: str,
+    fetch_epoch: Callable[[dict[str, Any]], Awaitable[str]] | None = None,
     key: DeviceKey | None = None,
     request_timeout: float | None = DEFAULT_REQUEST_TIMEOUT,
 ) -> DeviceRegistration:
     """Register an app key for one robot, as the Classic app does.
 
-    THIS WRITES TO THE ACCOUNT: it adds an app certificate and associates
-    it with the robot, and there is no call to take that back. Ask the
-    owner first.
+    THIS WRITES TO THE ACCOUNT: it adds an app certificate, and there is
+    no call to take that back. Ask the owner first. When the login says
+    that the account is not registered with the robot (`user_cert` false),
+    it is associated with it too.
 
     `app_id` must be the app id the account logs in with when it later
     asks for the review: it is the `association_id` the image key is
-    encrypted for. `fetch_epoch` sends the given `getEpoch` message to
-    the robot's local `delta` topic and returns the `epochseedencr` it
-    answers. `cloud_env` is the environment the app runs in; which values
+    encrypted for. `fetch_epoch` is needed for the association only: it
+    sends the given `getEpoch` message to the robot's local `delta` topic
+    and returns the `epochseedencr` it answers. `cloud_env` is the environment the app runs in; which values
     the app uses is not read from the APK, and the robot's reported
     `cloudEnv`, which the app compares with its own, is the best stand-in
     known. `login` must be recent: its Gigya signature goes into
@@ -402,19 +396,31 @@ async def register_device(
             reason=CloudErrorReason.RESPONSE_MALFORMED,
         )
     base = base.rstrip("/")
+    robot = login.robots.get(blid)
+    associated = robot is not None and bool(robot.user_cert)
     key = key or DeviceKey.generate()
-    secret = new_epoch_secret()
-    epoch = decrypt_epoch(secret, await fetch_epoch(epoch_request(secret)))
+    epoch = ""
+    if not associated:
+        # Before anything is written: without the epoch the app certificate
+        # would stay on the account for nothing.
+        if fetch_epoch is None:
+            raise InvalidArgumentError(
+                "The account is not registered with this robot: fetch_epoch is needed"
+            )
+        secret = new_epoch_secret()
+        epoch = decrypt_epoch(secret, await fetch_epoch(epoch_request(secret)))
     app_certificate = certificate_from_reply(await _post_cca(
         session, base + CREATE_APP_CERTIFICATE_PATH,
-        app_certificate_request(app_id, login.gigya, epoch, key, cloud_env),
+        app_certificate_request(app_id, login.gigya, key, cloud_env),
         request_timeout,
     ))
-    registration_certificate = certificate_from_reply(await _post_cca(
-        session, base + ASSOCIATE_USER_TO_ROBOT_PATH,
-        robot_association_request(blid, login.gigya, epoch, key, app_certificate, cloud_env),
-        request_timeout,
-    ))
+    registration_certificate = None
+    if not associated:
+        registration_certificate = certificate_from_reply(await _post_cca(
+            session, base + ASSOCIATE_USER_TO_ROBOT_PATH,
+            robot_association_request(blid, login.gigya, epoch, key, app_certificate, cloud_env),
+            request_timeout,
+        ))
     return DeviceRegistration(
         app_id=app_id,
         blid=blid,
@@ -533,10 +539,10 @@ MANIFEST_FILE = "manifest.json"
 
 #: Names tried for the parts of the `edek_list` file (`EDekListFile`):
 #: the encrypted list, the Base64 SHA-256 of the plain list, its IV. The
-#: APK shows the three parts but not their JSON names.
-_EDEK_DATA_NAMES = ("encrypted_data", "encryptedData", "data", "edek_list", "edek")
-_EDEK_HASH_NAMES = ("hash", "edek_list_hash", "data_hash", "hashString")
-_EDEK_IV_NAMES = ("iv", "edek_list_iv", "data_iv")
+#: first of each was seen on a j7 (#145), the others are guesses.
+_EDEK_DATA_NAMES = ("edek_list", "encrypted_data", "encryptedData", "data", "edek")
+_EDEK_HASH_NAMES = ("edek_list_hash", "hash", "data_hash", "hashString")
+_EDEK_IV_NAMES = ("edek_list_iv", "iv", "data_iv")
 
 
 def _manifest_files(files: Mapping[str, bytes], review: MissionImageReview) -> list[dict[str, Any]]:
@@ -585,8 +591,8 @@ def _edek_list(
     """Encrypted list, IV and hash from the `edek_list` file.
 
     The file is JSON with three strings (`EDekListFile`): the encrypted
-    list and its IV in Base64, and the hash. Their names are not read
-    from the APK, so known names are tried first, then the sizes: the IV
+    list and its IV in Base64, and the hash. Their names were seen on one
+    robot only, so known names are tried first, then the sizes: the IV
     decodes to 16 bytes, the hash to 32, the list to more. Fields the
     manifest's `edek_list` entry carries count as well."""
     entry = next((e for e in manifest if e.get("type") == "edek_list"), None)

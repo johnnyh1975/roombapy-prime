@@ -1,9 +1,9 @@
 """obstacle_images: the app key registration and the image decryption (1.0).
 
-Everything here is built from the Classic app 7.18.0 and has not run
-against the live service. The tests pin what was read from the APK --
-the request bodies, the signed string, the line-broken Base64 -- and
-the decryption chain on bundles made up here with placeholder data.
+Built from the Classic app 7.18.0. The names in the requests, the epoch
+of an app certificate, the form of the answer and the names in
+`edek_list` are what @BookCatKid saw on a j7 (#145); no recording of it is
+here, so every body and bundle in this file is SYNTHETIC.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from cryptography.hazmat.primitives.asymmetric import padding as asym_padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from roombapy_prime import obstacle_images as oi
-from roombapy_prime.auth import GigyaSession, LoginResult
+from roombapy_prime.auth import GigyaSession, LoginResult, RobotLoginEntry
 from roombapy_prime.errors import CloudError, CloudErrorReason, InvalidArgumentError
 from roombapy_prime.models import MissionImageReview
 from roombapy_prime.rest_client import RestHTTPError
@@ -70,29 +70,17 @@ def _digest(data: bytes) -> str:
     return base64.b64encode(hashlib.sha256(data).digest()).decode()
 
 
-class TestAndroidBase64:
-    def test_lines_of_76_each_ended_by_a_newline(self) -> None:
-        text = oi.android_base64(bytes(256))
-        lines = text.split("\n")
-        assert lines[-1] == "" and [len(line) for line in lines[:-1]] == [76, 76, 76, 76, 40]
-        assert base64.b64decode("".join(lines)) == bytes(256)
-
-    def test_short_data_still_ends_with_a_newline(self) -> None:
-        assert oi.android_base64(b"ab") == "YWI=\n"
-
-
 class TestDeviceKey:
     def test_signature_is_sha256_with_rsa_over_the_text(self, key: oi.DeviceKey) -> None:
         signature = key.sign("appIdAuserIdB")
-        assert signature.endswith("\n")
+        assert "\n" not in signature
         _verify(key, signature, "appIdAuserIdB")
 
-    def test_the_public_key_is_line_broken_base64_spki_without_a_pem_frame(
+    def test_the_public_key_is_base64_spki_without_line_breaks_or_pem_frame(
         self, key: oi.DeviceKey,
     ) -> None:
         text = key.public_key_base64()
-        assert "BEGIN" not in text and text.endswith("\n")
-        assert {len(line) for line in text.split("\n")[:-2]} == {76}
+        assert "BEGIN" not in text and "\n" not in text
         assert _public(key).key_size == 2048
 
     def test_pem_round_trip_with_and_without_a_password(self, key: oi.DeviceKey) -> None:
@@ -153,24 +141,24 @@ class TestRequests:
             oi.signed_string(pairs, ["key"])
 
     def test_create_app_certificate_body(self, key: oi.DeviceKey) -> None:
-        body = oi.app_certificate_request(APP_ID, GIGYA, "EPOCH", key, "prod")
+        body = oi.app_certificate_request(APP_ID, GIGYA, key, "prod")
 
         assert list(body) == ["certification", "cloudEnv", "gigya"]
         cert = body["certification"]
         assert list(cert) == [
-            "parameters", "algorithmInfo", "signedParameters", "signature", "replyKeys",
+            "parameters", "algInfo", "signedParameters", "signature", "replyKeys",
         ]
         assert [p["token"] for p in cert["parameters"]] == ["appId", "userId", "epoch", "key"]
         assert cert["signedParameters"] == ["appId", "userId", "epoch", "key"]
         assert cert["replyKeys"] == ["userId", "appId"]
-        assert cert["algorithmInfo"] == "MA0GCSqGSIb3DQEBCwUA"
+        assert cert["algInfo"] == "MA0GCSqGSIb3DQEBCwUA"
         assert body["cloudEnv"] == "prod"
         assert body["gigya"] == {
             "uid": "UID-1", "signature": "GSIG", "timestamp": "1234567890",
-            "dataCenter": "eu1.gigya.com",
+            "dc": "eu1.gigya.com",
         }
         _verify(key, cert["signature"],
-                f"appId{APP_ID}userIdUID-1epochEPOCHkey{key.public_key_base64()}")
+                f"appId{APP_ID}userIdUID-1epoch1key{key.public_key_base64()}")
 
     def test_associate_user_to_robot_body(self, key: oi.DeviceKey) -> None:
         body = oi.robot_association_request(BLID, GIGYA, "EPOCH", key, "CERT", "prod")
@@ -184,8 +172,8 @@ class TestRequests:
         _verify(key, cert["signature"], f"robotId{BLID}userIdUID-1epochEPOCH")
 
     def test_the_certificate_is_read_from_the_reply(self) -> None:
-        assert oi.certificate_from_reply({"certification": {"certificate": "PEM"}}) == "PEM"
-        for bad in ({}, {"certification": {}}, [], {"certification": "x"}):
+        assert oi.certificate_from_reply({"certification": "PEM"}) == "PEM"
+        for bad in ({}, {"certification": {}}, [], {"certification": ""}):
             with pytest.raises(CloudError):
                 oi.certificate_from_reply(bad)
 
@@ -217,10 +205,11 @@ class _Session:
         return self.responses.pop(0)
 
 
-def _login(**deployment: Any) -> LoginResult:
+def _login(*, user_cert: Any = False, **deployment: Any) -> LoginResult:
     return LoginResult(
         mqtt_endpoint="", http_base="", http_base_auth="", credentials=None,  # type: ignore[arg-type]
-        robots={}, connection_tokens=[], raw={},
+        robots={BLID: RobotLoginEntry(robot_id=BLID, user_cert=user_cert)},
+        connection_tokens=[], raw={},
         deployment={"httpProdSecBaseAuth": "https://cert.example.invalid/", **deployment},
         gigya=GIGYA,
     )
@@ -238,8 +227,8 @@ class TestRegisterDevice:
             return _ecb(secret, epoch)
 
         session = _Session(
-            _Resp(200, {"certification": {"certificate": "APP-CERT"}}),
-            _Resp(200, {"certification": {"certificate": "REG-CERT"}}),
+            _Resp(200, {"certification": "APP-CERT"}),
+            _Resp(200, {"certification": "REG-CERT"}),
         )
         registration = await oi.register_device(
             session, _login(), BLID, app_id=APP_ID,  # type: ignore[arg-type]
@@ -252,10 +241,6 @@ class TestRegisterDevice:
             "https://cert.example.invalid/AssociateUserToRobot",
         ]
         assert all(p[2] == {"Content-Type": "application/json"} for p in session.posts)
-        epoch_text = base64.b64encode(epoch).decode()
-        for _, body, _ in session.posts:
-            values = {p["token"]: p["value"] for p in body["certification"]["parameters"]}
-            assert values["epoch"] == epoch_text
         assert session.posts[1][1]["certification"]["certificate"] == "APP-CERT"
         assert registration.app_certificate == "APP-CERT"
         assert registration.registration_certificate == "REG-CERT"
@@ -266,9 +251,35 @@ class TestRegisterDevice:
         first = {p["token"]: p["value"] for p in session.posts[0][1]["certification"]["parameters"]}
         second = {p["token"]: p["value"] for p in session.posts[1][1]["certification"]["parameters"]}
         assert first["appId"] == APP_ID and second["robotId"] == BLID
+        assert (first["epoch"], second["epoch"]) == ("1", base64.b64encode(epoch).decode())
         assert (registration.app_id, registration.blid) == (APP_ID, BLID)
         assert registration.key().public_key_base64() == key.public_key_base64()
         assert "CERT" not in repr(registration) and BLID not in repr(registration)
+
+    @pytest.mark.asyncio
+    async def test_a_registered_robot_needs_the_app_certificate_only(self, key: oi.DeviceKey) -> None:
+        """j7, #145: with `user_cert` true the app asks the robot for nothing."""
+        async def never(message: dict[str, Any]) -> str:
+            raise AssertionError("the robot is not asked")
+
+        for fetch_epoch in (never, None):
+            session = _Session(_Resp(200, {"certification": "APP-CERT"}))
+            registration = await oi.register_device(
+                session, _login(user_cert=True), BLID, app_id=APP_ID,  # type: ignore[arg-type]
+                fetch_epoch=fetch_epoch, cloud_env="prod", key=key,
+            )
+            assert [p[0] for p in session.posts] == ["https://cert.example.invalid/CreateAppCertificate"]
+            assert registration.app_certificate == "APP-CERT"
+            assert registration.registration_certificate is None
+
+    @pytest.mark.asyncio
+    async def test_without_the_epoch_an_unregistered_robot_writes_nothing(self, key: oi.DeviceKey) -> None:
+        session = _Session()
+        with pytest.raises(InvalidArgumentError, match="fetch_epoch"):
+            await oi.register_device(
+                session, _login(), BLID, app_id=APP_ID, cloud_env="prod", key=key,  # type: ignore[arg-type]
+            )
+        assert session.posts == []
 
     @pytest.mark.asyncio
     async def test_a_refusal_raises_and_stops(self, key: oi.DeviceKey) -> None:
@@ -407,7 +418,7 @@ REVIEW_JSON = {
 
 def _bundle(
     key: oi.DeviceKey, *, kek: bytes | None = None, entries: Any = None,
-    names: tuple[str, str, str] = ("encrypted_data", "hash", "iv"),
+    names: tuple[str, str, str] = ("edek_list", "edek_list_hash", "edek_list_iv"),
     edit: Any = None,
 ) -> tuple[dict[str, bytes], list[dict[str, str]]]:
     """A bundle laid out as the APK reads it: the KEK file raw RSA, the
@@ -617,8 +628,8 @@ def test_base64_that_is_not_strictly_base64_raises(text) -> None:
 
 @pytest.mark.parametrize(("answer", "keys"), [
     ({"other": 1, "certification": {}}, "['certification', 'other']"),
-    ({"certification": {"certificate": ""}}, "['certification']"),
-    ({"certification": {"certificate": 5}}, "['certification']"),
+    ({"certification": ""}, "['certification']"),
+    ({"certification": 5}, "['certification']"),
     (["x"], "list"),
 ])
 def test_a_certificate_answer_without_one_names_what_came(answer, keys) -> None:
@@ -752,8 +763,8 @@ class TestTheCertificateServiceExactly:
             return _ecb(base64.b64decode(message["getEpoch"]["params"]["key"]), epoch)
 
         session = _Session(
-            _Resp(200, {"certification": {"certificate": "A"}}),
-            _Resp(200, {"certification": {"certificate": "R"}}),
+            _Resp(200, {"certification": "A"}),
+            _Resp(200, {"certification": "R"}),
         )
         await oi.register_device(
             session, _login(), BLID, app_id=APP_ID,  # type: ignore[arg-type]
@@ -797,7 +808,7 @@ class TestTheImagesExactly:
     def test_a_list_whose_hash_does_not_match_is_refused(self, key: oi.DeviceKey) -> None:
         files, _ = _bundle(key)
         listing = json.loads(files["edek_list"])
-        listing["hash"] = _digest(b"something else")
+        listing["edek_list_hash"] = _digest(b"something else")
         files["edek_list"] = json.dumps(listing).encode()
 
         with pytest.raises(oi.ImageBundleError, match="hash"):
