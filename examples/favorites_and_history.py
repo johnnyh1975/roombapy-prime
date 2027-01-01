@@ -1,4 +1,4 @@
-"""Favorites and mission history: two read-only, low-risk look-arounds.
+"""Favorites and mission history of a Prime robot: two read-only, low-risk look-arounds.
 
 Same credential setup as basic_usage.py:
 
@@ -11,7 +11,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import open_home
+from roombapy_prime import PrimeRobot, open_home
 
 
 async def main() -> None:
@@ -25,11 +25,11 @@ async def main() -> None:
 
     async with open_home(username, password, country_code) as home:
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
-        blid = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT")).blid
+        blid = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"), PrimeRobot).blid
         rest = home.account.prime_rest()
 
         print("== Favorites ==")
-        favorites = await rest.get_favorites()
+        favorites = await rest.list_favorites()
         if not favorites:
             print("  (none saved)")
         for fav in favorites:

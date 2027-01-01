@@ -3104,6 +3104,13 @@ def vendor_error(
     return {key: _tidy(value) for key, value in found.items()}
 
 
+def labelled_error(code: Any) -> dict[str, str] | None:
+    """`vendor_error(code)` with its title also as `label`, the field that the texts for a
+    Classic robot and its dock always have."""
+    found = vendor_error(code)
+    return found if found is None else {**found, "label": found["title"]}
+
+
 def prime_help_id(code: Any) -> str | None:
     """The `id` of a Prime robot's error in iRobot's help catalogue.
 

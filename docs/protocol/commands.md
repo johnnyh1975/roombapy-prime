@@ -3,9 +3,10 @@
 How to make a Prime robot do something, what to check when it does not, and
 what each value means.
 
-**Applies to:** Prime robots. A Classic robot (900, i, s and j series) is
-controlled on the local network, see [home.md](home.md#control-a-classic-robot); its
-room commands use other keys. One exception: the Vac Essential and Combo Essential count as Classic and
+**Applies to:** the calls of [Simple commands](#simple-commands), `clean_rooms()` without
+`params`, and [Know whether it worked](#know-whether-it-worked): both, a Classic robot after
+[`use_local()`](home.md#control-a-classic-robot). The rest: Prime robots, for the room
+commands of a Classic robot have other keys. One exception: the Vac Essential and Combo Essential count as Classic and
 took commands over the cloud, with `account.prime_robot(blid, allow_classic=True)`.
 `account.generation(blid)` says which kind a robot is.
 
@@ -52,8 +53,8 @@ await robot.start(wait=60)
 answer of the robot. With `wait` it ends when the robot does it, and returns its
 state; see [Know whether it worked](#know-whether-it-worked).
 
-Quiet times would go through `rest.set_dnd_settings()`; the one attempt so far
-was refused with HTTP 400.
+Quiet times would go through [`rest.set_quiet_times()`](settings.md#quiet-times); the one
+attempt so far was refused with HTTP 400.
 
 `MissionCommandType` has the others, for `send_simple_command()`. They are all
 lowercase.
@@ -114,7 +115,7 @@ More parameters: [below](#cleaning-parameters).
 ## Run a favorite
 
 ```python
-favorites = await rest.get_favorites()
+favorites = await rest.list_favorites()
 favorite = next(f for f in favorites if f.name == "Evening")
 await robot.run_favorite(favorite)
 ```
@@ -122,26 +123,35 @@ await robot.run_favorite(favorite)
 It sends the command stored in the favorite, as the app does. Nothing is sent, and
 `InvalidArgumentError` is raised,
 
-- for a favorite of another robot of the account, or one that does not say for which it is;
+- for a favorite of another robot of the account, for one that does not say for which it is,
+  and for a deleted one;
 - for one with several commands: whether the app sends those one after the other is not
   known;
 - for one that could not be read completely, or that names rooms and not their map. The
   robot would clean the whole house.
 
+A favorite that names no rooms at all cleans the whole house, as in the app.
+
 ## Know whether it worked
 
 ```python
-from roombapy_prime import CloudErrorReason, CommandError
+from roombapy_prime import CloudError, CloudErrorReason, CommandError
 
 try:
     state = await robot.dock(wait=30)
     print("the robot is", state.activity)
 except CommandError as err:
     if err.reason is CloudErrorReason.PUBLISH_NOT_DELIVERED:
-        print("the cloud did not take it")
+        print("nobody took it")
     else:
-        print("the robot did not react:", err)
+        print("the robot did not react, it is", err.state.activity if err.state else "unknown")
+except CloudError as err:
+    print("the robot cannot be reached:", err)
 ```
+
+`CommandError` is about the command. Before it is sent, connecting and reading the state can
+fail, with a `ShadowError`, or with an `AuthError` when the login has to be renewed. Both are
+a `CloudError`, and then nothing was sent.
 
 `wait` is the longest time in seconds. The call ends earlier, as soon as the state shows
 what was asked for:
@@ -150,9 +160,9 @@ what was asked for:
 |---|---|
 | `start()`, `clean_rooms()`, `run_favorite()` | begins to clean, or its mission has a new number |
 | `pause()` | is paused or stands still |
-| `resume()` | cleans or drives home |
+| `resume()` | cleans, or drives to the dock within its mission |
 | `stop()` | stands still or is on the dock, and the mission is over; emptying the bin between two rooms does not count |
-| `dock()` | drives home or is on the dock |
+| `dock()` | drives home or is on the dock; one that was there in the middle of its mission has to end that |
 
 If it seems to be there already, the call ends after three seconds without other news: the
 state can be older than a `start()` a moment before. When the cloud says that the robot is
@@ -175,6 +185,7 @@ The message of the error says what the robot reports instead. To follow it longe
 | What you see | Why | What to do |
 |---|---|---|
 | `CommandError` with `PUBLISH_NOT_DELIVERED`, or False from a `send_…` call | the broker did not confirm; the robot may not have got it | check the connection, send again |
+| `ShadowError`, `AuthError` | no connection, or no answer to what is read before the command; nothing was sent | `reason` says why, see [connection.md](connection.md#when-it-goes-wrong) |
 | `CommandError` with `ROBOT_DID_NOT_REACT` | the cloud took the command, the robot did not do it in time | the rows below; or give it more time |
 | the whole house instead of a room | a command built by hand without `regions` or `map_id` | `clean_rooms()`, or set both |
 | sent, but nothing moves | the room's id may belong to another map | read the ids again |

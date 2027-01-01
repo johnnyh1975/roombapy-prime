@@ -41,7 +41,7 @@ too. The list as iRobot sends it is `get_mission_history()`;
 ## Read the history of a Classic robot
 
 ```python
-classic = account.classic_rest()
+classic = home.account.classic_rest()
 missions = await classic.get_missions(blid, limit=10)
 older = await classic.get_missions(blid, limit=10, before=missions[-1].start_time)
 ```

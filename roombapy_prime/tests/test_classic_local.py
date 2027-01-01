@@ -1,8 +1,8 @@
 """A Classic robot of a home on the local network.
 
 roombapy's real client runs, without its socket: `_Robot` takes what it sends and
-answers. The first state and the map are recorded ones of a 980 and an i3+; the answers
-to commands are SYNTHETIC, in the order Roomba+ has recorded on real robots.
+answers. The first state and the map are recorded ones of a 980 and an i3+. Everything
+else is SYNTHETIC; the answers to commands come in the order that Roomba+ has recorded.
 """
 from __future__ import annotations
 
@@ -360,7 +360,7 @@ async def test_a_password_refused_later_ends_the_watch_and_is_tried_anew(
         with contextlib.suppress(StopAsyncIteration), pytest.raises(ShadowError) as caught:
             while True:
                 await asyncio.wait_for(anext(states), 1)
-    assert caught.value.reason is CloudErrorReason.CREDENTIALS_REJECTED
+    assert caught.value.reason is CloudErrorReason.LOCAL_PASSWORD_REJECTED
 
     await upstairs.get_current_state()
     assert len(robots) == 2
@@ -368,7 +368,7 @@ async def test_a_password_refused_later_ends_the_watch_and_is_tried_anew(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("refusal", "error", "reason"), [
-    (RoombaAuthError("no"), ShadowError, CloudErrorReason.CREDENTIALS_REJECTED),
+    (RoombaAuthError("no"), ShadowError, CloudErrorReason.LOCAL_PASSWORD_REJECTED),
     (RoombaConnectionError("no"), ShadowConnectionError, CloudErrorReason.CONNECTION_FAILED),
 ])
 async def test_a_robot_out_of_reach_is_an_error_of_this_library(
@@ -416,7 +416,7 @@ async def test_a_client_of_the_caller_is_used_and_left_alone(
     home: Home, upstairs: Any  # noqa: F811
 ) -> None:
     mine = _Robot(ADDRESS, CLASSIC, "local")
-    await upstairs.use_local(mine)
+    await upstairs.use_local(client=mine)
     with pytest.raises(ShadowConnectionError, match="call its connect") as caught:
         await upstairs.find()
     assert caught.value.reason is CloudErrorReason.NOT_CONNECTED
@@ -588,10 +588,10 @@ async def test_a_client_of_the_caller_can_be_added() -> None:
     mine = _Robot(ADDRESS, CLASSIC, "local")
     async with open_home() as home:
         with pytest.raises(ShadowConnectionError, match="call its connect"):
-            await home.add_local(mine)
+            await home.add_local(client=mine)
         assert home.robots == []
         await mine.connect()
-        garage = await home.add_local(mine)
+        garage = await home.add_local(client=mine)
         assert (garage.sku, garage.blid) == ("R980040", CLASSIC)
     assert mine.connected
 
@@ -623,11 +623,16 @@ async def test_what_use_local_refuses(
     home: Home, upstairs: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
 ) -> None:
     with pytest.raises(InvalidArgumentError, match="not the one"):
-        await upstairs.use_local(_Robot(ADDRESS, "0123456789ABCDEF", "local"))
-    with pytest.raises(InvalidArgumentError, match="empty"):
+        await upstairs.use_local(client=_Robot(ADDRESS, "0123456789ABCDEF", "local"))
+    with pytest.raises(InvalidArgumentError, match="missing"):
         await upstairs.use_local("")
+    mine = _Robot(ADDRESS, CLASSIC, "local")
+    with pytest.raises(InvalidArgumentError, match="client="):
+        await upstairs.use_local(mine)
+    with pytest.raises(InvalidArgumentError, match="not both"):
+        await upstairs.use_local(ADDRESS, client=mine)
     home.account._login_result.robots[CLASSIC] = RobotLoginEntry(name="Upstairs", sku="i355640")
-    with pytest.raises(InvalidArgumentError, match="No local password"):
+    with pytest.raises(InvalidArgumentError, match=r"home\.add_local"):
         await upstairs.use_local(ADDRESS)
     monkeypatch.setitem(sys.modules, "roombapy", None)
     with pytest.raises(ImportError, match=r"roombapy-prime\[local\]"):
@@ -659,7 +664,7 @@ async def test_a_command_that_is_still_busy_does_not_connect_after_the_end(
 ) -> None:
     client = _Robot(ADDRESS, CLASSIC, "local")
     await client.connect()
-    await upstairs.use_local(client if mine else ADDRESS)
+    await upstairs.use_local(**({"client": client} if mine else {"address": ADDRESS}))
     await upstairs.get_current_state()
     asked, go = _slow_cloud(monkeypatch)
     command = asyncio.ensure_future(upstairs.clean_rooms(["Salon"]))
@@ -878,7 +883,7 @@ async def test_a_failed_add_leaves_the_client_of_the_caller_in_use(
     mine = _Robot(ADDRESS, CLASSIC, "local")
     await mine.connect()
     async with open_home() as home:
-        garage = await home.add_local(mine)
+        garage = await home.add_local(client=mine)
         monkeypatch.setattr(_Robot, "refuse", RoombaConnectionError("nobody there"))
         with pytest.raises(ShadowConnectionError):
             await home.add_local("192.0.2.99", CLASSIC, "pw")
@@ -965,7 +970,7 @@ async def test_closing_the_home_ends_a_watch_over_a_client_of_the_caller(
 ) -> None:
     mine = _Robot(ADDRESS, CLASSIC, "local")
     await mine.connect()
-    await upstairs.use_local(mine)
+    await upstairs.use_local(client=mine)
     async with asyncio.timeout(1), aclosing(upstairs.watch_current_state()) as states:
         await anext(states)
         await home.close()
@@ -980,3 +985,35 @@ async def test_what_is_no_room_of_get_rooms_is_an_error(upstairs: Any) -> None:
     await upstairs.use_local(ADDRESS)
     with pytest.raises(InvalidArgumentError, match="not a int"):
         await upstairs.clean_rooms([5])
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_left_on_the_client_of_the_caller(
+    home: Home, upstairs: Any,  # noqa: F811
+) -> None:
+    """It goes on after the home, with every callback and every waiter it had before."""
+    client = _Robot(ADDRESS, CLASSIC, "local")
+    await client.connect()
+
+    def attached() -> dict[str, int]:
+        return {name: len(value) for name, value in vars(client).items()
+                if isinstance(value, (list, set, dict))
+                and ("callback" in name or "queue" in name or "watch" in name)}
+
+    before = attached()
+    assert before
+    await upstairs.use_local(client=client)
+    async with aclosing(upstairs.watch_current_state()) as states:
+        await anext(states)
+    async with aclosing(upstairs.watch_online()) as changes:
+        await anext(changes)
+    await upstairs.start(wait=1)
+    assert attached() == before
+
+    left_open = upstairs.watch_current_state()
+    await anext(left_open)
+    assert attached() != before
+    await home.close()
+    with pytest.raises(ShadowConnectionError):
+        await anext(left_open)
+    assert attached() == before and client.connected

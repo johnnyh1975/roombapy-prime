@@ -1,4 +1,4 @@
-"""A Classic robot on the local network, through roombapy, for `home.py`."""
+"""A Classic robot on the local network, through roombapy, for `classic_robot.py`."""
 from __future__ import annotations
 
 import asyncio
@@ -286,7 +286,7 @@ def _state_of(client: RoombaClient) -> CurrentStateShadow:
 
 
 def _refused(err: Exception) -> ShadowError:
-    return ShadowError(str(err), reason=CloudErrorReason.CREDENTIALS_REJECTED)
+    return ShadowError(str(err), reason=CloudErrorReason.LOCAL_PASSWORD_REJECTED)
 
 
 def as_prime_map(one: ClassicMap) -> P2MapVersion:

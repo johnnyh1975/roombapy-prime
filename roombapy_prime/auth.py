@@ -338,7 +338,7 @@ class RobotCapabilities:
     ota: Any | None = None
     multi_pass: Any | None = None
     #: Wire key `pmaps`: a Classic robot that keeps maps of rooms says a number here, also
-    #: before it has one. Seen on the i, j and s series and the Braava m6; a 980, a 600
+    #: before it has one. Seen on the i and j series and the Braava m6; a 980, a 600
     #: and a Combo Essential do not have it.
     room_maps: Any | None = None
 
@@ -594,12 +594,13 @@ class RobotLoginEntry:
     def from_json(cls, data: dict[str, Any]) -> RobotLoginEntry:
         cap_raw = data.get("cap")
         digi_cap_raw = data.get("digiCap")
+        sku, name = data.get("sku"), data.get("name")
         return cls(
             robot_id=data.get("id"),
             password=data.get("password"),
-            sku=data.get("sku"),
+            sku=sku if isinstance(sku, str) else None,
             software_version=data.get("softwareVer"),
-            name=data.get("name"),
+            name=name if isinstance(name, str) else None,
             cap=RobotCapabilities.from_json(cap_raw) if isinstance(cap_raw, dict) else None,
             digi_cap=RobotDigitalCapabilities.from_json(digi_cap_raw) if isinstance(digi_cap_raw, dict) else None,
             svc_deployment_id=data.get("svcDeplId"),

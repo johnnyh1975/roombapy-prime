@@ -138,8 +138,8 @@ Five minutes before the token expires the robot logs in through the
 account and moves the connection over. Running loops do not notice. Without
 `auto_refresh`, the connection cannot be rebuilt once the token has expired.
 
-After `disconnect()` nothing reconnects until you call `connect()` again.
-Running loops wait for it.
+After `disconnect()` nothing reconnects until you call `connect()` again. Running loops
+wait for it. A robot of a [home](home.md) connects again with its next call, too.
 
 ## Several robots, several programs
 
@@ -164,8 +164,10 @@ connection per client id: a second one throws out the first. Therefore:
 | `SSL_CERTIFICATE_EXPIRED` | iRobot's certificate has expired | wait some hours |
 | `NO_ROBOTS` | the account has none, or they belong to another account | look at `login_result.has_ownership_conflict()` |
 | `ROBOT_AMBIGUOUS` | several robots, none named | pass the id, a key of `account.robots` |
+| `LOCAL_PASSWORD_REJECTED` | a Classic robot has another local password | see [home.md](home.md#when-it-goes-wrong) |
 | `ROBOT_UNKNOWN` | the account has no robot with this id | use a key of `account.robots` |
-| `NOT_CONNECTED` | `connect()` was not called | call it |
+| `NOT_CONNECTED` | `connect()` was not called, or the robot or the home was closed | call it, or open the home again |
+| `CONNECTION_BROKEN` on a shadow | the connection dropped before the answer | ask again; the next call reconnects |
 | `TIMEOUT` on a shadow | the robot has no such shadow, or the answer was lost; the two look the same | ask once more, then go on without it |
 | `SUBSCRIPTION_REJECTED` | the cloud does not let this account listen there; Classic robots built with `allow_classic=True` do this | do without that watch |
 | the connection drops every few seconds | another program uses the same client id | [Several robots, several programs](#several-robots-several-programs) |

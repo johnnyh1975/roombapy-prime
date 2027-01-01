@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from enum import IntEnum, StrEnum
 from typing import Any
 
-from ..vendor_errors import vendor_error
+from ..vendor_errors import labelled_error
 from ..vendor_errors_classic import classic_vendor_error
 from .enums_common import _enum_or_none
 from .obstacle_review import OdoaFeatures
@@ -453,7 +453,7 @@ class MissionHistoryEntry:
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/error-texts.md"""
         if not self.end_error_code or self.from_classic is None:
             return None
-        look_up = classic_vendor_error if self.from_classic else vendor_error
+        look_up = classic_vendor_error if self.from_classic else labelled_error
         return look_up(self.end_error_code)
 
     @property

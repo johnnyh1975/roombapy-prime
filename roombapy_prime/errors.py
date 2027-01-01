@@ -1,4 +1,4 @@
-"""The errors of iRobot's cloud: login, REST and MQTT.
+"""The errors: login, REST and MQTT of iRobot's cloud, and robots on the local network.
 
 All derive from `CloudError`. The class says which part failed, `reason` says
 why: a fixed name an application can translate. The message is English and
@@ -9,6 +9,10 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .models import CurrentStateShadow
 
 
 class CloudErrorReason(StrEnum):
@@ -34,6 +38,9 @@ class CloudErrorReason(StrEnum):
     # ── the account ───────────────────────────────────────────────────
     CREDENTIALS_REJECTED = "credentials_rejected"
     """Wrong username or password, or the login was refused."""
+    LOCAL_PASSWORD_REJECTED = "local_password_rejected"
+    """A Classic robot refused its local password. It has another one after a factory
+    reset; the one of the iRobot account is not meant."""
     ACCOUNT_LOCKED = "account_locked"
     """Locked after too many attempts. Clears by itself; re-entering the
     password extends it."""
@@ -62,7 +69,8 @@ class CloudErrorReason(StrEnum):
 
     # ── MQTT ──────────────────────────────────────────────────────────
     NOT_CONNECTED = "not_connected"
-    """An MQTT operation before connect() -- a caller's mistake, not the cloud's."""
+    """Nothing is connected: before connect(), or after the robot or the home was
+    closed."""
     CONNECT_REFUSED = "connect_refused"
     """The broker refused the MQTT connection after TLS succeeded."""
     PUBLISH_NOT_DELIVERED = "publish_not_delivered"
@@ -74,8 +82,8 @@ class CloudErrorReason(StrEnum):
     SHADOW_REJECTED = "shadow_rejected"
     """The device shadow refused a read or a write."""
     ROBOT_DID_NOT_REACT = "robot_did_not_react"
-    """The cloud took a command or a setting, and the robot did not do it in the
-    time the caller gave it."""
+    """A command or a setting was sent, and the robot did not do it in the time the
+    caller gave it."""
 
     UNKNOWN = "unknown"
     """Not raised by this library. For an error built elsewhere without a
@@ -95,7 +103,7 @@ def reason_for_status(status: int) -> CloudErrorReason:
 
 
 class CloudError(Exception):
-    """Base of every error raised for iRobot's cloud -- login, REST, MQTT.
+    """Base of every error of this library, also for a robot on the local network.
 
     `reason` says why, as a name from CloudErrorReason. Each subclass
     carries the reason its name implies; a raise with a more specific
@@ -139,6 +147,14 @@ class NotSupportedError(CloudError):
 
 class CommandError(CloudError):
     """A command was not confirmed (PUBLISH_NOT_DELIVERED), or the robot did not do in
-    time what it was told (ROBOT_DID_NOT_REACT)."""
+    time what it was told (ROBOT_DID_NOT_REACT). `state` is then the last one it
+    reported: what it does instead, and why it is not ready."""
 
     reason = CloudErrorReason.ROBOT_DID_NOT_REACT
+
+    def __init__(
+        self, *args: object, reason: CloudErrorReason | None = None,
+        state: CurrentStateShadow | None = None,
+    ) -> None:
+        super().__init__(*args, reason=reason)
+        self.state = state

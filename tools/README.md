@@ -5,11 +5,12 @@ Command-line tools that try what
 robot and print a report. Most of what is known about Prime robots comes from such
 reports.
 
-**Applies to:** Prime robots, unless the [list](#all-tools) says Classic.
+**Applies to:** Prime robots, unless the [list](#all-tools) says Classic. `roombapy-prime-check`
+is for both.
 
-> **Some of these tools move a robot or change your account.** They say so, need a
-> flag for it and ask before they send anything. That is also why they are a package of
-> their own: installing the library gives you no commands.
+> **Some of these tools move a robot or change your account.** They say so and ask
+> before they send anything; most need a flag for it, too. That is also why they are a
+> package of their own: installing the library gives you no commands.
 
 They run on your computer, not in Home Assistant. Home Assistant can go on meanwhile,
 unless the [list](#all-tools) says otherwise.
@@ -18,6 +19,7 @@ unless the [list](#all-tools) says otherwise.
 
 | Task | Tool | Changes something? |
 |---|---|---|
+| [Check your robot, Prime or Classic](#check-your-robot) | `roombapy-prime-check` | asks before each part that does |
 | Help with a report about your robot | [`roombapy-prime-validate`](#your-first-report) | no |
 | See everything the robot reports about itself | `roombapy-prime-verify-named-shadows` | no |
 | Watch what is reported while the robot cleans | `roombapy-prime-verify-mission-timeline` | no |
@@ -32,7 +34,7 @@ Python 3.11 or newer:
 ```bash
 python3 -m venv ~/roombapy-test-venv
 source ~/roombapy-test-venv/bin/activate
-pip install roombapy-prime-tools
+pip install "roombapy-prime-tools>=1.3.0b1"
 ```
 
 This brings the library with it. In a new terminal, run the `source` line again.
@@ -52,6 +54,49 @@ The country decides which server you log in to; without it, it is `US`. The opti
 `--username`, `--country-code` and `--blid` win over these. There is no option for the
 password, because it would stay in the history of your shell: the tool asks for it, or
 takes it from `ROOMBAPY_PRIME_PASSWORD`.
+
+## Check your robot
+
+**Applies to:** Prime and Classic robots.
+
+One command tries what most programs use and ends with a report to share, so that your model
+is listed as tested.
+
+| Your robot | Command |
+|---|---|
+| Prime | `roombapy-prime-check` |
+| Classic, with your account | `roombapy-prime-check --address 192.0.2.20` |
+| Classic, without an account | `roombapy-prime-check --no-account --address 192.0.2.20 --blid 0123456789ABCDEF` |
+
+The address is that of the robot in your network, as your router shows it. A Classic robot
+takes one local connection: turn its entry in Home Assistant off for the run and close the
+iRobot app.
+
+| Part | Basic, about five minutes | `--advanced` adds |
+|---|---|---|
+| 1. Read | state, online, settings, history, parts, rooms, favorites, and how long each takes | 20 reads for the response times, maps, schedules |
+| 2. Settings, on the dock | suction, passes, child lock and a few more: changed, read back and put back; the robot chimes | saving energy, emptying the bin, washing and drying the pad |
+| 3. Drive | start, pause, resume, stop, home | a room that you choose |
+| 4. Hold | | 70 minutes of watching, in which a Prime robot needs a new token |
+
+Parts 2 to 4 ask before they begin, each for itself. Press Enter to leave one out, or give
+`--only-read` to be asked nothing. When a step fails or you press Ctrl+C, a changed setting is
+put back and the robot is sent home.
+
+What the result means:
+
+| In the report | Meaning |
+|---|---|
+| `confirmed` | The robot took the setting and reported it. |
+| `precondition missing` | The robot does not have the setting, is not on its dock, or has too little battery. |
+| `did not report it` | The robot ignored the setting. |
+| `put back` with an error | Set this one back in the iRobot app. The last lines name it. |
+
+The report is saved as `robot-check-MODEL.md`. It has the model and the firmware, and no
+names, addresses, ids or passwords. The link at the end opens an issue with it; nothing is sent
+before you send it.
+
+Nobody has shared a report yet. The tested models will be listed here.
 
 ## Your first report
 
@@ -88,7 +133,8 @@ has to contain: [commands.md](https://github.com/johnnyh1975/roombapy-prime/blob
 
 Every tool explains itself with `--help`. Whatever changes something needs a flag that
 begins with `--i-understand`; without it the tool says what is missing before it asks for
-your password. Three are different: `validate` changes something only with
+your password. Four are different: `check` asks
+before each part, `validate` changes something only with
 `--allow-writes`, `verify-shared-connection` plays a sound only with `--find`, and
 `obstacle-images register` lets you type a word first, unless you give `--yes`.
 
@@ -107,6 +153,7 @@ your password. Three are different: `validate` changes something only with
 
 | Command | What it does |
 |---|---|
+| `roombapy-prime-check` | [Checks a Prime or a Classic robot](#check-your-robot). Asks before it changes or moves anything. |
 | `roombapy-prime-verify-commands` | Start, stop, pause and dock, one after another, with the state before and after. |
 | `roombapy-prime-verify-region-commands` | Cleans rooms in single steps. `--list-favorites` and `--list-rooms` only read. |
 | `roombapy-prime-verify-region-commands-session` | Sends a favorite as it is and with another suction level, with one login. |

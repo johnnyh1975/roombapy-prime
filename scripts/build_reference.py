@@ -187,19 +187,32 @@ def _kind(obj: object) -> str:
 def _function_rows(module: object, names: list[str]) -> list[str]:
     rows = []
     for name in names:
-        obj = getattr(module, name)
+        obj = inspect.unwrap(getattr(module, name))
         path = Path(inspect.getsourcefile(obj) or "")
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        fn = next(
+        # The last is the function itself, those before it are its overloads.
+        *overloads, fn = (
             n
             for n in tree.body
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
             and n.name == obj.__name__
         )
-        prefix = "await " if isinstance(fn, ast.AsyncFunctionDef) else ""
-        call = f"`{prefix}{name}{_signature(fn, method=False)}`".replace("|", "\\|")
-        rows.append(f"| {call} | {_summary(ast.get_docstring(fn))} |")
+        calls = [("await " if isinstance(fn, ast.AsyncFunctionDef) else "")
+                 + name + _signature(fn, method=False)]
+        if "asynccontextmanager" in "".join(map(ast.unparse, fn.decorator_list)):
+            # What it takes is in the overloads; its own return type is the generator.
+            calls = [f"async with {name}{_signature(one, method=False).split(' -> ')[0]}"
+                     for one in overloads or [fn]]
+        rows += [f"| `{call}` | {_summary(ast.get_docstring(fn))} |".replace(
+            call, call.replace("|", "\\|")) for call in calls]
     return rows
+
+
+def _entry_points(pkg: object) -> list[str]:
+    """The functions of the package itself, with what they take."""
+    names = [n for n in pkg.__all__ if inspect.isfunction(getattr(pkg, n))]  # type: ignore[attr-defined]
+    return ["### Functions", "", "| Call | What it does |", "|---|---|",
+            *_function_rows(pkg, names), ""]
 
 
 def build() -> str:
@@ -230,7 +243,7 @@ def build() -> str:
         if _kind(obj) == "constant":
             doc = ""
         out.append(f"| `{name}` | {_kind(obj)} | {_summary(doc)} |")
-    out += ["", "## Clients", ""]
+    out += ["", *_entry_points(pkg), "## Clients", ""]
     for name in CLIENTS:
         out += _client_section(name, getattr(pkg, name))
     out += [
