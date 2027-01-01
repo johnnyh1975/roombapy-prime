@@ -44,7 +44,8 @@ What changed for a user of the library. What robots and the cloud send is in
 - **`robot.change_settings(child_lock=True)`** takes the names of `RobotSettings`, and
   with `wait` ends when the robot reports the new value. Until now a setting was read
   as `child_lock` and written as `"childLock"`.
-- **`CloudErrorReason.ROBOT_DID_NOT_REACT`**, for a program that translates the reasons.
+- **Two reasons more, `CloudErrorReason.ROBOT_DID_NOT_REACT` and `NOT_SUPPORTED`.** A program
+  that translates the reasons needs a text for each.
 - **`robot.watch_current_state()`** yields the whole state, now and after each
   change, also across a lost connection. Until now the caller had to put the updates
   together. `watch_current_settings()`, `watch_mission()` and `watch_dock()` have
