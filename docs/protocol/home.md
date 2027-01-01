@@ -153,7 +153,7 @@ Ask `robot.can_control` first. Where it is False these calls raise `NotSupported
 It needs [roombapy](https://github.com/pschmitt/roombapy), which comes with an extra:
 
 ```bash
-pip install "roombapy-prime[local]>=1.3.0b1"
+pip install "roombapy-prime[local]>=1.3.0b2"
 ```
 
 Tell the robot of the home where it is. From then on it takes the same calls:

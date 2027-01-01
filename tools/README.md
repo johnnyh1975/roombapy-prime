@@ -33,7 +33,7 @@ Python 3.11 or newer:
 ```bash
 python3 -m venv ~/roombapy-test-venv
 source ~/roombapy-test-venv/bin/activate
-pip install "roombapy-prime-tools>=1.3.0b1"
+pip install "roombapy-prime-tools>=1.3.0b2"
 ```
 
 This brings the library with it. In a new terminal, run the `source` line again.

@@ -6,6 +6,8 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ## [Unreleased]
 
+## [1.3.0b2] - 2027-01-01
+
 ### Added
 
 - Tools: `roombapy-prime-check --advanced` starts a favorite of a Prime robot that you choose,
@@ -16,6 +18,7 @@ What changed for a user of the library. What robots and the cloud send is in
 
 - Several Prime robots of an account are read side by side. Before, each waited for the answer
   to the others.
+- `robot.deployment` and `robot.svc_deployment_id` can be read, no longer set.
 - A login refused for a wrong e-mail address or password now says so, and what to check, in
   place of "Gigya login failed: Invalid LoginID". The exception and its `reason` are the same.
 - Tools: `roombapy-prime-check` finds a Classic robot of the account on the network by itself;

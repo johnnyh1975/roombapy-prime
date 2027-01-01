@@ -62,7 +62,7 @@ document and in [What it can do](#what-it-can-do).
 ## Installation
 
 ```bash
-pip install "roombapy-prime>=1.3.0b1"   # with Classic robots: "roombapy-prime[local]>=1.3.0b1"
+pip install "roombapy-prime>=1.3.0b2"   # with Classic robots: "roombapy-prime[local]>=1.3.0b2"
 ```
 
 Python 3.11 or newer. Three extras: `[local]` to control Classic robots on the
@@ -73,7 +73,7 @@ This is the library only, without any command. The command-line tools are a
 package of their own, because some of them move a robot:
 
 ```bash
-pip install "roombapy-prime-tools>=1.3.0b1"
+pip install "roombapy-prime-tools>=1.3.0b2"
 ```
 
 It brings the library with it. **If you have the tools, upgrade the tools**
