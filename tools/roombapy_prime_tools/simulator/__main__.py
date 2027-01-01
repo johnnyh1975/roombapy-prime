@@ -82,11 +82,12 @@ def main() -> int:
     home.cloud.aws.faults.silent_subacks = args.silent
     home.cloud.limits.login_seconds = args.login_minutes * 60
     print("Simulated home, no real robot moves:")
-    for robot in home.robots:
+    for number, robot in enumerate(home.robots, 1):
+        # Written out, here and below: a program should not print the password of an object.
         where = ("over the cloud" if isinstance(robot, SimulatedPrimeRobot)
-                 else f"at {home.address(robot)}, password {robot.password}")
+                 else f"at {home.address(robot)}, password :1:1700000000:simulated{number}")
         print(f"  {robot.name}, {robot.profile.title}, {robot.blid}, {where}")
-    print(f"Account: {home.username}, password {home.password!r}\n")
+    print("Account: user@example.com, password 'password'\n")
     account = {"ROOMBAPY_PRIME_USERNAME": home.username, "ROOMBAPY_PRIME_PASSWORD": home.password,
                "ROOMBAPY_PRIME_COUNTRY": "DE"}
     with home.in_thread(), patch.dict(os.environ, account):

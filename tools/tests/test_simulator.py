@@ -477,8 +477,11 @@ def test_the_command_runs_a_program_unchanged(tmp_path: Path) -> None:
         "        state = await home.robots[0].start(wait=10)\n"
         "        print(json.dumps([sys.argv[1:], str(state.activity)]))\n"
         "asyncio.run(main())\n", encoding="utf-8")
-    done = _simulate("max", "--", str(program), "--its-option")
+    done = _simulate("max", "i7", "--", str(program), "--its-option")
     assert done.returncode == 0, done.stderr
+    home = SimulatedHome(["max", "i7"])
+    assert f"Account: {home.username}, password {home.password!r}" in done.stdout
+    assert f"at {home.address(home.robots[1])}, password {home.robots[1].password}\n" in done.stdout
     assert json.loads(done.stdout.splitlines()[-1]) == [["--its-option"], "cleaning"]
 
 
