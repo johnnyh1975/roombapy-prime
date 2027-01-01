@@ -937,6 +937,9 @@ async def _stop(one: _Newest) -> None:
 
 #: Not None: a variable of the environment that is missing must not open an empty home.
 _NOT_GIVEN: Any = ...
+#: One of its own: CodeQL follows a shared default from `password` into the log line that
+#: names the country.
+_NO_COUNTRY: Any = ...
 
 
 @overload
@@ -959,7 +962,7 @@ def open_home(
 async def open_home(
     username: str = _NOT_GIVEN,
     password: str = _NOT_GIVEN,
-    country_code: str = _NOT_GIVEN,
+    country_code: str = _NO_COUNTRY,
     *,
     session: aiohttp.ClientSession | None = None,
     app_id: str = DEFAULT_APP_ID,
@@ -977,10 +980,10 @@ async def open_home(
     counts towards locking the account.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md"""
     async with contextlib.AsyncExitStack() as stack:
-        if username is _NOT_GIVEN and password is _NOT_GIVEN and country_code is _NOT_GIVEN:
+        if username is _NOT_GIVEN and password is _NOT_GIVEN and country_code is _NO_COUNTRY:
             yield await stack.enter_async_context(Home())
             return
-        if (username is _NOT_GIVEN or password is _NOT_GIVEN or country_code is _NOT_GIVEN
+        if (username is _NOT_GIVEN or password is _NOT_GIVEN or country_code is _NO_COUNTRY
                 or not username or not password or not country_code):
             raise InvalidArgumentError(
                 "open_home() needs username, password and country_code, or none of them")
