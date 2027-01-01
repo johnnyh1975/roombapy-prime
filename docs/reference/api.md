@@ -21,10 +21,10 @@ docstring and the README; the guide with examples is
 | `AuthSSLError` | exception | iRobot's certificate could not be checked. |
 | `AuthTimeoutError` | exception | iRobot's cloud did not answer in time. |
 | `CLASSIC_SKU_PREFIXES` | constant |  |
-| `ClassicEphemeralHomeRobot` | class | A Classic robot that keeps no map, so it cannot be sent to a room: the 600 and 900 series and the Essentials. |
-| `ClassicHomeRobot` | class | A Classic robot: history and parts from the cloud, state and commands on the local network. |
+| `ClassicEphemeralRobot` | class | A Classic robot that keeps no map, so it cannot be sent to a room: the 600, 900 and e series and the Essentials. |
 | `ClassicRestClient` | class | The cloud calls of Classic robots (900, i, s and j series). |
-| `ClassicSmartHomeRobot` | class | A Classic robot that keeps maps of rooms: the i, j and s series, the Braava m6 and the Combos of the j series. |
+| `ClassicRobot` | class | A Classic robot: history and parts from the cloud, state and commands on the local network. |
+| `ClassicSmartRobot` | class | A Classic robot that keeps maps of rooms: the i, j and s series, the Braava m6 and the Combos of the j series. |
 | `CloudAccount` | class | An iRobot account after login, for Prime and Classic robots. |
 | `CloudCredentials` | dataclass | AWS keys from the login that sign the REST requests of both generations. |
 | `CloudError` | exception | Base of every error raised for iRobot's cloud -- login, REST, MQTT. |
@@ -34,8 +34,6 @@ docstring and the README; the guide with examples is
 | `ConnectionToken` | dataclass | What opens an MQTT connection, for the robots in `devices`. |
 | `count_associated_robots` | function | How many robots an answer of `get_associated_robots_raw()` lists. |
 | `Home` | class | The robots of an iRobot account, and those added with `add_local()`. |
-| `HomeRobot` | class | One robot of a home. |
-| `HomeRoom` | dataclass | A room or a zone. |
 | `id_problem` | function | What is wrong with an id of a mission or deployment, None if nothing is. |
 | `InvalidArgumentError` | exception | An argument cannot be sent. |
 | `is_classic_sku` | function | Whether this is known to be a Classic robot. |
@@ -48,9 +46,8 @@ docstring and the README; the guide with examples is
 | `open_home` | function | Log in, and close everything afterwards: `async with open_home(username, password, "DE") as home:`. |
 | `PRIME_SKU_PREFIXES` | constant |  |
 | `PrimeFactory` | class | Deprecated: use `CloudAccount.login()` and `account.prime_robot()`. |
-| `PrimeHomeRobot` | class | A Prime robot, over the cloud. |
 | `PrimeRestClient` | class | The cloud calls of Prime robots. |
-| `PrimeRobot` | class | A Prime robot over the cloud. |
+| `PrimeRobot` | class | A Prime robot, over the cloud. |
 | `RestClientError` | exception | 4xx other than 429: the request was refused, for example not found or not allowed. |
 | `RestConnectionError` | exception | There was no connection, or, with the reason CONNECTION_BROKEN, it broke off before the answer was complete. |
 | `RestError` | exception | A REST call failed. |
@@ -59,9 +56,12 @@ docstring and the README; the guide with examples is
 | `RestServerError` | exception | 5xx: the problem is on iRobot's side. |
 | `RestSSLError` | exception | iRobot's certificate could not be checked. |
 | `RestTimeoutError` | exception | No answer in time. |
+| `Robot` | class | One robot, with what all of them can. |
+| `RobotKind` | enum | What kind of robot it is, as a text that can be stored and compared. |
 | `RobotLoginEntry` | dataclass | One robot of the account, from `LoginResult.robots`. |
 | `RobotNotReadyError` | exception | The login did not give what this call needs, usually the topic prefix. |
 | `RobotReport` | dataclass | What one robot of a home reports: its state, or why there is none. |
+| `Room` | dataclass | A room or a zone. |
 | `RoomRobot` | class | A robot that keeps maps and can be sent to a room: every Prime robot, and a Classic robot with Smart Maps. |
 | `ShadowConnectionError` | exception | No connection could be made. |
 | `ShadowError` | exception | A connection, a shadow read or write, or a publish failed. |
@@ -73,28 +73,61 @@ docstring and the README; the guide with examples is
 
 ## Clients
 
-### `CloudAccount`
+### `Home`
 
-An iRobot account after login, for Prime and Classic robots.
+The robots of an iRobot account, and those added with `add_local()`.
 
 | Call | What it does |
 |---|---|
-| `await .close() -> None` | Disconnect every robot of this account. |
-| `await CloudAccount.login(session: aiohttp.ClientSession, username: str, password: str, country_code: str, *, app_id: str=DEFAULT_APP_ID, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT) -> CloudAccount` | Log in and return the account. |
-| `.login_result -> LoginResult` (property) | The current login. |
-| `.robots -> dict[str, RobotLoginEntry]` (property) | The robots of the account by id (BLID). |
-| `.generation(blid: str) -> str \| None` | "prime", "classic", or None when the model is not known. |
-| `.classic_rest() -> ClassicRestClient` | A REST client for the account's Classic robots. |
-| `.prime_rest() -> PrimeRestClient` | A REST client for the account's Prime robots. |
-| `await .get_associated_robots_raw() -> Any` | The robots of the account as the Prime app lists them, unparsed. |
-| `.rest(blid: str) -> ClassicRestClient \| PrimeRestClient` | The REST client that fits this robot. |
-| `await .prime_robot(blid: str, *, auto_refresh: bool=False, allow_classic: bool=False) -> PrimeRobot` | A robot to connect to over the cloud. |
-| `await .ensure_mqtt_token(blid: str, min_remaining: float=PRIME_TOKEN_FRESH_SECONDS) -> LoginResult` | The login, renewed first if the MQTT token of this robot has less than `min_remaining` seconds left. |
-| `await .relogin() -> LoginResult` | Log in again now and return the new login. |
+| `.has_account -> bool` (property) | Whether `account` is there. |
+| `.account -> CloudAccount` (property) | For everything that is not here: the REST clients, quiet times, schedules. |
+| `.robots -> list[Robot]` (property) | All robots: those of the account first, then those only known locally. |
+| `await .add_local(robot: str \| RoombaClient, blid: str='', password: str='', *, sku: str \| None=None, name: str \| None=None) -> ClassicRobot` | Add a Classic robot on the local network. |
+| `.robot(name: str \| None=None, of_type: type[Robot]=Robot) -> Robot` | The robot with this name or id; without one the only robot there is. |
+| `await .get_current_states() -> list[RobotReport]` | The state of every robot that `can_control`, asked for at the same time. |
+| `async for … in .watch_current_states() -> AsyncGenerator[RobotReport, None]` | The state of every robot that `can_control`: each one as it is now, and again whenever something in it changes or it goes on or offline. |
+| `await .close() -> None` | End the connections of all robots, and every `watch_current_states()`. |
+
+### `Robot`
+
+One robot, with what all of them can.
+
+| Call | What it does |
+|---|---|
+| `.on_account -> bool` (property) | Whether the account of the home has this robot. |
+| `.name -> str` (property) | As in the app; the id for a robot without a name. |
+| `.sku -> str \| None` (property) | The model, such as "G185020". |
+| `.can_control -> bool` (property) | Whether this robot's state and commands work here. |
+| `.connection -> Literal['local', 'cloud'] \| None` (property) | The way state and commands take, None where there is none. |
+| `await .get_missions(*, limit: int \| None=None, before: int \| None=None, include_canceled: bool=False) -> list[MissionHistoryEntry]` | The past missions, newest first. |
+| `await .get_parts() -> RobotPartsInfo` | How worn the parts are. |
+| `await .get_current_state() -> CurrentStateShadow` | Battery, dock and what the robot is doing. |
+| `async for … in .watch_current_state() -> AsyncGenerator[CurrentStateShadow, None]` | The state: as it is now, and again whenever something in it changes. |
+| `await .is_online() -> bool \| None` | Whether the robot can be reached: a Prime robot by iRobot's cloud, a Classic robot at its address. |
+| `async for … in .watch_online() -> AsyncGenerator[bool \| None, None]` | `is_online()`: as it is now, and again whenever it changes. |
+| `await .start(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Cleans the whole house. |
+| `await .pause(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Pauses the robot where it is. |
+| `await .resume(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Makes a paused robot go on. |
+| `await .stop(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Ends the mission; the robot stays where it is. |
+| `await .dock(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Sends the robot to its dock. |
+| `await .find() -> None` | Makes the robot chime. |
+
+### `RoomRobot`
+
+A robot that keeps maps and can be sent to a room: every Prime robot, and a Classic robot with Smart Maps.
+
+Inherits: `Robot`.
+
+| Call | What it does |
+|---|---|
+| `await .get_rooms() -> list[Room]` | The rooms and zones of all its maps; empty while it has no map. |
+| `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None) -> CurrentStateShadow \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `get_rooms()`. |
 
 ### `PrimeRobot`
 
-A Prime robot over the cloud.
+A Prime robot, over the cloud.
+
+Inherits: `RoomRobot`.
 
 | Call | What it does |
 |---|---|
@@ -115,23 +148,17 @@ A Prime robot over the cloud.
 | `await .set_setting(key: str, value: object, timeout: float=8.0) -> ShadowResponse` | Changes one setting by its key on the wire, for what `change_settings()` does not know. |
 | `await .trigger_echo_via_shadow(value: object=True, timeout: float=8.0) -> ShadowResponse` | Writes `echo` to the shadow `rw-constatus`. |
 | `await .send_simple_command(command: str, initiator: str='localApp') -> bool` | Sends any command by its name, see `MissionCommandType`; it can move the robot. |
-| `await .start(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Makes the robot clean the whole house, with its own settings. |
-| `await .pause(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Pauses the robot where it is. |
-| `await .resume(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Makes a paused robot go on. |
-| `await .stop(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Ends the mission; the robot stays where it is. |
-| `await .dock(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Sends the robot to its dock. |
-| `await .find() -> None` | Makes the robot chime; it does not move. |
-| `await .clean_rooms(rooms: Sequence[str \| RoomMetadataEntry], *, home: P2MapVersion \| None=None, ordered: bool=False, params: CommandParams \| Sequence[CommandParams \| None] \| None=None, wait: float \| None=None) -> CurrentStateShadow \| None` | Makes the robot clean these rooms or zones, and no others. |
+| `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> CurrentStateShadow \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `get_rooms()` for a room without a name and where two maps have the same names. |
 | `await .run_favorite(favorite: FavoriteV1, *, wait: float \| None=None) -> CurrentStateShadow \| None` | Runs a favorite, one of `rest.get_favorites()`: the robot starts to clean. |
 | `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Sends a command you built, such as one with other parameters for each room. |
 | `await .send_umi_get_request(args: list[str], request_id: int=1) -> None` | EXPERIMENTAL. |
 | `await .get_household_id() -> str \| None` | The id of the household this robot belongs to, for schedules and quiet times. |
-| `await .watch_current_state() -> AsyncGenerator[CurrentStateShadow, None]` | Battery, dock and what the robot is doing: as it is now, and again whenever something in it changes. |
-| `await .watch_current_settings() -> AsyncGenerator[RobotSettings, None]` | The settings: as they are now, and again whenever one changes, also from the app. |
-| `await .watch_online() -> AsyncGenerator[bool \| None, None]` | `is_online()`: as it is now, and again whenever it changes. |
-| `await .watch_shadow(name: str) -> AsyncGenerator[dict[str, Any], None]` | What the robot reports in any shadow (`NamedShadow`), for those without a call of their own: as it is now, and again after each update. |
-| `await .watch_mission() -> AsyncGenerator[MissionTimelineReport, None]` | What the robot reports about its mission while it runs: which room, what came before. |
-| `await .watch_dock() -> AsyncGenerator[DockReport, None]` | What the dock reports about its work, such as drying the pad. |
+| `async for … in .watch_current_state() -> AsyncGenerator[CurrentStateShadow, None]` | Battery, dock and what the robot is doing: as it is now, and again whenever something in it changes. |
+| `async for … in .watch_current_settings() -> AsyncGenerator[RobotSettings, None]` | The settings: as they are now, and again whenever one changes, also from the app. |
+| `async for … in .watch_online() -> AsyncGenerator[bool \| None, None]` | `is_online()`: as it is now, and again whenever it changes. |
+| `async for … in .watch_shadow(name: str) -> AsyncGenerator[dict[str, Any], None]` | What the robot reports in any shadow (`NamedShadow`), for those without a call of their own: as it is now, and again after each update. |
+| `async for … in .watch_mission() -> AsyncGenerator[MissionTimelineReport, None]` | What the robot reports about its mission while it runs: which room, what came before. |
+| `async for … in .watch_dock() -> AsyncGenerator[DockReport, None]` | What the dock reports about its work, such as drying the pad. |
 | `await .watch_state(named: str \| None=None, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what differs between the wanted and the reported state of one shadow; `named=None` is the unnamed one. |
 | `await .request_mission_timeline() -> int` | Asks the robot for a mission report now and returns the number of the request. |
 | `await .watch_mission_timeline(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what this robot reports about its mission while it runs. |
@@ -161,6 +188,47 @@ A Prime robot over the cloud.
 | `await .reset_robot_parts(part_ids: Sequence[str], counters: Mapping[str, int] \| None=None) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().reset_robot_parts(blid, part_ids). |
 | `await .get_serial_number_data() -> RobotSerialInfo` | **Deprecated:** use account.prime_rest().get_serial_number_data(blid). |
 | `await .get_time_estimates(smart_map_id: str \| None=None, region_id: str \| None=None, zone_id: str \| None=None) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().get_time_estimates(blid, ...). |
+
+### `ClassicRobot`
+
+A Classic robot: history and parts from the cloud, state and commands on the local network.
+
+Inherits: `Robot`.
+
+| Call | What it does |
+|---|---|
+| `await .use_local(robot: str \| RoombaClient) -> None` | Control it on the local network, without the cloud. |
+
+### `ClassicSmartRobot`
+
+A Classic robot that keeps maps of rooms: the i, j and s series, the Braava m6 and the Combos of the j series.
+
+Inherits: `ClassicRobot`, `RoomRobot`.
+
+### `ClassicEphemeralRobot`
+
+A Classic robot that keeps no map, so it cannot be sent to a room: the 600, 900 and e series and the Essentials.
+
+Inherits: `ClassicRobot`.
+
+### `CloudAccount`
+
+An iRobot account after login, for Prime and Classic robots.
+
+| Call | What it does |
+|---|---|
+| `await .close() -> None` | Disconnect every robot of this account. |
+| `await CloudAccount.login(session: aiohttp.ClientSession, username: str, password: str, country_code: str, *, app_id: str=DEFAULT_APP_ID, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT) -> CloudAccount` | Log in and return the account. |
+| `.login_result -> LoginResult` (property) | The current login. |
+| `.robots -> dict[str, RobotLoginEntry]` (property) | The robots of the account by id (BLID). |
+| `.generation(blid: str) -> str \| None` | "prime", "classic", or None when the model is not known. |
+| `.classic_rest() -> ClassicRestClient` | A REST client for the account's Classic robots. |
+| `.prime_rest() -> PrimeRestClient` | A REST client for the account's Prime robots. |
+| `await .get_associated_robots_raw() -> Any` | The robots of the account as the Prime app lists them, unparsed. |
+| `.rest(blid: str) -> ClassicRestClient \| PrimeRestClient` | The REST client that fits this robot. |
+| `await .prime_robot(blid: str, *, auto_refresh: bool=False, allow_classic: bool=False) -> PrimeRobot` | A robot to connect to over the cloud. |
+| `await .ensure_mqtt_token(blid: str, min_remaining: float=PRIME_TOKEN_FRESH_SECONDS) -> LoginResult` | The login, renewed first if the MQTT token of this robot has less than `min_remaining` seconds left. |
+| `await .relogin() -> LoginResult` | Log in again now and return the new login. |
 
 ### `CloudRestClient`
 

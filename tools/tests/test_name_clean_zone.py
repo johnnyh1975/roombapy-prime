@@ -689,8 +689,7 @@ class TestExamplesUseRealNames:
         """
         import re
 
-        from roombapy_prime.home import HomeRobot, RoomRobot
-        from roombapy_prime.prime_robot import PrimeRobot
+        from roombapy_prime import ClassicSmartRobot, PrimeRobot
 
         missing = []
         for path in self._example_files():
@@ -700,7 +699,7 @@ class TestExamplesUseRealNames:
             missing += [
                 f"{path.name}: robot.{m}()"
                 for m in sorted(called)
-                if not any(hasattr(kind, m) for kind in (HomeRobot, RoomRobot, PrimeRobot))
+                if not any(hasattr(kind, m) for kind in (PrimeRobot, ClassicSmartRobot))
             ]
 
         assert not missing, f"examples call methods that do not exist: {missing}"

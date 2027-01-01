@@ -16,19 +16,25 @@ What changed for a user of the library. What robots and the cloud send is in
   `await robot.use_local("192.0.2.20")`, with the new extra `roombapy-prime[local]`. It needs no session and no robot id, and connects when it has
   to. `CloudAccount` and the clients stay for everything else. The guides and the
   examples start with it now.
-- **Each robot of a home is an object of its kind**: `PrimeHomeRobot`,
-  `ClassicSmartHomeRobot` (i, j, s, m6) or `ClassicEphemeralHomeRobot` (600, 900, Essentials).
-  A kind has only the calls it can do, so a 980 has no `clean_rooms()`.
-  `home.robot("Rosie", PrimeHomeRobot)` asks for a kind.
+- **Each robot of a home is an object of its kind**: `PrimeRobot`,
+  `ClassicSmartRobot` (i, j, s, m6) or `ClassicEphemeralRobot` (600, 900, Essentials).
+  A kind has only the calls that fit it, so a 980 has no `clean_rooms()`.
+  `home.robot("Downstairs", PrimeRobot)` asks for a kind, and `robot.kind` says it as a
+  text: `prime`, `classic_smart`, `classic_ephemeral` or `unknown`. `PrimeRobot` is the class
+  of 1.2.0 with all its calls; from a home it connects by itself.
 - **A home without an iRobot account**: `open_home()` without arguments, and
-  `await home.add_local(address, blid, password)` for each Classic robot. In a home with an
-  account it adds robots that are not on it.
+  `await home.add_local(address, blid, password)` for each Classic robot, with `sku=` and
+  `name=` also for one that is switched off. In a home with an account it adds robots that
+  are not on it.
+- **`home.watch_current_states()`** follows all robots until you leave it. One that cannot be
+  reached is tried again, and robots that are added later are followed, too.
 - **`robot.get_current_state()` and `robot.get_current_settings()`** read battery,
   dock, mission and settings as objects. Until now the caller had to know the name
   of the shadow and unpack the answer.
 - **`robot.clean_rooms(["Kitchen", "Hall"])`** cleans rooms and zones by name and finds
   their map. Capitals in a name do not count. It sends nothing when no room is given or one is in doubt; a hand-built
-  command without rooms cleans the whole house.
+  command without rooms cleans the whole house. Where two maps
+  have the same names it takes the entries of `robot.get_rooms()`, the new `Room`.
 - **`rest.get_rooms(map_id)`** lists the rooms and zones a Prime map has now. The list on
   the map alone can miss rooms, and keep some that were merged in the app.
 - **`robot.start()`, `pause()`, `resume()`, `stop()`, `dock()`, `find()` and
@@ -60,7 +66,10 @@ What changed for a user of the library. What robots and the cloud send is in
   one on or off and sends the rest of its group back unchanged; a caller who forgot
   that deleted the others.
 - **`rest.set_quiet_times(time(22), time(7, 30))`**, and `start` and `end` of the quiet
-  times as clock times.
+  times as clock times. Nobody has reported setting them yet: the one attempt, with the call
+  underneath, was refused with HTTP 400.
+- **`FavoriteV1.unreadable_commands`** counts the commands of a favorite that could not be
+  read. `run_favorite()` does not send such a one.
 - **`started_at`, `ended_at` and `error_text` of a mission.** The times are in UTC.
 - **`map_id`** of a Prime map, as on a Classic map.
 - **`classic.list_favorites()`** has the favorites of a Classic account as objects,
@@ -70,6 +79,8 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ### Fixed
 
+- A robot from `account.prime_robot(blid, auto_refresh=True)` that connects for the first time
+  after its token has run out gets a new one first. Until now every attempt failed.
 - **Rooms of a Classic map had no id on some accounts.** They send it as `region_id`
   instead of `id`; only the second was read.
 - **Registering for obstacle photos** (`roombapy_prime.obstacle_images`, not part of

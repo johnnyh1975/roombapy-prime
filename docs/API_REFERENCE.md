@@ -28,7 +28,7 @@ In the tables, `account`, `robot`, `rest` and `classic` are:
 ```python
 async with open_home(username, password, "DE") as home:
     account = home.account
-    robot = await home.robot("Rosie", PrimeHomeRobot).prime()  # a PrimeRobot, connected
+    robot = home.robot("Downstairs", PrimeRobot)  # the name from the app
     rest = account.prime_rest()       # for Prime robots, needs no connection
     classic = account.classic_rest()  # for Classic robots
 ```
@@ -48,13 +48,13 @@ For both kinds of robots; the place to start. Examples: [home.md](protocol/home.
 |---|---|---|
 | `async with open_home(username, password, country_code) as home` | logs in, and closes everything at the end | no; the login, yes |
 | `async with open_home() as home`, `await home.add_local(address, blid, password)` | a [home without an account](protocol/home.md#a-robot-without-an-account), and a Classic robot for it | no |
-| `home.robots`, `home.robot("Rosie")`, `home.robot("Rosie", PrimeHomeRobot)` | all robots, or one by name or id, and of this [kind](protocol/home.md#which-kind-of-robot) | no |
+| `home.robots`, `home.robot("Downstairs")`, `home.robot("Downstairs", PrimeRobot)` | all robots, or one by name or id, and of this [kind](protocol/home.md#which-kind-of-robot); `robot.kind` says it as a text | no |
 | `await robot.get_missions()`, `get_parts()` | history and parts of any robot | the reads behind them, yes |
 | `await robot.get_rooms()`, `clean_rooms()` | the rooms, for a `RoomRobot` | the reads and the command behind them, yes |
-| `await robot.start()` and the other [commands](#commands) | as on a `PrimeRobot`, where `robot.can_control` | the commands they send, yes |
+| `await robot.start()` and the other [commands](#commands) | the same for every robot, where `robot.can_control` | the commands they send, yes |
 | `await home.get_current_states()`, `home.watch_current_states()` | the state of all robots at once | no |
-| `await robot.use_local("192.0.2.20")` | controls a `ClassicHomeRobot` on the local network; needs the extra `[local]` | no |
-| `await robot.prime()`, `home.account` | the `PrimeRobot` behind a `PrimeHomeRobot`, and the account | no |
+| `await robot.use_local("192.0.2.20")` | controls a `ClassicRobot` on the local network; needs the extra `[local]` | no |
+| `home.account` | the [account](#account) behind the home | no |
 
 ## Account
 
@@ -66,7 +66,7 @@ Examples: [connection.md](protocol/connection.md).
 | `await CloudAccount.login(session, username, password, country_code)` | one login for all robots of the account | yes |
 | `account.robots` | the robots by id, with name, model and local password | yes |
 | `account.generation(blid)` | `"prime"`, `"classic"`, or None when the model is unknown | yes |
-| `await account.prime_robot(blid, auto_refresh=True)` | a Prime robot; several share one connection | yes |
+| `await account.prime_robot(blid, auto_refresh=True)` | a Prime robot that you connect yourself; several share one connection | yes |
 | `account.prime_rest()`, `account.classic_rest()` | the REST client of a kind | yes |
 | `account.rest(blid)` | the REST client that fits the robot | yes |
 | `await account.relogin()` | a fresh login; the clients do it themselves when the old one has run out | yes |
@@ -75,8 +75,7 @@ Examples: [connection.md](protocol/connection.md).
 
 `PrimeFactory` still works through 1.x and is deprecated.
 
-`PrimeRobot` is for Prime robots only. What both kinds can do is on the robots of a
-[home](#home).
+A `PrimeRobot` from a [home](#home) is the same object, and connects at its first call.
 
 Ids of missions: `is_valid_id(value)`, `normalise_id(value)` for comparing, and
 `id_problem(value)`, which says what is wrong with one. Ids of robots and maps have
@@ -145,7 +144,7 @@ chime, and nothing is known to answer `robot.send_umi_get_request()`.
 | favorites | `get_favorites()` | `create_favorite()`, `update_favorite()`, `delete_favorite()`, `order_favorite()` | [favorites.md](protocol/favorites.md) |
 | suggestions and times | `get_default_routines()`, `get_room_times()`, `get_cleaning_profiles()` (untyped) | | [favorites.md](protocol/favorites.md#read-the-suggestions) |
 | schedules | `list_schedules()`; `get_schedules()` in groups | `set_schedule_enabled()`, `create_schedules()`, `update_schedules()`, `delete_schedule()` | [settings.md](protocol/settings.md#read-the-schedule) |
-| quiet times | `get_dnd_settings()` | `set_quiet_times()` | [settings.md](protocol/settings.md) |
+| quiet times | `get_dnd_settings()` | `set_quiet_times()`, the one attempt was refused | [settings.md](protocol/settings.md) |
 | parts | `get_robot_parts()`, `get_parts_catalog()` | `reset_robot_parts()` | [parts.md](protocol/parts.md) |
 | device | `get_serial_number_data()`, `get_notifications()` | `reset_robot()`: may erase the robot, never tried | [parts.md](protocol/parts.md#other-calls) |
 | firmware | `get_firmware()` | | [status.md](protocol/status.md#look-for-new-firmware) |

@@ -1,6 +1,7 @@
 """Wires a login, the MQTT and the REST client into a `PrimeRobot`."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import aiohttp
@@ -10,6 +11,7 @@ from .auth import _APP_ID, DEFAULT_REQUEST_TIMEOUT, LoginResult, login
 from .mqtt_client import PrimeMqttClient, RobotChannel
 from .prime_robot import PrimeRobot, Relogin
 from .rest import PrimeRestClient
+from .robots import Listed
 
 
 async def build_prime_robot(
@@ -43,11 +45,10 @@ async def build_prime_robot(
             request_timeout=request_timeout,
         )
     target_blid = blid or login_result.primary_blid()
-    token = login_result.token_for_blid(target_blid)
 
     if mqtt_client is None:
         mqtt_client = PrimeMqttClient(
-            token=token,
+            token=login_result.token_for_blid(target_blid),
             endpoint=login_result.mqtt_endpoint,
             blid=target_blid,
         )
@@ -62,6 +63,19 @@ async def build_prime_robot(
 
         relogin = _own_relogin
 
+    return assemble_prime_robot(
+        session, login_result, target_blid, mqtt_client=mqtt_client, relogin=relogin,
+        request_timeout=request_timeout, from_classic=from_classic,
+    )
+
+
+def assemble_prime_robot(
+    session: aiohttp.ClientSession, login_result: LoginResult, blid: str, *,
+    mqtt_client: PrimeMqttClient | RobotChannel | None, relogin: Relogin | None,
+    request_timeout: float | None, from_classic: bool = False,
+    listed: Listed | None = None, open_channel: Callable[[], RobotChannel] | None = None,
+) -> PrimeRobot:
+    """The robot from a login. `listed` and `open_channel` as in `PrimeRobot`."""
     rest_client = PrimeRestClient(
         session=session,
         http_base_auth=login_result.http_base_auth,
@@ -71,17 +85,19 @@ async def build_prime_robot(
     )
 
     robot = PrimeRobot(
-        blid=target_blid,
-        robot_id=getattr(login_result.robots.get(target_blid), "robot_id", None),
+        blid=blid,
+        robot_id=getattr(login_result.robots.get(blid), "robot_id", None),
         mqtt_client=mqtt_client,
         rest_client=rest_client,
         relogin=relogin,
-        irbt_topic_prefix=login_result.irbt_topic_prefix_for(target_blid),
+        irbt_topic_prefix=login_result.irbt_topic_prefix_for(blid),
         deployment=login_result.deployment,
         svc_deployment_id=getattr(
-            login_result.robots.get(target_blid), "svc_deployment_id", None
+            login_result.robots.get(blid), "svc_deployment_id", None
         ),
         from_classic=from_classic,
+        listed=listed or (lambda: login_result.robots),
+        open_channel=open_channel,
     )
     # Renewals by REST alone notice a new topic prefix too.
     rest_client._relogin = robot._relogin

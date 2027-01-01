@@ -84,22 +84,23 @@ both keep the same version. What each tool does: [`tools/README.md`](https://git
 
 ```python
 import asyncio
-from roombapy_prime import PrimeHomeRobot, open_home
+from roombapy_prime import ClassicRobot, PrimeRobot, open_home
 
 async def main():
     async with open_home("you@example.com", "hunter2", "US") as home:
         for robot in home.robots:  # Prime and Classic
-            print(robot.name, robot.generation)
-            for mission in await robot.get_missions(limit=3):
-                print(mission.started_at, mission.result)
+            print(robot.name, robot.kind)
+            if robot.kind != "unknown":
+                for mission in await robot.get_missions(limit=3):
+                    print(mission.started_at, mission.result)
 
         # A Classic robot is controlled on the local network, with roombapy-prime[local]:
-        # await home.robot("Otto", ClassicHomeRobot).use_local("192.0.2.20")
+        # await home.robot("Upstairs", ClassicRobot).use_local("192.0.2.20")
 
         # State and commands. These move your robot.
-        rosie = home.robot("Rosie", PrimeHomeRobot)
-        await rosie.clean_rooms(["Kitchen"], wait=60)  # until it starts, at most a minute
-        await rosie.dock(wait=30)
+        robot = home.robot("Downstairs", PrimeRobot)  # its name in the app
+        await robot.clean_rooms(["Kitchen"], wait=60)  # until it starts, at most a minute
+        await robot.dock(wait=30)
 
         async for report in home.watch_current_states():  # until cancelled
             if report.state:
@@ -108,23 +109,23 @@ async def main():
 asyncio.run(main())
 ```
 
-One login serves every robot of the account. The rest is one step away:
+One login serves every robot of the account. The same `robot` has settings and the live map; maps,
+favorites and schedules are one step away:
 
 ```python
-prime = await rosie.prime()  # the PrimeRobot: settings, live map
-await prime.change_settings(child_lock=True, wait=10)
+await robot.change_settings(child_lock=True, wait=10)
 
 rest = home.account.prime_rest()  # maps, favorites, schedules, quiet times
 favorites = await rest.get_favorites()
-await prime.run_favorite(favorites[0])
+await robot.run_favorite(favorites[0])
 ```
 
 A Classic robot works without an iRobot account, too:
 
 ```python
 async with open_home() as home:
-    dusty = await home.add_local("192.0.2.20", blid, password)
-    await dusty.start(wait=60)
+    robot = await home.add_local("192.0.2.20", blid, password)
+    await robot.start(wait=60)
 ```
 
 More: [All robots of a home](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md).
@@ -140,7 +141,7 @@ environment variables, and those that change something ask for a flag.
 | `classic_local.py` | A Classic robot on the local network, without an iRobot account |
 | `basic_usage.py` | One Prime robot: connect, read the state, watch for updates |
 | `classic_cloud.py` | Classic robots' cloud side: maps, mission history, part counters |
-| `clean_regions.py` | Send the robot to named rooms and zones |
+| `clean_regions.py` | List the rooms and zones of a robot, and clean some of them by name |
 | `mission_control.py` | Start, pause, resume, dock |
 | `schedules.py` | Reading and writing cleaning schedules |
 | `favorites_and_history.py` | Saved favorites and past missions |
@@ -189,8 +190,9 @@ deprecated with a `DeprecationWarning` at least one minor release
 before. The public API is `roombapy_prime.__all__`,
 `roombapy_prime.models.__all__`, `roombapy_prime.content` and the
 lookup functions of `roombapy_prime.vendor_errors` and
-`roombapy_prime.vendor_errors_classic`. Anything else, including where
-a name lives inside the package, may change in any release.
+`roombapy_prime.vendor_errors_classic`. Anything else may change in any release,
+including where a name lives inside the package and how the robots of a home are
+built: get those from `home.robots`.
 
 ## Testing
 
@@ -199,7 +201,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-4015+ tests for the library, and more for the tools. They compare what the
+4080+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. A few
 run the MQTT connection against a real broker; they are skipped unless

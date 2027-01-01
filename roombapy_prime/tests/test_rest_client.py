@@ -2855,6 +2855,9 @@ async def test_the_rooms_of_a_map_come_from_its_list_and_its_version(
     assert "out of date" not in caplog.text
     assert await rooms() == listed
     assert "out of date" in caplog.text
+    client.get_map_version.side_effect = RestError("gone")  # type: ignore[attr-defined]
+    with pytest.raises(RestError):  # A command does not go by a list that may be old.
+        await client._rooms_to_clean("MAP-1")
 
     client.get_map_metadata = AsyncMock(  # type: ignore[method-assign]
         return_value=P2MapData(rooms_metadata=details.rooms_metadata))

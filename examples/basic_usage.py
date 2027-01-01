@@ -1,4 +1,4 @@
-"""Basic usage: log in, connect, read current state, watch for updates.
+"""Basic usage: log in, read the state, watch for updates.
 
 Credentials come from environment variables so this is safe to commit
 and share — nothing sensitive is hardcoded:
@@ -6,7 +6,7 @@ and share — nothing sensitive is hardcoded:
     export ROOMBAPY_PRIME_USERNAME=you@example.com
     export ROOMBAPY_PRIME_PASSWORD=hunter2
     export ROOMBAPY_PRIME_COUNTRY=US   # optional, defaults to US
-    export ROOMBAPY_PRIME_ROBOT=Rosie  # needed when the account has several robots
+    export ROOMBAPY_PRIME_ROBOT=Downstairs  # its name in the app; needed when the account has several robots
     python examples/basic_usage.py
 """
 
@@ -14,7 +14,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import PrimeHomeRobot, open_home
+from roombapy_prime import PrimeRobot, open_home
 
 
 async def main() -> None:
@@ -30,9 +30,8 @@ async def main() -> None:
         for one in home.robots:
             print(f"On this account: {one.name}, id {one.blid}")
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
-        robot = await home.robot(
-            os.environ.get("ROOMBAPY_PRIME_ROBOT"), PrimeHomeRobot).prime()
-        print(f"Connected to robot {robot.blid}")
+        robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"), PrimeRobot)
+        print(f"Following {robot.name}")
 
         print("\nThe state now and after each change (Ctrl+C to stop)...")
         async for state in robot.watch_current_state():

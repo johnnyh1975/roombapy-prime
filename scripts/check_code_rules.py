@@ -41,17 +41,22 @@ LAYERS: dict[str, set[str]] = {
     "_commands": _BASE | {"models"}, "_shadow_view": set(),
     "prime_robot": _BASE | {
         "auth", "models", "rest", "mqtt_client", "_commands", "_robot_rest_calls",
-        "_shadow_view",
+        "_shadow_view", "robots",
     },
-    "prime_factory": _BASE | {"auth", "models", "rest", "mqtt_client", "prime_robot"},
+    "robots": _BASE | {"auth", "models", "rest"},
+    "prime_factory": _BASE | {
+        "auth", "models", "rest", "mqtt_client", "prime_robot", "robots"},
     "account": _BASE | {"auth", "models", "rest", "mqtt_client", "prime_robot", "prime_factory"},
     "_classic_local": _BASE | {"models", "mqtt_client", "_commands"},
+    "classic_robot": _BASE | {
+        "auth", "models", "rest", "mqtt_client", "_commands", "_classic_local", "robots"},
     "home": _BASE | {
-        "auth", "models", "rest", "prime_robot", "account", "_commands", "_classic_local",
+        "auth", "models", "mqtt_client", "prime_robot", "account", "_commands", "_classic_local",
+        "classic_robot", "robots",
     },
 }
 #: These do more than pass a call on.
-_REST_IN_ROBOT = {"clean_rooms", "get_household_id"}
+_REST_IN_ROBOT = {"get_household_id"}
 
 _FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
 _BYPASS = re.compile(r"\b(?:object|[A-Z]\w*)\.__new__\(")

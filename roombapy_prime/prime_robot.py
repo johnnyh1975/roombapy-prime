@@ -1,6 +1,6 @@
 """A Prime robot over the cloud: state, commands and watchers.
 
-Get one from `CloudAccount.prime_robot()`. Each `watch_*()` call has its own
+Get one from a `Home` or from `CloudAccount.prime_robot()`. Each `watch_*()` call has its own
 queue. When the connection drops, one watcher repairs it and the others carry on
 with the new one, see `_resume_after_end()`.
 
@@ -23,13 +23,10 @@ from collections.abc import (
 )
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Any, Self, TypeVar, Unpack
+from typing import Any, Literal, Self, TypeVar, Unpack, overload
 
 from ._commands import (
-    DOCKING,
-    PAUSED,
-    RESUMED,
-    STOPPED,
+    DONE,
     Done,
     favorite_command,
     has_begun,
@@ -43,7 +40,7 @@ from ._commands import (
 from ._robot_rest_calls import DeprecatedRestCalls
 from ._shadow_view import ShadowView, reported_of
 from .auth import LoginResult
-from .errors import CloudErrorReason, CommandError, InvalidArgumentError, RobotNotReadyError
+from .errors import CloudErrorReason, CommandError, RobotNotReadyError
 from .models import (
     ConnectionStatusShadow,
     CommandParams,
@@ -53,10 +50,9 @@ from .models import (
     MapUpdateMessage,
     MissionTimelineReport,
     NamedShadow,
-    P2MapVersion,
     PositionUpdateMessage,
+    RegionType,
     RobotSettings,
-    RoomMetadataEntry,
     RoutineCommand,
     SettingsChanges,
     parse_livemap_message_data,
@@ -67,11 +63,21 @@ from .mqtt_client import (
     RobotChannel,
     ShadowError,
     ShadowResponse,
+    closed_error,
     mask_id,
     redact_topic,
     redact_topics,
 )
 from .rest import PrimeRestClient
+from .robots import (
+    Listed,
+    RobotKind,
+    Room,
+    RoomRobot,
+    as_entries,
+    classic_kind_of,
+    one_map_of,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -210,19 +216,23 @@ def _online_of(reported: dict[str, Any]) -> bool | None:
     return connected if isinstance(connected, bool) else None
 
 
-class PrimeRobot(DeprecatedRestCalls):
-    """A Prime robot over the cloud. Build it with
-    `CloudAccount.prime_robot()` and connect it with `async with robot:`, or with
-    `connect()` and `disconnect()`.
+class PrimeRobot(RoomRobot, DeprecatedRestCalls):
+    """A Prime robot, over the cloud. Get it from `home.robot()`; it connects at the first
+    call that needs it.
+
+    `CloudAccount.prime_robot()` builds one that you connect yourself, with
+    `async with robot:` or with `connect()` and `disconnect()`.
 
     Calls that need the topic prefix (commands, live map, mission timeline,
     dock reports) raise RobotNotReadyError when the login gave none.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#connect-and-read"""
 
+    kind = RobotKind.PRIME
+
     def __init__(
         self,
         blid: str,
-        mqtt_client: PrimeMqttClient | RobotChannel,
+        mqtt_client: PrimeMqttClient | RobotChannel | None,
         rest_client: PrimeRestClient,
         relogin: Relogin | None = None,
         robot_id: str | None = None,
@@ -230,17 +240,27 @@ class PrimeRobot(DeprecatedRestCalls):
         deployment: dict[str, Any] | None = None,
         svc_deployment_id: str | None = None,
         from_classic: bool = False,
+        *,
+        listed: Listed | None = None,
+        open_channel: Callable[[], RobotChannel] | None = None,
     ) -> None:
         """`relogin` returns a new login; without it the token is not renewed.
         `robot_id` is the id the login gives, which can differ from the BLID.
         `deployment` is kept for diagnostics only. `from_classic` is for a Classic robot,
-        whose error numbers mean something else."""
-        self.blid = blid
+        whose error numbers mean something else. `listed` has the robots of the account.
+
+        `open_channel` is for a robot of a home, instead of `mqtt_client`: the robot then
+        connects at the first call, and takes a new topic prefix itself."""
+        super().__init__(blid, listed=listed)
+        if from_classic:
+            self.kind = classic_kind_of(self._entry)
         # The part of iRobot's cloud this robot lives in; decides its prefix.
         self.svc_deployment_id = svc_deployment_id
         self.robot_id = robot_id or blid
         self._from_classic = from_classic
-        self._mqtt = mqtt_client
+        self._channel = mqtt_client
+        self._open_channel = open_channel
+        self._connecting = asyncio.Lock()
         # For a client without a share, such as a stand-in in a test.
         self._own_share = ConnectionShare()
         self._reconnect_log: list[dict[str, Any]] = []
@@ -264,6 +284,47 @@ class PrimeRobot(DeprecatedRestCalls):
         self._refresh_task: asyncio.Task[None] | None = None
 
     @property
+    def _mqtt(self) -> PrimeMqttClient | RobotChannel:
+        # Not before it is needed: an account whose login gave no token can still have
+        # Classic robots.
+        if self._channel is None:
+            assert self._open_channel is not None  # invariant: one of the two is given
+            self._channel = self._open_channel()
+        return self._channel
+
+    async def _ready(self) -> PrimeMqttClient | RobotChannel:
+        """The connection for a call; a robot of a home opens it now if need be."""
+        if self._open_channel is None:
+            return self._mqtt
+        async with self._connecting:
+            if self._closed:
+                raise closed_error("This home")
+            if self._mqtt.closed:
+                await self.connect()
+                if self._closed:
+                    await self.disconnect()
+                    raise closed_error("This home")
+            return self._mqtt
+
+    def _source(self) -> object | None:
+        return self
+
+    @property
+    def connection(self) -> Literal["local", "cloud"] | None:
+        return "cloud"
+
+    def _cloud(self, what: str) -> PrimeRestClient:
+        if self._from_classic:
+            raise self._not_supported(what)
+        if self._listed is not None:
+            self._need_account(what)
+        return self._rest
+
+    async def _close(self) -> None:
+        self._closed = True
+        await self.disconnect()
+
+    @property
     def irbt_topic_prefix(self) -> str | None:
         """The start of this robot's topics, from the login. None when the login
         gave none; calls that need it then raise RobotNotReadyError."""
@@ -281,7 +342,9 @@ class PrimeRobot(DeprecatedRestCalls):
     @property
     def topic_prefix_changed(self) -> bool:
         """Whether a newer login gave this robot another topic prefix. Commands
-        under the old one are ignored: build the robot again. Stays True."""
+        under the old one are ignored: build the robot again. Stays True.
+
+        Always False for a robot of a home, which takes the new one itself."""
         return self._topic_prefix_changed
 
     def set_topic_prefix_changed_callback(self, callback: Callable[[], None] | None) -> None:
@@ -324,6 +387,8 @@ class PrimeRobot(DeprecatedRestCalls):
         return deployment_id is None or fallback.startswith(f"{deployment_id}-")
 
     def _check_topic_prefix(self, result: LoginResult) -> None:
+        if not self._irbt_topic_prefix and self._open_channel is not None:
+            self._irbt_topic_prefix = result.irbt_topic_prefix_for(self.blid)
         if self._topic_prefix_changed or not self._irbt_topic_prefix:
             return
         entry = result.robots.get(self.blid)
@@ -341,6 +406,12 @@ class PrimeRobot(DeprecatedRestCalls):
             if not self._fallback_is_evidence(known_prefix, deployment_id):
                 return
         if known_prefix == self._irbt_topic_prefix:
+            return
+        if self._open_channel is not None:
+            # Running watchers move over with the reconnect, see _follow_prefix().
+            self._irbt_topic_prefix = known_prefix
+            self.svc_deployment_id = deployment_id
+            self.deployment = result.deployment or {}
             return
         self._topic_prefix_changed = True
         _LOGGER.warning(
@@ -363,7 +434,9 @@ class PrimeRobot(DeprecatedRestCalls):
     async def connect(self, timeout: float = 10.0) -> None:
         """Open the connection and, with automatic renewal, keep its token fresh.
 
-        Raises ShadowError or a subclass."""
+        Raises ShadowError or a subclass, and AuthError when an expired token cannot be
+        renewed."""
+        await self._renew_expired_token()
         await self._mqtt.connect(timeout)
         # One loop however often connect() is called, and none for a client that
         # was closed meanwhile: it would log in every hour for nothing.
@@ -374,6 +447,16 @@ class PrimeRobot(DeprecatedRestCalls):
         ):
             self._refresh_task = asyncio.ensure_future(self._refresh_loop())
 
+    #: A token with less than this left is renewed before the connect.
+    _TOKEN_TOO_OLD_SECONDS = 30.0
+
+    async def _renew_expired_token(self) -> None:
+        remaining = self.token_seconds_remaining()
+        if self._relogin is None or self._mqtt.connected or remaining is None:
+            return
+        if remaining < self._TOKEN_TOO_OLD_SECONDS:
+            await self._mqtt.use_token((await self._relogin()).token_for_blid(self.blid))
+
     async def disconnect(self) -> None:
         """Close the connection of this robot. Running watchers wait; nothing
         reconnects until connect() is called again."""
@@ -381,7 +464,8 @@ class PrimeRobot(DeprecatedRestCalls):
             self._refresh_task.cancel()
             await asyncio.wait({self._refresh_task})
             self._refresh_task = None
-        await self._mqtt.disconnect()
+        if self._channel is not None:
+            await self._channel.disconnect()
 
     async def __aenter__(self) -> Self:
         await self.connect()
@@ -473,18 +557,28 @@ class PrimeRobot(DeprecatedRestCalls):
         `ClassicShadowState.from_json(answer.payload["state"]["reported"])` reads
         it. For battery and mission use `get_current_state()`.
         Raises ShadowError."""
-        return await self._mqtt.get_shadow(None, timeout)
+        return await (await self._ready()).get_shadow(None, timeout)
 
     async def get_settings(self, timeout: float = 8.0) -> ShadowResponse:
         """Read the shadow `rw-settings` as it was sent. `get_current_settings()` has
         it as an object. Raises ShadowError."""
-        return await self._mqtt.get_shadow("rw-settings", timeout)
+        return await (await self._ready()).get_shadow("rw-settings", timeout)
 
     async def get_named_shadow(self, name: str, timeout: float = 8.0) -> ShadowResponse:
         """Read a shadow by name, see `NamedShadow`. Raises ShadowError, with the
         reason TIMEOUT when no answer came.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#shadows"""
-        return await self._mqtt.get_shadow(name, timeout)
+        return await (await self._ready()).get_shadow(name, timeout)
+
+    @overload
+    async def change_settings(
+        self, *, wait: None = None, **changes: Unpack[SettingsChanges]
+    ) -> None: ...
+
+    @overload
+    async def change_settings(
+        self, *, wait: float, **changes: Unpack[SettingsChanges]
+    ) -> RobotSettings: ...
 
     async def change_settings(
         self, *, wait: float | None = None, **changes: Unpack[SettingsChanges]
@@ -502,11 +596,11 @@ class PrimeRobot(DeprecatedRestCalls):
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-setting"""
         desired = settings_to_wire(changes)
         if wait is None:
-            await self._mqtt.update_shadow(desired, NamedShadow.SETTINGS)
+            await (await self._ready()).update_shadow(desired, NamedShadow.SETTINGS)
             return None
         async with contextlib.aclosing(self.watch_current_settings()) as reports:
             now = await anext(reports)
-            await self._mqtt.update_shadow(desired, NamedShadow.SETTINGS)
+            await (await self._ready()).update_shadow(desired, NamedShadow.SETTINGS)
             try:
                 async with asyncio.timeout(wait):
                     while missing := settings_not_in(now, changes):
@@ -530,12 +624,12 @@ class PrimeRobot(DeprecatedRestCalls):
 
         Keys, values and what was seen to work:
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#settings"""
-        return await self._mqtt.update_shadow({key: value}, "rw-settings", timeout)
+        return await (await self._ready()).update_shadow({key: value}, "rw-settings", timeout)
 
     async def trigger_echo_via_shadow(self, value: object = True, timeout: float = 8.0) -> ShadowResponse:
         """Writes `echo` to the shadow `rw-constatus`. The robot takes it and does NOT
         make a sound; to find it use `find()`."""
-        return await self._mqtt.update_shadow({"echo": value}, "rw-constatus", timeout)
+        return await (await self._ready()).update_shadow({"echo": value}, "rw-constatus", timeout)
 
     def _require_topic_prefix(self, caller: str) -> str:
         if self._irbt_topic_prefix is None:
@@ -563,91 +657,86 @@ class PrimeRobot(DeprecatedRestCalls):
 
         When a robot does not react:
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#when-it-goes-wrong"""
+        mqtt = await self._ready()
         prefix = self._require_topic_prefix("send_simple_command")
-        return await self._mqtt.publish_cmd(prefix, command, initiator)
+        return await mqtt.publish_cmd(prefix, command, initiator)
 
     async def _command(
         self, name: str, send: Callable[[], Awaitable[bool]], wait: float | None, done: Done,
     ) -> CurrentStateShadow | None:
-        return await send_and_wait(name, send, self.watch_current_state, wait, done)
+        return await send_and_wait(
+            name, send, self.watch_current_state, wait, done, self.is_online)
 
-    async def start(self, *, wait: float | None = None) -> CurrentStateShadow | None:
-        """Makes the robot clean the whole house, with its own settings.
-
-        Without `wait` the call ends when the cloud took the command; that is not an
-        answer of the robot. `wait=30` waits up to 30 seconds until the robot does it,
-        and returns its state.
-
-        Raises CommandError when the cloud did not take it, or the robot did not react
-        in time; `reason` says which. With `wait` the state is read first, and nothing is
-        sent when that fails (ShadowError). Raises RobotNotReadyError without a topic
-        prefix from the login.
-        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#simple-commands"""
+    async def _do(self, command: str, wait: float | None) -> CurrentStateShadow | None:
         return await self._command(
-            "start", lambda: self.send_simple_command("start"), wait, has_begun)
-
-    async def pause(self, *, wait: float | None = None) -> CurrentStateShadow | None:
-        """Pauses the robot where it is. `wait` and errors as in `start()`."""
-        return await self._command(
-            "pause", lambda: self.send_simple_command("pause"), wait, PAUSED)
-
-    async def resume(self, *, wait: float | None = None) -> CurrentStateShadow | None:
-        """Makes a paused robot go on. `wait` and errors as in `start()`."""
-        return await self._command(
-            "resume", lambda: self.send_simple_command("resume"), wait, RESUMED)
-
-    async def stop(self, *, wait: float | None = None) -> CurrentStateShadow | None:
-        """Ends the mission; the robot stays where it is. `wait` and errors as in
-        `start()`."""
-        return await self._command(
-            "stop", lambda: self.send_simple_command("stop"), wait, STOPPED)
-
-    async def dock(self, *, wait: float | None = None) -> CurrentStateShadow | None:
-        """Sends the robot to its dock. `wait` waits until it is on its way or there;
-        otherwise as in `start()`."""
-        return await self._command(
-            "dock", lambda: self.send_simple_command("dock"), wait, DOCKING)
+            command, lambda: self.send_simple_command(command), wait, DONE[command])
 
     async def find(self) -> None:
-        """Makes the robot chime; it does not move. Raises CommandError as `start()`."""
         await self._command(
             "find", lambda: self.send_simple_command("find"), None, lambda _before, _now: True)
 
-    async def clean_rooms(
-        self,
-        rooms: Sequence[str | RoomMetadataEntry],
-        *,
-        home: P2MapVersion | None = None,
-        ordered: bool = False,
-        params: CommandParams | Sequence[CommandParams | None] | None = None,
-        wait: float | None = None,
-    ) -> CurrentStateShadow | None:
-        """Makes the robot clean these rooms or zones, and no others.
+    async def get_rooms(self) -> list[Room]:
+        rest = self._cloud("get_rooms()")
+        maps = [one for one in await rest.list_maps(self.blid) if one.p2map_id]
+        rooms = await asyncio.gather(*(rest.get_rooms(one.p2map_id) for one in maps))
+        return [
+            Room(
+                room_id=str(room.room_id), name=room.name,
+                is_zone=room.region_type == RegionType.ZID,
+                map_id=one.p2map_id, map_name=one.name,
+            )
+            for one, listed in zip(maps, rooms, strict=True) for room in listed
+        ]
 
-        `rooms` are names as in the app, or entries of `rest.get_rooms()` for a room
-        without a name. The map is looked up, with two requests for each map and one for
-        their list; `home`, one of `rest.list_maps()`, saves those for the others and
-        decides where several have the same names. `ordered=True` cleans them in this
-        order. `params` says how to clean: one for all, or a list with one for each
-        room; without it the robot decides. `wait` as in `start()`.
+    @overload
+    async def clean_rooms(
+        self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: None = None,
+        params: CommandParams | Sequence[CommandParams | None] | None = None,
+    ) -> None: ...
+
+    @overload
+    async def clean_rooms(
+        self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: float,
+        params: CommandParams | Sequence[CommandParams | None] | None = None,
+    ) -> CurrentStateShadow: ...
+
+    async def clean_rooms(
+        self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: float | None = None,
+        params: CommandParams | Sequence[CommandParams | None] | None = None,
+    ) -> CurrentStateShadow | None:
+        """Cleans these rooms or zones, and no others: names as in the app, or entries of
+        `get_rooms()` for a room without a name and where two maps have the same names.
+        `ordered=True` keeps this order. `params` says how to clean: one for all, or a
+        list with one for each room; without it the robot decides. `wait` as in
+        `start()`. The maps are read first, with two requests for each and one for their
+        list.
 
         Raises InvalidArgumentError and sends nothing when no room is given, when no map
         or several have them all, or when one is there twice or is neither room nor
         zone. Raises RestError when the maps cannot be read. Otherwise as `start()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#clean-rooms"""
-        how = params_by_room(rooms, params)
-        if home is not None and not home.p2map_id:
-            raise InvalidArgumentError("This map has no id; take one from rest.list_maps()")
-        maps = [home] if home is not None else await self._rest.list_maps(self.blid)
-        maps = [one for one in maps if one.p2map_id]
-        found = await asyncio.gather(*(self._rest.get_rooms(one.p2map_id) for one in maps))
+        map_id = one_map_of(rooms)
+        entries = as_entries(rooms)
+        how = params_by_room(entries, params)
+        rest = self._cloud("clean_rooms()")
+        maps = [
+            one for one in await rest.list_maps(self.blid)
+            if one.p2map_id and map_id in (None, one.p2map_id)
+        ]
+        found = await asyncio.gather(*(rest._rooms_to_clean(one.p2map_id) for one in maps))
         maps = [
             replace(one, rooms_metadata=listed) for one, listed in zip(maps, found, strict=True)
         ]
-        home = map_with(maps, rooms) if home is None else maps[0]
-        command = room_command(self.blid, home, rooms, ordered=ordered, params=how)
+        command = room_command(
+            self.blid, map_with(maps, entries), entries, ordered=ordered, params=how)
         return await self._command(
             "clean_rooms", lambda: self.send_routine_command_via_cmd_topic(command), wait, has_begun)
+
+    @overload
+    async def run_favorite(self, favorite: FavoriteV1, *, wait: None = None) -> None: ...
+
+    @overload
+    async def run_favorite(self, favorite: FavoriteV1, *, wait: float) -> CurrentStateShadow: ...
 
     async def run_favorite(
         self, favorite: FavoriteV1, *, wait: float | None = None
@@ -686,6 +775,7 @@ class PrimeRobot(DeprecatedRestCalls):
         Raises RobotNotReadyError without a topic prefix from the login.
         How to find room ids, and what to do when nothing happens:
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md"""
+        mqtt = await self._ready()
         prefix = self._require_topic_prefix("send_routine_command_via_cmd_topic")
         # A stored favorite says "rmtApp", the app that created it. Sent as it
         # is, the app's activity log would name the app for a start from here.
@@ -693,16 +783,17 @@ class PrimeRobot(DeprecatedRestCalls):
         # the favorite keeps what the app recorded.
         payload = command.to_json()
         payload["initiator"] = "localApp"
-        return await self._mqtt.publish_cmd_payload(prefix, payload)
+        return await mqtt.publish_cmd_payload(prefix, payload)
 
     async def send_umi_get_request(self, args: list[str], request_id: int = 1) -> None:
         """EXPERIMENTAL. Sends a request in the form of an older protocol
         (`{"do": "get", "args": [...], "id": n}`) on the command topic. No
         robot is known to answer it. For the position use
         `watch_live_map()`."""
+        mqtt = await self._ready()
         prefix = self._require_topic_prefix("send_umi_get_request")
         payload = {"do": "get", "args": args, "id": request_id}
-        await self._mqtt.publish_cmd_payload(prefix, payload)
+        await mqtt.publish_cmd_payload(prefix, payload)
 
     # --- Over REST ----------------------------------------------------
 
@@ -858,8 +949,9 @@ class PrimeRobot(DeprecatedRestCalls):
         Raises RobotNotReadyError without a topic prefix from the login."""
         self._timeline_request_id += 1
         request_id = self._timeline_request_id
+        mqtt = await self._ready()
         prefix = self._require_topic_prefix("request_mission_timeline")
-        await self._mqtt.request_mission_timeline(prefix, request_id)
+        await mqtt.request_mission_timeline(prefix, request_id)
         return request_id
 
     async def watch_mission_timeline(
@@ -1014,8 +1106,11 @@ class PrimeRobot(DeprecatedRestCalls):
         def _on_message(response: ShadowResponse) -> None:
             loop.call_soon_threadsafe(_put, response)
 
-        await self._mqtt.subscribe(topic, _on_message)
-        generation = self._mqtt.generation
+        prefix = self._irbt_topic_prefix
+        mqtt = await self._ready()
+        topic, prefix = self._moved(topic, prefix), self._irbt_topic_prefix
+        await mqtt.subscribe(topic, _on_message)
+        generation = mqtt.generation
         try:
             yield None
             while True:
@@ -1034,9 +1129,28 @@ class PrimeRobot(DeprecatedRestCalls):
                 generation = await self._resume_after_end(
                     generation, topic, max_reconnect_backoff
                 )
+                topic, prefix = await self._follow_prefix(topic, prefix, _on_message)
                 yield None
         finally:
             await self._mqtt.unsubscribe(topic, _on_message)
+
+    def _moved(self, topic: str, old: str | None) -> str:
+        """The topic under the prefix of today. A robot of a home can have got another one
+        with a new login."""
+        new = self._irbt_topic_prefix
+        if new == old or not old or not new or not topic.startswith(f"{old}/"):
+            return topic
+        return new + topic[len(old):]
+
+    async def _follow_prefix(
+        self, topic: str, old: str | None, on_message: Callable[[ShadowResponse], None]
+    ) -> tuple[str, str | None]:
+        """The topic to listen on after a reconnect, and its prefix."""
+        moved = self._moved(topic, old)
+        if moved != topic:
+            await (await self._ready()).subscribe(moved, on_message)
+            await self._mqtt.unsubscribe(topic, on_message)
+        return moved, self._irbt_topic_prefix
 
     #: How often a watcher reconnects because a restored subscription was not
     #: confirmed. Some sessions never confirm and still deliver.
@@ -1152,6 +1266,8 @@ class PrimeRobot(DeprecatedRestCalls):
                     self._resumed(topic, timing, reason, rebuilt_by="this_watcher")
                 return mqtt.generation
 
+        if self._closed:
+            raise closed_error("This home")
         await mqtt.wait_until_open()
         return mqtt.generation
 
@@ -1292,9 +1408,9 @@ class PrimeRobot(DeprecatedRestCalls):
         message of an unknown shape raises ValueError. Raises RobotNotReadyError when
         the login gave no topic prefix.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#follow-the-robot"""
-        prefix = self._require_topic_prefix("watch_live_map")
-
-        topic = self._mqtt.livemap_topic(prefix)
+        mqtt = await self._ready()
+        topic = mqtt.livemap_topic(self._require_topic_prefix("watch_live_map"))
+        prefix = self._irbt_topic_prefix
         queue: asyncio.Queue[PositionUpdateMessage | MapUpdateMessage | Exception] = asyncio.Queue(
             maxsize=queue_maxsize
         )
@@ -1303,8 +1419,8 @@ class PrimeRobot(DeprecatedRestCalls):
         reconnected = asyncio.Event()
         on_message = _live_map_receiver(queue, expiry, topic)
 
-        await self._mqtt.subscribe(topic, on_message)
-        generation = self._mqtt.generation
+        await mqtt.subscribe(topic, on_message)
+        generation = mqtt.generation
         keep_alive_task = asyncio.ensure_future(
             self._keep_live_map_alive(expiry, reconnected, keep_alive_interval)
         )
@@ -1319,6 +1435,7 @@ class PrimeRobot(DeprecatedRestCalls):
                     generation = await self._resume_after_end(
                         generation, topic, max_reconnect_backoff=60.0
                     )
+                    topic, prefix = await self._follow_prefix(topic, prefix, on_message)
                     reconnected.set()
                     continue
 

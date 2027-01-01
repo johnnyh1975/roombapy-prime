@@ -6,7 +6,7 @@
     export ROOMBA_PASSWORD=:1:1234567890:abcdefgh
     python examples/classic_local.py
 
-"Add a robot without an account" in docs/protocol/home.md says where the id and the
+"A robot without an account" in docs/protocol/home.md says where the id and the
 password come from. It only reads.
 """
 

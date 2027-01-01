@@ -33,7 +33,7 @@ text = vendor_error(46, "de")
 if text is None:
     message = "Error 46"
 else:
-    message = text["title"] + ": " + text["content"].replace("@val", "Rosie")
+    message = text["title"] + ": " + text["content"].replace("@val", "Downstairs")
 ```
 
 `@val` stands for the name of the robot; put yours in.

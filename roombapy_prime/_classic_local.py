@@ -16,7 +16,7 @@ from .models import (
     RegionType,
     RoomMetadataEntry,
 )
-from .mqtt_client import ShadowConnectionError, ShadowError
+from .mqtt_client import ShadowConnectionError, ShadowError, closed_error
 
 if TYPE_CHECKING:
     from roombapy import RoombaClient
@@ -27,6 +27,9 @@ _T = TypeVar("_T")
 FIRST_STATE_TIMEOUT = 20.0
 #: How long to wait for single things that not every robot reports.
 _KEYS_TIMEOUT = 5.0
+#: The pauses between two attempts to reach a robot that somebody watches.
+RETRY_FIRST = 5.0
+RETRY_MOST = 60.0
 
 
 def need_roombapy() -> None:
@@ -41,38 +44,69 @@ def need_roombapy() -> None:
 
 class ClassicLocal:
     """One robot behind a `RoombaClient`: an own one that is connected when it is needed,
-    or one of the caller, who connects and disconnects it."""
+    or one of the caller, who connects and disconnects it. Once closed, it never connects
+    again: whoever still holds it would take the robot's only connection."""
 
     def __init__(
         self, *, client: RoombaClient | None = None,
         address: str = "", blid: str = "", password: str = "",
     ) -> None:
+        self._given = client
         self._client = client
-        self._owned = client is None
         self._access = (address, blid, password)
         self._connecting = asyncio.Lock()
+        self._attempt: asyncio.Future[None] | None = None
+        self._closed = asyncio.Event()
+        #: Those who watch and have to learn that it was closed.
+        self._watching: set[asyncio.Event] = set()
 
-    async def _connected(self) -> RoombaClient:
+    def again(self) -> ClassicLocal:
+        """The same way to the robot, open."""
+        address, blid, password = self._access
+        return ClassicLocal(client=self._given, address=address, blid=blid, password=password)
+
+    async def _new_client(self) -> RoombaClient:
         from roombapy import RoombaAuthError, RoombaClient, RoombaConnectionError
 
+        # In a thread: it reads the certificates from the disk.
+        client = await asyncio.to_thread(RoombaClient, *self._access)
+        if self._closed.is_set():
+            raise closed_error("The connection to the robot")
+        self._attempt = asyncio.ensure_future(client.connect())
+        try:
+            await self._attempt
+        except asyncio.CancelledError:
+            # The connection can have been made in the same moment, and nobody owns it.
+            await asyncio.shield(client.disconnect())
+            caller = asyncio.current_task()
+            if not self._closed.is_set() or (caller is not None and caller.cancelling()):
+                raise
+            raise closed_error("The connection to the robot") from None
+        except RoombaAuthError as err:
+            raise _refused(err) from err
+        except RoombaConnectionError as err:
+            raise ShadowConnectionError(str(err)) from err
+        finally:
+            self._attempt = None
+        if self._closed.is_set():
+            # close() may have been cancelled before it got to this one.
+            await asyncio.shield(client.disconnect())
+            raise closed_error("The connection to the robot")
+        return client
+
+    async def _connected(self) -> RoombaClient:
         async with self._connecting:
+            if self._closed.is_set():
+                raise closed_error("The connection to the robot")
             # After a refused password roombapy does not try again by itself.
-            if self._owned and (self._client is None or self._client.auth_error is not None):
-                # In a thread: it reads the certificates from the disk.
-                client = await asyncio.to_thread(RoombaClient, *self._access)
-                try:
-                    await client.connect()
-                except RoombaAuthError as err:
-                    raise _refused(err) from err
-                except RoombaConnectionError as err:
-                    raise ShadowConnectionError(str(err)) from err
-                self._client = client
-            assert self._client is not None
+            if self._client is None or (
+                    self._given is None and self._client.auth_error is not None):
+                self._client = await self._new_client()
             if not self._client.connected:
                 raise ShadowConnectionError(
                     "The local connection to the robot is down at the moment"
-                    if self._owned else "The RoombaClient is not connected; call its connect()",
-                    reason=(CloudErrorReason.CONNECTION_FAILED if self._owned
+                    if self._given is None else "The RoombaClient is not connected; call its connect()",
+                    reason=(CloudErrorReason.CONNECTION_FAILED if self._given is None
                             else CloudErrorReason.NOT_CONNECTED),
                 )
             return self._client
@@ -91,13 +125,32 @@ class ClassicLocal:
             return False
 
     async def watch_online(self) -> AsyncGenerator[bool, None]:
-        """Whether the connection to the robot stands, now and again after each change."""
+        """Whether the connection to the robot stands, now and again after each change. A
+        robot that cannot be reached is tried again. Raises ShadowError for a refused
+        password, and when this is closed."""
         async def now(client: RoombaClient, _news: asyncio.Event) -> bool:
             return client.connected
 
-        async with contextlib.aclosing(self._changes(lambda one: one.connected, now)) as changes:
-            async for online in changes:
-                yield online
+        last: bool | None = None
+        pause = RETRY_FIRST
+        while True:
+            try:
+                async with contextlib.aclosing(
+                        self._changes(lambda one: one.connected, now)) as changes:
+                    async for online in changes:
+                        pause = RETRY_FIRST
+                        if online is not last:
+                            last = online
+                            yield online
+            except ShadowConnectionError:
+                if self._closed.is_set():
+                    raise
+                if last is not False:
+                    last = False
+                    yield False
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._closed.wait(), pause)
+            pause = min(2 * pause, RETRY_MOST)
 
     async def _changes(
         self, read: Callable[[RoombaClient], _T],
@@ -115,11 +168,14 @@ class ClassicLocal:
         listening = asyncio.ensure_future(listen())
         listening.add_done_callback(lambda _done: news.set())
         detach = client.register_on_connection_state_callback(lambda *_: news.set())
+        self._watching.add(news)
         try:
             await asyncio.sleep(0)  # It listens before the state is read.
             last = await first(client, news)
             yield last
             while True:
+                if self._closed.is_set():
+                    raise closed_error("The connection to the robot")
                 news.clear()
                 now = read(client)
                 if now != last:
@@ -129,10 +185,10 @@ class ClassicLocal:
                 if client.auth_error is not None:
                     raise _refused(client.auth_error)
                 if listening.done():
-                    raise ShadowConnectionError(
-                        "The connection was closed", reason=CloudErrorReason.NOT_CONNECTED)
+                    raise closed_error("The connection to the robot")
                 await news.wait()
         finally:
+            self._watching.discard(news)
             detach()
             listening.cancel()
             await asyncio.gather(listening, return_exceptions=True)
@@ -144,6 +200,8 @@ class ClassicLocal:
         try:
             async with asyncio.timeout(FIRST_STATE_TIMEOUT):
                 while True:
+                    if self._closed.is_set():
+                        raise closed_error("The connection to the robot")
                     news.clear()
                     state = _state_of(client)
                     if state.bat_pct is not None and state.clean_mission_status is not None:
@@ -195,21 +253,31 @@ class ClassicLocal:
         client = await self._connected()
         news = asyncio.Event()
         detach = client.register_on_message_callback(lambda _message: news.set())
+        self._watching.add(news)
         try:
             with contextlib.suppress(TimeoutError):
                 async with asyncio.timeout(_KEYS_TIMEOUT):
                     while any(client.reported.get(key) is None for key in keys):
+                        if self._closed.is_set():
+                            raise closed_error("The connection to the robot")
                         news.clear()
                         await news.wait()
         finally:
+            self._watching.discard(news)
             detach()
         return dict(client.reported)
 
     async def close(self) -> None:
+        """Ends the connection, also one that is just being made, and every watch."""
+        self._closed.set()
+        for news in self._watching:
+            news.set()
+        if self._attempt is not None:
+            self._attempt.cancel()
         async with self._connecting:
             client, self._client = self._client, None
-            if client is not None and self._owned:
-                await client.disconnect()
+            if client is not None and self._given is None:
+                await asyncio.shield(client.disconnect())
 
 
 def _state_of(client: RoombaClient) -> CurrentStateShadow:

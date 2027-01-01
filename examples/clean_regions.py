@@ -1,27 +1,23 @@
-"""Cleaning specific rooms or zones.
-
-This is the reason to use this library rather than `roombapy`: a Prime
-robot can be told to clean region 15 and nothing else.
+"""Cleaning single rooms or zones.
 
     export ROOMBAPY_PRIME_USERNAME=you@example.com
     export ROOMBAPY_PRIME_PASSWORD=hunter2
-    python examples/clean_regions.py                 # lists regions
-    python examples/clean_regions.py --clean 15 16   # actually cleans
+    python examples/clean_regions.py                          # lists rooms and zones
+    python examples/clean_regions.py --clean Kitchen Hall     # actually cleans
 
-READ-ONLY BY DEFAULT. Without `--clean` it prints the regions on your
-active map and stops.
+READ-ONLY BY DEFAULT. Without `--clean` it prints what the maps of your robot have and
+stops.
 
-A room belongs to a map: `15` on one floor plan and `15` on another are
-different rooms. This program goes by id, so it passes the map as well. By name
-`clean_rooms(["Kitchen"])` is enough.
+Rooms go by their names in the app. An id alone is not enough: two maps can both have a
+room 5, and one map a room 5 and a zone 5. For a room without a name pass its entry from
+`get_rooms()`, which carries all of that.
 """
 
 import asyncio
 import os
 import sys
 
-from roombapy_prime import CommandError, InvalidArgumentError, PrimeHomeRobot, open_home
-from roombapy_prime.models import RegionType
+from roombapy_prime import CommandError, InvalidArgumentError, PrimeRobot, open_home
 
 
 async def main() -> None:
@@ -42,45 +38,23 @@ async def main() -> None:
 
     async with open_home(username, password, country_code) as home:
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
-        robot = await home.robot(
-            os.environ.get("ROOMBAPY_PRIME_ROBOT"), PrimeHomeRobot).prime()
-        rest = home.account.prime_rest()
+        robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"), PrimeRobot)
 
-        versions = await rest.list_maps(robot.blid)
-        if not versions:
-            print("No active map versions -- has the robot mapped your home?")
-            return
-
-        # The first active map. A multi-map household has more, and
-        # picking one for the user is exactly the guess that cleans
-        # the wrong floor -- so this prints which one it chose.
-        floor = versions[0]
-        print(f"Map: {floor.name or floor.p2map_id}")
-
-        rooms = await rest.get_rooms(floor.p2map_id)
+        rooms = await robot.get_rooms()
         if not rooms:
-            print("No rooms on this map.")
+            print("No rooms. Has the robot mapped your home?")
             return
-
         for room in rooms:
-            kind = "zone" if room.region_type == RegionType.ZID else "room"
-            print(f"  {room.room_id:>5}  {kind:5s}  {room.name or '(unnamed)'}")
+            kind = "zone" if room.is_zone else "room"
+            print(f"  {room.map_name or room.map_id}: {kind} {room.name or '(unnamed)'}")
 
         if not wanted:
-            print("\nRead-only. Pass --clean ID [ID ...] to send a command.")
-            return
-
-        by_id = {room.room_id: room for room in rooms}
-        missing = [room_id for room_id in wanted if room_id not in by_id]
-        if missing:
-            print(f"\nNot on this map: {missing}. Nothing sent.")
+            print("\nRead-only. Pass --clean NAME [NAME ...] to send a command.")
             return
         try:
             print("\nSending, and waiting up to a minute for the robot ...")
-            await robot.clean_rooms(
-                [by_id[room_id] for room_id in wanted], home=floor, wait=60
-            )
-            print("The robot has started.")
+            state = await robot.clean_rooms(wanted, wait=60)
+            print(f"The robot has started: {state.activity}.")
         except InvalidArgumentError as err:
             print(f"Nothing sent: {err}")
         except CommandError as err:

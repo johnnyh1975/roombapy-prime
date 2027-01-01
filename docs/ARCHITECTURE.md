@@ -18,6 +18,7 @@ flowchart TB
     subgraph lib["roombapy-prime"]
         account["CloudAccount<br/>one login for all robots"]
         robot["PrimeRobot<br/>one per Prime robot"]
+        classicrobot["ClassicRobot<br/>one per Classic robot"]
         mqtt["PrimeMqttClient<br/>one connection per client id"]
         prest["PrimeRestClient"]
         crest["ClassicRestClient"]
@@ -35,6 +36,9 @@ flowchart TB
 
     app --> home["Home<br/>open_home()"]
     home --> account
+    home --> robot
+    home --> classicrobot
+    classicrobot --> crest
     app -. "keeps the login itself" .-> account
     account --> login
     account --> robot
@@ -46,13 +50,13 @@ flowchart TB
     prest --> api
     crest --> api
     iot <--> prime
-    home --> local
+    classicrobot --> local
     local <-. "local network" .-> classic
 ```
 
 | | Prime | Classic |
 |---|---|---|
-| Live state and commands | `PrimeRobot`, over MQTT | `_classic_local.py`, through roombapy on the local network |
+| Live state and commands | `PrimeRobot`, over MQTT | `ClassicRobot`, through roombapy on the local network |
 | Maps, missions, favorites, schedules | `PrimeRestClient` | `ClassicRestClient` |
 | Built by | `await account.prime_robot(blid)`, `account.prime_rest()` | `account.classic_rest()` |
 
@@ -61,20 +65,29 @@ can do:
 
 ```mermaid
 classDiagram
-    HomeRobot <|-- RoomRobot
-    HomeRobot <|-- ClassicHomeRobot
-    RoomRobot <|-- PrimeHomeRobot
-    RoomRobot <|-- ClassicSmartHomeRobot
-    ClassicHomeRobot <|-- ClassicSmartHomeRobot
-    ClassicHomeRobot <|-- ClassicEphemeralHomeRobot
-    HomeRobot : state, commands, history, parts
+    Robot <|-- RoomRobot
+    Robot <|-- ClassicRobot
+    RoomRobot <|-- PrimeRobot
+    RoomRobot <|-- ClassicSmartRobot
+    ClassicRobot <|-- ClassicSmartRobot
+    ClassicRobot <|-- ClassicEphemeralRobot
+    Robot : state, commands, history, parts
     RoomRobot : get_rooms(), clean_rooms()
-    PrimeHomeRobot : prime()
-    ClassicHomeRobot : use_local()
+    PrimeRobot : settings, favorites, live map
+    ClassicRobot : use_local()
 ```
 
 A home has one account or none. A robot added with `add_local()` needs none: what a login would
-say about it comes from the robot itself. One that is in both is one object.
+say about it comes from the robot itself, or from the caller. One that is in both is one object.
+
+A Classic robot takes one local connection. `_classic_local.py` holds it, and there is only ever
+one for a robot: a new address closes the old one first, and a closed one never connects
+again, whoever still holds it. `open_home()` closes the account it opened; an account given to
+`Home()` belongs to the caller.
+
+A `PrimeRobot` of a home opens its connection at the first call and moves to another topic
+prefix when a new login has one. One from `account.prime_robot()` does neither by itself. Both
+renew a token that has run out before they connect.
 
 Whether a Classic robot keeps maps comes from `cap` in the login or its state, so it is known before the
 first map is learned and never changes. Where a robot cannot be reached it says so
@@ -91,11 +104,14 @@ layers further down directly; those arrows are left out.
 ```mermaid
 flowchart TB
     subgraph entry["Entry"]
+        H["home"]
         A["account"]
         F["prime_factory<br/>builds a PrimeRobot"]
     end
     subgraph device["Robot"]
         R["prime_robot"]
+        C["classic_robot<br/>_classic_local"]
+        B["robots<br/>what all of them can"]
     end
     subgraph transport["Transport"]
         M["mqtt_client"]
@@ -109,9 +125,15 @@ flowchart TB
     end
     E["errors, _redact<br/>used by the layers above"]
 
+    H --> A
+    H --> C
     A --> F
     A --> R
     F --> R
+    R --> B
+    C --> B
+    C --> M
+    B --> S
     R --> M
     R --> S
     R --> D

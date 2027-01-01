@@ -27,8 +27,8 @@ from .auth import (
 )
 from ._redact import mask_id
 from .errors import InvalidArgumentError, UnknownRobotError
-from .mqtt_client import PrimeMqttClient
-from .prime_factory import build_prime_robot
+from .mqtt_client import PrimeMqttClient, RobotChannel
+from .prime_factory import assemble_prime_robot
 from .prime_robot import PrimeRobot
 from .rest import ClassicRestClient, CloudRestClient, PrimeRestClient
 
@@ -211,18 +211,26 @@ class CloudAccount:
             raise InvalidArgumentError(
                 f"{mask_id(blid)} is a Classic robot; PrimeRobot is for Prime robots"
             )
-        robot = await build_prime_robot(
-            mqtt_client=self._connection_for(blid).channel(blid),
-            session=self._session,
-            username=self._username,
-            password=self._password,
-            country_code=self._country_code,
-            blid=blid,
-            login_result=self._login_result,
+        return self._prime_robot(
+            blid, channel=self._connection_for(blid).channel(blid), auto_refresh=auto_refresh)
+
+    def _robot_of_home(self, blid: str) -> PrimeRobot:
+        """One that connects itself, at its first call."""
+        return self._prime_robot(blid, channel=None, auto_refresh=True)
+
+    def _prime_robot(
+        self, blid: str, *, channel: RobotChannel | None, auto_refresh: bool
+    ) -> PrimeRobot:
+        robot = assemble_prime_robot(
+            self._session, self._login_result, blid,
+            mqtt_client=channel,
             relogin=functools.partial(self._prime_relogin, blid) if auto_refresh else None,
-            app_id=self.app_id,
             request_timeout=self.request_timeout,
             from_classic=self.generation(blid) == CLASSIC,
+            listed=lambda: self.robots,
+            open_channel=(
+                None if channel is not None
+                else lambda: self._connection_for(blid).channel(blid)),
         )
         if auto_refresh:
             self._attach(robot._rest)  # noqa: SLF001 - the account owns its clients' relogin
