@@ -62,6 +62,8 @@ class ClassicRobot(Robot):
         return "local" if self._local is not None else None
 
     def _cloud(self, what: str) -> ClassicRestClient:
+        if self._closed:
+            raise closed_error("This home")
         self._need_account(what)
         if self._rest is None:
             raise self._not_supported(what)
@@ -76,22 +78,31 @@ class ClassicRobot(Robot):
                 "first")
         return self._local
 
-    async def use_local(self, robot: str | RoombaClient) -> None:
-        """Control it on the local network, without the cloud. `robot` is its address, or
-        a RoombaClient that you connect and disconnect yourself: a robot takes only one
+    @overload
+    async def use_local(self, address: str) -> None: ...
+
+    @overload
+    async def use_local(self, *, client: RoombaClient) -> None: ...
+
+    async def use_local(
+        self, address: str = "", *, client: RoombaClient | None = None
+    ) -> None:
+        """Control it on the local network, without the cloud, at this address. Or with a
+        RoombaClient that you connect and disconnect yourself: a robot takes only one
         local connection at a time. Sends nothing yet. Call it again for a new address.
 
-        Raises ImportError without the extra `roombapy-prime[local]`.
+        Raises InvalidArgumentError when its local password is not known, and ImportError
+        without the extra `roombapy-prime[local]`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#control-a-classic-robot"""
         password = self._entry.password
-        if isinstance(robot, str) and robot:
-            need_roombapy()
-            if not password:
-                raise InvalidArgumentError(
-                    f"No local password is known for {self._label}; pass a RoombaClient")
-        if not isinstance(robot, str) and robot.blid != self.blid:
+        local = local_way(address, self.blid, password or "", client)
+        if client is not None and client.blid != self.blid:
             raise InvalidArgumentError(f"This RoombaClient is not the one of {self._label}")
-        await self._control(local_way(robot, self.blid, password or ""))
+        if client is None and not password:
+            raise InvalidArgumentError(
+                f"No local password is known for {self._label}: give it with "
+                "home.add_local(address, blid, password)")
+        await self._control(local)
 
     def _take(self, local: ClassicLocal | None) -> None:
         self._local = local
@@ -239,13 +250,21 @@ def classic_robot(
         blid, listed=listed, entry=entry if added else None, rest=rest)
 
 
-def local_way(robot: str | RoombaClient, blid: str, password: str) -> ClassicLocal:
-    if not isinstance(robot, str):
-        return ClassicLocal(client=robot, blid=blid, password=password)
-    if not robot:
-        raise InvalidArgumentError("The address is empty")
+def local_way(
+    address: str, blid: str, password: str, client: RoombaClient | None
+) -> ClassicLocal:
+    if client is not None:
+        if address:
+            raise InvalidArgumentError("Give the address of the robot or a client, not both")
+        return ClassicLocal(client=client, blid=blid, password=password)
+    if not isinstance(address, str):
+        raise InvalidArgumentError(
+            f"The address is a text, not a {type(address).__name__}; a RoombaClient goes "
+            "into client=")
+    if not address:
+        raise InvalidArgumentError("The address of the robot is missing")
     need_roombapy()
-    return ClassicLocal(address=robot, blid=blid, password=password)
+    return ClassicLocal(address=address, blid=blid, password=password)
 
 
 async def who(local: ClassicLocal) -> dict[str, Any]:

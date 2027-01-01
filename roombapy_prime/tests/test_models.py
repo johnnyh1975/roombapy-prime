@@ -4958,6 +4958,7 @@ class TestTheModelsNameTheirOwnErrors:
 
         assert status.error == 46
         assert status.error_text["title"] == "Battery too low to clean"
+        assert status.error_text["label"] == status.error_text["title"]
 
     def test_a_dock_error_carries_its_text(self):
         from roombapy_prime.models.robot_info import DockStatus

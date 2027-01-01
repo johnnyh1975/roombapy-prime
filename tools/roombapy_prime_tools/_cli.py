@@ -13,9 +13,9 @@ import json
 import os
 import sys
 import webbrowser
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, TypeVar
 
 import aiohttp
 
@@ -26,6 +26,9 @@ from roombapy_prime.prime_factory import build_prime_robot
 from roombapy_prime.account import CloudAccount
 from roombapy_prime.prime_robot import PrimeRobot
 from roombapy_prime.rest_client import ClassicRestClient, PrimeRestClient
+
+
+_T = TypeVar("_T")
 
 
 def add_account_arguments(parser: argparse.ArgumentParser) -> None:
@@ -112,13 +115,13 @@ async def finish(work, note: str):
     return task.result()
 
 
-def run_script(coro):
+def run_script(coro: Coroutine[Any, Any, object]) -> int:
     """Runs a tool and returns its exit code. After an error it says first that what
     was printed above still counts, then shows the traceback."""
     return run_and_keep(coro)[0]
 
 
-def run_and_keep(coro):
+def run_and_keep(coro: Coroutine[Any, Any, _T]) -> tuple[int, _T | None]:
     """`run_script()` for a tool that goes on after the run: `(exit code, result)`, the
     result None when the run failed or was interrupted."""
     import traceback

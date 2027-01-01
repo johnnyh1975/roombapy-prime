@@ -1,4 +1,4 @@
-"""Reading and resetting the robot's consumable part counters.
+"""Reading and resetting the part counters of a Prime robot.
 
     export ROOMBAPY_PRIME_USERNAME=you@example.com
     export ROOMBAPY_PRIME_PASSWORD=hunter2
@@ -15,7 +15,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import open_home
+from roombapy_prime import PrimeRobot, open_home
 
 
 async def main() -> int:
@@ -34,7 +34,7 @@ async def main() -> int:
 
     async with open_home(username, password, country) as home:
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
-        blid = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT")).blid
+        blid = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"), PrimeRobot).blid
         # Everything here is REST: the account's REST client, no robot
         # connection needed.
         rest = home.account.prime_rest()

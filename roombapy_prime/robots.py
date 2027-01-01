@@ -230,7 +230,8 @@ class Robot:
     async def dock(self, *, wait: float) -> CurrentStateShadow: ...
 
     async def dock(self, *, wait: float | None = None) -> CurrentStateShadow | None:
-        """Sends the robot to its dock. `wait` as in `start()`."""
+        """Sends the robot to its dock. `wait` as in `start()`. A Classic robot that
+        cleans is paused first, which can take ten seconds more."""
         return await self._do("dock", wait)
 
     async def _do(self, command: str, wait: float | None) -> CurrentStateShadow | None:

@@ -30,6 +30,7 @@ from roombapy_prime import (
     PrimeRobot,
     LoginResult,
     RobotLoginEntry,
+    ShadowConnectionError,
     ShadowError,
 )
 from roombapy_prime import account as account_module
@@ -94,9 +95,9 @@ async def _run(
     )
     rest = MagicMock(spec=PrimeRestClient)
     rest.list_maps = AsyncMock(return_value=parse_active_map_versions(_MAPS))
-    rest._rooms_to_clean = rest.get_rooms = AsyncMock(
+    rest._rooms_to_clean = rest.get_map_rooms = AsyncMock(
         return_value=rest.list_maps.return_value[0].rooms_metadata)
-    rest.get_favorites = AsyncMock(return_value=[FavoriteV1(
+    rest.list_favorites = AsyncMock(return_value=[FavoriteV1(
         name="Evening", favorite_id="FAV1",
         command_defs=[RoutineCommand(
             command_type=MissionCommandType.START, asset_id="0123456789ABCDEF", map_id="MAP1",
@@ -156,13 +157,15 @@ async def test_know_whether_it_worked(capsys: pytest.CaptureFixture[str]) -> Non
     robot = MagicMock(spec=PrimeRobot)
     docked = CurrentStateShadow.from_json({"cleanMissionStatus": {"phase": "charge"}})
     robot.dock = AsyncMock(side_effect=[
-        docked, CommandError("busy"),
+        docked, CommandError("busy", state=docked),
         CommandError("no", reason=CloudErrorReason.PUBLISH_NOT_DELIVERED),
+        ShadowError("away"),
     ])
-    for _ in range(3):
+    for _ in range(4):
         await _run("Know whether it worked", robot=robot)
     assert capsys.readouterr().out.splitlines() == [
-        "the robot is docked", "the robot did not react: busy", "the cloud did not take it",
+        "the robot is docked", "the robot did not react, it is docked", "nobody took it",
+        "the robot cannot be reached: away",
     ]
 
 
@@ -200,7 +203,7 @@ async def test_read_the_history_of_a_classic_robot_pages_from_the_oldest() -> No
     account.classic_rest.return_value = classic
     scope, _ = await _run(
         "Read the history of a Classic robot", "missions.md",
-        account=account, blid="0123456789ABCDEF",
+        home=MagicMock(account=account), blid="0123456789ABCDEF",
     )
     assert [m.square_feet_covered for m in scope["missions"]] == [78, 112, 228]
     oldest = min(m["startTime"] for m in recorded)
@@ -398,7 +401,8 @@ async def test_read_the_maps_of_a_classic_robot(capsys: pytest.CaptureFixture[st
     classic.get_pmap_umf = AsyncMock(return_value={"maps": [{"points2d": [], "regions": []}]})
     account = MagicMock()
     account.classic_rest.return_value = classic
-    await _run("Read the maps of a Classic robot", "maps.md", account=account, blid=_BLID)
+    await _run("Read the maps of a Classic robot", "maps.md",
+               home=MagicMock(account=account), blid=_BLID)
     assert capsys.readouterr().out == "Dom {'1': 'Salon', '4': 'Kuchnia', '5': 'Hol'}\n"
     classic.get_pmap_umf.assert_awaited_once_with(
         _BLID, pmaps[0]["pmap_id"], pmaps[0]["user_pmapv_id"]
@@ -593,6 +597,18 @@ async def test_open_a_home(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 @pytest.mark.asyncio
+async def test_keep_it_open() -> None:
+    account = MagicMock(spec=CloudAccount, robots={})
+    session = MagicMock()
+    with patch.object(CloudAccount, "login", AsyncMock(return_value=account)) as login:
+        scope, _ = await _run("Keep it open", "home.md", session=session)
+    assert login.await_args is not None and login.await_args.args[0] is session
+    account.close.assert_awaited_once_with()
+    with pytest.raises(ShadowConnectionError, match="This home was closed"):
+        await scope["home"].add_local("192.0.2.20", "0123456789ABCDEF", "pw")
+
+
+@pytest.mark.asyncio
 async def test_which_kind_of_robot(capsys: pytest.CaptureFixture[str]) -> None:
     scope, _ = await _run(
         "Which kind of robot", "home.md",
@@ -653,19 +669,28 @@ async def test_follow_all_robots(
 ) -> None:
     monkeypatch.setattr("roombapy_prime.home.RETRY_FIRST", 0.01)
     begun: list[int] = []
+    offline, shown = asyncio.Event(), asyncio.Event()
+    printed = print
+
+    def show(*args: Any) -> None:
+        printed(*args)
+        (shown if "offline" in str(args) else offline).set()
+
+    monkeypatch.setattr("builtins.print", show)
 
     async def states() -> AsyncIterator[CurrentStateShadow]:
         begun.append(1)
         if len(begun) == 2:
             await home.close()
         yield CurrentStateShadow(bat_pct=80)
-        await asyncio.sleep(0.01)
+        await shown.wait()
         raise ShadowError("gone")
 
     async def connection() -> AsyncIterator[bool]:
         yield True
-        await asyncio.sleep(0.005)
+        await offline.wait()
         yield False
+        await asyncio.Event().wait()
 
     robot = _prime_mock(_BLID)
     robot.watch_current_state = states
@@ -819,7 +844,7 @@ async def test_look_for_new_firmware_asks_for_the_model(capsys: pytest.CaptureFi
 @pytest.mark.asyncio
 async def test_list_favorites_leaves_out_the_deleted(capsys: pytest.CaptureFixture[str]) -> None:
     rest = MagicMock(spec=PrimeRestClient)
-    rest.get_favorites = AsyncMock(return_value=[
+    rest.list_favorites = AsyncMock(return_value=[
         FavoriteV1(name="Evening", favorite_id="FAV1"),
         FavoriteV1(name="Old", favorite_id="FAV2", is_deleted=True),
     ])
@@ -831,7 +856,7 @@ async def test_list_favorites_leaves_out_the_deleted(capsys: pytest.CaptureFixtu
 async def test_change_a_favorite_sends_all_of_it() -> None:
     evening = FavoriteV1(name="Evening", favorite_id="FAV1", icon="moon", color="#000000")
     rest = MagicMock(spec=PrimeRestClient)
-    rest.get_favorites = AsyncMock(return_value=[evening])
+    rest.list_favorites = AsyncMock(return_value=[evening])
     await _run("Change a favorite", "favorites.md", rest=rest)
     favorite_id, sent = rest.update_favorite.await_args.args
     assert (favorite_id, sent.name, sent.icon, sent.color) == ("FAV1", "Evening", "moon", "#FF0000")

@@ -943,12 +943,14 @@ class PrimeMqttClient:
                 "Not connected. Call connect() first: commands go over MQTT.",
                 reason=CloudErrorReason.NOT_CONNECTED,
             )
-        async with self._lock:
-            if not self._connected:
-                _LOGGER.info(
-                    "roombapy-prime: connection was not alive before publish -- reconnecting"
-                )
-                await self.reconnect(timeout=confirm_timeout)
+        # Only without a connection: a stop() must not wait for the answer to a read.
+        if not self._connected:
+            async with self._lock:
+                if not self._connected:
+                    _LOGGER.info(
+                        "roombapy-prime: connection was not alive before publish -- reconnecting"
+                    )
+                    await self.reconnect(timeout=confirm_timeout)
 
         topic = self.cmd_topic(irbt_topic_prefix, blid=blid)
         full_payload = {**payload}
@@ -982,6 +984,14 @@ class PrimeMqttClient:
         if callback not in callbacks:
             callbacks.append(callback)
 
+    def move_topics(self, old: str, new: str) -> None:
+        """Keep what is subscribed under the start `old` under `new` from now on. The next
+        connection subscribes to that; this one goes on listening to the old topics."""
+        for topic in [one for one in self._persistent if one.startswith(old)]:
+            moved = self._persistent.setdefault(new + topic[len(old):], [])
+            moved.extend(one for one in self._persistent.pop(topic) if one not in moved)
+            self._subscribe_tasks.pop(topic, None)
+
     async def unsubscribe(self, topic: str, callback: Callable[[ShadowResponse], None]) -> None:
         """Remove this callback, and the subscription with the last one. Does not
         raise, because it runs in `finally` blocks."""
@@ -994,7 +1004,11 @@ class PrimeMqttClient:
             return
         self._persistent.pop(topic, None)
         self._subscribe_tasks.pop(topic, None)
-        if self._client is None or not self._connected:
+        # A request may rely on this subscription for its answer, see _request().
+        if any(mqtt.topic_matches_sub(topic, answer) for answer in self._pending):
+            async with self._lock:
+                pass
+        if self._client is None or not self._connected or topic in self._persistent:
             return
         try:
             await self._client.unsubscribe(topic, timeout=3.0)
@@ -1054,13 +1068,19 @@ class PrimeMqttClient:
             except ShadowError:
                 if not answered.done():
                     raise
-            try:
-                return await asyncio.wait_for(asyncio.shield(answered), timeout=timeout)
-            except TimeoutError:
-                raise ShadowError(
-                    f"No response to {request.upper()} on {redact_topic(base)} within {timeout}s",
-                    reason=CloudErrorReason.TIMEOUT,
-                ) from None
+            await self._answer_or_end(answered, timeout)
+            if answered.done():
+                return answered.result()
+            if not self._connected:
+                raise ShadowConnectionError(
+                    f"The connection dropped before the answer to {request.upper()} on "
+                    f"{redact_topic(base)}",
+                    reason=CloudErrorReason.CONNECTION_BROKEN,
+                )
+            raise ShadowError(
+                f"No response to {request.upper()} on {redact_topic(base)} within {timeout}s",
+                reason=CloudErrorReason.TIMEOUT,
+            )
         finally:
             for topic in topics:
                 waiters = self._pending.get(topic)
@@ -1071,6 +1091,16 @@ class PrimeMqttClient:
             task = asyncio.current_task()
             if task is None or not task.cancelling():
                 await self._release_oldest_answers()
+
+    async def _answer_or_end(self, answered: asyncio.Future[Any], timeout: float) -> None:
+        """Wait for the answer, until the timeout or the end of the connection: no answer
+        comes after that, and a reconnect waits for the lock that the request holds."""
+        ended = asyncio.ensure_future(self.wait_for_disconnect(self._generation))
+        try:
+            await asyncio.wait(
+                {answered, ended}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            ended.cancel()
 
     async def _release_oldest_answers(self) -> None:
         """Unsubscribe the answer topics not used for longest, beyond
@@ -1251,6 +1281,11 @@ class RobotChannel:
 
     async def unsubscribe(self, topic: str, callback: Callable[[ShadowResponse], None]) -> None:
         await self.connection.unsubscribe(topic, callback)
+
+    def move_topics(self, old_prefix: str, new_prefix: str) -> None:
+        """Take this robot's watchers to the topics under another prefix."""
+        robot = f"/things/{self.blid}/"
+        self.connection.move_topics(old_prefix + robot, new_prefix + robot)
 
     def shadow_topic(self, suffix: str, named: str | None = None) -> str:
         return self.connection.shadow_topic(suffix, named, blid=self.blid)

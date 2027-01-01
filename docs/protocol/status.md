@@ -3,9 +3,9 @@
 How to read the battery, the state of the robot and its dock, its lifetime
 counters and its firmware.
 
-**Applies to:** Prime robots. Classic robots report most of the same over the
-local network with [roombapy](https://github.com/pschmitt/roombapy). Where a
-table says "Classic", it was seen there under the same name.
+**Applies to:** `get_current_state()`, `watch_current_state()` and whether it is online:
+both, a Classic robot after [`use_local()`](home.md#control-a-classic-robot). The rest: Prime
+robots. Where a table says "Classic", it was seen there under the same name.
 
 | I want to … | |
 |---|---|
@@ -142,7 +142,7 @@ for release in await rest.get_firmware(sku):
     print(release.version, release.release_date, release.notes)
 ```
 
-`sku` is the model number from the login, `account.login_result.robots[blid].sku`.
+`sku` is the model number from the login, `robot.sku`.
 An empty list means that the catalogue has nothing for this model, as for
 Classic robots. The catalogue is public and asks for no login.
 
@@ -152,7 +152,7 @@ The library cannot start an update.
 
 | What you see | Why | What to do |
 |---|---|---|
-| the battery never changes | you read an old state, or watch with `watch_state()` | look at `connected`; watch with [`watch_current_state()`](#follow-the-state) |
+| the battery never changes | you read an old state, or watch with `watch_state()` | ask `is_online()`; watch with [`watch_current_state()`](#follow-the-state) |
 | `runtime_stats.hours` is absurd, for example 498,268 | some Combo robots (g28 series) send this from the start | a value above `bbsys.hours` is wrong; leave it out |
 | `runtime_stats` is 0 after 170 missions, or `n_mssn_ok` is 0 | the Roomba Mini does not count these | leave them out |
 | the parts of `bbmssn` do not add up to `n_mssn` | a mission is running, or it is a Roomba Mini | do not calculate one from the others |

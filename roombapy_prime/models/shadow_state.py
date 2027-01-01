@@ -3,7 +3,7 @@
 https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md"""
 from __future__ import annotations
 
-from ..vendor_errors import vendor_error
+from ..vendor_errors import labelled_error
 from ..vendor_errors_classic import classic_dock_text, classic_not_ready_text, classic_vendor_error
 
 from dataclasses import dataclass, field
@@ -385,10 +385,10 @@ class CleanMissionStatus:
     @property
     def error_text(self) -> dict[str, str] | None:
         """iRobot's title and explanation for `error`, or None for a number
-        it does not document. `@val` in the text stands for the robot's name. For a
-        Classic robot take `label`; its `title` is often only "Error"."""
+        it does not document. `@val` in the text stands for the robot's name. Take `label`:
+        the `title` of a Classic robot is often only "Error"."""
         if not self.from_classic:
-            return vendor_error(self.error)
+            return labelled_error(self.error)
         return classic_vendor_error(self.error, sku=self.sku) if self.error else None
 
     @property
@@ -696,10 +696,10 @@ class DockStatus:
     @property
     def error_text(self) -> dict[str, str] | None:
         """iRobot's title and explanation for `error`, or None for a number it does
-        not document. `@val` in the text stands for the robot's name. The dock of a
-        Classic robot has its faults in `state`; take `label` there, it has no title."""
+        not document. `@val` in the text stands for the robot's name. Take `label`: the
+        dock of a Classic robot has no title, and its faults in `state`."""
         if not self.from_classic:
-            return vendor_error(self.error)
+            return labelled_error(self.error)
         if self.error:
             return classic_dock_text(self.error)
         return classic_dock_text(self.state) if _is_dock_fault(self.state) else None

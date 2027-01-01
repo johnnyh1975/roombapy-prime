@@ -301,7 +301,7 @@ def _clock(hour: Any, minute: Any) -> time | None:
     """A time of day, None when it is not one."""
     try:
         return time(hour, 0 if minute is None else minute)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -319,6 +319,7 @@ class Schedule:
     #: The group it is in, for `delete_schedule()` and `update_schedules()`.
     household_schedule_id: str
     household_id: str
+    #: The `blid` of the robot it is for.
     robot_id: str | None = None
     name: str | None = None
     enabled: bool | None = None

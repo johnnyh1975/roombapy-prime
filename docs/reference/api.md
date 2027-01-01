@@ -27,7 +27,7 @@ docstring and the README; the guide with examples is
 | `ClassicSmartRobot` | class | A Classic robot that keeps maps of rooms: the i, j and s series, the Braava m6 and the Combos of the j series. |
 | `CloudAccount` | class | An iRobot account after login, for Prime and Classic robots. |
 | `CloudCredentials` | dataclass | AWS keys from the login that sign the REST requests of both generations. |
-| `CloudError` | exception | Base of every error raised for iRobot's cloud -- login, REST, MQTT. |
+| `CloudError` | exception | Base of every error of this library, also for a robot on the local network. |
 | `CloudErrorReason` | enum | Why a CloudError was raised. |
 | `CloudRestClient` | class | What the clients of both kinds of robots share. |
 | `CommandError` | exception | A command was not confirmed (PUBLISH_NOT_DELIVERED), or the robot did not do in time what it was told (ROBOT_DID_NOT_REACT). |
@@ -41,6 +41,7 @@ docstring and the README; the guide with examples is
 | `is_valid_id` | function | True if `value` is a well-formed id of a mission or deployment. |
 | `login` | async function | Log in and return what the cloud says about the account. |
 | `LoginResult` | dataclass | What a login returned: the robots, their MQTT tokens, the keys for REST and the addresses. |
+| `MissionResult` | enum | How a mission ended, in one word: `MissionHistoryEntry.result`. |
 | `normalise_id` | function | The id in capitals, as robots send it, for comparing. |
 | `NotSupportedError` | exception | This kind of robot does not have what was asked for. |
 | `open_home` | function | Log in, and close everything afterwards: `async with open_home(username, password, "DE") as home:`. |
@@ -57,6 +58,7 @@ docstring and the README; the guide with examples is
 | `RestSSLError` | exception | iRobot's certificate could not be checked. |
 | `RestTimeoutError` | exception | No answer in time. |
 | `Robot` | class | One robot, with what all of them can. |
+| `RobotActivity` | enum | What a robot is doing, in this library's words. |
 | `RobotKind` | enum | What kind of robot it is, as a text that can be stored and compared. |
 | `RobotLoginEntry` | dataclass | One robot of the account, from `LoginResult.robots`. |
 | `RobotNotReadyError` | exception | The login did not give what this call needs, usually the topic prefix. |
@@ -71,6 +73,21 @@ docstring and the README; the guide with examples is
 | `SubscriptionRejectedError` | exception | A subscription failed. |
 | `UnknownRobotError` | exception | The account has no robot with this id. |
 
+### Functions
+
+| Call | What it does |
+|---|---|
+| `sku_generation(sku: str \| None) -> str` | "prime", "classic", "dock" or "unknown". |
+| `is_prime_sku(sku: str \| None) -> bool` | Whether this is known to be a Prime robot. |
+| `is_classic_sku(sku: str \| None) -> bool` | Whether this is known to be a Classic robot. |
+| `id_problem(value: object) -> str \| None` | What is wrong with an id of a mission or deployment, None if nothing is. |
+| `is_valid_id(value: object) -> bool` | True if `value` is a well-formed id of a mission or deployment. |
+| `normalise_id(value: str) -> str` | The id in capitals, as robots send it, for comparing. |
+| `count_associated_robots(data: Any) -> int \| None` | How many robots an answer of `get_associated_robots_raw()` lists. |
+| `await login(session: aiohttp.ClientSession, username: str, password: str, country_code: str, app_id: str=_APP_ID, *, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT) -> LoginResult` | Log in and return what the cloud says about the account. |
+| `async with open_home()` | Log in, and close everything afterwards: `async with open_home(username, password, "DE") as home:`. |
+| `async with open_home(username: str, password: str, country_code: str, *, session: aiohttp.ClientSession \| None=None, app_id: str=DEFAULT_APP_ID, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT)` | Log in, and close everything afterwards: `async with open_home(username, password, "DE") as home:`. |
+
 ## Clients
 
 ### `Home`
@@ -82,7 +99,7 @@ The robots of an iRobot account, and those added with `add_local()`.
 | `.has_account -> bool` (property) | Whether `account` is there. |
 | `.account -> CloudAccount` (property) | For everything that is not here: the REST clients, quiet times, schedules. |
 | `.robots -> list[Robot]` (property) | All robots: those of the account first, then those only known locally. |
-| `await .add_local(robot: str \| RoombaClient, blid: str='', password: str='', *, sku: str \| None=None, name: str \| None=None) -> ClassicRobot` | Add a Classic robot on the local network. |
+| `await .add_local(address: str='', blid: str='', password: str='', *, client: RoombaClient \| None=None, sku: str \| None=None, name: str \| None=None) -> ClassicRobot` | Add a Classic robot on the local network. |
 | `.robot(name: str \| None=None, of_type: type[Robot]=Robot) -> Robot` | The robot with this name or id; without one the only robot there is. |
 | `await .get_current_states() -> list[RobotReport]` | The state of every robot that `can_control`, asked for at the same time. |
 | `async for … in .watch_current_states() -> AsyncGenerator[RobotReport, None]` | The state of every robot that `can_control`: each one as it is now, and again whenever something in it changes or it goes on or offline. |
@@ -138,9 +155,9 @@ Inherits: `RoomRobot`.
 | `.set_topic_prefix_changed_callback(callback: Callable[[], None] \| None) -> None` | Call `callback` when `topic_prefix_changed` becomes True, at once if it is already. |
 | `await .connect(timeout: float=10.0) -> None` | Open the connection and, with automatic renewal, keep its token fresh. |
 | `await .disconnect() -> None` | Close the connection of this robot. |
-| `await .get_current_state(timeout: float=8.0) -> CurrentStateShadow` | Battery, dock, bin and what the robot is doing, as an object. |
-| `await .is_online(timeout: float=8.0) -> bool \| None` | Whether the robot is connected to iRobot's cloud, None when it did not say. |
-| `await .get_current_settings(timeout: float=8.0) -> RobotSettings` | The settings of the robot as an object. |
+| `await .get_current_state() -> CurrentStateShadow` | Battery, dock, bin and what the robot is doing, as an object. |
+| `await .is_online() -> bool \| None` | Whether the robot is connected to iRobot's cloud, None when it did not say. |
+| `await .get_current_settings() -> RobotSettings` | The settings of the robot as an object. |
 | `await .get_state(timeout: float=8.0) -> ShadowResponse` | Read the unnamed shadow: identity and capabilities of the robot. |
 | `await .get_settings(timeout: float=8.0) -> ShadowResponse` | Read the shadow `rw-settings` as it was sent. |
 | `await .get_named_shadow(name: str, timeout: float=8.0) -> ShadowResponse` | Read a shadow by name, see `NamedShadow`. |
@@ -149,7 +166,7 @@ Inherits: `RoomRobot`.
 | `await .trigger_echo_via_shadow(value: object=True, timeout: float=8.0) -> ShadowResponse` | Writes `echo` to the shadow `rw-constatus`. |
 | `await .send_simple_command(command: str, initiator: str='localApp') -> bool` | Sends any command by its name, see `MissionCommandType`; it can move the robot. |
 | `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> CurrentStateShadow \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `get_rooms()` for a room without a name and where two maps have the same names. |
-| `await .run_favorite(favorite: FavoriteV1, *, wait: float \| None=None) -> CurrentStateShadow \| None` | Runs a favorite, one of `rest.get_favorites()`: the robot starts to clean. |
+| `await .run_favorite(favorite: FavoriteV1, *, wait: float \| None=None) -> CurrentStateShadow \| None` | Runs a favorite, one of `rest.list_favorites()`: the robot starts to clean. |
 | `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Sends a command you built, such as one with other parameters for each room. |
 | `await .send_umi_get_request(args: list[str], request_id: int=1) -> None` | EXPERIMENTAL. |
 | `await .get_household_id() -> str \| None` | The id of the household this robot belongs to, for schedules and quiet times. |
@@ -197,7 +214,7 @@ Inherits: `Robot`.
 
 | Call | What it does |
 |---|---|
-| `await .use_local(robot: str \| RoombaClient) -> None` | Control it on the local network, without the cloud. |
+| `await .use_local(address: str='', *, client: RoombaClient \| None=None) -> None` | Control it on the local network, without the cloud, at this address. |
 
 ### `ClassicSmartRobot`
 
@@ -260,7 +277,7 @@ Inherits: `CloudRestClient`.
 | `await .get_map_geojson_link(map_id: str, map_version: str) -> dict[str, Any]` | The link to the floor plan as it was sent, under `map_url`; `get_map_link()` has it as an object. |
 | `await .get_map_link(map_id: str, map_version: str) -> MapLink` | The link to the floor plan, for `download_map_bundle()`. |
 | `await .list_maps(blid: str) -> list[P2MapVersion]` | The maps of a robot. |
-| `await .get_rooms(map_id: str) -> list[RoomMetadataEntry]` | The rooms and zones a map has now, by the names of the app. |
+| `await .get_map_rooms(map_id: str) -> list[RoomMetadataEntry]` | The rooms and zones a map has now, by the names of the app. |
 | `await .get_map_raw_link(map_id: str, map_version: str, response_type: str \| None='link') -> dict[str, Any]` | The link to a map version in iRobot's own format. |
 | `await .download_map_bundle(url: str \| SignedUrl) -> bytes` | The floor plan behind a link, as bytes for `parse_map_bundle()`. |
 | `await .set_map_name(p2map_id: str, name: str) -> dict[str, Any]` | Renames a map. |
@@ -270,6 +287,7 @@ Inherits: `CloudRestClient`.
 | `await .edit_map_checked(p2map_id: str, command: MapEditCommandV1, response_type: str \| None='link') -> MapEditResult` | Changes a map. |
 | `await .get_live_map_stream(blid: str) -> LiveMapStreamInit` | Asks the robot to send its live map for about another minute. |
 | `await .get_favorites(app_edition: str \| None='1') -> list[FavoriteV1]` | The favorites of the account. |
+| `await .list_favorites() -> list[FavoriteV1]` | The favorites of the account, for all its Prime robots. |
 | `await .create_favorite(favorite: FavoriteV1) -> dict[str, Any]` | Create a favorite; `answer["favorite_id"]` is its id. |
 | `await .update_favorite(favorite_id: str, favorite: FavoriteV1) -> dict[str, Any]` | Replace a favorite. |
 | `await .delete_favorite(favorite_id: str) -> dict[str, Any]` | Delete a favorite. |
@@ -361,6 +379,7 @@ Catalogues that need no login.
 
 | Call | What it does |
 |---|---|
+| `labelled_error(code: Any) -> dict[str, str] \| None` | `vendor_error(code)` with its title also as `label`, the field that the texts for a Classic robot and its dock always have. |
 | `prime_help_id(code: Any) -> str \| None` | The `id` of a Prime robot's error in iRobot's help catalogue. |
 | `vendor_error(code: Any, language: str='en', *, as_shipped: bool=False) -> dict[str, str] \| None` | The title and explanation of an error code, or None. |
 

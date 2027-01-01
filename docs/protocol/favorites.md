@@ -32,7 +32,7 @@ A complete program: [`favorites_and_history.py`](../../examples/favorites_and_hi
 ## List favorites
 
 ```python
-for favorite in await rest.get_favorites():
+for favorite in await rest.list_favorites():
     if not favorite.is_deleted and not favorite.is_hidden:
         print(favorite.name, favorite.favorite_id, len(favorite.command_defs))
 ```
@@ -43,7 +43,7 @@ robot one is for.
 ## Favorites of a Classic account
 
 ```python
-classic = account.classic_rest()
+classic = home.account.classic_rest()
 for favorite in await classic.list_favorites():
     for command in favorite.commands:
         rooms = [region.region_id for region in command.regions]
@@ -60,7 +60,7 @@ over the local network with [roombapy](https://github.com/pschmitt/roombapy).
 ```python
 from dataclasses import replace
 
-favorites = await rest.get_favorites()
+favorites = await rest.list_favorites()
 favorite = next(f for f in favorites if f.name == "Evening")
 await rest.update_favorite(favorite.favorite_id, replace(favorite, color="#FF0000"))
 ```

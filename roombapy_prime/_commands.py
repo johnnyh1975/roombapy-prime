@@ -1,4 +1,4 @@
-"""What the commands and settings of PrimeRobot send, and when the robot has done it."""
+"""What commands and settings send, and when a robot of either kind has done it."""
 from __future__ import annotations
 
 import asyncio
@@ -38,11 +38,14 @@ def _one_of(*activities: RobotActivity) -> Done:
 
 
 PAUSED = _one_of(RobotActivity.PAUSED, RobotActivity.STOPPED)
-RESUMED = _one_of(RobotActivity.CLEANING, RobotActivity.RETURNING)
-DOCKING = _one_of(RobotActivity.RETURNING, RobotActivity.RECHARGING, *_AT_THE_DOCK)
+
+#: The phase of a robot that was told to drive home.
+_SENT_HOME = "hmUsrDock"
 
 #: How long a robot that seems to have done it already may take to say otherwise.
 _SETTLE = 3.0
+#: How long the cloud may take to say whether the robot is online, after `wait`.
+_ONLINE_ANSWER = 3.0
 
 
 def _mission_is_open(state: CurrentStateShadow) -> bool:
@@ -54,6 +57,28 @@ def stopped(_before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
     to empty its bin or to wash the pad."""
     return now.activity is RobotActivity.STOPPED or (
         now.activity in _AT_THE_DOCK and not _mission_is_open(now))
+
+
+def _sent_home(state: CurrentStateShadow) -> bool:
+    return (state.clean_mission_status is not None
+            and state.clean_mission_status.phase == _SENT_HOME)
+
+
+def resumed(_before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
+    """Whether the mission goes on. A robot can drive to the dock as part of it, but not
+    when it was told to."""
+    return now.activity is RobotActivity.CLEANING or (
+        now.activity is RobotActivity.RETURNING and not _sent_home(now))
+
+
+def docking(before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
+    """Whether the robot drives home or is there. In the middle of a mission it can be at
+    the dock without the command, and goes on afterwards: then the mission has to end."""
+    at_home = {RobotActivity.RETURNING, RobotActivity.RECHARGING, *_AT_THE_DOCK}
+    if now.activity not in at_home:
+        return False
+    was_there_anyway = before.activity in at_home and _mission_is_open(before)
+    return not was_there_anyway or _sent_home(now) or not _mission_is_open(now)
 
 
 def has_begun(before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
@@ -75,7 +100,7 @@ def has_begun(before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
 
 #: When a robot has done a command, by the name of the method.
 DONE: dict[str, Done] = {
-    "start": has_begun, "pause": PAUSED, "resume": RESUMED, "stop": stopped, "dock": DOCKING}
+    "start": has_begun, "pause": PAUSED, "resume": resumed, "stop": stopped, "dock": docking}
 
 
 async def send_and_wait(
@@ -103,21 +128,22 @@ async def send_and_wait(
         before = await anext(states)
         await send_it()
         now = await _last_state(states, before, wait, done)
-    if not done(before, now):
-        raise CommandError(
-            f"{name}() was sent, and the robot did not do it within {wait:g} s. {_report(now)}",
-            reason=CloudErrorReason.ROBOT_DID_NOT_REACT,
-        )
-    if now is before and is_online is not None:
-        online = None
-        with contextlib.suppress(CloudError):
-            online = await is_online()
-        if online is False:
-            raise CommandError(
-                f"{name}() was sent, and the robot is offline. {_report(now)}",
-                reason=CloudErrorReason.ROBOT_DID_NOT_REACT,
-            )
-    return now
+    it_did = done(before, now)
+    if it_did and now is not before:
+        return now
+    # Nothing came from the robot itself: it may be switched off.
+    online = None
+    if is_online is not None and now is before:
+        with contextlib.suppress(CloudError, TimeoutError):
+            async with asyncio.timeout(_ONLINE_ANSWER):
+                online = await is_online()
+    if it_did and online is not False:
+        return now
+    why = "is offline" if online is False else f"did not do it within {wait:g} s"
+    raise CommandError(
+        f"{name}() was sent, and the robot {why}. {_report(now)}",
+        reason=CloudErrorReason.ROBOT_DID_NOT_REACT, state=now,
+    )
 
 
 async def _last_state(
@@ -189,7 +215,8 @@ def _meant(room: RoomMetadataEntry, wanted: str | RoomMetadataEntry) -> bool:
     # The name too: the same id on another map is another room. And the kind: room 5
     # and zone 5 can be on one map.
     return (
-        room.room_id == wanted.room_id
+        # Some answers have the id as a number.
+        str(room.room_id) == str(wanted.room_id)
         and wanted.name in (None, room.name)
         and wanted.region_type in (None, room.region_type)
     )
@@ -245,14 +272,8 @@ def params_by_room(
     rooms: Sequence[str | RoomMetadataEntry],
     params: CommandParams | Sequence[CommandParams | None] | None,
 ) -> Sequence[CommandParams | None]:
-    """The parameters for each room. Raises InvalidArgumentError for what is no list of
-    rooms, and when the two lists do not fit."""
-    if isinstance(rooms, str):
-        raise InvalidArgumentError("rooms is a list of rooms, not one text")
-    for room in rooms:
-        if not isinstance(room, (str, RoomMetadataEntry)):
-            raise InvalidArgumentError(
-                f"A room is a name or an entry of rest.get_rooms(), not a {type(room).__name__}")
+    """The parameters for each room. Raises InvalidArgumentError without a room, and when
+    the two lists do not fit."""
     if not rooms:
         raise InvalidArgumentError(
             "No room was given, and the robot would clean the whole house. For "
@@ -282,7 +303,7 @@ def room_command(
                 "is a room or a zone. Build a RoutineCommand yourself if you know it."
             )
         regions.append(
-            Region(region_id=room.room_id, region_type=room.region_type, params=how)
+            Region(region_id=str(room.room_id), region_type=room.region_type, params=how)
         )
     return RoutineCommand(
         command_type=MissionCommandType.START,
@@ -309,6 +330,8 @@ def favorite_command(blid: str, favorite: FavoriteV1) -> RoutineCommand:
     def refuse(why: str) -> InvalidArgumentError:
         return InvalidArgumentError(f"The favorite {favorite.name!r} {why}")
 
+    if favorite.is_deleted:
+        raise refuse("is deleted")
     if favorite.unreadable_commands:
         raise refuse("holds a command that could not be read; the rest would be half of it")
     if len(favorite.command_defs) != 1:

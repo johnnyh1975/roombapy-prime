@@ -33,16 +33,18 @@ What changed for a user of the library. What robots and the cloud send is in
   their map. Capitals in a name do not count. It sends nothing when no room is given or one is in doubt; a hand-built
   command without rooms cleans the whole house. Where two maps
   have the same names it takes the entries of `robot.get_rooms()`, the new `Room`.
-- **`rest.get_rooms(map_id)`** lists the rooms and zones a Prime map has now. The list on
+- **`rest.get_map_rooms(map_id)`** lists the rooms and zones a Prime map has now. The list on
   the map alone can miss rooms, and keep some that were merged in the app.
 - **`robot.start()`, `pause()`, `resume()`, `stop()`, `dock()`, `find()` and
   `run_favorite()`.** With `wait=30` they end when the robot does it, and return its
   state. When it does not, or the cloud did not take the command, they raise the new
-  `CommandError`.
+  `CommandError`, with the last state of the robot as `state`.
 - **`robot.change_settings(child_lock=True)`** takes the names of `RobotSettings`, and
   with `wait` ends when the robot reports the new value. Until now a setting was read
   as `child_lock` and written as `"childLock"`.
-- **`CloudErrorReason.ROBOT_DID_NOT_REACT`**, for a program that translates the reasons.
+- **`CloudErrorReason.ROBOT_DID_NOT_REACT` and `LOCAL_PASSWORD_REJECTED`**, for a program
+  that translates the reasons. The second is a Classic robot that refuses its local
+  password; `CREDENTIALS_REJECTED` is only about the account.
 - **`robot.watch_current_state()`** yields the whole state, now and after each
   change, also across a lost connection. Until now the caller had to put the updates
   together. `watch_current_settings()`, `watch_mission()` and `watch_dock()` have
@@ -51,13 +53,18 @@ What changed for a user of the library. What robots and the cloud send is in
 - **`robot.is_online()` and `robot.watch_online()`** say whether the robot can be reached.
   The cloud keeps the last state of a robot that is switched off, which looks like a
   current one. `watch_current_states()` of a home has it as `report.online`.
+- **`roombapy-prime-check`** (tools) tests a Prime or a Classic robot: it reads, changes the
+  settings and puts them back, starts the robot and sends it home, and asks before each part.
+  `--advanced` adds a room, more settings, response times and a connection of 70 minutes. Its
+  report has no names, addresses or ids.
+- **`RobotActivity` and `MissionResult`** can be imported from `roombapy_prime`.
 - **`state.activity`** says what the robot is doing, as one of the new
   `RobotActivity`: cleaning, paused, returning, docked and so on. A robot that charges
   in the middle of its mission is `recharging`, not `docked`.
 - **The state of a Classic robot has Classic error texts.** `error_text` of the mission
   and the dock used the table for Prime robots, where many numbers mean something else.
   New beside it: `not_ready_text` says why the robot does not start. The message of a
-  `CommandError` names both.
+  `CommandError` names both. Every error text has a `label`, for a Prime robot the title.
 - **`async with` connects and disconnects a robot.**
 - **`rest.list_schedules()`** has the schedules of all groups as objects, the new
   `Schedule`, with Python's weekdays and times. **`rest.set_schedule_enabled()`** turns
@@ -70,15 +77,20 @@ What changed for a user of the library. What robots and the cloud send is in
   read. `run_favorite()` does not send such a one.
 - **`started_at`, `ended_at` and `error_text` of a mission.** The times are in UTC.
 - **`map_id`** of a Prime map, as on a Classic map.
-- **`classic.list_favorites()`** has the favorites of a Classic account as objects,
-  the new `ClassicFavorite`.
+- **`list_favorites()`** of both REST clients has the favorites as objects; those of a
+  Classic account are the new `ClassicFavorite`.
 - **`MissionHistoryEntry.result`** says how a mission ended, as one of the new
   `MissionResult`.
 
 ### Fixed
 
 - A robot from `account.prime_robot(blid, auto_refresh=True)` that connects for the first time
-  after its token has run out gets a new one first. Until now every attempt failed.
+  after its token has run out gets a new one first. Until now every attempt failed. So
+  `connect()` can raise an `AuthError` now, when that login fails.
+- **A command no longer waits for the answer to a read.** With an unanswered read a `stop()`
+  went out up to eight seconds late, also for another robot of the account.
+- **A connection that drops during a read is rebuilt at once.** The read waited for its
+  whole timeout first. It raises `ShadowConnectionError` with the reason `connection_broken`.
 - **Rooms of a Classic map had no id on some accounts.** They send it as `region_id`
   instead of `id`; only the second was read.
 - **Registering for obstacle photos** (`roombapy_prime.obstacle_images`, not part of
