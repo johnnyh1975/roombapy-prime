@@ -47,6 +47,7 @@ from .models import (
     ClassicSettingsChanges,
     CommandParams,
     CurrentStateShadow,
+    FloorPlan,
     RobotActivity,
     RobotSettings,
     Schedule,
@@ -352,6 +353,10 @@ class ClassicSmartRobot(ClassicRobot, RoomRobot):
     the Combos of the j series. It is one before it has learned its first map, too."""
 
     kind = RobotKind.CLASSIC_SMART
+
+    async def get_floor_plan(self, one: RobotMap) -> FloorPlan:
+        rest = self._cloud("get_floor_plan()")
+        return await rest.get_floor_plan(self.blid, *self._plan_of(one))
 
     async def _maps(self, name: str) -> list[RobotMap]:
         return [

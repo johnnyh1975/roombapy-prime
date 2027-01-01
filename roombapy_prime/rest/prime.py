@@ -22,6 +22,7 @@ from ..models import (
     DNDStatusResponse,
     FavoriteV1,
     FirmwareItem,
+    FloorPlan,
     Household,
     HouseholdSchedule,
     LiveMapStreamInit,
@@ -41,6 +42,7 @@ from ..models import (
     SignedUrl,
     TimeEstimates,
     parse_active_map_versions,
+    parse_map_bundle,
     parse_map_version_region_ids,
     parse_map_version_regions,
     parse_mission_history,
@@ -142,6 +144,18 @@ class PrimeRestClient(CloudRestClient):
         without its signature, and is None when there was none.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#read-the-floor-plan"""
         return MapLink.from_json(await self.get_map_geojson_link(map_id, map_version))
+
+    async def get_floor_plan(self, map_id: str, map_version: str) -> FloorPlan:
+        """The outlines of the rooms of a map version, in metres. Two requests. Raises RestError
+        also when there is no floor plan or it cannot be read.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#read-the-floor-plan"""
+        link = await self.get_map_link(map_id, map_version)
+        if link.url is None:
+            raise RestError(f"The cloud has no floor plan for map {mask_id(map_id)}")
+        try:
+            return FloorPlan.from_layers(parse_map_bundle(await self.download_map_bundle(link.url)))
+        except ValueError as err:
+            raise RestError(f"The floor plan of map {mask_id(map_id)} cannot be read: {err}") from err
 
     async def list_maps(self, blid: str) -> list[P2MapVersion]:
         """The maps of a robot.

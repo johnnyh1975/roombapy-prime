@@ -144,7 +144,7 @@ for schedule in await robot.list_schedules():
 for one in await robot.get_maps():  # a robot that keeps maps
     print(one.name, [room.name for room in one.rooms])
 
-rest = home.account.prime_rest()  # floor plans, and what changes maps and favorites
+rest = home.account.prime_rest()  # what changes maps and favorites
 ```
 
 A Classic robot works without an iRobot account, too. Where its id and its password come from:
@@ -232,7 +232,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-4350+ tests for the library, and more for the tools. They compare what the
+4370+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. A few
 run the MQTT connection against a real broker; they are skipped unless

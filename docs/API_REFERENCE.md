@@ -51,7 +51,7 @@ For both kinds of robots; the place to start. Examples: [home.md](protocol/home.
 | `async with open_home() as home`, `await home.add_local(address, blid, password)` | a [home without an account](protocol/home.md#a-robot-without-an-account), and a Classic robot for it | yes, with a 980 |
 | `home.robots`, `home.robot("Downstairs")`, `home.robot("Downstairs", PrimeRobot)` | all robots, or one by name or id, and of this [kind](protocol/home.md#which-kind-of-robot); `robot.kind` says it as a text | no |
 | `await robot.get_missions()`, `get_parts()` | history and parts of any robot | yes, with a 980 |
-| `await robot.get_maps()`, `get_rooms()`, `clean_rooms()` | the [maps](protocol/maps.md#list-maps-and-rooms) and their rooms, for a `RoomRobot` | the reads and the command behind them, yes |
+| `await robot.get_maps()`, `get_floor_plan()`, `get_rooms()`, `clean_rooms()` | the [maps](protocol/maps.md#list-maps-and-rooms), the outlines of their rooms and the rooms, for a `RoomRobot` | the reads and the command behind them, yes |
 | `await robot.start()` and the other [commands](#commands) | the same for every robot, where `robot.can_control` | yes, with a 980; on Prime the commands they send |
 | `await robot.get_current_settings()`, `watch_current_settings()`, `change_settings(...)` | the [settings](protocol/settings.md) of any robot, where `robot.can_control` | on Prime, yes; on Classic no |
 | `await home.get_current_states()`, `home.watch_current_states()` | the state of all robots at once | no |
@@ -172,7 +172,7 @@ replacement.
 |---|---|---|
 | `get_missions(blid, limit=…, before=…)` | [the missions](protocol/missions.md#read-the-history-of-a-classic-robot) | yes |
 | `list_maps(blid)` | [maps with their rooms](protocol/maps.md#read-the-maps-of-a-classic-robot) | yes |
-| `get_pmap_umf(blid, pmap_id, version_id)` | the shapes of the rooms, untyped | yes |
+| `get_pmap_umf(blid, pmap_id, version_id)` | the shapes of the rooms, untyped; `get_floor_plan()` has them as objects | yes |
 | `list_favorites()` | [favorites](protocol/favorites.md#favorites-of-a-classic-account) as objects | the read, yes |
 | `get_favorites()`, `get_automations()` | favorites and rules of other services, as they were sent | yes |
 | `get_robot_parts(blid)`, `get_parts_catalog(sku)` | [parts](protocol/parts.md) | yes |
