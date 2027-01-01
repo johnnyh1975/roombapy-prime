@@ -838,6 +838,22 @@ class TestSubscribeAndWaitOutcomes:
         assert "good/topic" not in str(exc_info.value)
 
     @pytest.mark.asyncio
+    async def test_after_a_refusal_only_what_was_accepted_is_given_back_first(self) -> None:
+        """A topic subscribed twice can leave a read without its answer. One that the
+        broker refused was never subscribed."""
+        client, fake = _connected_client(fake=_FakeAioClient(
+            suback=lambda topic: [0x80] if topic.endswith("/rejected") else [1]))
+        with pytest.raises(SubscriptionRejectedError):
+            await client.get_shadow("rw-settings", timeout=0.1)
+        accepted = [topic for topic in fake.subscribed if not topic.endswith("/rejected")]
+
+        fake.suback = lambda _topic: [1]
+        fake.on_publish_react = _react_with(client, "get", "accepted", {"state": {"reported": {}}})
+        await client.get_shadow("rw-settings", timeout=0.5)
+
+        assert accepted and fake.unsubscribed == accepted
+
+    @pytest.mark.asyncio
     async def test_a_subscription_never_sent_is_not_a_rejection(self) -> None:
         """The broker never saw it, so "the broker's policy denied this"
         would be the wrong thing to say."""

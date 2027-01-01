@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 from aiomqtt.exceptions import MqttConnectError
@@ -923,8 +923,9 @@ async def test_the_account_login_keeps_what_it_logged_in_with() -> None:
     with patch.object(account_module, "login", AsyncMock(return_value=result)) as fake:
         account = await CloudAccount.login(session, "user@example.com", "pw", "DE",
                                            app_id="APP", request_timeout=9.0)
-    fake.assert_awaited_once_with(session, "user@example.com", "pw", "DE",
-                                  app_id="APP", request_timeout=9.0)
+        await account.relogin()
+    asked = call(session, "user@example.com", "pw", "DE", app_id="APP", request_timeout=9.0)
+    assert fake.await_args_list == [asked, asked]
     assert account.login_result is result
     assert (account.app_id, account.request_timeout) == ("APP", 9.0)
 

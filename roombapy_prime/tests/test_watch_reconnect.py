@@ -1305,12 +1305,14 @@ async def test_settings_mission_and_dock_come_as_objects() -> None:
     await _until(lambda: len(settings.got) == 1)
     await _subscribed(broker, _timeline_topic(client), dock_topic)
 
-    cloud.report(broker.live, name="rw-settings", childLock=True)
+    for _ in range(2):  # The same again is no news.
+        cloud.report(broker.live, name="rw-settings", childLock=True)
     for topic in (_timeline_topic(client), dock_topic):
         broker.live.deliver(topic, b"[]")
     broker.live.deliver(_timeline_topic(client), b'{"event": [{"type": "room"}]}')
     broker.live.deliver(dock_topic.replace("+", "padDry"), b'{"reportType": "padDry"}')
-    await _until(lambda: len(settings.got) == 2 and bool(mission.got) and bool(dock.got))
+    await _until(lambda: len(settings.got) >= 2 and bool(mission.got) and bool(dock.got))
+    await asyncio.sleep(0.02)
 
     assert [one.child_lock for one in settings.got] == [False, True]
     assert [report.event[0].event_type for report in mission.got] == ["room"]

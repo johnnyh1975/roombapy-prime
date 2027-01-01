@@ -57,6 +57,7 @@ class _Robot:
         self.robot = robot
         self.commands: list[dict[str, Any]] = []
         self.written: list[dict[str, Any]] = []
+        self.written_to: set[str] = set()
         self.status: dict[str, Any] = dict(_DOCKED)
         self.settings: dict[str, Any] = {"childLock": False}
         #: The states it reports after a command, and the settings after a write.
@@ -77,6 +78,7 @@ class _Robot:
         elif topic.endswith("/update"):
             desired = json.loads(payload)["state"]["desired"]
             self.written.append(desired)
+            self.written_to.add(topic)
             conn.deliver(f"{topic}/accepted", json.dumps({"state": {"desired": desired}}).encode())
             if self.keeps_settings:
                 for key, value in desired.items():
@@ -604,6 +606,16 @@ async def test_what_is_no_room_of_a_map_is_an_error(fake: _Robot) -> None:
         await fake.robot.clean_rooms([11])  # type: ignore[list-item]
 
 
+@pytest.mark.asyncio
+async def test_an_error_of_a_command_names_the_call(fake: _Robot) -> None:
+    _account_has(fake, _home())
+
+    with pytest.raises(CommandError, match=r"^clean_rooms\(\) was sent"):
+        await fake.robot.clean_rooms(["Kitchen"], wait=0.02)
+    with pytest.raises(CommandError, match=r"^run_favorite\(\) was sent"):
+        await fake.robot.run_favorite(_FAVORITE, wait=0.02)
+
+
 # --- settings -------------------------------------------------------------
 
 
@@ -628,6 +640,7 @@ async def test_change_settings_sends_the_keys_of_the_wire_together(fake: _Robot)
 
     assert answer is None
     assert fake.written == [{"childLock": True, "padDryDur": 3, "padWetness.padPlate": 2}]
+    assert fake.written_to == {f"$aws/things/{BLID}/shadow/name/rw-settings/update"}
 
 
 @pytest.mark.asyncio
@@ -636,6 +649,7 @@ async def test_with_wait_change_settings_ends_when_the_robot_reports_all(fake: _
 
     assert settings is not None
     assert (settings.child_lock, settings.eco_charge) == (True, False)
+    assert fake.written_to == {f"$aws/things/{BLID}/shadow/name/rw-settings/update"}
 
 
 @pytest.mark.asyncio

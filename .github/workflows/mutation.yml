@@ -56,7 +56,8 @@ jobs:
 
       - name: List what no test noticed
         if: steps.changed.outputs.count != '0'
-        run: python scripts/mutation_night.py report | tee survivors.md >> "$GITHUB_STEP_SUMMARY"
+        # In the log too: the API hands out that one, and not the summary.
+        run: python scripts/mutation_night.py report | tee survivors.md | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the list
         if: steps.changed.outputs.count != '0'

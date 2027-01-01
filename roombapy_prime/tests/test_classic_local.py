@@ -874,8 +874,21 @@ async def test_a_failed_add_leaves_the_robot_as_it_was(
     monkeypatch.setattr(_Robot, "gate", None)
     monkeypatch.setattr(_Robot, "refuse", None)
     await upstairs.find()
-    assert (robots[-1].address, robots[-1].password, robots[-1].verbs) == (
-        ADDRESS, "local", ["find"])
+    assert (robots[-1].address, robots[-1].blid, robots[-1].password, robots[-1].verbs) == (
+        ADDRESS, CLASSIC, "local", ["find"])
+
+
+@pytest.mark.asyncio
+async def test_a_first_address_that_is_wrong_says_so_and_changes_nothing(
+    home: Home, upstairs: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    """There is no older connection to go back to."""
+    monkeypatch.setattr(_Robot, "refuse", RoombaConnectionError("nobody there"))
+
+    with pytest.raises(ShadowConnectionError, match="nobody there"):
+        await home.add_local("192.0.2.99", CLASSIC, "pw")
+
+    assert upstairs.connection is None
 
 
 @pytest.mark.asyncio
