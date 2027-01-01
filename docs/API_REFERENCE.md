@@ -21,6 +21,7 @@ the cloud send, with examples you can run, is in
 | explain an error to a user | [Errors](#errors) |
 | find the class for an answer | [Models](#models) |
 | know what a parser does with a strange answer | [Two rules the parsers follow](#two-rules-the-parsers-follow) |
+| try or test a program without a robot, also in a CI | [Simulated robots and cloud](../tools/SIMULATORS.md) |
 | know what is not covered | [Not in this library](#not-in-this-library) |
 
 In the tables, `account`, `robot`, `rest` and `classic` are:

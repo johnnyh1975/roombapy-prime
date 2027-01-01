@@ -484,7 +484,7 @@ class MqttConnection:
                 )
             if not force and self.connected and self.generation != generation:
                 return  # another caller reconnected while this one waited
-            if not force and not self.connected:
+            if not self.connected:
                 self._share_failure(since=failures)
             _LOGGER.info(
                 "roombapy-prime MQTT: reconnecting (%d persistent subscription(s) to restore)",

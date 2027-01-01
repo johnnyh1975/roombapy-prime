@@ -2101,6 +2101,28 @@ async def test_who_waits_for_an_attempt_that_fails_does_not_repeat_it(
 
 
 @pytest.mark.asyncio
+async def test_a_drop_after_a_reconnect_of_ours_is_a_drop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Taken for a close of ours, nobody would reconnect."""
+    client = await _live_client(monkeypatch, _LiveFake())
+    await client.reconnect(timeout=1.0)
+
+    client._connection._connection_lost("gone")
+
+    assert client.last_disconnect_was_deliberate is False
+
+
+@pytest.mark.asyncio
+async def test_a_closed_connection_is_not_reconnected(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = await _live_client(monkeypatch, _LiveFake())
+    await client.disconnect()
+
+    with pytest.raises(ShadowError) as caught:
+        await client.reconnect(timeout=1.0)
+
+    assert caught.value.reason is CloudErrorReason.NOT_CONNECTED
+
+
+@pytest.mark.asyncio
 async def test_a_new_token_is_tried_although_the_old_one_just_failed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
