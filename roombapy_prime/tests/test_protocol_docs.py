@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiohttp
 import pytest
 
 from roombapy_prime import (
@@ -32,6 +33,7 @@ from roombapy_prime import (
     RobotLoginEntry,
     ShadowConnectionError,
     ShadowError,
+    open_home,
 )
 from roombapy_prime import account as account_module
 from roombapy_prime.models import (
@@ -52,7 +54,7 @@ from roombapy_prime.models import (
 )
 from roombapy_prime.models.livemap import parse_livemap_message_data
 from roombapy_prime.models.mission_control import MissionCommandType
-from roombapy_prime.mqtt_client import PrimeMqttClient, ShadowResponse
+from roombapy_prime.mqtt_client import PrimeMqttClient, RobotChannel, ShadowResponse
 from roombapy_prime.rest import ClassicRestClient, PrimeRestClient
 from roombapy_prime.tests.test_classic_local import _Robot
 from roombapy_prime.tests.test_home import _prime_mock, _put_in
@@ -594,6 +596,31 @@ async def test_open_a_home(capsys: pytest.CaptureFixture[str]) -> None:
     with patch.object(CloudAccount, "login", AsyncMock(return_value=home.account)):
         await _run("Open a home", "home.md")
     assert capsys.readouterr().out == "Downstairs G185020 prime True\n"
+
+
+@pytest.mark.asyncio
+async def test_from_an_account_to_a_home_starts_the_same_robot_both_ways() -> None:
+    """`docs/UPGRADING-1.3.md`: the program of 1.2 and the one of 1.3."""
+    text = (_DOCS.parent / "UPGRADING-1.3.md").read_text(encoding="utf-8")
+    before, after = re.findall(r"```python\n(.*?)```", text, re.S)
+    sent = []
+
+    async def publish(self: RobotChannel, prefix: str, command: str, initiator: str = "") -> bool:
+        sent.append(command)
+        return True
+
+    for code in (before, after):
+        scope = {"aiohttp": aiohttp, "CloudAccount": CloudAccount, "open_home": open_home,
+                 "PrimeRobot": PrimeRobot, "MissionCommandType": MissionCommandType,
+                 "username": "user@example.com", "password": "hunter2", "blid": _BLID}
+        program = compile(code.replace("wait=30", ""), "UPGRADING-1.3.md", "exec",
+                          flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
+        with (patch.object(CloudAccount, "login", AsyncMock(return_value=_home_with().account)),
+              patch.object(LoginResult, "irbt_topic_prefix_for", lambda self, blid: "prefix"),
+              patch.object(RobotChannel, "connect", AsyncMock()),
+              patch.object(RobotChannel, "publish_cmd", publish)):
+            await eval(program, scope)  # noqa: S307 - our own document
+    assert sent == ["start", "start"]
 
 
 @pytest.mark.asyncio

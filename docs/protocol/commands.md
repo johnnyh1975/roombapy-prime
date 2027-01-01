@@ -178,7 +178,8 @@ wash the pad before it starts, so wait for `start()` a minute rather than ten se
 The message of the error says what the robot reports instead. To follow it longer see
 [Follow the state](status.md#follow-the-state).
 
-**These rules come from what the phases mean.** They have not been tried on a robot yet.
+**These rules come from what the phases mean.** A Roomba 980 followed them for starting, pausing,
+going on, stopping and going home. They have not been tried on a Prime robot yet.
 
 ## When it goes wrong
 

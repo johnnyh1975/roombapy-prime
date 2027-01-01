@@ -47,14 +47,14 @@ For both kinds of robots; the place to start. Examples: [home.md](protocol/home.
 
 | Call | What it does | Tried |
 |---|---|---|
-| `async with open_home(username, password, country_code) as home` | logs in, and closes everything at the end | no; the login, yes |
-| `async with open_home() as home`, `await home.add_local(address, blid, password)` | a [home without an account](protocol/home.md#a-robot-without-an-account), and a Classic robot for it | no |
+| `async with open_home(username, password, country_code) as home` | logs in, and closes everything at the end | yes, with a 980 |
+| `async with open_home() as home`, `await home.add_local(address, blid, password)` | a [home without an account](protocol/home.md#a-robot-without-an-account), and a Classic robot for it | yes, with a 980 |
 | `home.robots`, `home.robot("Downstairs")`, `home.robot("Downstairs", PrimeRobot)` | all robots, or one by name or id, and of this [kind](protocol/home.md#which-kind-of-robot); `robot.kind` says it as a text | no |
-| `await robot.get_missions()`, `get_parts()` | history and parts of any robot | the reads behind them, yes |
+| `await robot.get_missions()`, `get_parts()` | history and parts of any robot | yes, with a 980 |
 | `await robot.get_rooms()`, `clean_rooms()` | the rooms, for a `RoomRobot` | the reads and the command behind them, yes |
-| `await robot.start()` and the other [commands](#commands) | the same for every robot, where `robot.can_control` | the commands they send, yes |
+| `await robot.start()` and the other [commands](#commands) | the same for every robot, where `robot.can_control` | yes, with a 980; on Prime the commands they send |
 | `await home.get_current_states()`, `home.watch_current_states()` | the state of all robots at once | no |
-| `await robot.use_local("192.0.2.20")` | controls a `ClassicRobot` on the local network; needs the extra `[local]` | no |
+| `await robot.use_local("192.0.2.20")` | controls a `ClassicRobot` on the local network; needs the extra `[local]` | yes, with a 980 |
 | `home.account` | the [account](#account) behind the home | no |
 
 ## Account
@@ -70,6 +70,7 @@ Examples: [connection.md](protocol/connection.md).
 | `await account.prime_robot(blid, auto_refresh=True)` | a Prime robot that you connect yourself; several share one connection | yes |
 | `account.prime_rest()`, `account.classic_rest()` | the REST client of a kind | yes |
 | `account.rest(blid)` | the REST client that fits the robot | yes |
+| `await account.ensure_mqtt_token(blid)` | the login, renewed first when the token of this robot runs out soon; for a program that hands a token to a robot itself | the login behind it, yes |
 | `await account.relogin()` | a fresh login; the clients do it themselves when the old one has run out | yes |
 | `await account.close()` | ends all connections | yes |
 | `await account.get_associated_robots_raw()` | the robots as the Prime app lists them; tells "has none" from "the login did not name them" | no |
@@ -84,18 +85,19 @@ another form; do not check those with it.
 
 ## State and changes
 
-For Prime robots. Examples: [connection.md](protocol/connection.md#connect-and-read)
+For both kinds of robots: `get_current_state()`, `watch_current_state()`, `is_online()` and
+`watch_online()`. The rest is for Prime robots. Examples: [connection.md](protocol/connection.md#connect-and-read)
 and [status.md](protocol/status.md).
 
 | Call | What it does | Tried |
 |---|---|---|
-| `await robot.get_current_state()` | [battery, dock, mission](protocol/status.md#read-battery-and-state), as an object | the read, yes |
+| `await robot.get_current_state()` | [battery, dock, mission](protocol/status.md#read-battery-and-state), as an object | yes, with a 980; on Prime the read |
 | `await robot.get_current_settings()` | the [settings](protocol/settings.md#settings), as an object | the read, yes |
 | `await robot.get_named_shadow(name)` | reads one of the [shadows](protocol/connection.md#shadows) | yes |
 | `await robot.get_state()`, `await robot.get_settings()` | the unnamed shadow, and `rw-settings`, as they were sent | yes |
 | `await robot.change_settings(child_lock=True)` | changes [settings](protocol/settings.md#change-a-setting); `wait=10` waits until the robot reports them | the change it sends, yes |
 | `await robot.set_setting(key, value)` | the same by the key on the wire, unchecked | yes |
-| `robot.watch_current_state()` | [the whole state](protocol/status.md#follow-the-state), now and after each change | no |
+| `robot.watch_current_state()` | [the whole state](protocol/status.md#follow-the-state), now and after each change | yes, with a 980 |
 | `robot.watch_current_settings()` | the same for the settings | no |
 | `robot.watch_shadow(name)` | the same for any [shadow](protocol/connection.md#watch-for-changes), as the robot reports it | no |
 | `robot.watch_mission()` | the [mission](protocol/missions.md#follow-it-live) while it runs, as objects | no; the messages behind it, yes |
@@ -115,12 +117,13 @@ you leave it. Slow work belongs in a task of its own.
 
 ## Commands
 
-For Prime robots. Examples: [commands.md](protocol/commands.md).
+For both kinds of robots: the commands, and `clean_rooms()` where the robot knows rooms. `run_favorite()` and
+the calls with `send_` are for Prime robots. Examples: [commands.md](protocol/commands.md).
 
 | Call | What it does | Tried |
 |---|---|---|
-| `await robot.start()`, `pause()`, `resume()`, `stop()`, `dock()` | what they say | the command they send, yes |
-| `await robot.find()` | makes the robot chime | the command it sends, yes |
+| `await robot.start()`, `pause()`, `resume()`, `stop()`, `dock()` | what they say | yes, with a 980; on Prime the command they send |
+| `await robot.find()` | makes the robot chime | yes, with a 980; on Prime the command it sends |
 | `await robot.clean_rooms(["Kitchen"])` | cleans [rooms or zones](protocol/commands.md#clean-rooms) | the command it sends, yes |
 | `await robot.run_favorite(favorite)` | runs a [favorite](protocol/commands.md#run-a-favorite) | the command it sends, yes |
 | `await robot.send_simple_command(command)` | any `MissionCommandType`, for example `reset`, which restarts the robot, or `start_dnd` | not with these two |
@@ -128,7 +131,8 @@ For Prime robots. Examples: [commands.md](protocol/commands.md).
 
 The cloud took the command when the call ends, which is not yet that the robot obeys.
 `wait=30`, for all but `find()` and the `send_…` calls, waits until
-[it does](protocol/commands.md#know-whether-it-worked); that has not been tried on a robot.
+[it does](protocol/commands.md#know-whether-it-worked); that was tried on a Roomba 980, not yet on a
+Prime robot.
 
 `robot.trigger_echo_via_shadow()` and `rest.poll_echo_value()` do not make the robot
 chime, and nothing is known to answer `robot.send_umi_get_request()`.

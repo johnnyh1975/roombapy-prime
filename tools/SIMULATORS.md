@@ -24,8 +24,9 @@ while it runs, and [nothing real can be reached](#what-it-keeps-away).
 | test a Home Assistant integration | [With Home Assistant](#with-home-assistant) |
 | know how far to trust it | [What it rests on](#what-it-rests-on) |
 
-The first Classic robot has the address 192.0.2.21, the next one 192.0.2.22, and so on; the
-command prints them with the local passwords. They can be reached only from the program that
+The command prints the address and the local password of each Classic robot. They follow the order
+in which you name the robots, Prime ones included: with `i7 max` the i7 is at 192.0.2.21, with
+`max i7` at 192.0.2.22. They can be reached only from the program that
 runs in the simulation.
 
 ## In a test

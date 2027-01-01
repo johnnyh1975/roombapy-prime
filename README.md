@@ -6,8 +6,8 @@
 [![CI](https://github.com/johnnyh1975/roombapy-prime/actions/workflows/ci.yml/badge.svg)](https://github.com/johnnyh1975/roombapy-prime/actions/workflows/ci.yml)
 [![License](https://img.shields.io/pypi/l/roombapy-prime)](https://github.com/johnnyh1975/roombapy-prime/blob/main/LICENSE)
 
-An independent, async Python client library for **iRobot's cloud**, for both
-robot generations:
+An independent, async Python library for **iRobot's robots of both generations**, with one set of
+calls for all of them:
 
 - **Prime/V4 robots** — the successor line to the Classic devices — are
   reached entirely through it: login, cloud MQTT (state, commands, live
@@ -192,6 +192,7 @@ login must not be repeated, each attempt counts towards locking the account.
 | test my program in a CI | [In your CI](https://github.com/johnnyh1975/roombapy-prime/blob/main/tools/SIMULATORS.md#in-your-ci) |
 | look up a signature | [Reference](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/reference/api.md), generated from the code |
 | understand how the parts fit together | [Architecture](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/ARCHITECTURE.md) |
+| move a program from 1.2 to `open_home()` | [Upgrading from 1.2 to 1.3](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/UPGRADING-1.3.md) |
 | see what changed | [Changelog](https://github.com/johnnyh1975/roombapy-prime/blob/main/CHANGELOG.md) |
 
 ## What to know before you use it
@@ -266,10 +267,10 @@ nowhere else. The library writes nothing to disk unless you ask for it.
 
 ## Why not just extend roombapy?
 
-A Classic robot talks MQTT on the local network, with its own password and no
-account. A Prime robot is reached through iRobot's cloud: a login, state kept in
-documents on AWS, and a REST API for maps, schedules and favorites. The two have
-too little in common for one client.
+roombapy does one thing: it controls a Classic robot on the local network, with its own password
+and no account. This library uses it for exactly that. Everything else here needs iRobot's cloud:
+a login, state kept in documents on AWS, and a REST API for maps, schedules and favorites. A
+program that only controls a Classic robot at home needs nothing but roombapy.
 
 ## Credits
 

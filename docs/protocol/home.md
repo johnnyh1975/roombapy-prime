@@ -234,8 +234,9 @@ async with open_home() as home:
 ```
 
 **What comes from iRobot's cloud is missing**: `get_missions()`, `get_parts()`, `get_rooms()`
-and `clean_rooms()` raise `NotSupportedError`. `robot.has_history` says so before, and
-`home.has_account` for the whole home.
+and `clean_rooms()` raise `NotSupportedError`. `robot.has_history` says so before.
+`robot.on_account` says whether the account has this robot, and `home.has_account` whether the home
+has an account at all.
 
 Both go together: in a home with an account, `add_local()` adds a robot that is not on it. One
 that is on it stays one robot and is then controlled locally, as after `use_local()`.
@@ -254,7 +255,7 @@ async for report in home.watch_current_states():
         print(report.robot.name, report.state.bat_pct, report.state.activity)
 ```
 
-It yields the state of each robot that `can_control`: as it is now, and again whenever
+It yields a `RobotReport` with the state of each robot that `can_control`: as it is now, and again whenever
 something changes or the robot goes on or offline. An offline robot keeps its last state.
 `report.online` is None when that is not known. A report with an error has no state.
 
@@ -304,13 +305,15 @@ time for them.
 
 ## Where this comes from
 
-It is built from the calls of the other documents. Nobody has tried it with a mixed
-account on real robots yet.
+It is built from the calls of the other documents. A Roomba 980 in a home with an
+account did all it can: state, history, parts, and each command with `wait`. Without an account it
+was read. Nobody has tried a Classic robot
+with rooms, a Prime robot or a mixed account this way yet.
 
 What goes to a Classic robot is what Roomba+ sends, which many Classic robots take: the
 keys of a room command are those of the iRobot app in a recording of a j7, the version of
 the map is left out for zones, and a robot that cleans is paused before it is sent home.
-That the calls of this library arrive has been checked against roombapy, not on a robot.
+That a room command of this library arrives has been checked against roombapy, not on a robot.
 
 Whether a Classic robot keeps maps is `pmaps` in its `cap`. *Seen* on an i7, i8, j7, j9 and
 Braava m6, not yet on an s9, and in the *app* for every platform with maps; a 980, a 600 and a Combo Essential do
