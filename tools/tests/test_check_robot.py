@@ -28,6 +28,7 @@ from roombapy_prime import (
     CloudError,
     CloudErrorReason,
     Home,
+    RobotLoginEntry,
     RobotNotReadyError,
     ShadowConnectionError,
     UnknownRobotError,
@@ -36,7 +37,7 @@ from roombapy_prime import (
     classic_robot,
 )
 from roombapy_prime.tests.test_classic_local import ADDRESS, _mission, _Robot
-from roombapy_prime.tests.test_home import CLASSIC, PRIME, _broker_of
+from roombapy_prime.tests.test_home import _ANSWERS, CLASSIC, PRIME, _broker_of
 from roombapy_prime.tests.test_home import home as home  # noqa: F401 - a fixture
 from roombapy_prime.tests.test_watch_reconnect import _Broker, _Conn
 from roombapy_prime_tools import _check_advanced, _check_settings, _cli, _stop, check_robot
@@ -290,18 +291,22 @@ _REPORTED = {
 }
 
 
-def _prime_answers(broker: _Broker) -> None:
-    """The robot takes what it is told."""
+def _prime_answers(broker: _Broker, *, silent: str = "nobody") -> list[dict[str, Any]]:
+    """The robot takes what it is told. Returns its commands, as they arrive."""
+    commands: list[dict[str, Any]] = []
     reported = json.loads(json.dumps(_REPORTED))
     phases = {"start": _mission("run", "clean"), "dock": _mission("charge")}
 
     def answer(conn: _Conn, topic: str, payload: Any) -> None:
         name = "rw-settings" if "rw-settings" in topic else ""
+        if silent in topic:
+            return
         if topic.endswith("/cmd"):
-            command = json.loads(payload)["command"]
+            commands.append(json.loads(payload))
+            command = commands[-1]["command"]
             if command in phases:
                 reported[""].update(phases[command])
-                conn.deliver(f"$aws/things/{PRIME}/shadow/update/accepted", json.dumps(
+                conn.deliver(f"$aws/things/{PRIME}/shadow/name/ro-currentstate/update/accepted", json.dumps(
                     {"state": {"reported": reported[""]}}).encode())
         elif topic.endswith("/get"):
             conn.deliver(f"{topic}/accepted", json.dumps(
@@ -313,6 +318,7 @@ def _prime_answers(broker: _Broker) -> None:
                 {"state": {"desired": new, "reported": new}}).encode())
 
     broker.on_publish = answer
+    return commands
 
 
 @pytest.mark.asyncio
@@ -355,6 +361,64 @@ async def test_advanced_cleans_the_room_that_was_picked(
     if sent:
         assert len(starts[1]["regions"]) == 1
     assert robots[0].verbs[-1] == "dock"
+
+
+def _favorite(name: str, blid: str, region: str) -> dict[str, Any]:
+    """SYNTHETIC, with the keys of a stored favorite."""
+    return {
+        "favorite_id": name, "name": name, "commanddefs": [json.dumps({
+            "command": "start", "robot_id": blid, "p2map_id": "M1",
+            "regions": [{"region_id": region, "type": "rid"}]})]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("picked", "regions"), [("2", ["6"]), ("", [])])
+async def test_advanced_runs_the_favorite_that_was_picked(
+    home: Home, questions: dict[str, str], monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+    capsys: pytest.CaptureFixture[str], picked: str, regions: list[str],
+) -> None:
+    questions.update({
+        "put them back": "", "70 more minutes": "", "robot to clean": "", "robot to start": picked})
+    monkeypatch.setitem(_ANSWERS, "/v1/user/favorites", [
+        _favorite("Of another robot", CLASSIC, "9"), _favorite("Lunch", PRIME, "5"),
+        _favorite("Supper", PRIME, "6")])
+    commands = _prime_answers(_broker_of(home))
+    with patch.object(CloudAccount, "login", AsyncMock(return_value=home.account)):
+        checks = await check_robot.check(
+            _args(no_account=False, address=None, blid=PRIME, advanced=True),
+            ("user@example.com", SECRET))
+
+    found = {one.name: (one.status, one.detail) for one in checks.report.results}
+    assert found["Favorites to choose from"][1].endswith("2 of 3 are for this robot")
+    assert [one["regions"][0]["region_id"] for one in commands if one.get("regions")] == regions
+    assert found["Run a favorite"][0] == ("OK" if regions else "SKIPPED")
+    assert commands[-1]["command"] == "dock" and not checks.left
+    assert "[1] Lunch" in capsys.readouterr().out
+    assert "Supper" not in checks.report.to_markdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("silent", "status", "said"), [
+    ("nobody", "OK", "0 without one, problems: none, all answer at the end"),
+    ("FEDCBA9876543210", "FAILED", "1 without one"),
+])
+async def test_the_long_watch_hears_every_prime_robot(
+    home: Home, questions: dict[str, str], monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+    silent: str, status: str, said: str,
+) -> None:
+    """Two on one connection, as the cloud gives them one token."""
+    questions.update({"put them back": "", "start, pause": ""})
+    monkeypatch.setattr(_check_advanced, "HOLD", 0.5)
+    home.account._login_result.robots["FEDCBA9876543210"] = RobotLoginEntry(
+        name="Attic", sku="G185020")
+    both = Home(home.account)
+    _prime_answers(_broker_of(both), silent=silent)
+    with patch.object(CloudAccount, "login", AsyncMock(return_value=both.account)):
+        found = await _check(no_account=False, address=None, blid=PRIME, advanced=True)
+
+    assert found["Long connection"][0] == "OK"
+    assert found["Other Prime robots on it"][0] == status
+    assert said in found["Other Prime robots on it"][1]
 
 
 class _Answering(asyncio.DatagramProtocol):

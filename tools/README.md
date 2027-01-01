@@ -83,8 +83,8 @@ close the iRobot app.
 |---|---|---|
 | 1. Read | state, online, settings, history, parts, rooms, favorites, and how long each takes | 20 reads for the response times, maps, schedules |
 | 2. Settings, on the dock | suction, passes, child lock and a few more: changed, read back and put back; the robot chimes | saving energy, emptying the bin, washing and drying the pad |
-| 3. Drive | start, pause, resume, stop, home | a room that you choose |
-| 4. Hold | | 70 minutes of watching, in which a Prime robot needs a new token |
+| 3. Drive | start, pause, resume, stop, home | a room and a favorite that you choose |
+| 4. Hold | | 70 minutes of watching, in which a Prime robot needs a new token; with several Prime robots, all of them |
 
 Parts 2 to 4 name your robot and ask before they begin, each for itself. Press Enter to leave
 one out, or give `--only-read` to read only. With several robots the program asks which one.

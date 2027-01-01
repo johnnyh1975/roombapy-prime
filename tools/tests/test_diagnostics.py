@@ -225,11 +225,7 @@ def test_report_tier_inference_ephemeral_when_settings_failed() -> None:
 
 @pytest.mark.asyncio
 async def test_check_candidate_shadows_queries_each_by_name() -> None:
-    """NEW (this session) -- factored out of run() specifically so this
-    is unit-testable, since run() as a whole has no dedicated test.
-    Verifies all four never-before-queried named shadows
-    (ro-currentstate/ro-stats/ro-services/ro-configinfo) are actually
-    requested by name, and that a successful result gets captured."""
+    """With the unnamed one and `rw-settings`, which are read before it, all nine."""
     from unittest.mock import AsyncMock, MagicMock
 
     from roombapy_prime_tools.diagnostics import Report, _check_candidate_shadows
@@ -255,6 +251,9 @@ async def test_check_candidate_shadows_queries_each_by_name() -> None:
     #
     # If it comes back empty on every robot, remove it here and there.
     assert called_names == [
+        "rw-constatus",
+        "rw-schedule",
+        "rw-software",
         "ro-currentstate",
         "ro-stats",
         "ro-services",

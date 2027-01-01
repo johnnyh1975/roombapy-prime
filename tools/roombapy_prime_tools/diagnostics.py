@@ -282,10 +282,11 @@ def _report_tier_inference(report: Report, settings_result: Any) -> None:
 async def _check_candidate_shadows(
     report: Report, robot: Any, raw_capture: dict[str, Any] | None
 ) -> None:
-    """Read the shadows the robot only reports, and `na-irbtfeatures`, which nobody has seen
-    yet.
+    """Read the shadows that the checks before did not, and `na-irbtfeatures`, which nobody
+    has seen yet.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md"""
     for candidate_shadow in (
+        "rw-constatus", "rw-schedule", "rw-software",
         "ro-currentstate", "ro-stats", "ro-services", "ro-configinfo",
         "na-irbtfeatures",
     ):
