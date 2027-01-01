@@ -103,6 +103,7 @@ async def test_a_mode_that_the_robot_does_not_have_is_refused(
     monkeypatch.setattr(_Robot, "first", {
         key: value for key, value in _STATE.items() if key != "cap"})
     await upstairs.use_local(ADDRESS)
+    await upstairs.get_current_state()
     cap = {"pmaps": 5} if able is None else {"pmaps": 5, "oMode": able}
     # Later than the rest: until then it is not known what the robot can do.
     asyncio.get_running_loop().call_later(0.1, robots[0].report, {"cap": cap})
