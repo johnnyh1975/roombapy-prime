@@ -179,8 +179,9 @@ class RobotSettings:
         # seen, so whether the keys are the same is not known.
         pad_wetness_data = data.get("padWetness")
         svc_endpoints = _as_dict(data.get("svcEndpoints"))
-        # An i7 calls it `gentle`, an S9+ `gentleMode`; some send 1 for True.
-        gentle = data.get("gentleMode") if data.get("gentle") is None else data.get("gentle")
+        # An i7 calls it `gentle`, an S9+ `gentleMode`; some send 1 for True. Where both are
+        # there, a change goes to `gentleMode`.
+        gentle = data.get("gentle") if data.get("gentleMode") is None else data.get("gentleMode")
         return cls(
             audio_volume=audio.get("volume"),
             autoevac_freq=data.get("autoevacFreq"),

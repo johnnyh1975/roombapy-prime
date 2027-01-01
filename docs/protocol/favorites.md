@@ -18,13 +18,13 @@ a Classic account has is [below](#favorites-of-a-classic-account). The rest is f
 | find out why something is missing | [When it goes wrong](#when-it-goes-wrong) |
 | look up a field | [Reference](#reference) |
 
-The examples need the REST client and the id of the robot (`blid`), no
-connection to the robot:
+The examples need the robot or the REST client, and no connection to the robot:
 
 ```text
 async with open_home(username, password, "DE") as home:
+    robot = home.robot("Downstairs")
     rest = home.account.prime_rest()
-    blid = home.robot("Downstairs").blid
+    blid = robot.blid
 ```
 
 A complete program: [`favorites_and_history.py`](../../examples/favorites_and_history.py).
@@ -37,7 +37,8 @@ for favorite in await robot.list_favorites():
         print(favorite.name, favorite.favorite_id)
 ```
 
-These are the favorites for this robot, without the deleted ones. They come from the account,
+These are the favorites for this robot, without the deleted ones and those that do not say for
+which robot they are. They come from the account,
 also for a Classic robot, and `robot.run_favorite("Evening")` [runs one](commands.md#run-a-favorite).
 `favorite.stored` has everything the account knows about it: a `FavoriteV1` for a Prime robot, a
 `ClassicFavorite` for a Classic one.

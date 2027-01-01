@@ -5,7 +5,9 @@ SYNTHETIC times in the two forms that Roomba+ reads and writes on robots
 entries of the i, s and j series. In both 0 is Sunday."""
 from __future__ import annotations
 
+import asyncio
 import copy
+from dataclasses import replace
 from datetime import time
 from typing import Any
 
@@ -129,7 +131,7 @@ async def test_one_that_was_changed_meanwhile_is_not_written_back(
     weekly, _ = await classic.list_schedules()
     robots[-1].report(now)
 
-    with pytest.raises(InvalidArgumentError, match=r"'wed-sun' any more.*list_schedules\(\)"):
+    with pytest.raises(InvalidArgumentError, match=r"'wed-sun-0755' any more.*list_schedules\(\)"):
         await classic.set_schedule_enabled(weekly, False)
 
     assert _SettingsRobot.written == []
@@ -143,7 +145,7 @@ async def test_a_day_with_another_time_is_another_schedule(
     monday, _ = await classic.list_schedules()
     robots[-1].report({"cleanSchedule": {**_WEEK, "h": [9, 10, 9, 17, 9, 9, 9]}})
 
-    with pytest.raises(InvalidArgumentError, match="'mon' any more"):
+    with pytest.raises(InvalidArgumentError, match="'mon-0830' any more"):
         await classic.set_schedule_enabled(monday, False)
 
 
@@ -162,6 +164,103 @@ async def test_a_robot_that_keeps_its_old_schedule_is_an_error(
         await classic.set_schedule_enabled(first, False)
 
     assert caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("late", [0.0, 0.05])
+async def test_an_entry_added_during_a_lost_connection_stays(
+    classic: Any, monkeypatch: pytest.MonkeyPatch, robots: list[_Robot], late: float  # noqa: F811
+) -> None:
+    """roombapy keeps the old list; written back, it would delete the entry."""
+    _keeps(monkeypatch, cleanSchedule2=[_ROOMS])
+    (weekly,) = await classic.list_schedules()
+    robot = robots[-1]
+    robot._connected = False
+    await robot._notify_state(connected=False, error="gone")
+    robot._connected = True
+    await robot._notify_state(connected=True, error=None)
+    robot.report({key: _STATE[key] for key in ("batPct", "cleanMissionStatus")})
+    asyncio.get_running_loop().call_later(late, robot.report, {"cleanSchedule2": [_ROOMS, _ONCE]})
+
+    await classic.set_schedule_enabled(weekly, False)
+
+    assert _SettingsRobot.written == [{"cleanSchedule2": [{**_ROOMS, "enabled": False}, _ONCE]}]
+
+
+@pytest.mark.asyncio
+async def test_switches_at_the_same_time_all_last(
+    classic: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    _keeps(monkeypatch, cleanSchedule2=[_ROOMS, _ONCE])
+    monkeypatch.setattr(_SettingsRobot, "echo", 0.05)
+    weekly, once = await classic.list_schedules()
+
+    await asyncio.gather(
+        classic.set_schedule_enabled(weekly, False), classic.set_schedule_enabled(once, True))
+
+    assert [one.enabled for one in await classic.list_schedules()] == [False, True]
+
+
+@pytest.mark.asyncio
+async def test_a_switch_that_was_cancelled_is_not_undone_by_the_next(
+    classic: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    _keeps(monkeypatch, cleanSchedule2=[_ROOMS, _ONCE])
+    weekly, once = await classic.list_schedules()
+    monkeypatch.setattr(_SettingsRobot, "echo", 0.1)
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.05):
+            await classic.set_schedule_enabled(weekly, False)
+
+    await classic.set_schedule_enabled(once, True)
+
+    assert [one.enabled for one in await classic.list_schedules()] == [False, True]
+
+
+@pytest.mark.asyncio
+async def test_what_is_no_schedule_of_this_robot_is_refused(
+    classic: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    _keeps(monkeypatch, cleanSchedule=_WEEK)
+    monday, _ = await classic.list_schedules()
+
+    wrong: list[tuple[Any, Any, str]] = [
+        (replace(monday, robot_id="OTHER"), True, r"take it from its list_schedules\(\)"),
+        (replace(monday, robot_id=None), True, r"take it from its list_schedules\(\)"),
+        ("mon-0830", True, "not a str"), (monday, 1, "enabled is True or False, not 1"),
+    ]
+    for schedule, enabled, says in wrong:
+        with pytest.raises(InvalidArgumentError, match=says):
+            await classic.set_schedule_enabled(schedule, enabled)
+    assert _SettingsRobot.written == []
+
+
+@pytest.mark.asyncio
+async def test_what_this_library_does_not_know_stays_in_the_schedule(
+    classic: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    """Keys, words and days that no recording shows."""
+    odd = {**_WEEK, "cycle": ["pause", *_WEEK["cycle"][1:]], "brand_new": 1}
+    _keeps(monkeypatch, cleanSchedule=odd)
+    monday, _wednesday = await classic.list_schedules()
+
+    await classic.set_schedule_enabled(monday, False)
+
+    ((_key, sent),) = _SettingsRobot.written[0].items()
+    assert sent == {**odd, "cycle": ["pause", "none", *_WEEK["cycle"][2:]]}
+
+
+@pytest.mark.asyncio
+async def test_an_entry_says_only_what_it_says(
+    classic: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    entry = {"type": 9, "start": {"day": [0, 7, True], "hour": 7, "min": 0}}
+    _keeps(monkeypatch, cleanSchedule2=[entry])
+
+    (one,) = await classic.list_schedules()
+
+    assert (one.enabled, one.weekdays, one.frequency, one.schedule_id) == (
+        None, [6], ScheduleFrequency.WEEKLY, "sun-0700")
 
 
 @pytest.mark.asyncio

@@ -137,7 +137,7 @@ async for report in home.watch_current_states():  # all robots, until cancelled
 Settings, favorites and schedules are at the robot, too, for both kinds. Maps are one step away:
 
 ```python
-await robot.change_settings(child_lock=True, wait=10)
+await robot.change_settings(eco_charge=True, wait=10)
 await robot.run_favorite("Evening", wait=60)  # a favorite of the app
 for schedule in await robot.list_schedules():
     print(schedule.weekdays, schedule.start, schedule.enabled)
@@ -230,7 +230,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-4250+ tests for the library, and more for the tools. They compare what the
+4290+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. A few
 run the MQTT connection against a real broker; they are skipped unless

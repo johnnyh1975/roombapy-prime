@@ -9,15 +9,15 @@ rest.
 |---|---|---|
 | [`home.md`](home.md) | all robots with the same calls, with an account or without | both |
 | [`connection.md`](connection.md) | login, choice of the robot, MQTT, topics, shadows | login: both; the rest: Prime |
-| [`commands.md`](commands.md) | commands, rooms and zones, cleaning parameters | Prime |
+| [`commands.md`](commands.md) | commands, rooms and zones, cleaning parameters | simple commands, rooms by name, running a favorite: both; the rest: Prime |
 | [`missions.md`](missions.md) | mission history, timeline, result and status values | both, with their differences |
 | [`maps.md`](maps.md) | maps, the live map, map editing | both; Classic only reads its maps (`pmaps`) |
 | [`status.md`](status.md) | battery, dock, lifetime counters, firmware | Prime; what Classic shares is marked |
-| [`favorites.md`](favorites.md) | favorites, suggestions, cleaning times | Prime; reading favorites: both |
+| [`favorites.md`](favorites.md) | favorites, suggestions, cleaning times | listing and running favorites: both; the rest: Prime |
 | [`parts.md`](parts.md) | parts, their counters and names, serial number | both |
 | [`obstacle-images.md`](obstacle-images.md) | photos of obstacles | Classic with a camera |
 | [`error-texts.md`](error-texts.md) | what the error numbers mean, in eight languages | both, with different tables |
-| [`settings.md`](settings.md) | settings, capabilities, schedules, quiet times | Prime; automations: both |
+| [`settings.md`](settings.md) | settings, capabilities, schedules, quiet times | settings, schedules on and off, automations: both; the rest: Prime |
 
 The local connection of Classic robots is not described here; it belongs to
 [roombapy](https://github.com/pschmitt/roombapy).

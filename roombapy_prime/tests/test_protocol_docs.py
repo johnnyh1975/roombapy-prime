@@ -707,7 +707,7 @@ async def test_find_robots_on_your_network(
     await _run("Find robots on your network", "home.md", home=home)
     home.find_local.assert_awaited_once_with()
     assert capsys.readouterr().out.splitlines() == [
-        "Upstairs did not answer", "Garage R980040 192.0.2.9 classic_ephemeral"]
+        "Upstairs cannot be controlled", "Garage R980040 192.0.2.9 classic_ephemeral"]
 
 
 @pytest.mark.asyncio
@@ -765,7 +765,7 @@ async def test_go_deeper_reaches_the_robot_and_the_account(monkeypatch: pytest.M
     home = _home_with(robot)
     monkeypatch.setattr(home.account, "prime_rest", lambda: rest)
     scope, _ = await _run("Go deeper", "home.md", home=home)
-    robot.change_settings.assert_awaited_once_with(child_lock=True, wait=10)
+    robot.change_settings.assert_awaited_once_with(eco_charge=True, wait=10)
     assert [one.p2map_id for one in scope["maps"]] == ["MAP1"]
 
 
@@ -903,8 +903,12 @@ async def test_look_for_new_firmware_asks_for_the_model(capsys: pytest.CaptureFi
 async def test_list_favorites_leaves_out_the_deleted(capsys: pytest.CaptureFixture[str]) -> None:
     rest = MagicMock(spec=PrimeRestClient)
     rest.list_favorites = AsyncMock(return_value=[
-        FavoriteV1(name="Evening", favorite_id="FAV1"),
-        FavoriteV1(name="Old", favorite_id="FAV2", is_deleted=True),
+        FavoriteV1(name="Evening", favorite_id="FAV1",
+                   command_defs=[RoutineCommand(
+                       command_type=MissionCommandType.START, asset_id=_BLID)]),
+        FavoriteV1(name="Old", favorite_id="FAV2", is_deleted=True,
+                   command_defs=[RoutineCommand(
+                       command_type=MissionCommandType.START, asset_id=_BLID)]),
     ])
     robot = PrimeRobot(blid=_BLID, mqtt_client=MagicMock(spec=PrimeMqttClient), rest_client=rest)
     await _run("List favorites", "favorites.md", robot=robot)

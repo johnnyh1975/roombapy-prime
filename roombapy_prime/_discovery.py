@@ -4,14 +4,16 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#fi
 """
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from ._classic_local import need_roombapy
+from ._classic_local import check_address, need_roombapy
 from ._commands import check_wait
 from .auth import RobotLoginEntry
+from .errors import InvalidArgumentError
 from .mqtt_client import ShadowConnectionError
 from .robots import RobotKind, kind_of
 
@@ -58,7 +60,11 @@ async def search(
     wait: float, enough: Callable[[Mapping[str, FoundRobot]], bool], address: str | None = None,
 ) -> dict[str, FoundRobot]:
     """The robots that answer, by their id in small letters, until `enough` or the time is over."""
+    if wait is None:
+        raise InvalidArgumentError("wait takes seconds, such as wait=5")
     check_wait(wait)
+    if address is not None:
+        check_address(address)
     need_roombapy()
     from roombapy import RoombaConnectionError, RoombaDiscovery
 
@@ -72,9 +78,11 @@ async def search(
                 else:
                     one = await discovery.get(address, min(left, _ROUND))
                     answers = set() if one is None else {one}
-                found |= {info.blid.casefold(): _found(info) for info in answers}
+                found |= {info.blid.casefold(): _found(info) for info in answers if info.ip}
                 if address is not None and found:
                     break
+        # The port is free only after the event loop went round once.
+        await asyncio.sleep(0)
     except RoombaConnectionError as err:
         raise ShadowConnectionError(f"{err}. Check the address.") from err
     except OSError as err:

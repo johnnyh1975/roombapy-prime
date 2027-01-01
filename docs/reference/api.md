@@ -101,7 +101,7 @@ The robots of an iRobot account, and those added with `add_local()`.
 | Call | What it does |
 |---|---|
 | `.has_account -> bool` (property) | Whether `account` is there. |
-| `.account -> CloudAccount` (property) | For everything that is not here: the REST clients, quiet times, schedules. |
+| `.account -> CloudAccount` (property) | For everything that is not here: the REST clients, maps, quiet times. |
 | `.robots -> list[Robot]` (property) | All robots: those of the account first, then those only known locally. |
 | `await .add_local(address: str='', blid: str='', password: str='', *, client: RoombaClient \| None=None, sku: str \| None=None, name: str \| None=None) -> ClassicRobot` | Add a Classic robot on the local network. |
 | `await .find_local(*, wait: float=5.0) -> list[ClassicRobot]` | Look for the Classic robots of this home on the local network, and control those that answer there, as after `use_local()`. |

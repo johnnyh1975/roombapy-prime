@@ -1,6 +1,6 @@
 # Commands, rooms and zones
 
-How to make a Prime robot do something, what to check when it does not, and
+How to make a robot do something, what to check when it does not, and
 what each value means.
 
 **Applies to:** the calls of [Simple commands](#simple-commands), `clean_rooms()` without
@@ -125,8 +125,8 @@ version of its map. Nothing is sent, and `InvalidArgumentError` is raised,
 
 - for a name that no favorite of this robot has (`reason` is `FAVORITE_UNKNOWN`), or that
   several have;
-- for a favorite of another robot of the account and for a deleted one; on Prime also for one
-  that does not say for which robot it is;
+- for a favorite of another robot of the account, for a deleted one, and for one that does not
+  say for which robot it is;
 - for one with several commands: whether the app sends those one after the other is not
   known;
 - for one that could not be read completely, or that names rooms and not their map. The
@@ -134,8 +134,9 @@ version of its map. Nothing is sent, and `InvalidArgumentError` is raised,
 
 A favorite that names no rooms at all cleans the whole house, as in the app.
 
-**Tried:** the command it sends, on a Prime robot. On a Classic robot it follows a start of the
-app recorded on an i7, and has run against simulated robots only.
+**Tried:** the command it sends, on a Prime robot. On a Classic robot it has run
+against simulated robots only. The recorded start of a favorite there, on an i7, was one for the
+whole house; rooms follow the recorded room cleanings of the app.
 
 ## Know whether it worked
 

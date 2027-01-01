@@ -196,7 +196,7 @@ class Robot:
     async def watch_current_state(self) -> AsyncGenerator[CurrentStateShadow, None]:
         """The state: as it is now, and again whenever something in it changes."""
         raise self._not_supported("watch_current_state()")
-        yield  # Makes this a generator, as the real ones are.
+        yield  # Makes this a generator, as the real ones are; so do those below.
 
     async def get_current_settings(self) -> RobotSettings:
         """The settings of the robot; None for one that it does not have. Raises
@@ -230,14 +230,15 @@ class Robot:
         seconds until the robot reports the new values, and returns its settings.
 
         Raises InvalidArgumentError and sends nothing for a name that cannot be changed and
-        for None, CommandError when the robot did not report the change in time, and
+        for a value of another type or None, CommandError when the robot did not report the change in time, and
         ShadowError.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-setting"""
         raise self._not_supported("change_settings()")
 
     async def list_schedules(self) -> list[Schedule]:
         """The cleanings planned for this robot, also those that are off. They come from the
-        account for a Prime robot, from the robot itself for a Classic one.
+        account for a Prime robot, from the robot itself for a Classic one. The 600 and 900
+        series forget a day that is off, so it is not listed.
 
         Raises ShadowError or RestError, and NotSupportedError for a robot that has none of
         its own.
@@ -252,6 +253,16 @@ class Robot:
         CommandError when a Classic robot did not store it. Otherwise as `list_schedules()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#turn-a-schedule-on-or-off"""
         raise self._not_supported("set_schedule_enabled()")
+
+    def _check_schedule(self, schedule: object, enabled: object, *ids: str | None) -> None:
+        if not isinstance(schedule, Schedule):
+            raise InvalidArgumentError(
+                f"A schedule is an entry of list_schedules(), not a {type(schedule).__name__}")
+        if not isinstance(enabled, bool):
+            raise InvalidArgumentError(f"enabled is True or False, not {enabled!r}")
+        if schedule.robot_id not in ids:
+            raise InvalidArgumentError(
+                f"This schedule is not one of {self._label}; take it from its list_schedules()")
 
     async def is_online(self) -> bool | None:
         """Whether the robot can be reached: a Prime robot by iRobot's cloud, a Classic
@@ -394,10 +405,10 @@ class RoomRobot(Robot):
 
 
 def _favorite_for(blid: str, stored: FavoriteV1 | ClassicFavorite) -> Favorite | None:
-    """None for one that is deleted or only for other robots. One that names no robot stays."""
-    robots = {one.asset_id or None for one in stored.command_defs} if isinstance(
-        stored, FavoriteV1) else {one.robot_id for one in stored.commands}
-    if stored.is_deleted or not stored.favorite_id or (robots and not robots & {blid, None}):
+    """None for one that is deleted, for other robots, or that does not say for which."""
+    robots = [one.asset_id for one in stored.command_defs] if isinstance(
+        stored, FavoriteV1) else [one.robot_id for one in stored.commands]
+    if stored.is_deleted or not stored.favorite_id or blid not in robots:
         return None
     return Favorite(
         favorite_id=stored.favorite_id, name=stored.name, is_hidden=stored.is_hidden, stored=stored)

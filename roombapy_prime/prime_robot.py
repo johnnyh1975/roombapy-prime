@@ -100,6 +100,11 @@ def _online_of(reported: dict[str, Any]) -> bool | None:
     return connected if isinstance(connected, bool) else None
 
 
+def _is_quiet_time(schedule: Schedule) -> bool:
+    """They come among the schedules, and have an end."""
+    return schedule.options.end is not None or bool(schedule.options.end_commands)
+
+
 class PrimeRobot(RoomRobot, DeprecatedRestCalls):
     """A Prime robot, over the cloud. Get it from `home.robot()`; it connects at the first
     call that needs it.
@@ -454,19 +459,22 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         rest = self._cloud("list_schedules()")
         household = await self.get_household_id()
         if household is None:
-            return []
+            raise NotSupportedError(
+                f"No household of the account lists {self._label}, so its schedules are not known")
         return [
             one for one in await rest.list_schedules(household)
-            # Quiet times come among them, and have an end.
             if one.robot_id in (None, self.robot_id, self.blid) and not one.options.deleted
-            and one.options.end is None and not one.options.end_commands
+            and not _is_quiet_time(one)
         ]
 
     async def set_schedule_enabled(self, schedule: Schedule, enabled: bool) -> None:
         rest = self._cloud("set_schedule_enabled()")
-        if schedule.robot_id not in (None, self.robot_id, self.blid) or not schedule.household_id:
+        self._check_schedule(schedule, enabled, None, self.robot_id, self.blid)
+        if not schedule.household_id:
             raise InvalidArgumentError(
-                f"This schedule is not one of {self._label}; take it from its list_schedules()")
+                "This schedule names no household; take it from list_schedules() of the robot")
+        if _is_quiet_time(schedule):
+            raise InvalidArgumentError("This is a quiet time and not a cleaning")
         await rest.set_schedule_enabled(schedule, enabled)
 
     @overload

@@ -73,10 +73,12 @@ LAYERS: dict[str, set[str]] = {
     "prime_factory": _BASE | {
         "auth", "models", "rest", "mqtt_client", "prime_robot", "robots"},
     "account": _BASE | {"auth", "models", "rest", "mqtt_client", "prime_robot", "prime_factory"},
-    "_classic_settings": _BASE | {"models"},
+    "_classic_settings": _BASE | {"models", "_commands"},
+    "_classic_heard": set(),
     "_classic_schedule": _BASE | {"models"},
     "_classic_local": _BASE | {
-        "models", "mqtt_client", "_commands", "_classic_schedule", "_classic_settings"},
+        "models", "mqtt_client", "_commands", "_classic_heard", "_classic_schedule",
+        "_classic_settings"},
     "classic_robot": _BASE | {
         "auth", "models", "rest", "mqtt_client", "_commands", "_classic_local", "robots"},
     "_discovery": _BASE | {"auth", "mqtt_client", "_commands", "_classic_local", "robots"},

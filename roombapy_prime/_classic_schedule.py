@@ -5,6 +5,7 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.m
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import time
 from typing import Any
 
 from .errors import InvalidArgumentError, NotSupportedError
@@ -15,6 +16,7 @@ from .models.schedules_dnd import clock_time
 _BY_DAY = "cleanSchedule"
 #: A list of entries: the i, s and j series.
 _ENTRIES = "cleanSchedule2"
+KEYS = (_BY_DAY, _ENTRIES)
 #: The `type` of an entry that cleans once; any other is weekly.
 _ONCE = 1
 #: 0 is Sunday for the robot, and Monday here.
@@ -34,11 +36,11 @@ def _by_day(held: Mapping[str, Any]) -> list[tuple[int, Any, Any, bool]]:
             in enumerate(zip(cycle[:7], hours, minutes, strict=False))]
 
 
-def _schedule(blid: str, days: list[int], start: Any, stored: dict[str, Any], *,
+def _schedule(blid: str, days: list[int], start: time, stored: dict[str, Any], *,
               enabled: bool | None, once: bool = False) -> Schedule:
     weekdays = sorted(map(_ours, days))
     return Schedule(
-        schedule_id="-".join(_NAMES[day] for day in weekdays), household_schedule_id="",
+        schedule_id=f"{'-'.join(_NAMES[day] for day in weekdays)}-{start:%H%M}", household_schedule_id="",
         household_id="", robot_id=blid, enabled=enabled,
         frequency=ScheduleFrequency.ONCE if once else ScheduleFrequency.WEEKLY,
         weekdays=weekdays, start=start, stored=stored)
@@ -81,15 +83,22 @@ def read(blid: str, reported: Mapping[str, Any]) -> list[Schedule]:
     return sorted(found, key=lambda one: (one.weekdays, one.start))
 
 
-def is_switched(reported: Mapping[str, Any], schedule: Schedule, enabled: bool) -> bool:
-    """Whether the robot reports it on, or off."""
+def is_switched(reported: Mapping[str, Any], desired: Mapping[str, Any], schedule: Schedule,
+                enabled: bool) -> bool:
+    """Whether the robot reports it on, or off, as `desired` was sent. Of several that are
+    alike as many as were sent."""
     stored = schedule.stored or {}
-    if _form(reported) == _BY_DAY:
-        return any(day == stored.get("day") and cleans is enabled
-                   for day, _hour, _minute, cleans in _by_day(reported[_BY_DAY]))
-    return any(_without_enabled(entry) == _without_enabled(stored)
-               and entry.get("enabled") is enabled
-               for entry in reported[_ENTRIES] if isinstance(entry, dict))
+
+    def count(held: Mapping[str, Any]) -> int:
+        if isinstance(entries := held.get(_ENTRIES), list):
+            return sum(_without_enabled(entry) == _without_enabled(stored)
+                       and entry.get("enabled") is enabled
+                       for entry in entries if isinstance(entry, dict))
+        days = held.get(_BY_DAY)
+        return sum(day == stored.get("day") and cleans is enabled
+                   for day, _hour, _minute, cleans in _by_day(days if isinstance(days, dict) else {}))
+
+    return count(reported) >= count(desired)
 
 
 def _without_enabled(entry: Any) -> Any:

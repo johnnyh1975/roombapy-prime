@@ -12,7 +12,7 @@ import json
 from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import replace
 from datetime import timedelta
-from typing import Any
+from typing import Any, get_type_hints
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -680,9 +680,14 @@ async def test_a_setting_the_robot_does_not_report_is_an_error(fake: _Robot) -> 
 @pytest.mark.parametrize(("changes", "says"), [
     ({}, "No setting"),
     ({"childLock": True}, "'childLock' cannot be changed. These can: .*child_lock"),
-    ({"child_lock": None}, "would delete"),
+    ({"child_lock": None}, "child_lock=None is no value"),
     ({"child_lock": True, "sched_hold": True}, "ignore it"),
-    ({"pad_wetness": 2}, "pad_plate"),
+    ({"pad_wetness": 2}, "takes a PadWetnessParam, not 2"),
+    ({"child_lock": "yes"}, "child_lock takes True or False, not 'yes'"),
+    ({"child_lock": 1}, "takes True or False"),
+    ({"suction_level": "3"}, "suction_level takes a whole number"),
+    ({"suction_level": True}, "suction_level takes a whole number"),
+    ({"name": 5}, "name takes a text"),
     ({"pad_wetness": PadWetnessParam(disposable=1, pad_plate=1)}, "pad_plate"),
 ])
 async def test_change_settings_sends_nothing_it_does_not_know(
@@ -706,12 +711,14 @@ def test_each_setting_is_written_to_the_key_it_is_read_from() -> None:
 @pytest.mark.parametrize("name", sorted(set(SettingsChanges.__annotations__) - {"pad_wetness"}))
 def test_each_setting_is_read_where_it_is_written(name: str) -> None:
     """Two tables that have to agree: with another key the change would never be seen."""
-    (key, value), = _commands.settings_to_wire({name: 1}).items()
+    other = {"name": "x", "timezone": "x"}
+    sample: Any = other.get(name, 1 if get_type_hints(SettingsChanges)[name] is int else True)
+    (key, value), = _commands.settings_to_wire({name: sample}).items()
     reported: Any = value
     for part in reversed(key.split(".")):
         reported = {part: reported}
 
-    assert getattr(RobotSettings.from_json(reported), name) == 1
+    assert getattr(RobotSettings.from_json(reported), name) == sample
 
 
 @pytest.mark.parametrize(("phase", "cycle", "activity"), [
