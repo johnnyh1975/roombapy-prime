@@ -141,6 +141,8 @@ pytest_add_cli_args = [
     "--deselect", "roombapy_prime/tests/test_prime_robot.py::test_a_deprecation_warning_points_at_the_caller",
 ]
 pytest_add_cli_args_test_selection = ["roombapy_prime/tests/"]
+# A mutant that waits for ever is ended after five times what its tests take, not 15 times.
+timeout_multiplier = 5.0
 # The repository checks among the tests read these; mutmut copies only
 # the code and the tests by itself.
 also_copy = [

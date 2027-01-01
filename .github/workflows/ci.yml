@@ -11,6 +11,11 @@ on:
     # simulated robots lose their connection for minutes (tools/tests/test_simulator.py).
     - cron: "41 2 * * *"
 
+# A new push to a pull request ends the run of the one before; main and the night run through.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

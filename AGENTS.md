@@ -88,8 +88,9 @@ skipped without it; in the CI it always runs.
     with a `DeprecationWarning` that names the replacement. After a
     change to the public API, run `python scripts/build_reference.py`.
 14. **Properties for parsers.** `test_parser_contract.py` feeds every
-    `from_json` any value at any key. Before a release, the changed
-    modules go through mutmut ([MUTATION_TESTING.md](docs/MUTATION_TESTING.md)).
+    `from_json` any value at any key. At night the
+    changed modules go through mutmut; before a release, somebody reads the list of gaps
+    ([MUTATION_TESTING.md](docs/MUTATION_TESTING.md)).
 15. **Leave versions to the maintainer.** No version bump and no new
     file in `release-notes/`; add a line under `[Unreleased]` in
     `CHANGELOG.md` when a caller notices the change.
