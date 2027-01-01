@@ -297,10 +297,15 @@ def check_when(
             raise InvalidArgumentError(
                 f"weekdays is a list of numbers from 0, Monday, to 6, Sunday; not {weekdays!r}")
         days = sorted(set(days))
-    if start is not None and (not isinstance(start, time) or start.tzinfo is not None):
-        raise InvalidArgumentError(
-            f"start is a datetime.time on the robot's clock, without a time zone; not {start!r}")
+    if start is not None:
+        check_time("start", start)
     return days, start
+
+
+def check_time(name: str, value: object) -> None:
+    if not isinstance(value, time) or value.tzinfo is not None:
+        raise InvalidArgumentError(
+            f"{name} is a datetime.time on the robot's clock, without a time zone; not {value!r}")
 
 
 def params_by_room(

@@ -55,6 +55,7 @@ from roombapy_prime.models import (
     parse_active_map_versions,
     parse_mission_history,
 )
+from roombapy_prime.models.p2map_info import P2MapData
 from roombapy_prime.models.livemap import parse_livemap_message_data
 from roombapy_prime.models.mission_control import MissionCommandType
 from roombapy_prime.mqtt_client import PrimeMqttClient, RobotChannel, ShadowResponse
@@ -102,6 +103,8 @@ async def _run(
     rest.list_maps = AsyncMock(return_value=parse_active_map_versions(_MAPS))
     rest._rooms_to_clean = rest.get_map_rooms = AsyncMock(
         return_value=rest.list_maps.return_value[0].rooms_metadata)
+    rest._map_and_rooms = AsyncMock(return_value=(
+        P2MapData.from_json(_MAPS[0]), rest.list_maps.return_value[0].rooms_metadata))
     rest.list_favorites = AsyncMock(return_value=[FavoriteV1(
         name="Evening", favorite_id="FAV1",
         command_defs=[RoutineCommand(
@@ -392,9 +395,10 @@ async def test_list_maps_and_rooms_takes_the_names_of_the_version(
             {"id": "12", "name": "Corridor"}, {"id": "20", "name": "Rug"},
         ]}},
     })
-    scope, _ = await _run("List maps and rooms", "maps.md", rest=rest, blid=_BLID)
-    assert capsys.readouterr().out == "Home rid 12 Corridor\nHome rid 20 Rug\n"
-    assert scope["version"] == _VERSION
+    robot = PrimeRobot(blid=_BLID, mqtt_client=MagicMock(spec=PrimeMqttClient), rest_client=rest)
+    scope, _ = await _run("List maps and rooms", "maps.md", robot=robot)
+    assert capsys.readouterr().out == "Home room 12 Corridor\nHome room 20 Rug\n"
+    assert (scope["map_id"], scope["version"]) == ("MAP1", _VERSION)
 
 
 @pytest.mark.asyncio
@@ -758,15 +762,11 @@ async def test_follow_all_robots(
 
 
 @pytest.mark.asyncio
-async def test_go_deeper_reaches_the_robot_and_the_account(monkeypatch: pytest.MonkeyPatch) -> None:
-    rest = MagicMock(spec=PrimeRestClient)
-    rest.list_maps = AsyncMock(return_value=parse_active_map_versions(_MAPS))
+async def test_go_deeper_changes_a_setting_and_reads_the_maps() -> None:
     robot = _prime_mock(_BLID)
-    home = _home_with(robot)
-    monkeypatch.setattr(home.account, "prime_rest", lambda: rest)
-    scope, _ = await _run("Go deeper", "home.md", home=home)
+    scope, _ = await _run("Go deeper", "home.md", home=_home_with(robot))
     robot.change_settings.assert_awaited_once_with(eco_charge=True, wait=10)
-    assert [one.p2map_id for one in scope["maps"]] == ["MAP1"]
+    assert scope["maps"] is robot.get_maps.return_value
 
 
 @pytest.mark.asyncio

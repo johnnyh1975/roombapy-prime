@@ -390,3 +390,31 @@ async def test_a_full_robot_takes_no_more(
     with pytest.raises(InvalidArgumentError, match="holds 21 schedules and no more"):
         await classic.add_schedule([0], time(8))
     assert _SettingsRobot.written == []
+
+
+# -- Quiet times ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_quiet_times_are_those_of_the_household_of_the_robot(
+    prime: Any, cloud: _Cloud
+) -> None:
+    """The form of the app; no account was seen to take it."""
+    await prime.set_quiet_times(time(22), time(7, 30))
+
+    assert cloud.sent == [("PUT", "/v1/households/HOME/settings/dnd")]
+    quiet = await prime.get_quiet_times()
+    assert (quiet.start, quiet.end) == (time(22), time(7, 30))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("times", "says"), [
+    ((time(22), None), "^end is a datetime.time.*not None"), (("22:00", time(7)), "^start is"),
+    ((time(22, tzinfo=UTC), time(7)), "^start is.*without a time zone"),
+])
+async def test_quiet_times_need_two_times_of_day(
+    prime: Any, cloud: _Cloud, times: Any, says: str
+) -> None:
+    with pytest.raises(InvalidArgumentError, match=says):
+        await prime.set_quiet_times(*times)
+    assert cloud.sent == []

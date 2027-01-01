@@ -45,7 +45,13 @@ from roombapy_prime import (
 from roombapy_prime._mqtt_connection import MqttConnection
 from roombapy_prime._redact import mask_id
 from roombapy_prime.auth import CloudCredentials, LoginResult, RobotLoginEntry
-from roombapy_prime.models import CurrentStateShadow, MissionResult, RobotActivity
+from roombapy_prime.models import (
+    ClassicMap,
+    CurrentStateShadow,
+    MissionResult,
+    P2MapData,
+    RobotActivity,
+)
 from roombapy_prime.rest import CloudRestClient
 
 from roombapy_prime.tests.test_watch_reconnect import (
@@ -231,6 +237,28 @@ async def test_history_parts_and_rooms_read_the_same_for_both_kinds(home: Home) 
     assert [(one.room_id, one.name, one.is_zone, one.map_name) for one in classic] == [
         ("1", "Salon", False, "Dom"), ("4", "Kuchnia", False, "Dom"), ("5", "Hol", False, "Dom")]
     assert {one.map_id for one in classic} == {_ANSWERS[f"/v1/{CLASSIC}/pmaps"][0]["pmap_id"]}
+
+
+@pytest.mark.asyncio
+async def test_maps_read_the_same_for_both_kinds(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(_ANSWERS, "/v1/p2maps/M1", {
+        **_ANSWERS["/v1/p2maps/M1"], "active_p2mapv_id": "V1", "user_p2mapv_id": "V2"})
+    monkeypatch.setitem(_ANSWERS, "/v1/p2maps/M1/versions/V2", {})
+    (recorded,) = _ANSWERS[f"/v1/{CLASSIC}/pmaps"]
+    downstairs, upstairs = (home.robot(one, RoomRobot) for one in ("Downstairs", "Upstairs"))
+
+    (prime,), (classic,) = await downstairs.get_maps(), await upstairs.get_maps()
+
+    assert (prime.map_id, prime.name, prime.version) == ("M1", "Home", "V2")
+    assert prime.rooms == [Room("5", "Hall", False, "M1", "Home")]
+    assert prime.zones == [Room("5", "Rug", True, "M1", "Home")]
+    assert (classic.map_id, classic.name) == (recorded["pmap_id"], "Dom")
+    assert [one.name for one in classic.rooms] == ["Salon", "Kuchnia", "Hol"]
+    assert classic.zones == []
+    assert isinstance(prime.stored, P2MapData) and isinstance(classic.stored, ClassicMap)
+    assert classic.version == classic.stored.map_version is not None
 
 
 @pytest.mark.asyncio

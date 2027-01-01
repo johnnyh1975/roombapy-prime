@@ -29,6 +29,7 @@ from typing import Any, Literal, Self, Unpack, overload
 from ._commands import (
     DONE,
     Done,
+    check_time,
     check_wait,
     check_when,
     favorite_command,
@@ -42,6 +43,7 @@ from ._commands import (
 )
 from ._deprecation import warn_deprecated
 from ._prime_live_map import LiveMap
+from ._prime_maps import maps_of
 from ._prime_repair import ConnectionRepair
 from ._prime_schedules import changed_options, new_options, schedule_command
 from ._prime_session import PrimeSession
@@ -60,13 +62,13 @@ from .models import (
     ConnectionStatusShadow,
     CommandParams,
     CurrentStateShadow,
+    DNDStatusResponse,
     DockReport,
     FavoriteV1,
     MapUpdateMessage,
     MissionTimelineReport,
     NamedShadow,
     PositionUpdateMessage,
-    RegionType,
     RobotSettings,
     RoutineCommand,
     Schedule,
@@ -85,6 +87,7 @@ from .robots import (
     Favorite,
     Listed,
     RobotKind,
+    RobotMap,
     Room,
     RoomRobot,
     as_entries,
@@ -406,18 +409,8 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         await self._command(
             "find", lambda: self.send_simple_command("find"), None, lambda _before, _now: True)
 
-    async def get_rooms(self) -> list[Room]:
-        rest = self._cloud("get_rooms()")
-        maps = [one for one in await rest.list_maps(self.blid) if one.p2map_id]
-        rooms = await asyncio.gather(*(rest.get_map_rooms(one.p2map_id) for one in maps))
-        return [
-            Room(
-                room_id=str(room.room_id), name=room.name,
-                is_zone=room.region_type == RegionType.ZID,
-                map_id=one.p2map_id, map_name=one.name,
-            )
-            for one, listed in zip(maps, rooms, strict=True) for room in listed
-        ]
+    async def _maps(self, name: str) -> list[RobotMap]:
+        return await maps_of(self._cloud(name), self.blid)
 
     @overload
     async def clean_rooms(
@@ -483,6 +476,25 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
             raise NotSupportedError(
                 f"No household of the account lists {self._label}, so its schedules are not known")
         return household
+
+    async def get_quiet_times(self) -> DNDStatusResponse:
+        """When the robots of its household stay quiet, for all of them together: `start` and
+        `end` are None when no time is set. Raises RestError, and NotSupportedError when no
+        household lists this robot.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#set-quiet-times"""
+        rest = self._cloud("get_quiet_times()")
+        return await rest.get_dnd_settings(await self._household())
+
+    async def set_quiet_times(self, start: time, end: time) -> None:
+        """Keeps all robots of its household quiet every day from `start` to `end`:
+        `set_quiet_times(time(22), time(7, 30))`. Nobody has done it successfully yet;
+        `get_quiet_times()` says whether it took. Raises as `get_quiet_times()`, and
+        InvalidArgumentError for anything but a time of day.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#set-quiet-times"""
+        rest = self._cloud("set_quiet_times()")
+        check_time("start", start)
+        check_time("end", end)
+        await rest.set_quiet_times(start, end, await self._household())
 
     async def set_schedule_enabled(self, schedule: Schedule, enabled: bool) -> None:
         rest = self._cloud("set_schedule_enabled()")

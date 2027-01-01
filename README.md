@@ -134,15 +134,17 @@ async for report in home.watch_current_states():  # all robots, until cancelled
         print(report.robot.name, report.state.bat_pct, report.state.activity)
 ```
 
-Settings, favorites and schedules are at the robot, too, for both kinds. Maps are one step away:
+Settings, favorites, schedules and maps are at the robot, too, for both kinds:
 
 ```python
 await robot.change_settings(eco_charge=True, wait=10)
 await robot.run_favorite("Evening", wait=60)  # a favorite of the app
 for schedule in await robot.list_schedules():
     print(schedule.weekdays, schedule.start, schedule.enabled)
+for one in await robot.get_maps():  # a robot that keeps maps
+    print(one.name, [room.name for room in one.rooms])
 
-rest = home.account.prime_rest()  # maps, quiet times, and what changes favorites
+rest = home.account.prime_rest()  # floor plans, and what changes maps and favorites
 ```
 
 A Classic robot works without an iRobot account, too. Where its id and its password come from:

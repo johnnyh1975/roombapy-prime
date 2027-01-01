@@ -64,6 +64,7 @@ docstring and the README; the guide with examples is
 | `RobotActivity` | enum | What a robot is doing, in this library's words. |
 | `RobotKind` | enum | What kind of robot it is, as a text that can be stored and compared. |
 | `RobotLoginEntry` | dataclass | One robot of the account, from `LoginResult.robots`. |
+| `RobotMap` | dataclass | A map of a robot with its rooms, in the same form for both kinds. |
 | `RobotNotReadyError` | exception | The login did not give what this call needs, usually the topic prefix. |
 | `RobotReport` | dataclass | What one robot of a home reports: its state, or why there is none. |
 | `Room` | dataclass | A room or a zone. |
@@ -154,6 +155,7 @@ Inherits: `Robot`.
 | Call | What it does |
 |---|---|
 | `await .get_rooms() -> list[Room]` | The rooms and zones of all its maps; empty while it has no map. |
+| `await .get_maps() -> list[RobotMap]` | Its maps, each with its rooms and zones; empty while it has none. |
 | `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> CurrentStateShadow \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `get_rooms()`. |
 | `await .add_schedule(weekdays: Iterable[int], start: time, *, name: str \| None=None, enabled: bool=True, rooms: Sequence[str \| Room] \| None=None, ordered: bool=False, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> Schedule` | Plans a cleaning for every week: `add_schedule([0, 3], time(9, 30), rooms=["Hall"])` is each Monday and Thursday, on the robot's clock. |
 | `await .change_schedule(schedule: Schedule, *, weekdays: Iterable[int] \| None=None, start: time \| None=None, name: str \| None=None, rooms: Sequence[str \| Room] \| None=None, ordered: bool=False, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> Schedule` | Gives one of `list_schedules()` other days, another time, another name or other rooms; what is not given stays. |
@@ -188,6 +190,8 @@ Inherits: `RoomRobot`.
 | `await .trigger_echo_via_shadow(value: object=True, timeout: float=8.0) -> ShadowResponse` | Writes `echo` to the shadow `rw-constatus`. |
 | `await .send_simple_command(command: str, initiator: str='localApp') -> bool` | Sends any command by its name, see `MissionCommandType`; it can move the robot. |
 | `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> CurrentStateShadow \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `get_rooms()` for a room without a name and where two maps have the same names. |
+| `await .get_quiet_times() -> DNDStatusResponse` | When the robots of its household stay quiet, for all of them together: `start` and `end` are None when no time is set. |
+| `await .set_quiet_times(start: time, end: time) -> None` | Keeps all robots of its household quiet every day from `start` to `end`: `set_quiet_times(time(22), time(7, 30))`. |
 | `await .run_favorite(favorite: str \| Favorite \| FavoriteV1, *, wait: float \| None=None) -> CurrentStateShadow \| None` | Runs a favorite: one of `list_favorites()`, or its name or id, or a FavoriteV1 of `rest.list_favorites()`. |
 | `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Sends a command you built, such as one with other parameters for each room. |
 | `await .send_umi_get_request(args: list[str], request_id: int=1) -> None` | EXPERIMENTAL. |
