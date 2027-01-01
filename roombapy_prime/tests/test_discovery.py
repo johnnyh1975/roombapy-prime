@@ -114,6 +114,42 @@ async def test_nobody_there_is_an_empty_list(network: _Network) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("address", "wait", "says"), [
+    (None, None, "wait takes seconds"), ("", 1, "address of the robot is missing"),
+    (7, 1, "not a int"), ("a" * 70, 1, "is not an address")])
+async def test_a_search_with_wrong_arguments_asks_nobody(
+    network: _Network, address: Any, wait: Any, says: str
+) -> None:
+    with pytest.raises(InvalidArgumentError, match=says):
+        await discover_robots(address, wait=wait)
+    assert network.asked == 0
+
+
+@pytest.mark.asyncio
+async def test_one_search_right_after_the_other(
+    network: _Network, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both need the same port."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    monkeypatch.setattr(roombapy, "RoombaDiscovery", partial(
+        roombapy.RoombaDiscovery, bind_port=port))
+    network.has("A")
+
+    for _ in range(3):
+        assert [one.blid for one in await discover_robots("127.0.0.1", wait=5)] == ["A"]
+
+
+@pytest.mark.asyncio
+async def test_an_answer_without_an_address_is_no_robot(network: _Network) -> None:
+    network.has("A", "")
+    network.has("B")
+
+    assert [one.blid for one in await discover_robots(wait=0.1)] == ["B"]
+
+
+@pytest.mark.asyncio
 async def test_a_search_that_cannot_start_says_why(
     upstairs: Any, home: Home, monkeypatch: pytest.MonkeyPatch  # noqa: F811
 ) -> None:
@@ -182,6 +218,34 @@ async def test_a_new_address_is_taken_only_without_a_connection(
 
 
 @pytest.mark.asyncio
+async def test_a_new_password_is_taken_at_the_same_address(
+    home: Home, upstairs: Any, network: _Network, robots: list[_Robot]  # noqa: F811
+) -> None:
+    await upstairs.use_local(ADDRESS)
+    home.account._login_result.robots[CLASSIC] = replace(
+        upstairs._entry, password="newer")
+    network.has(CLASSIC)
+
+    await home.find_local(wait=1)
+    await upstairs.get_current_state()
+
+    assert [one.password for one in robots] == ["newer"]
+
+
+@pytest.mark.asyncio
+async def test_a_home_that_closes_ends_the_search(
+    home: Home, upstairs: Any, network: _Network  # noqa: F811
+) -> None:
+    searching = asyncio.ensure_future(home.find_local(wait=60))
+    await asyncio.sleep(0.02)
+
+    await home.close()
+
+    with pytest.raises(ShadowError, match="was closed"):
+        await asyncio.wait_for(searching, 5)
+
+
+@pytest.mark.asyncio
 async def test_a_client_of_the_caller_stays(
     home: Home, upstairs: Any, network: _Network  # noqa: F811
 ) -> None:
@@ -197,12 +261,15 @@ async def test_a_client_of_the_caller_stays(
 
 @pytest.mark.asyncio
 async def test_a_robot_without_a_password_is_not_looked_for(
-    home: Home, upstairs: Any, network: _Network  # noqa: F811
+    home: Home, upstairs: Any, network: _Network, caplog: pytest.LogCaptureFixture  # noqa: F811
 ) -> None:
+    caplog.set_level("INFO")
     home.account._login_result.robots[CLASSIC] = replace(upstairs._entry, password=None)
 
     assert await home.find_local(wait=60) == []
     assert network.asked == 0
+    assert "local password is not known" in caplog.text
+    assert CLASSIC not in caplog.text
 
 
 @pytest.mark.asyncio

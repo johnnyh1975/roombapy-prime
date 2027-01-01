@@ -106,6 +106,8 @@ def robots(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[list[_Ro
     monkeypatch.setattr(check_robot, "WAY_HOME", 1)
     monkeypatch.setattr(_check_settings, "SETTING", 0.2)
     monkeypatch.setattr(_classic_local, "_KEYS_TIMEOUT", 0.1)
+    # Half of what the check waits for a setting, as outside the tests.
+    monkeypatch.setattr(_classic_local, "_ECHO_TIMEOUT", 0.1)
     monkeypatch.setattr(_check_settings, "RESTORE", 0.5)
     monkeypatch.setattr(_check_settings, "RETRY", 0.01)
     monkeypatch.setattr(check_robot, "RETRY", 0.05)

@@ -10,8 +10,8 @@ What changed for a user of the library. What robots and the cloud send is in
 
 - `get_current_settings()`, `watch_current_settings()` and `change_settings()` work on every
   robot, also on a Classic one on the local network. What a Classic robot takes only in pairs
-  goes out in pairs, and a setting it does not have is refused instead of dropped without a
-  word. [`settings.md`](docs/protocol/settings.md#settings-of-a-classic-robot) has the names.
+  goes out in pairs. A setting it does not have, and a value of the wrong type, raise
+  `InvalidArgumentError` or `NotSupportedError` and are not sent. [`settings.md`](docs/protocol/settings.md#settings-of-a-classic-robot) has the names.
 - `home.find_local()` looks for the Classic robots of a home on the local network and controls those
   that answer, also at a new address. `discover_robots()` has every robot that answers, without an
   account. [`home.md`](docs/protocol/home.md#find-robots-on-your-network)
@@ -28,7 +28,6 @@ What changed for a user of the library. What robots and the cloud send is in
 - Tools: simulated Classic robots answer a search on the network, and keep schedules.
 - Tools: a simulated Max 775 Combo (`775`), which empties its bin and fills its water in the
   middle of a mission.
-
 - `Schedule.stored`: the entry of a Classic robot as it sent it. `ClassicFavorite.is_deleted`.
 
 ### Fixed
@@ -42,7 +41,6 @@ What changed for a user of the library. What robots and the cloud send is in
 - A value the cloud did not send is None: `estimate`, `unit` and `confidence` of a `TimeEstimate`
   (before 0.0 and an empty text), `is_default`, `is_deleted` and `is_hidden` of a favorite that
   was read (before False). A type checker may now ask you to handle None.
-
 - Tools: a simulated Prime robot takes commands also when the same program had a simulated home
   without one before.
 

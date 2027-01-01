@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal, Unpack, overload
 from ._classic_local import (
     ClassicLocal,
     as_prime_map,
+    check_address,
     classic_favorite_start,
     classic_room_start,
     need_roombapy,
@@ -103,8 +104,8 @@ class ClassicRobot(Robot):
             raise closed_error("This home")
         if self._local is None:
             raise NotSupportedError(
-                f"{what} needs the address of {self._label}, a Classic robot: call use_local() "
-                "first")
+                f"{what} needs the address of {self._label}, a Classic robot: call "
+                "home.find_local() or use_local() first")
         return self._local
 
     @overload
@@ -135,7 +136,8 @@ class ClassicRobot(Robot):
 
     async def _found_at(self, address: str) -> None:
         """Takes the address where it answered, unless it is controlled already."""
-        if self._local is None or not self._local.stays_at(address):
+        if self._local is None or not self._local.stays_at(
+                address, self._entry.password or ""):
             await self.use_local(address)
 
     def _take(self, local: ClassicLocal | None) -> None:
@@ -223,7 +225,9 @@ class ClassicRobot(Robot):
         return await self._way("list_schedules()").schedules()
 
     async def set_schedule_enabled(self, schedule: Schedule, enabled: bool) -> None:
-        await self._way("set_schedule_enabled()").switch_schedule(schedule, enabled)
+        way = self._way("set_schedule_enabled()")
+        self._check_schedule(schedule, enabled, self.blid)
+        await way.switch_schedule(schedule, enabled)
 
     async def is_online(self) -> bool | None:
         return await self._way("is_online()").is_online()
@@ -357,17 +361,7 @@ def local_way(
         if address:
             raise InvalidArgumentError("Give the address of the robot or a client, not both")
         return ClassicLocal(client=client, blid=blid, password=password)
-    if not isinstance(address, str):
-        raise InvalidArgumentError(
-            f"The address is a text, not a {type(address).__name__}; a RoombaClient goes "
-            "into client=")
-    if not address:
-        raise InvalidArgumentError("The address of the robot is missing")
-    try:
-        # As the name lookup does it, whose error would only end roombapy's task.
-        address.encode("idna")
-    except UnicodeError:
-        raise InvalidArgumentError(f"{address!r} is not an address") from None
+    check_address(address)
     need_roombapy()
     return ClassicLocal(address=address, blid=blid, password=password)
 

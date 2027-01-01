@@ -88,25 +88,25 @@ if settings.bin_pause:
     await robot.change_settings(bin_pause=False, wait=10)
 ```
 
-- **A robot has only the settings that it reports.** One that is None raises
-  `NotSupportedError` when you change it.
+- **A robot has only the settings that it reports.** One that it does not report is None, and
+  raises `NotSupportedError` when you change it.
 - **Use `wait`.** A Classic robot can drop a change without an answer, and only `wait`
   shows it.
 - **Two settings go in pairs**, `no_auto_passes` with `two_pass` and `carpet_boost` with
-  `vac_high`: the robot drops one that comes alone. So with one of them the other goes out,
-  too, as it is now.
+  `vac_high`: the robot drops one that comes alone. Give the one in the middle, and the other
+  goes out with it, so that the two fit:
 
-| You want | `no_auto_passes` | `two_pass` |
+| You want | Change | Goes out with it |
 |---|---|---|
-| the robot decides, more often where it is dirty | False | False |
-| one pass | True | False |
-| two passes | True | True |
+| two passes | `two_pass=True` | `no_auto_passes` True |
+| the robot decides, more often where it is dirty | `no_auto_passes=False` | `two_pass` False |
+| one pass | `no_auto_passes=True, two_pass=False` | |
+| always more suction | `vac_high=True` | `carpet_boost` False |
+| more suction on carpet | `carpet_boost=True` | `vac_high` False |
+| less suction | `carpet_boost=False, vac_high=False` | |
 
-| You want | `carpet_boost` | `vac_high` |
-|---|---|---|
-| more suction on carpet | True | False |
-| always more suction | False | True |
-| less suction | False | False |
+  Otherwise the other one goes out as it is now. Two that contradict each other, such as
+  `two_pass=True, no_auto_passes=False`, raise `InvalidArgumentError`.
 
 Every name is in [the reference](#settings-for-classic).
 
@@ -178,11 +178,13 @@ keeps its schedule itself, in one of two forms:
 | a schedule here | one day | one entry |
 | one that is off | is not listed, and the robot does not say what it was | stays listed with `enabled` False |
 
-- **`schedule.stored` is the entry as the robot has it**; `stored["cmd"]` says what it cleans.
+- **`schedule.stored` is the entry as the robot has it**; `stored["cmd"]` says what it cleans, on
+  some robots (j7, j9, m6 and S9+) as JSON text in `stored["cmdStr"]`. `schedule.options`, which
+  is the form of the cloud, stays empty.
 - **On the 600 and 900 series keep the schedule that you turn off.** With it you can turn the
   day on again at its old time; it is not in the list any more.
-- **A schedule has no name and no lasting id.** `schedule_id` is made of its days, such as
-  `mon-wed`. When somebody changed it in the app meanwhile, the call raises
+- **A schedule has no name and no lasting id.** `schedule_id` is made of its days and its
+  time, such as `mon-wed-0755`. When somebody changed it in the app meanwhile, the call raises
   `InvalidArgumentError` and writes nothing.
 - The call ends when the robot reports the change, and raises `CommandError` when it did not
   within ten seconds.
@@ -318,8 +320,8 @@ followed: *works* means the effect was seen, *stored* that the value came back,
 | `cut_height` | `cutHeight` | cutting height in millimetres; for a mower | app | |
 | `nsmip` | `nsmip` | not known | seen | |
 
-The app also writes `detergent` and `odoaMode`. Neither has been seen in an
-answer, so there is no attribute.
+The app also writes `detergent` and `odoaMode`, and neither has been seen in an answer of a Prime
+robot. There is no attribute for `detergent`; `odoa_mode` is [for Classic](#settings-for-classic).
 
 ### Settings for Classic
 
@@ -336,7 +338,7 @@ somebody saw the robot report it back, *written* that Roomba+ writes it.
 | `sched_hold` | `schedHold` | no schedule starts a cleaning; the app does not show it | seen | written; the firmware asks for it before a scheduled start |
 | `gentle` | `gentle` on an i7, `gentleMode` on an S9+ | less suction and brush; the library writes the name this robot uses | seen | written |
 | `rank_overlap` | `rankOverlap` | how far the lanes overlap: 15 seen on vacuums, 85 on a Braava; Roomba+ offers 25, 67 and 85 there | seen | written |
-| `pad_wetness` | `padWetness` | `PadWetnessParam(disposable=, reusable=)`; both go out | seen | written |
+| `pad_wetness` | `padWetness` | `PadWetnessParam(disposable=, reusable=)`; both go out. A robot that reports only `padPlate` takes `pad_plate=` | seen | written, but `padPlate` is not tried |
 | `odoa_mode` | `odoaMode` | avoiding things: 0 automatic, 1 only docks, 2 off | Roomba+ | written |
 | `charge_light` | `chrgLrPtrn` | the light ring: 0 docking and charging, 1 docking, 2 nothing | seen | written |
 

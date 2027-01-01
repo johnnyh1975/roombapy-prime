@@ -190,9 +190,10 @@ Combo Essentials took commands over the cloud; that way is
 `await home.account.prime_robot(robot.blid, allow_classic=True)`, and for some of them the cloud
 refused to report the state.
 
-Once the home is open, `start()` and the others reach the robot without the internet.
+Once the home is open, `start()`, settings and schedules reach the robot without the internet.
 `clean_rooms()` asks the cloud for the map first, because the robot only understands
-numbers, and raises `RestError` without it.
+numbers, and raises `RestError` without it. Favorites are in the account, so `list_favorites()` and
+`run_favorite()` ask the cloud, too.
 
 ## Find robots on your network
 
@@ -204,13 +205,17 @@ Both ways need the extra `[local]`, as [above](#control-a-classic-robot).
 found = await home.find_local()
 for robot in home.robots:
     if not robot.can_control:
-        print(robot.name, "did not answer")
+        print(robot.name, "cannot be controlled")
 ```
 
 It ends when all have answered, at the latest after five seconds; `wait=10` gives them longer.
 Call it again when a robot has a new address: a robot whose connection stands keeps it, and the
-others are taken where they answer now. A robot whose local password the account does not say is
-left out.
+others are taken where they answer now. A robot whose local password is not known is not looked for;
+[`add_local()`](#a-robot-without-an-account) takes one that you have.
+
+**In a home without an account** there are no robots to look for yet: add them with
+[`home.add_local()`](#a-robot-without-an-account). Afterwards `find_local()` finds them at a new
+address, too.
 
 **Whatever is there.** This needs no account and no password, for example to let somebody choose:
 
@@ -316,7 +321,7 @@ too many sessions and a refused local password; begin a new loop when that is so
 from roombapy_prime import PrimeRobot
 
 robot = home.robot("Downstairs", PrimeRobot)
-settings = await robot.change_settings(child_lock=True, wait=10)
+settings = await robot.change_settings(eco_charge=True, wait=10)
 
 maps = await home.account.prime_rest().list_maps(robot.blid)
 ```
@@ -333,7 +338,7 @@ them.
 |---|---|---|
 | `AuthError` from `open_home()` | the login was refused or did not arrive | look at `reason`, see [Log in](connection.md#log-in) |
 | `NotSupportedError` | a Classic robot has no address yet, or `home.robot()` was asked for [another kind](#which-kind-of-robot) | ask `can_control`; [`find_local()`](#find-robots-on-your-network) or [`use_local()`](#control-a-classic-robot) |
-| `find_local()` does not find a robot that is there | it is in another network, or the program runs in a container without the network of the host | `use_local()` with its address |
+| `find_local()` does not find a robot that is there | it is in another network, or the program runs in a container without the network of the host; or its local password is not known, which the log says | `use_local()` with its address; without a known password `add_local()` |
 | `AttributeError` for `clean_rooms` or `use_local` | this [kind of robot](#which-kind-of-robot) cannot do it | `isinstance(robot, RoomRobot)` before the call |
 | `ShadowConnectionError` from a Classic robot | it does not answer at this address, or another program took the connection | check the address; close the other program |
 | `ShadowError` with `LOCAL_PASSWORD_REJECTED` from a Classic robot | its local password is another one, for example after a factory reset | open the home again, the account has the new one |

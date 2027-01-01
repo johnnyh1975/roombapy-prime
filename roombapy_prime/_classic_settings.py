@@ -7,8 +7,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from ._commands import check_setting
 from .errors import InvalidArgumentError, NotSupportedError
-from .models import PadWetnessParam
+from .models import ClassicSettingsChanges, PadWetnessParam
 
 #: The key for each name in ClassicSettingsChanges; `gentle` and `pad_wetness` are apart.
 _KEYS = {
@@ -25,8 +26,9 @@ _KEYS = {
     "two_pass": "twoPass",
     "vac_high": "vacHigh",
 }
-#: The robot drops one of these that comes alone, without an answer.
-_PAIRS = (("noAutoPasses", "twoPass"), ("carpetBoost", "vacHigh"))
+#: The robot drops one of these that comes alone, without an answer. The second counts only
+#: with the first as it is here.
+_PAIRS = (("noAutoPasses", True, "twoPass"), ("carpetBoost", False, "vacHigh"))
 _PADS = ("disposable", "reusable")
 
 
@@ -36,15 +38,37 @@ def _key_of(name: str, reported: Mapping[str, Any]) -> str:
     return "padWetness" if name == "pad_wetness" else _KEYS[name]
 
 
-def _wetness(value: object, reported: Mapping[str, Any]) -> dict[str, Any]:
-    """Both pads, for they go out together."""
-    levels = value.to_json() if isinstance(value, PadWetnessParam) else {}
-    if not levels or not set(levels) <= set(_PADS):
-        raise InvalidArgumentError(
-            "pad_wetness of a Classic robot takes PadWetnessParam(disposable=..., reusable=...)")
+def _wetness(value: PadWetnessParam, reported: Mapping[str, Any]) -> dict[str, Any]:
+    """All pads, for they go out together."""
     now = reported.get("padWetness")
-    both = {**(now if isinstance(now, dict) else {}), **levels}
-    return {pad: both[pad] for pad in _PADS if both.get(pad) is not None}
+    now = now if isinstance(now, dict) else {}
+    # A Combo Essential has a pad plate only. A Braava reports one, too, and has none.
+    pads = _PADS if not now or any(pad in now for pad in _PADS) else ("padPlate",)
+    levels = value.to_json()
+    if not levels or not set(levels) <= set(pads):
+        takes = "disposable=..., reusable=..." if pads == _PADS else "pad_plate=..."
+        raise InvalidArgumentError(f"pad_wetness of this robot takes PadWetnessParam({takes})")
+    both = {**now, **levels}
+    return {pad: both[pad] for pad in pads if both.get(pad) is not None}
+
+
+def _in_pairs(desired: dict[str, Any], reported: Mapping[str, Any]) -> dict[str, Any]:
+    """The other one of a pair: so that the change has an effect, else as the robot has it."""
+    for first, needed, second in _PAIRS:
+        for half, other in ((first, second), (second, first)):
+            if half in desired and other not in desired and reported.get(other) is None:
+                raise NotSupportedError(
+                    f"The robot takes {half} only together with {other}, and does not report "
+                    "that one")
+        if desired.get(second) is True and desired.get(first, needed) is not needed:
+            names = {key: name for name, key in _KEYS.items()}
+            raise InvalidArgumentError(
+                f"{names[second]}=True counts only with {names[first]}={needed}")
+        if first in desired and second not in desired:
+            desired[second] = bool(reported[second]) and desired[first] is needed
+        elif second in desired and first not in desired:
+            desired[first] = needed if desired[second] else reported[first]
+    return desired
 
 
 def to_wire(changes: Mapping[str, Any], reported: Mapping[str, Any]) -> dict[str, Any]:
@@ -58,8 +82,7 @@ def to_wire(changes: Mapping[str, Any], reported: Mapping[str, Any]) -> dict[str
             raise InvalidArgumentError(
                 f"{name!r} cannot be changed on a Classic robot. These can: "
                 f"{', '.join(sorted([*_KEYS, 'gentle', 'pad_wetness']))}.")
-        if value is None:
-            raise InvalidArgumentError(f"{name}=None is no value. For off use False or 0.")
+        check_setting(name, value, ClassicSettingsChanges)
         key = _key_of(name, reported)
         if key not in reported:
             raise NotSupportedError(
@@ -69,15 +92,7 @@ def to_wire(changes: Mapping[str, Any], reported: Mapping[str, Any]) -> dict[str
         elif name == "gentle" and type(reported[key]) is int:
             value = int(value)
         desired[key] = value
-    for pair in _PAIRS:
-        for half, other in (pair, pair[::-1]):
-            if half in desired and other not in desired:
-                if reported.get(other) is None:
-                    raise NotSupportedError(
-                        f"The robot takes {half} only together with {other}, and does not "
-                        "report that one")
-                desired[other] = reported[other]
-    return desired
+    return _in_pairs(desired, reported)
 
 
 def missing(changes: Mapping[str, Any], desired: Mapping[str, Any],

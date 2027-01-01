@@ -6,7 +6,7 @@ import contextlib
 import unicodedata
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
-from typing import Any
+from typing import Any, get_type_hints
 
 from .errors import CloudError, CloudErrorReason, CommandError, InvalidArgumentError
 from .models import (
@@ -22,6 +22,7 @@ from .models import (
     RobotSettings,
     RoomMetadataEntry,
     RoutineCommand,
+    SettingsChanges,
 )
 from .models.shadow_state import OPEN_CYCLES
 
@@ -397,18 +398,30 @@ _SETTING_KEYS = {
 }
 
 
+_TAKES = {bool: "True or False", int: "a whole number", str: "a text"}
+
+
+def check_setting(name: str, value: object, changes: type) -> None:
+    """Raise InvalidArgumentError for a value of another type than `changes` names: a robot
+    can store it, report it back and do nothing with it."""
+    if value is None:
+        raise InvalidArgumentError(f"{name}=None is no value. For off use False or 0.")
+    kind = get_type_hints(changes)[name]
+    if not isinstance(value, kind) or (kind is int and isinstance(value, bool)):
+        raise InvalidArgumentError(
+            f"{name} takes {_TAKES.get(kind, f'a {kind.__name__}')}, not {value!r}")
+
+
 def settings_to_wire(changes: Mapping[str, Any]) -> dict[str, Any]:
     """The settings by their keys on the wire. Raises InvalidArgumentError."""
     if not changes:
         raise InvalidArgumentError("No setting was given")
     desired: dict[str, Any] = {}
     for name, value in changes.items():
-        if value is None:
-            raise InvalidArgumentError(
-                f"{name}=None would delete the setting. For off use False or 0."
-            )
+        if name in SettingsChanges.__annotations__:
+            check_setting(name, value, SettingsChanges)
         if name == "pad_wetness":
-            if not isinstance(value, PadWetnessParam) or set(value.to_json()) != {"padPlate"}:
+            if set(value.to_json()) != {"padPlate"}:
                 raise InvalidArgumentError(
                     "pad_wetness takes PadWetnessParam(pad_plate=...) and no other pad"
                 )

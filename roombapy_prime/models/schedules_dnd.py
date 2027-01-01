@@ -330,7 +330,7 @@ class Schedule:
     weekdays: list[int] = field(default_factory=list)
     #: On the robot's clock.
     start: time | None = None
-    #: Everything, as it was sent; here 0 is Sunday.
+    #: Everything, as the cloud sent it; here 0 is Sunday. Empty for a Classic robot.
     options: ScheduleOptions = field(default_factory=ScheduleOptions)
     #: What a Classic robot holds for it, as it sent it. None for a Prime robot.
     stored: dict[str, Any] | None = None

@@ -97,16 +97,27 @@ def _user_version(data: dict[str, Any], version: dict[str, Any]) -> str | None:
 
 
 def _version_to_use(data: dict[str, Any], version: dict[str, Any]) -> str | None:
-    """The active version unless the robot made it, else the user's.
-
-    "cloud" as its maker on the robot's own version is the robot's upload,
-    processed by the cloud: the rooms a user drew are not on it."""
+    """The active version unless the robot made it, else the user's."""
     active = _active_version(data, version)
-    maker = version.get("creator")
-    robot_made = maker == "robot" or (maker == "cloud" and active == data.get("robot_pmapv_id"))
-    if active and not robot_made:
+    if active and not _robot_made(data, version):
         return active
     return _user_version(data, version) or active
+
+
+def version_of_the_user(one: ClassicMap) -> str | None:
+    """`map_version`, and None where only one that the robot made is known."""
+    version = _as_dict(_as_dict(one.raw.get("active_pmapv_details")).get("active_pmapv"))
+    if one.map_version == one.user_map_version or not _robot_made(one.raw, version):
+        return one.map_version
+    return None
+
+
+def _robot_made(data: dict[str, Any], version: dict[str, Any]) -> bool:
+    """"cloud" as the maker of the robot's own version is the robot's upload, processed by
+    the cloud: the rooms a user drew are not on it."""
+    maker = version.get("creator")
+    return maker == "robot" or (
+        maker == "cloud" and _active_version(data, version) == data.get("robot_pmapv_id"))
 
 
 def _rooms(value: Any) -> list[ClassicRoom]:

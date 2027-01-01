@@ -78,7 +78,7 @@ async def test_the_examples_of_the_readme_for_an_open_home(
         assert "Downstairs" in capsys.readouterr().out
 
         await _run(prime, simulated, home=home, robot=downstairs)
-        assert (await downstairs.get_current_settings()).child_lock is True
+        assert (await downstairs.get_current_settings()).eco_charge is True
         assert (await downstairs.get_current_state()).activity is RobotActivity.CLEANING
 
 

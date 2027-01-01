@@ -188,7 +188,7 @@ class Home:
 
     @property
     def account(self) -> CloudAccount:
-        """For everything that is not here: the REST clients, quiet times, schedules. Raises
+        """For everything that is not here: the REST clients, maps, quiet times. Raises
         NotSupportedError in a home without an account."""
         if self._account is None:
             raise NotSupportedError(
@@ -293,11 +293,18 @@ class Home:
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#find-robots-on-your-network"""
         if self._closed:
             raise closed_error("This home")
-        wanted = {one.blid.casefold(): one for one in self.robots
-                  if isinstance(one, ClassicRobot) and one._entry.password}
+        classic = [one for one in self.robots if isinstance(one, ClassicRobot)]
+        wanted = {one.blid.casefold(): one for one in classic if one._entry.password}
+        for one in classic:
+            if not one._entry.password:
+                _LOGGER.info("roombapy-prime: %s is not looked for: its local password is not "
+                             "known", mask_id(one.blid))
         if not wanted:
             return []
-        found = await search(wait, lambda found: wanted.keys() <= found.keys())
+        found = await search(
+            wait, lambda found: self._closed or wanted.keys() <= found.keys())
+        if self._closed:
+            raise closed_error("This home")
         here = [(one, found[blid].address) for blid, one in wanted.items() if blid in found]
         for robot, address in here:
             await robot._found_at(address)

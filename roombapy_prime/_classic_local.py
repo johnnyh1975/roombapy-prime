@@ -4,10 +4,19 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
+import time
+from collections.abc import (
+    AsyncGenerator,
+    Awaitable,
+    Callable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from . import _classic_schedule
+from ._classic_heard import Heard
 from ._classic_settings import missing, to_wire
 from ._commands import room_on
 from .errors import CloudErrorReason, CommandError, InvalidArgumentError
@@ -21,6 +30,7 @@ from .models import (
     RoomMetadataEntry,
     Schedule,
 )
+from .models.classic_maps import version_of_the_user
 from .models.favorites import stored_command
 from .mqtt_client import ShadowConnectionError, ShadowError, closed_error
 
@@ -40,6 +50,8 @@ _KEYS_TIMEOUT = 5.0
 _SILENCE = 0.5
 #: How long a robot may take to report a schedule that was sent.
 _SCHEDULE_TIMEOUT = 10.0
+#: How long the next change waits for the last one to be reported. An i3 took 0.65 s.
+_ECHO_TIMEOUT = 5.0
 #: The pauses between two attempts to reach a robot that somebody watches.
 RETRY_FIRST = 5.0
 RETRY_MOST = 60.0
@@ -53,6 +65,20 @@ def need_roombapy() -> None:
         raise ImportError(
             'A Classic robot is controlled through roombapy: pip install "roombapy-prime[local]"'
         ) from exc
+
+
+def check_address(address: object) -> None:
+    if not isinstance(address, str):
+        raise InvalidArgumentError(
+            f"The address is a text, not a {type(address).__name__}; a RoombaClient goes "
+            "into client=")
+    if not address:
+        raise InvalidArgumentError("The address of the robot is missing")
+    try:
+        # As the name lookup does it, whose error would only end roombapy's task.
+        address.encode("idna")
+    except UnicodeError:
+        raise InvalidArgumentError(f"{address!r} is not an address") from None
 
 
 async def _in_time(connecting: Awaitable[None]) -> None:
@@ -79,19 +105,21 @@ class ClassicLocal:
         self._client = client
         self._access = (address, blid, password)
         self._connecting = asyncio.Lock()
-        #: One change of the schedules at a time: each one sends all of them.
-        self._scheduling = asyncio.Lock()
+        #: One change at a time: each one carries values that the robot has to keep.
+        self._changing = asyncio.Lock()
+        #: How to see that the last change is there, and until when to wait for it.
+        self._unreported: tuple[Callable[[Mapping[str, Any]], bool], float] | None = None
         self._attempt: asyncio.Future[None] | None = None
         self._closed = asyncio.Event()
-        #: The client that has told everything about its robot.
-        self._told: RoombaClient | None = None
+        self._heard: Heard | None = None
         #: Those who watch and have to learn that it was closed.
         self._watching: set[asyncio.Event] = set()
 
-    def stays_at(self, address: str) -> bool:
+    def stays_at(self, address: str, password: str) -> bool:
         """Whether a robot found at this address needs no new way: this one leads there, has a
         connection, or belongs to the caller."""
-        return (self._given is not None or self._access[0] == address
+        now, _blid, known = self._access
+        return (self._given is not None or (now, known) == (address, password)
                 or (self._client is not None and self._client.connected))
 
     def again(self) -> ClassicLocal:
@@ -242,11 +270,7 @@ class ClassicLocal:
                         return state
                     await news.wait()
         except TimeoutError:
-            raise ShadowError(
-                f"The robot is connected and did not send its state within "
-                f"{FIRST_STATE_TIMEOUT:g} s. Try again.",
-                reason=CloudErrorReason.TIMEOUT,
-            ) from None
+            raise _said_nothing() from None
 
     async def send(self, command: str, params: dict[str, Any] | None = None) -> bool:
         """Whether the command went out. Raises ShadowError without a connection."""
@@ -260,27 +284,31 @@ class ClassicLocal:
         return True
 
     async def _everything(self) -> dict[str, Any]:
-        """All that the robot reports, not only what came first. Raises ShadowError."""
+        """All that the robot has reported on the connection that stands now, not only what came
+        first. Raises ShadowError."""
         client = await self._connected()
-        if self._told is not client:
-            news = asyncio.Event()
-            async with contextlib.aclosing(self.watch()) as states:
-                await anext(states)
-            detach = client.register_on_message_callback(lambda _message: news.set())
-            self._watching.add(news)
-            try:
-                with contextlib.suppress(TimeoutError):
-                    async with asyncio.timeout(_KEYS_TIMEOUT):
-                        while not self._closed.is_set():
-                            news.clear()
-                            await asyncio.wait_for(news.wait(), _SILENCE)
-            finally:
-                self._watching.discard(news)
-                detach()
+        if self._heard is None or self._heard.client is not client:
+            self._heard = Heard(client)
+        heard = self._heard
+        if not heard.complete:
+            # A schedule that is written back has to be the one of this connection.
+            first = ["batPct", "cleanMissionStatus",
+                     *(key for key in _classic_schedule.KEYS if key in client.reported)]
+            if not await self._until(lambda _said: heard.has(*first), FIRST_STATE_TIMEOUT):
+                raise _said_nothing()
+            with self._news(client) as news, contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(_KEYS_TIMEOUT):
+                    while client.connected and not self._closed.is_set():
+                        news.clear()
+                        await asyncio.wait_for(news.wait(), _SILENCE)
             if self._closed.is_set():
                 raise closed_error("The connection to the robot")
-            self._told = client
-        return copy.deepcopy(dict(client.reported))
+            if not client.connected or not heard.has("batPct"):
+                raise ShadowConnectionError(
+                    "The local connection to the robot broke off while it was telling its state. "
+                    "Try again shortly.")
+            heard.complete = True
+        return heard.reported()
 
     async def settings(self) -> RobotSettings:
         """Raises ShadowError."""
@@ -301,12 +329,18 @@ class ClassicLocal:
         self, changes: Mapping[str, Any], wait: float | None
     ) -> RobotSettings | None:
         """Raises InvalidArgumentError, NotSupportedError, CommandError and ShadowError."""
-        desired = to_wire(changes, await self._everything())
-        await self._write(desired)
+        async with self._changing:
+            await self._last_change()
+            desired = to_wire(changes, await self._everything())
+
+            def done(said: Mapping[str, Any]) -> bool:
+                return not missing(changes, desired, said)
+
+            await self._write(desired, done)
         if wait is None:
             return None
         client = await self._connected()
-        if await self._until(lambda said: not missing(changes, desired, said), wait):
+        if await self._until(done, wait):
             return _settings_of(client)
         raise CommandError(
             f"The change was sent, and the robot did not report it within {wait:g} s: "
@@ -320,47 +354,70 @@ class ClassicLocal:
     async def switch_schedule(self, schedule: Schedule, enabled: bool) -> None:
         """Ends when the robot reports it. Raises InvalidArgumentError, CommandError and
         ShadowError."""
-        async with self._scheduling:
+        async with self._changing:
+            await self._last_change()
             desired = _classic_schedule.switched(await self._everything(), schedule, enabled)
-            await self._write(desired)
-            done = await self._until(
-                lambda said: _classic_schedule.is_switched(said, schedule, enabled),
-                _SCHEDULE_TIMEOUT)
+
+            def is_there(said: Mapping[str, Any]) -> bool:
+                return _classic_schedule.is_switched(said, desired, schedule, enabled)
+
+            await self._write(desired, is_there)
+            done = await self._until(is_there, _SCHEDULE_TIMEOUT)
         if not done:
             raise CommandError(
                 "The schedule was sent, and the robot did not report it within "
                 f"{_SCHEDULE_TIMEOUT:g} s.", reason=CloudErrorReason.ROBOT_DID_NOT_REACT)
+
+    @contextlib.contextmanager
+    def _news(self, client: RoombaClient) -> Iterator[asyncio.Event]:
+        """Set with every message, when the connection comes or goes, and when this is closed."""
+        news = asyncio.Event()
+        detach = (
+            client.register_on_message_callback(lambda _message: news.set()),
+            client.register_on_connection_state_callback(lambda *_state: news.set()))
+        self._watching.add(news)
+        try:
+            yield news
+        finally:
+            self._watching.discard(news)
+            for end in detach:
+                end()
 
     async def _until(
         self, done: Callable[[Mapping[str, Any]], bool], seconds: float
     ) -> bool:
         """Whether the robot reports in time what `done` looks for. Raises ShadowError."""
         client = await self._connected()
-        news = asyncio.Event()
-        detach = client.register_on_message_callback(lambda _message: news.set())
-        self._watching.add(news)
-        try:
-            with contextlib.suppress(TimeoutError):
-                async with asyncio.timeout(seconds):
-                    while not done(client.reported):
-                        if self._closed.is_set():
-                            raise closed_error("The connection to the robot")
-                        news.clear()
-                        await news.wait()
-                    return True
-            return False
-        finally:
-            self._watching.discard(news)
-            detach()
+        with self._news(client) as news, contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(seconds):
+                while not done(client.reported):
+                    if self._closed.is_set():
+                        raise closed_error("The connection to the robot")
+                    news.clear()
+                    await news.wait()
+                return True
+        return False
 
-    async def _write(self, desired: Mapping[str, Any]) -> None:
+    async def _last_change(self) -> None:
+        """Waits until the robot reports the change before this one. The next one carries
+        values that it reports, and would otherwise undo the last."""
+        if self._unreported is not None:
+            done, until = self._unreported
+            await self._until(done, max(0.0, until - time.monotonic()))
+            self._unreported = None
+
+    async def _write(
+        self, desired: Mapping[str, Any], done: Callable[[Mapping[str, Any]], bool]
+    ) -> None:
         """All of it in one message. Raises ShadowError."""
         from roombapy import RoombaConnectionError
 
         client = await self._connected()
+        self._unreported = (done, time.monotonic() + _ECHO_TIMEOUT)
         try:
             await client.set_preferences(desired)
         except RoombaConnectionError as err:
+            self._unreported = None
             raise ShadowConnectionError(
                 "The change did not go out, for the connection to the robot broke off. Try again.",
                 reason=CloudErrorReason.PUBLISH_NOT_DELIVERED) from err
@@ -392,20 +449,8 @@ class ClassicLocal:
         """What the robot has reported, once these are in it. They are still on their way
         right after the connection; one that does not come is left out."""
         client = await self._connected()
-        news = asyncio.Event()
-        detach = client.register_on_message_callback(lambda _message: news.set())
-        self._watching.add(news)
-        try:
-            with contextlib.suppress(TimeoutError):
-                async with asyncio.timeout(_KEYS_TIMEOUT):
-                    while any(client.reported.get(key) is None for key in keys):
-                        if self._closed.is_set():
-                            raise closed_error("The connection to the robot")
-                        news.clear()
-                        await news.wait()
-        finally:
-            self._watching.discard(news)
-            detach()
+        await self._until(
+            lambda said: all(said.get(key) is not None for key in keys), _KEYS_TIMEOUT)
         return dict(client.reported)
 
     async def close(self) -> None:
@@ -415,6 +460,8 @@ class ClassicLocal:
             news.set()
         if self._attempt is not None:
             self._attempt.cancel()
+        if self._heard is not None:
+            self._heard.end()
         async with self._connecting:
             client, self._client = self._client, None
             if client is not None and self._given is None:
@@ -428,6 +475,12 @@ def _state_of(client: RoombaClient) -> CurrentStateShadow:
 
 def _settings_of(client: RoombaClient) -> RobotSettings:
     return RobotSettings.from_json(copy.deepcopy(dict(client.reported)))
+
+
+def _said_nothing() -> ShadowError:
+    return ShadowError(
+        f"The robot is connected and did not send its state within {FIRST_STATE_TIMEOUT:g} s. "
+        "Try again.", reason=CloudErrorReason.TIMEOUT)
 
 
 def _refused(err: Exception) -> ShadowError:
@@ -453,15 +506,19 @@ def classic_favorite_start(blid: str, favorite: ClassicFavorite) -> dict[str, An
     def refuse(why: str) -> InvalidArgumentError:
         return InvalidArgumentError(f"The favorite {favorite.name!r} {why}")
 
+    if favorite.is_deleted:
+        raise refuse("is deleted")
     if favorite.unreadable_commands:
         raise refuse("holds a command that could not be read; the rest would be half of it")
     if len(favorite.commands) != 1:
         raise refuse(f"holds {len(favorite.commands)} commands, and it is not known how the app "
                      "runs those")
     command = favorite.commands[0]
-    if command.robot_id not in (None, blid):
+    if command.robot_id is None:
+        raise refuse("does not say for which robot it is")
+    if command.robot_id != blid:
         raise refuse("is for another robot")
-    (sent,) = filter(None, map(stored_command, favorite.raw["commanddefs"]))
+    (sent,) = (one for one in map(stored_command, favorite.raw["commanddefs"]) if one is not None)
     if sent.get("command") != "start":
         raise refuse("does not hold a cleaning")
     regions = sent.get("regions")
@@ -478,13 +535,15 @@ def classic_favorite_start(blid: str, favorite: ClassicFavorite) -> dict[str, An
 
 
 def with_version(start: dict[str, Any], maps: Sequence[ClassicMap]) -> dict[str, Any]:
-    """The start of a favorite with the newest version of its map, its own or the cloud's:
-    a robot refuses an old one (error 224). As text they are in the order of time. Zones go
-    without."""
-    versions = [one.map_version for one in maps if one.map_id == start.get("pmap_id")]
-    newest = max(filter(None, [*versions, start.get("user_pmapv_id")]), default=None)
-    rooms = any(one.get("type", RegionType.RID) == RegionType.RID for one in start["regions"])
-    return {**start, "user_pmapv_id": newest} if newest and rooms else start
+    """The start of a favorite with the version of its map that the robot takes: its own, or
+    one that the user made later. A robot refuses an old one, and one it made itself (error
+    224). As text they are in the order of time. Zones go without."""
+    stored = start.pop("user_pmapv_id", None)
+    if all(one.get("type", RegionType.RID) != RegionType.RID for one in start["regions"]):
+        return start
+    made = [version_of_the_user(one) for one in maps if one.map_id == start.get("pmap_id")]
+    newest = max((one for one in [*made, stored] if isinstance(one, str)), default=None)
+    return {**start, "user_pmapv_id": newest} if newest else start
 
 
 def classic_room_start(
