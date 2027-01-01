@@ -130,6 +130,30 @@ async def test_history_parts_and_rooms_read_the_same_for_both_kinds(home: Home) 
     classic = await otto.get_rooms()
     assert [(one.room_id, one.name, one.is_zone, one.map_name) for one in classic] == [
         ("1", "Salon", False, "Dom"), ("4", "Kuchnia", False, "Dom"), ("5", "Hol", False, "Dom")]
+    assert {one.map_id for one in classic} == {_ANSWERS[f"/v1/{CLASSIC}/pmaps"][0]["pmap_id"]}
+
+
+@pytest.mark.asyncio
+async def test_what_a_caller_asks_for_reaches_the_cloud(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[dict[str, str]] = []
+
+    async def answer(_method: str, _url: str, **how: Any) -> Any:
+        asked.append(how["query"])
+        return []
+
+    monkeypatch.setattr(CloudRestClient, "_request", staticmethod(answer))
+    rosie = home.robot("Rosie")
+    await rosie.get_missions()
+    await rosie.get_missions(limit=7, before=1787562322, include_canceled=True)
+    await rosie.get_rooms()
+
+    plain, chosen, maps = asked
+    assert "7" in chosen.values() and "1787562322" in chosen.values()
+    hides_canceled = "omit_quickly_canceled_not_scheduled"
+    assert hides_canceled in plain.values() and hides_canceled not in chosen.values()
+    assert PRIME in maps.values()
 
 
 @pytest.mark.asyncio
@@ -205,6 +229,27 @@ async def test_rooms_are_cleaned_by_name_or_entry(home: Home) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_room_goes_to_its_own_map_when_two_maps_have_one_like_it(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(_ANSWERS, "/v1/p2maps", [{"p2map_id": "M1"}, {"p2map_id": "M2"}])
+    monkeypatch.setitem(_ANSWERS, "/v1/p2maps/M2", {"p2map_id": "M2", "rooms_metadata": [_ROOM]})
+    robot, _, broker = await _setup()
+    sent: list[dict[str, Any]] = []
+    broker.on_publish = lambda _conn, _topic, payload: sent.append(json.loads(payload))
+    robot._rest = home.account.prime_rest()
+    home.account.prime_robot = AsyncMock(return_value=robot)  # type: ignore[method-assign]
+
+    for map_id in ("M1", "M2"):
+        (hall,) = [one for one in await home.robot("Rosie").get_rooms()
+                   if (one.map_id, one.name) == (map_id, "Hall")]
+        await home.robot("Rosie").clean_rooms([hall])
+
+    assert [one["p2map_id"] for one in sent] == ["M1", "M2"]
+    await robot.disconnect()
+
+
+@pytest.mark.asyncio
 async def test_a_robot_that_did_not_connect_is_tried_again(home: Home) -> None:
     robot = MagicMock(spec=PrimeRobot)
     robot.connect.side_effect = [ShadowError("no answer"), None]
@@ -245,6 +290,7 @@ async def test_the_states_of_all_robots_with_the_one_that_does_not_answer(home: 
     good.is_online.side_effect = ShadowError("no answer")
     rosie, _ = await home.get_current_states()
     assert (rosie.state is not None, rosie.online, rosie.error) == (True, None, None)
+    assert rosie.robot is home.robot("Rosie")
 
 
 @pytest.mark.asyncio

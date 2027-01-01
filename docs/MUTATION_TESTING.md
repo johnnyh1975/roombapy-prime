@@ -116,6 +116,11 @@ Rounds so far:
   read, credentials that are no object) and have a test now. In the changed
   functions of `prime_robot.py`, `rest/prime.py` and `shadow_state.py` 249
   killed, 15 timed out, 38 left.
+- Before 1.3.0b1, the new modules `home.py`, `_commands.py`, `_classic_local.py` and
+  `_shadow_view.py`: 1 005 mutants, 792 killed or timed out, 213 left. Most of those are
+  the wording of a message. Nine were a realistic fault (arguments that do not reach the
+  cloud, a room sent to another map, a zone sent as a room, a lost connection that wakes
+  nobody, an older update taken) and have a test now.
 
 A run over everything takes about one hour on two cores;
 most of it is spent on mutants that make a watcher wait for mutmut's

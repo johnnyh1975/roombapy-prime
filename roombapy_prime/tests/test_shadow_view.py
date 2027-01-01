@@ -37,7 +37,10 @@ def test_an_update_older_than_the_document_is_left_out() -> None:
     view.update(_doc({"batPct": 80}, version=12))
     assert view.reported == {"batPct": 79}
 
-    view.update(_doc({"batPct": 78}, version=13))
+    view.update(_doc({"batPct": 78}, version=14))
+    assert view.reported == {"batPct": 78}
+
+    view.update(_doc({"batPct": 80}, version=13))
     assert view.reported == {"batPct": 78}
 
 

@@ -33,6 +33,7 @@ from roombapy_prime import (
 from roombapy_prime.auth import RobotLoginEntry
 from roombapy_prime.models import RobotActivity
 from roombapy_prime.tests.test_home import (
+    _ANSWERS as _CLOUD_ANSWERS,
     _FIXTURES,
     CLASSIC,
     home as home,  # noqa: F401 - a fixture
@@ -223,6 +224,27 @@ async def test_rooms_go_out_as_the_app_sends_them(otto: Any, robots: list[_Robot
 
 
 @pytest.mark.asyncio
+async def test_a_zone_of_a_classic_robot_goes_out_as_one_and_is_waited_for(
+    otto: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The map is SYNTHETIC: a zone and a room with the same id."""
+    monkeypatch.setitem(_CLOUD_ANSWERS, f"/v1/{CLASSIC}/pmaps", [{
+        "pmap_id": "M1", "user_pmapv_id": "V1", "active_pmapv_details": {
+            "active_pmapv": {"pmap_id": "M1"}, "map_header": {"name": "Home"},
+            "regions": [{"id": "5", "name": "Hall"}], "zones": [{"id": "5", "name": "Rug"}]},
+    }])
+    await otto.use_local(ADDRESS)
+    hall, rug = await otto.get_rooms()
+    assert (hall.is_zone, rug.is_zone) == (False, True)
+
+    state = await otto.clean_rooms([rug], wait=1)
+
+    assert state.activity is RobotActivity.CLEANING
+    (region,) = robots[0].sent[0]["regions"]
+    assert (region["region_id"], region["type"]) == ("5", "zid")
+
+
+@pytest.mark.asyncio
 async def test_a_robot_without_passes_gets_none(
     otto: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -291,9 +313,12 @@ async def test_a_classic_robot_is_online_while_it_answers_here(
     async with aclosing(otto.watch_online()) as changes:
         seen = [await anext(changes)]
         for connected in (False, True):
+            # It waits before the connection changes, as a program does.
+            change = asyncio.ensure_future(anext(changes))
+            await asyncio.sleep(0.01)
             robot._connected = connected
             await robot._notify_state(connected=connected, error=None)
-            seen.append(await asyncio.wait_for(anext(changes), 1))
+            seen.append(await asyncio.wait_for(change, 1))
     assert seen == [True, False, True]
 
 
