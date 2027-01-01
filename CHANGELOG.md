@@ -67,8 +67,10 @@ What changed for a user of the library. What robots and the cloud send is in
   instead of `id`; only the second was read.
 - **Registering for obstacle photos** (`roombapy_prime.obstacle_images`, not part of
   the stable API) sends the field names the service takes and reads the certificate
-  from its answer, as seen on a j7 (#145). `register_device()` asks the robot for
-  nothing when the account is registered with it already, so `fetch_epoch` is optional.
+  from its answer, as seen on a j7 (#145). `register_device()` no longer registers a
+  robot with the account, a step nobody has tried: it raises `CloudError` with the
+  reason `not_supported` when the login does not list the two as registered
+  (`user_cert`), and `fetch_epoch` is gone.
 
 ## [1.2.0] - 2026-12-29
 

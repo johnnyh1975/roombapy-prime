@@ -34,7 +34,7 @@ _JPEG = b"\xff\xd8\xff\xe0jpeg body"
 def _registration(key: oi.DeviceKey, app_id: str = APP_ID) -> oi.DeviceRegistration:
     return oi.DeviceRegistration(
         app_id=app_id, blid=BLID, private_key_pem=key.to_pem(),
-        app_certificate="APP-CERT", registration_certificate="REG-CERT",
+        app_certificate="APP-CERT",
     )
 
 
@@ -46,9 +46,6 @@ class _Robot:
     async def cloud_env(self) -> str | None:
         return self.env
 
-    async def epoch(self, message: dict[str, Any]) -> str:
-        return "unused"
-
 
 def _connect(robot: _Robot) -> Any:
     @contextlib.asynccontextmanager
@@ -58,9 +55,10 @@ def _connect(robot: _Robot) -> Any:
     return connect
 
 
-def _account(generation: str = "classic", password: str | None = "ROBOTPW", client: Any = None) -> Any:
+def _account(generation: str = "classic", password: str | None = "ROBOTPW", client: Any = None,
+             user_cert: bool | None = True) -> Any:
     return SimpleNamespace(
-        robots={BLID: SimpleNamespace(sku="c975840", password=password)},
+        robots={BLID: SimpleNamespace(sku="c975840", password=password, user_cert=user_cert)},
         generation=lambda _b: generation,
         login_result=SimpleNamespace(),
         classic_rest=lambda: client,
@@ -98,7 +96,6 @@ class TestRegister:
         assert robot.connected == ("192.0.2.10", BLID, "ROBOTPW")
         kwargs = register.await_args.kwargs
         assert (kwargs["app_id"], kwargs["cloud_env"]) == ("chosen", "prod")
-        assert kwargs["fetch_epoch"] == robot.epoch
         assert result["registered"] is True and result["robot"] == "…CDEF"
         assert (result["cloud_env"], result["cloud_env_from"]) == ("prod", "robot")
         text = json.dumps(result)
@@ -127,6 +124,7 @@ class TestRegister:
         for account, robot in (
             (_account("prime"), _Robot()),
             (_account(password=None), _Robot()),
+            (_account(user_cert=False), _Robot()),
             (_account(), _Robot(env=None)),
         ):
             with pytest.raises(SystemExit):
@@ -253,11 +251,7 @@ class _Messages:
 class _Client:
     def __init__(self, payloads: list[Any], hang: bool = False) -> None:
         self.messages = _Messages(payloads, hang)
-        self.published: list[tuple[str, str]] = []
         self.subscribed: list[str] = []
-
-    async def publish(self, topic: str, payload: str) -> None:
-        self.published.append((topic, payload))
 
     async def subscribe(self, topic: str) -> None:
         self.subscribed.append(topic)
@@ -268,24 +262,17 @@ def _state(**reported: Any) -> bytes:
 
 
 class TestLocalRobot:
-    def test_cloud_env_and_epoch_from_the_reported_state(self) -> None:
-        client = _Client([b"not json", _state(cloudEnv="prod"), _state(epochseedencr="ENC")])
+    def test_cloud_env_from_the_reported_state(self) -> None:
+        client = _Client([b"not json", _state(cloudEnv="prod")])
         robot = tool._MqttRobot(client)  # type: ignore[arg-type]
 
-        async def run() -> tuple[str | None, str]:
-            return await robot.cloud_env(), await robot.epoch({"getEpoch": {}})
-
-        assert asyncio.run(run()) == ("prod", "ENC")
-        assert client.published == [("delta", json.dumps({"getEpoch": {}}))]
+        assert asyncio.run(robot.cloud_env()) == "prod"
 
     def test_a_silent_robot(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(tool, "LOCAL_TIMEOUT", 0.05)
         client = _Client([], hang=True)
         robot = tool._MqttRobot(client)  # type: ignore[arg-type]
         assert asyncio.run(robot.cloud_env()) is None
-        with pytest.raises(SystemExit, match="getEpoch"):
-            asyncio.run(robot.epoch({"getEpoch": {}}))
-        assert client.published == [("delta", json.dumps({"getEpoch": {}}))]
 
     def test_connects_like_roombapy(self) -> None:
         seen: dict[str, Any] = {}

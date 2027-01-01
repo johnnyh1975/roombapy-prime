@@ -24,7 +24,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from roombapy_prime import obstacle_images as oi
 from roombapy_prime.auth import GigyaSession, LoginResult, RobotLoginEntry
-from roombapy_prime.errors import CloudError, CloudErrorReason, InvalidArgumentError
+from roombapy_prime.errors import CloudError, CloudErrorReason, InvalidArgumentError, UnknownRobotError
 from roombapy_prime.models import MissionImageReview
 from roombapy_prime.rest_client import RestHTTPError
 
@@ -48,11 +48,6 @@ def _verify(key: oi.DeviceKey, signature: str, text: str) -> None:
         base64.b64decode("".join(signature.split())), text.encode(),
         asym_padding.PKCS1v15(), hashes.SHA256(),  # type: ignore[arg-type]
     )
-
-
-def _ecb(secret: bytes, plain: bytes) -> str:
-    enc = Cipher(algorithms.AES(secret), modes.ECB()).encryptor()
-    return base64.b64encode(enc.update(plain) + enc.finalize()).decode()
 
 
 def _cbc(key: bytes, iv: bytes, plain: bytes) -> bytes:
@@ -113,26 +108,6 @@ class TestDeviceKey:
             )
 
 
-class TestEpoch:
-    def test_the_request_carries_the_key_in_base64(self) -> None:
-        secret = bytes(range(32))
-        assert oi.epoch_request(secret) == {
-            "getEpoch": {"params": {"key": base64.b64encode(secret).decode()}},
-        }
-        with pytest.raises(InvalidArgumentError):
-            oi.epoch_request(b"short")
-
-    def test_the_answer_decrypts_with_ecb_and_no_iv(self) -> None:
-        secret, epoch = os.urandom(32), os.urandom(32)
-        answer = _ecb(secret, epoch)
-        assert oi.decrypt_epoch(secret, answer) == base64.b64encode(epoch).decode()
-        assert "\n" not in oi.decrypt_epoch(secret, _ecb(secret, bytes(64)))  # 88 characters
-
-    def test_an_answer_that_is_not_whole_blocks_is_refused(self) -> None:
-        with pytest.raises(InvalidArgumentError):
-            oi.decrypt_epoch(bytes(32), base64.b64encode(b"abc").decode())
-
-
 class TestRequests:
     def test_the_signed_string_runs_names_and_values_together(self) -> None:
         pairs = [("appId", "A"), ("userId", "U"), ("epoch", "E")]
@@ -159,17 +134,6 @@ class TestRequests:
         }
         _verify(key, cert["signature"],
                 f"appId{APP_ID}userIdUID-1epoch1key{key.public_key_base64()}")
-
-    def test_associate_user_to_robot_body(self, key: oi.DeviceKey) -> None:
-        body = oi.robot_association_request(BLID, GIGYA, "EPOCH", key, "CERT", "prod")
-        cert = body["certification"]
-
-        assert [(p["token"], p["value"]) for p in cert["parameters"]] == [
-            ("robotId", BLID), ("userId", "UID-1"), ("epoch", "EPOCH"),
-        ]
-        assert cert["replyKeys"] == ["robotId", "userId"]
-        assert list(cert)[-1] == "certificate" and cert["certificate"] == "CERT"
-        _verify(key, cert["signature"], f"robotId{BLID}userIdUID-1epochEPOCH")
 
     def test_the_certificate_is_read_from_the_reply(self) -> None:
         assert oi.certificate_from_reply({"certification": "PEM"}) == "PEM"
@@ -205,7 +169,7 @@ class _Session:
         return self.responses.pop(0)
 
 
-def _login(*, user_cert: Any = False, **deployment: Any) -> LoginResult:
+def _login(*, user_cert: bool | None = True, **deployment: Any) -> LoginResult:
     return LoginResult(
         mqtt_endpoint="", http_base="", http_base_auth="", credentials=None,  # type: ignore[arg-type]
         robots={BLID: RobotLoginEntry(robot_id=BLID, user_cert=user_cert)},
@@ -217,111 +181,78 @@ def _login(*, user_cert: Any = False, **deployment: Any) -> LoginResult:
 
 class TestRegisterDevice:
     @pytest.mark.asyncio
-    async def test_epoch_then_app_certificate_then_robot(self, key: oi.DeviceKey) -> None:
-        epoch = os.urandom(32)
-        sent: list[dict[str, Any]] = []
-
-        async def fetch_epoch(message: dict[str, Any]) -> str:
-            sent.append(message)
-            secret = base64.b64decode(message["getEpoch"]["params"]["key"])
-            return _ecb(secret, epoch)
-
-        session = _Session(
-            _Resp(200, {"certification": "APP-CERT"}),
-            _Resp(200, {"certification": "REG-CERT"}),
-        )
+    async def test_it_asks_for_an_app_certificate_only(self, key: oi.DeviceKey) -> None:
+        """j7, #145: with `user_cert` true that is all it takes."""
+        session = _Session(_Resp(200, {"certification": "APP-CERT"}))
         registration = await oi.register_device(
-            session, _login(), BLID, app_id=APP_ID,  # type: ignore[arg-type]
-            fetch_epoch=fetch_epoch, cloud_env="prod", key=key,
+            session, _login(), BLID, app_id=APP_ID, cloud_env="prod", key=key,  # type: ignore[arg-type]
         )
 
-        assert len(sent) == 1
-        assert [p[0] for p in session.posts] == [
-            "https://cert.example.invalid/CreateAppCertificate",
-            "https://cert.example.invalid/AssociateUserToRobot",
-        ]
-        assert all(p[2] == {"Content-Type": "application/json"} for p in session.posts)
-        assert session.posts[1][1]["certification"]["certificate"] == "APP-CERT"
-        assert registration.app_certificate == "APP-CERT"
-        assert registration.registration_certificate == "REG-CERT"
-        # What reaches the service and the registration (mutmut): the
-        # environment in both bodies, the app id in the first, the robot
-        # in the second, and the registration's own ids.
-        assert [p[1]["cloudEnv"] for p in session.posts] == ["prod", "prod"]
-        first = {p["token"]: p["value"] for p in session.posts[0][1]["certification"]["parameters"]}
-        second = {p["token"]: p["value"] for p in session.posts[1][1]["certification"]["parameters"]}
-        assert first["appId"] == APP_ID and second["robotId"] == BLID
-        assert (first["epoch"], second["epoch"]) == ("1", base64.b64encode(epoch).decode())
+        [(url, body, headers)] = session.posts
+        assert url == "https://cert.example.invalid/CreateAppCertificate"
+        assert headers == {"Content-Type": "application/json"}
+        assert body["cloudEnv"] == "prod"
+        sent = {p["token"]: p["value"] for p in body["certification"]["parameters"]}
+        assert (sent["appId"], sent["epoch"]) == (APP_ID, "1")
         assert (registration.app_id, registration.blid) == (APP_ID, BLID)
+        assert registration.app_certificate == "APP-CERT"
         assert registration.key().public_key_base64() == key.public_key_base64()
         assert "CERT" not in repr(registration) and BLID not in repr(registration)
 
+    @pytest.mark.parametrize("user_cert", [False, None])
     @pytest.mark.asyncio
-    async def test_a_registered_robot_needs_the_app_certificate_only(self, key: oi.DeviceKey) -> None:
-        """j7, #145: with `user_cert` true the app asks the robot for nothing."""
-        async def never(message: dict[str, Any]) -> str:
-            raise AssertionError("the robot is not asked")
-
-        for fetch_epoch in (never, None):
-            session = _Session(_Resp(200, {"certification": "APP-CERT"}))
-            registration = await oi.register_device(
-                session, _login(user_cert=True), BLID, app_id=APP_ID,  # type: ignore[arg-type]
-                fetch_epoch=fetch_epoch, cloud_env="prod", key=key,
-            )
-            assert [p[0] for p in session.posts] == ["https://cert.example.invalid/CreateAppCertificate"]
-            assert registration.app_certificate == "APP-CERT"
-            assert registration.registration_certificate is None
-
-    @pytest.mark.asyncio
-    async def test_without_the_epoch_an_unregistered_robot_writes_nothing(self, key: oi.DeviceKey) -> None:
+    async def test_a_robot_the_account_is_not_registered_with_is_refused(
+        self, key: oi.DeviceKey, user_cert: bool | None,
+    ) -> None:
         session = _Session()
-        with pytest.raises(InvalidArgumentError, match="fetch_epoch"):
+        with pytest.raises(CloudError) as err:
             await oi.register_device(
-                session, _login(), BLID, app_id=APP_ID, cloud_env="prod", key=key,  # type: ignore[arg-type]
+                session, _login(user_cert=user_cert), BLID,  # type: ignore[arg-type]
+                app_id=APP_ID, cloud_env="prod", key=key,
+            )
+        assert err.value.reason is CloudErrorReason.NOT_SUPPORTED
+        assert session.posts == []
+
+    @pytest.mark.asyncio
+    async def test_a_robot_that_is_not_on_the_account_is_unknown(self, key: oi.DeviceKey) -> None:
+        session = _Session()
+        with pytest.raises(UnknownRobotError):
+            await oi.register_device(
+                session, _login(), "FEDCBA9876543210",  # type: ignore[arg-type]
+                app_id=APP_ID, cloud_env="prod", key=key,
             )
         assert session.posts == []
 
     @pytest.mark.asyncio
     async def test_a_refusal_raises_and_stops(self, key: oi.DeviceKey) -> None:
-        async def fetch_epoch(message: dict[str, Any]) -> str:
-            secret = base64.b64decode(message["getEpoch"]["params"]["key"])
-            return _ecb(secret, bytes(32))
-
         session = _Session(_Resp(400, {"message": "bad signature"}))
         with pytest.raises(RestHTTPError) as err:
             await oi.register_device(
                 session, _login(), BLID, app_id=APP_ID,  # type: ignore[arg-type]
-                fetch_epoch=fetch_epoch, cloud_env="prod", key=key,
+                cloud_env="prod", key=key,
             )
         assert err.value.status == 400 and len(session.posts) == 1
 
     @pytest.mark.asyncio
     async def test_no_json_answer_is_an_error(self, key: oi.DeviceKey) -> None:
-        async def fetch_epoch(message: dict[str, Any]) -> str:
-            secret = base64.b64decode(message["getEpoch"]["params"]["key"])
-            return _ecb(secret, bytes(32))
-
         with pytest.raises(CloudError, match="no JSON"):
             await oi.register_device(
                 _Session(_Resp(200, "<html>")), _login(), BLID,  # type: ignore[arg-type]
-                app_id=APP_ID, fetch_epoch=fetch_epoch, cloud_env="prod", key=key,
+                app_id=APP_ID, cloud_env="prod", key=key,
             )
 
     @pytest.mark.asyncio
     async def test_it_needs_the_gigya_session_and_the_certificate_host(self) -> None:
-        async def never(message: dict[str, Any]) -> str:
-            raise AssertionError("no epoch without the prerequisites")
-
         no_gigya = LoginResult(
             mqtt_endpoint="", http_base="", http_base_auth="", credentials=None,  # type: ignore[arg-type]
             robots={}, connection_tokens=[], raw={},
         )
         with pytest.raises(InvalidArgumentError):
             await oi.register_device(_Session(), no_gigya, BLID, app_id=APP_ID,  # type: ignore[arg-type]
-                                     fetch_epoch=never, cloud_env="prod")
+                                     cloud_env="prod")
         with pytest.raises(CloudError, match="httpProdSecBaseAuth"):
             await oi.register_device(_Session(), _login(httpProdSecBaseAuth=""), BLID,  # type: ignore[arg-type]
-                                     app_id=APP_ID, fetch_epoch=never, cloud_env="prod")
+                                     app_id=APP_ID, cloud_env="prod")
 
 
 def _tar(files: dict[str, bytes], *, gz: bool = False, with_dir: bool = False) -> bytes:
@@ -713,7 +644,7 @@ def test_a_generated_device_key_is_rsa_2048(key: oi.DeviceKey) -> None:
 def test_a_registration_opens_a_key_saved_with_a_password(key: oi.DeviceKey) -> None:
     registration = oi.DeviceRegistration(
         app_id=APP_ID, blid=BLID, private_key_pem=key.to_pem(b"pw"),
-        app_certificate="A", registration_certificate="R",
+        app_certificate="A",
     )
     assert registration.key(b"pw").public_key_base64() == key.public_key_base64()
     with pytest.raises((TypeError, ValueError)):
@@ -746,7 +677,7 @@ class TestTheCertificateServiceExactly:
         assert excinfo.value.reason is CloudErrorReason.RESPONSE_MALFORMED
 
     @pytest.mark.asyncio
-    async def test_both_requests_keep_the_callers_timeout(
+    async def test_the_request_keeps_the_callers_timeout(
         self, key: oi.DeviceKey, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         timeouts: list[float | None] = []
@@ -757,21 +688,13 @@ class TestTheCertificateServiceExactly:
             return await real_send(*args, timeout=timeout, **kwargs)
 
         monkeypatch.setattr(oi, "send", record)
-        epoch = os.urandom(32)
-
-        async def fetch_epoch(message: dict[str, Any]) -> str:
-            return _ecb(base64.b64decode(message["getEpoch"]["params"]["key"]), epoch)
-
-        session = _Session(
-            _Resp(200, {"certification": "A"}),
-            _Resp(200, {"certification": "R"}),
-        )
+        session = _Session(_Resp(200, {"certification": "A"}))
         await oi.register_device(
             session, _login(), BLID, app_id=APP_ID,  # type: ignore[arg-type]
-            fetch_epoch=fetch_epoch, cloud_env="prod", key=key, request_timeout=12.0,
+            cloud_env="prod", key=key, request_timeout=12.0,
         )
 
-        assert timeouts == [12.0, 12.0]
+        assert timeouts == [12.0]
 
     @pytest.mark.asyncio
     async def test_what_a_registration_cannot_start_without(self, key: oi.DeviceKey) -> None:
@@ -779,17 +702,14 @@ class TestTheCertificateServiceExactly:
 
         no_gigya = dataclasses.replace(_login(), gigya=None)
 
-        async def never(_m: Any) -> str:
-            raise AssertionError
-
         with pytest.raises(InvalidArgumentError):
             await oi.register_device(  # type: ignore[arg-type]
-                _Session(), no_gigya, BLID, app_id=APP_ID, fetch_epoch=never, cloud_env="prod", key=key,
+                _Session(), no_gigya, BLID, app_id=APP_ID, cloud_env="prod", key=key,
             )
         with pytest.raises(CloudError) as excinfo:
             await oi.register_device(
                 _Session(), _login(httpProdSecBaseAuth=""), BLID, app_id=APP_ID,  # type: ignore[arg-type]
-                fetch_epoch=never, cloud_env="prod", key=key,
+                cloud_env="prod", key=key,
             )
         assert excinfo.value.reason is CloudErrorReason.RESPONSE_MALFORMED
 
@@ -845,11 +765,9 @@ def _ec_pem() -> bytes:
 
 @pytest.mark.parametrize(("call", "kind"), [
     (lambda: oi.DeviceKey.from_pem(_ec_pem()), InvalidArgumentError),
-    (lambda: oi.epoch_request(b"short"), InvalidArgumentError),
-    (lambda: oi.decrypt_epoch(bytes(32), base64.b64encode(b"abc").decode()), InvalidArgumentError),
     (lambda: oi.signed_string([("a", "1")], ["key"]), InvalidArgumentError),
     (lambda: oi.aes_cbc_decrypt(bytes(32), bytes(16), bytes(16)), oi.ImageBundleError),
-], ids=["not-rsa", "epoch-key", "epoch-blocks", "signed-missing", "padding"])
+], ids=["not-rsa", "signed-missing", "padding"])
 def test_each_refusal_has_its_own_kind(call, kind) -> None:
     """A caller tells a wrong argument from a bundle that cannot be read
     by the exception's type."""

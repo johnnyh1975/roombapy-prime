@@ -54,7 +54,7 @@ from roombapy_prime.obstacle_images import (
 
 registration = await register_device(
     session, account.login_result, blid,
-    app_id=app_id, fetch_epoch=fetch_epoch, cloud_env="prod",
+    app_id=app_id, cloud_env="prod",
 )
 
 review = await rest.get_mission_image_review(blid, mission_number, association_id=app_id)
@@ -65,12 +65,9 @@ photos = decrypt_mission_images(files, review, registration.key(), app_id)
 
 - `app_id` must be the app id of the login that asks for the photos later. Keep
   it and the `registration` together, as safe as the password.
-- `fetch_epoch` is needed only for a robot the account was never registered with
-  (`user_cert` is false in the login); leave it out otherwise. It is yours to
-  write: it sends the message it is given to the
-  robot over the local network (topic `delta`) and returns the
-  `epochseedencr` from the answer. This library has no local connection to
-  Classic robots.
+- The account must be registered with the robot already (`user_cert` is true in
+  the login). Otherwise `register_device()` raises a `CloudError` with the reason
+  `not_supported` and writes nothing.
 - `cloud_env` is the robot's own `cloudEnv`.
 
 `roombapy_prime.obstacle_images` is **not part of the stable API** and may change
@@ -84,6 +81,7 @@ in any release. A complete program is the tool `roombapy-prime-obstacle-images`.
 | `ReviewStatus.TIME_EXPIRED` | older than 7 days; the app stops showing it then | the data may still be there |
 | HTTP 404 right after the mission | the cloud has not processed the photos yet | try again later |
 | `get_mission_images_url()` is None though photos are listed | this app id has no registered key | register first |
+| `CloudError` with the reason `not_supported` | the login does not list the account as registered with the robot | nothing this library can do; it does not change the registration of a robot |
 | `ImageBundleError`: no image key for this app id | the mission was before the registration | take a later mission |
 | `ImageBundleError`: unknown layout | nobody has seen the real one yet | report the message; it holds no secrets |
 | fewer photos than `review.images` | a photo without key or file is left out | nothing to do |
@@ -119,13 +117,14 @@ missions in a row. What they mean is not known.
 1. `CreateAppCertificate` on the address `httpProdSecBaseAuth` of the login
    answer: app id, user id, the epoch `1` and the public key, signed with the new
    key. `certification` in the answer is the certificate, as text.
-2. Only when the login says `user_cert` false for the robot: the robot answers
-   `getEpoch` on its local connection with `epochseedencr`, encrypted (AES-256,
-   ECB, no padding) with the key from the request. Then `AssociateUserToRobot`
-   with robot id, user id, that epoch and the certificate.
-3. The downloaded file is a tar in gzip. `edek_list_kek` holds, for each app id,
+2. The downloaded file is a tar in gzip. `edek_list_kek` holds, for each app id,
    the key of `edek_list`, encrypted with RSA. `edek_list` holds the key of each
    photo. The list and the photos are AES-256-CBC, checked with SHA-256.
+
+**The app has one more step, which the library leaves out.** When `user_cert` is
+false, the app gets an epoch from the robot over the local network (`getEpoch`) and
+sends `AssociateUserToRobot`. That changes the registration of the robot and the
+account, and nobody has tried it. On the j7 it was not needed.
 
 Approving a review in the app sends iRobot the decrypted keys. The library does
 not offer that.
@@ -143,7 +142,6 @@ not offer that.
   `edek_list_hash` in the file `edek_list`, and a decrypted list of `dek`,
   `dek_iv`, `image_id` and `image_hash`. Three photos matched their hashes. No
   recording of it is in this repository.
-- **Not known:** the value the app sends as `cloudEnv`, and whether
-  `AssociateUserToRobot` takes the same names; nobody has run that step.
+- **Not known:** the value the app sends as `cloudEnv`.
 - There is no call to take a registration back, neither in the app nor known
   elsewhere.
