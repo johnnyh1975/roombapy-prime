@@ -584,6 +584,12 @@ class PrimeMqttClient:
             return None
         return max(remaining - self.REFRESH_MARGIN_SECONDS, 0.0)
 
+    async def use_token(self, new_token: ConnectionToken) -> None:
+        """Take a new token for the next connect(). `replace_token()` is for a connection
+        that stands."""
+        async with self._lock:
+            self._token = new_token
+
     async def replace_token(self, new_token: ConnectionToken, timeout: float = 10.0) -> None:
         """Reconnect with a new token and restore the subscriptions. Waits for a
         running read or write, and the next one waits for it."""
@@ -1225,6 +1231,9 @@ class RobotChannel:
 
     def seconds_until_token_refresh_due(self) -> float | None:
         return self.connection.seconds_until_token_refresh_due()
+
+    async def use_token(self, new_token: ConnectionToken) -> None:
+        await self.connection.use_token(new_token)
 
     async def replace_token(self, new_token: ConnectionToken, timeout: float = 10.0) -> None:
         await self.connection.replace_token(new_token, timeout)

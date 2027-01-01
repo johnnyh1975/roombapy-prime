@@ -86,7 +86,8 @@ again, whoever still holds it. `open_home()` closes the account it opened; an ac
 `Home()` belongs to the caller.
 
 A `PrimeRobot` of a home opens its connection at the first call and moves to another topic
-prefix when a new login has one. One from `account.prime_robot()` does neither by itself.
+prefix when a new login has one. One from `account.prime_robot()` does neither by itself. Both
+renew a token that has run out before they connect.
 
 Whether a Classic robot keeps maps comes from `cap` in the login or its state, so it is known before the
 first map is learned and never changes. Where a robot cannot be reached it says so
