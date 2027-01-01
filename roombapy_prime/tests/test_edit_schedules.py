@@ -157,7 +157,7 @@ async def test_what_a_prime_robot_cannot_keep_sends_nothing(prime: Any, cloud: _
     cloud.groups["G2"][0]["options"]["frequency"] = "ONCE"
     once, hall = await _named(prime, "Attic"), await _named(prime, "Hall")
 
-    with pytest.raises(NotSupportedError, match=r"rooms=await robot\.get_rooms\(\)"):
+    with pytest.raises(NotSupportedError, match=r"Pass the rooms to clean.*get_rooms\(\)"):
         await prime.add_schedule([0], time(8))
     with pytest.raises(NotSupportedError, match="cleans once, on its date"):
         await prime.change_schedule(once, start=time(8))

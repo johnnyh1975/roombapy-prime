@@ -508,8 +508,8 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         check_enabled(enabled)
         if rooms is None:
             raise NotSupportedError(
-                "How a Prime robot keeps a schedule for the whole house is not known. Pass its "
-                "rooms: rooms=await robot.get_rooms()")
+                "How a Prime robot keeps a schedule for the whole house is not known. Pass "
+                "the rooms to clean: names, or entries of get_rooms()")
         household = await self._household()
         command = await schedule_command(
             rest, await self._rooms_command("add_schedule()", rooms, ordered, params))

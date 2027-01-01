@@ -230,7 +230,7 @@ await robot.remove_schedule(saturday)
 
 | | Prime | Classic i, s and j series | Classic 600 and 900 series |
 |---|---|---|---|
-| rooms | needed: `rooms=await robot.get_rooms()` for all | yes; without them the whole house | no |
+| rooms | needed, of one map | yes; without them the whole house | no |
 | `name` | yes, "Regular Schedule" without one | no | no |
 | `enabled=False` | yes | yes | no: the robot forgets a day that is off |
 | several on one day | yes | three hours apart, as the app has it | no |
