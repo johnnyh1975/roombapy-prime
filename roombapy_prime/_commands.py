@@ -23,6 +23,7 @@ from .models import (
     RoomMetadataEntry,
     RoutineCommand,
 )
+from .models.shadow_state import OPEN_CYCLES
 
 #: Whether the robot has done it, from the state before the command and the one now.
 Done = Callable[[CurrentStateShadow, CurrentStateShadow], bool]
@@ -49,7 +50,8 @@ _ONLINE_ANSWER = 3.0
 
 
 def _mission_is_open(state: CurrentStateShadow) -> bool:
-    return state.clean_mission_status is not None and state.clean_mission_status.cycle == "clean"
+    status = state.clean_mission_status
+    return status is not None and isinstance(status.cycle, str) and status.cycle in OPEN_CYCLES
 
 
 def stopped(_before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
@@ -87,7 +89,7 @@ def has_begun(before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
     the id of the mission has to change."""
     old, new = before.clean_mission_status, now.clean_mission_status
     comparable = False
-    if old is not None and new is not None and new.cycle == "clean":
+    if old is not None and new is not None and _mission_is_open(now):
         for was, now_is in ((old.mission_id, new.mission_id), (old.n_missions, new.n_missions)):
             if was is not None and now_is is not None:
                 comparable = True

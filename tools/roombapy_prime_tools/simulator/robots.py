@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from roombapy_prime.models.shadow_state import OPEN_CYCLES
+
 _PROFILES = Path(__file__).parent / "profiles"
 
 #: The phases in which a robot drives and cleans.
@@ -134,8 +136,7 @@ class SimulatedRobot:
         self.chimes = 0
         #: The missions that are over, as its cloud lists them, newest first.
         self.history: list[dict[str, Any]] = []
-        #: Switched off or without Wi-Fi.
-        self.offline = False
+        self._offline = False
         #: Seen: hangs in an old mission and ignores every command until it is switched off.
         self.hangs = False
         #: A number for which it refuses to start, for example 15 (battery) or 16 (bin).
@@ -144,9 +145,21 @@ class SimulatedRobot:
         #: Called with every change of the state.
         self.on_change: Callable[[dict[str, Any]], None] = lambda change: None
         self._tasks: set[asyncio.Task[None]] = set()
+        self._way_home: asyncio.Task[None] | None = None
 
     def __repr__(self) -> str:
         return f"<{self.profile.title} {self.name!r}: {self.phase}>"
+
+    @property
+    def offline(self) -> bool:
+        """Switched off or without Wi-Fi. Its connections end when it is set."""
+        return self._offline
+
+    @offline.setter
+    def offline(self, offline: bool) -> None:
+        if offline != self._offline:
+            self._offline = offline
+            self.on_change({})
 
     # -- its state ---------------------------------------------------------
 
@@ -206,7 +219,6 @@ class SimulatedRobot:
         """Switched off and on again: whatever it did is over."""
         self._end_task()
         self.hangs, self.offline = False, True
-        self.on_change({})
         await self.clock.sleep(seconds)
         self.offline = False
         self.say_status(cycle="none", phase="charge", error=0)
@@ -251,7 +263,7 @@ class SimulatedRobot:
         return False
 
     def _pause(self, command: dict[str, Any]) -> None:
-        if self.mission and self.status["cycle"] == "clean" and self.phase != "stop":
+        if self.mission and self.status["cycle"] in OPEN_CYCLES and self.phase != "stop":
             self._interrupt(self.mission)
             self.mission.note("cmd", cmd=command)
             self.say_status(phase="stop")
@@ -274,12 +286,16 @@ class SimulatedRobot:
         if self.mission:
             self._over("cncl")
             self.say_status(cycle="none", phase="stop", error=0, notReady=0)
+        elif self._way_home is not None and not self._way_home.done():
+            # Assumed: no recording shows it.
+            self._way_home.cancel()
+            self.say_status(cycle="none", phase="stop")
 
     def _dock(self, _command: dict[str, Any]) -> None:
         if self.phase in ("charge", "hmUsrDock", "evac"):
             return
         self._over("cncl")
-        self._soon(self._drive_home())
+        self._way_home = self._soon(self._drive_home())
 
     async def _drive_home(self) -> None:
         """Recorded on a Roomba Mini."""
@@ -374,8 +390,15 @@ class SimulatedRobot:
     def _count(self, number: int, key: str) -> None:
         counters = self.state.get("bbmssn")
         if isinstance(counters, dict):
-            self.say({"bbmssn": {
-                **counters, "nMssn": number, key: int(counters.get(key) or 0) + 1}})
+            self.say({"bbmssn": {**self._one_more(counters, key), "nMssn": number}})
+
+    @staticmethod
+    def _one_more(counters: dict[str, Any], key: str) -> dict[str, Any]:
+        """Recorded: a Combo Essential has no counter of its finished missions, and a Mini
+        leaves it at 0."""
+        if key not in counters or (key == "nMssnOk" and not counters[key]):
+            return counters
+        return {**counters, key: counters[key] + 1}
 
     def _end_task(self) -> None:
         if self.mission is not None and self.mission.task is not None:

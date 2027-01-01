@@ -19,10 +19,11 @@ Answers = list[tuple[str, dict[str, Any]]]
 
 @dataclass(frozen=True)
 class ShadowLimits:
-    """As documented by AWS, for one robot and one connection."""
+    """As documented by AWS, for one shadow."""
 
     document_bytes: int = 8 * 1024
-    #: The documentation says 8 on the page of the quotas and 6 on that of the errors.
+    #: Levels within `desired` or `reported`. The documentation says 8 on the page of the
+    #: quotas, and 6 in the text of the error.
     nesting: int = 8
     requests_per_second: int = 20
     in_flight: int = 10
@@ -97,7 +98,7 @@ class Shadows:
     def __init__(self, limits: ShadowLimits | None = None) -> None:
         self.limits = limits or ShadowLimits()
         self._documents: dict[tuple[str, str | None], Shadow] = {}
-        self._recent: dict[str, list[float]] = {}
+        self._recent: dict[tuple[str, str | None], list[float]] = {}
         #: Called with the robot, the name and the delta after a change somebody asked for.
         self.on_delta: Callable[[str, str | None, dict[str, Any]], None] = lambda *_: None
 
@@ -121,7 +122,7 @@ class Shadows:
             if token is not None and len(str(token).encode()) > self.limits.client_token_bytes:
                 token = None
                 raise ShadowRefused(400, "Invalid clientToken")
-            self._count(thing)
+            self._count(thing, name)
             if request == "get":
                 answers = [("get/accepted", self._whole(thing, name))]
             else:
@@ -134,12 +135,12 @@ class Shadows:
                 document["clientToken"] = token
         return answers
 
-    def _count(self, thing: str) -> None:
+    def _count(self, thing: str, name: str | None) -> None:
         now = time.monotonic()
-        recent = [at for at in self._recent.get(thing, []) if now - at < 1]
+        recent = [at for at in self._recent.get((thing, name), []) if now - at < 1]
         if len(recent) >= self.limits.requests_per_second:
             raise ShadowRefused(429, "Too many requests")
-        self._recent[thing] = [*recent, now]
+        self._recent[thing, name] = [*recent, now]
 
     def _body(self, payload: bytes, request: str) -> dict[str, Any]:
         if not payload and request == "get":
@@ -173,7 +174,7 @@ class Shadows:
                 raise ShadowRefused(400, f"{section.capitalize()} node must be an object")
         if set(state) - {"desired", "reported"}:
             raise ShadowRefused(400, "State contains an invalid node")
-        if _depth(state) > self.limits.nesting:
+        if max(map(_depth, state.values()), default=0) > self.limits.nesting:
             raise ShadowRefused(400, "JSON contains too many levels of nesting; maximum is 6")
         version = body.get("version")
         if version is not None and version != shadow.version:

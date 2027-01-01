@@ -39,8 +39,6 @@
   "batPct": 100,
   "batteryType": "BYD-26J3",
   "batInfo": {
-   "mDate": "2023-5-10",
-   "mDaySerial": 65535,
    "cCount": 486,
    "afCount": 0
   },
@@ -67,10 +65,10 @@
   "bbmssn": {
    "aCycleM": 93,
    "aMssnM": 143,
-   "nMssnF": 83,
-   "nMssnC": 29,
-   "nMssnOk": 658,
-   "nMssn": 770
+   "nMssnF": 11,
+   "nMssnC": 4,
+   "nMssnOk": 85,
+   "nMssn": 100
   },
   "bbnav": {
    "aMtrack": 1,
@@ -185,16 +183,18 @@
   },
   "dock": {
    "known": true,
-   "pn": null,
-   "state": null,
-   "fwVer": null,
-   "hwRev": null,
-   "varID": null,
-   "fwVerSec": null,
+   "pn": "unknown",
+   "state": 300,
+   "fwVer": "unknown",
+   "hwRev": 0,
+   "varID": 6,
    "cap": {
-    "evac": null,
-    "fr": null
-   }
+    "evac": 1,
+    "fr": 0,
+    "pw": 0,
+    "pd": 0
+   },
+   "fwVerSec": null
   },
   "ecoCharge": false,
   "mapUploadAllowed": true,

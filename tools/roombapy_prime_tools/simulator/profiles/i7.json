@@ -43,8 +43,6 @@
   "batPct": 61,
   "batteryType": "F12432832R",
   "batInfo": {
-   "mDate": "2021-10-13",
-   "mDaySerial": 56494,
    "cCount": 347,
    "afCount": 0
   },
@@ -76,11 +74,11 @@
   },
   "bbmssn": {
    "aCycleM": 87,
-   "nMssnF": 41,
-   "nMssnC": 105,
-   "nMssnOk": 664,
+   "nMssnF": 5,
+   "nMssnC": 13,
+   "nMssnOk": 82,
    "aMssnM": 156,
-   "nMssn": 810
+   "nMssn": 100
   },
   "bbnav": {
    "aMtrack": 51,

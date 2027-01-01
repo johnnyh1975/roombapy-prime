@@ -10,6 +10,7 @@ import contextlib
 import json
 import os
 import random
+import socket
 import subprocess
 import sys
 import time
@@ -18,6 +19,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import aiohttp
+import aiohttp.connector
 import pytest
 
 from roombapy_prime import (
@@ -46,7 +49,12 @@ from roombapy_prime.models import (
 )
 from roombapy_prime.rest_client import RestClientError
 
+from roombapy_prime_tools.diagnostics import Report, build_issue_url
+from roombapy_prime_tools.simulator import _network
 from roombapy_prime_tools.simulator import AwsLimits, SimulatedHome, SimulatedRobot, models
+from roombapy_prime_tools.simulator._mqtt import NOT_AUTHORIZED, Hello
+from roombapy_prime_tools.simulator.classic import SimulatedClassicRobot
+from roombapy_prime_tools.simulator.prime import SimulatedPrimeRobot
 
 #: The CI sets it at night.
 NIGHT = float(os.environ.get("SIMULATOR_SECONDS") or 0)
@@ -98,6 +106,109 @@ async def test_every_robot_does_what_it_is_told() -> None:
             assert seen[1:] == [RobotActivity.PAUSED, RobotActivity.CLEANING,
                                 RobotActivity.STOPPED, RobotActivity.RETURNING], robot.sku
     assert sim.cloud.unanswered == []
+
+
+@pytest.mark.asyncio
+async def test_a_980_reports_what_a_real_one_did() -> None:
+    """"Reported on the way" of the check program on a R980040 with 2.4.17-138."""
+    sim = SimulatedHome(["980"], speed=600)
+    async with at_home(sim) as home:
+        robot, seen = home.robots[0], phases(sim.robots[0])
+        for command in (robot.start, robot.pause, robot.resume, robot.stop, robot.dock):
+            await command(wait=10)
+    assert seen == ["run/quick", "stop/quick", "run/quick", "stop/none", "hmUsrDock/dock"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", ["max", "i7"])
+async def test_a_robot_stops_on_its_way_home(model: str) -> None:
+    sim = SimulatedHome([model], speed=100)
+    async with at_home(sim) as home:
+        robot = home.robots[0]
+        for command in (robot.start, robot.pause, robot.dock):
+            await command(wait=10)
+
+        assert (await robot.stop(wait=5)).activity is RobotActivity.STOPPED
+
+        await asyncio.sleep(0.8)  # It would be home by now.
+        assert sim.robots[0].phase == "stop"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", ["max", "i7"])
+async def test_a_robot_that_is_switched_off_says_so_and_does_nothing(model: str) -> None:
+    sim = SimulatedHome([model])
+    async with at_home(sim) as home:
+        robot, simulated = home.robots[0], sim.robots[0]
+        assert await robot.is_online() is True
+
+        simulated.offline = True
+        await asyncio.sleep(0.3)
+
+        assert await robot.is_online() is False
+        simulated.receive({"command": "start", "initiator": "localApp"})
+        assert simulated.commands == []
+        assert simulated.mission is None
+        simulated.offline = False
+        simulated.receive({"command": "start", "initiator": "localApp"})
+        assert simulated.mission is not None
+
+
+@pytest.mark.parametrize("kind", ["prime", "classic"])
+def test_what_a_robot_does_nothing_about(kind: str) -> None:
+    """A Prime robot needs to know who sends a command, a Classic one that cleans has to be
+    paused before it goes home and takes settings of a pair only together."""
+    async def check() -> None:
+        sim = SimulatedHome(["max" if kind == "prime" else "i7"])
+        async with sim:
+            robot = sim.robots[0]
+            if isinstance(robot, SimulatedClassicRobot):
+                before = robot.state["noAutoPasses"]
+                robot._set({"noAutoPasses": not before})
+                assert robot.state["noAutoPasses"] is before
+                robot._set({"noAutoPasses": not before, "twoPass": before})
+                assert robot.state["noAutoPasses"] is not before
+                robot.receive({"command": "start"})
+                await asyncio.sleep(0.2)
+                assert robot.phase == "run"
+                robot.receive({"command": "dock"})
+                await asyncio.sleep(0.1)
+                assert robot.phase == "run"
+            else:
+                robot.receive({"command": "start"})
+                assert robot.mission is None
+                robot.receive({"command": "start", "initiator": "localApp"})
+                assert robot.mission is not None
+    asyncio.run(check())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("model", "counts_finished"), [
+    ("i7", True), ("combo", True), ("mini", False), ("essential", False)])
+async def test_the_counters_go_up_as_on_the_recorded_robots(
+    model: str, counts_finished: bool
+) -> None:
+    """Recorded: never down, a Mini leaves `nMssnOk` at 0, and an Essential has none."""
+    sim = SimulatedHome([model], speed=3000)
+    async with sim:
+        robot = sim.robots[0]
+
+        def counters() -> dict[str, int]:
+            held: Any = robot._stats if isinstance(robot, SimulatedPrimeRobot) else robot.state
+            return dict(held["bbmssn"])
+
+        before, number = counters(), robot.status["nMssn"]
+        robot.receive({"command": "start", "initiator": "localApp"})
+        while not robot.history:
+            await asyncio.sleep(0.05)
+        after = counters()
+
+        assert robot.status["nMssn"] == number + 1
+        assert after["nMssn"] == before["nMssn"] + 1
+        assert after.keys() == before.keys()
+        assert after.get("nMssnOk", 0) == before.get("nMssnOk", 0) + counts_finished
+        if not isinstance(robot, SimulatedPrimeRobot):
+            assert before["nMssn"] == number
 
 
 @pytest.mark.asyncio
@@ -465,6 +576,103 @@ def _simulate(*arguments: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-m", "roombapy_prime_tools.simulator", *arguments],
         capture_output=True, text=True, timeout=60, check=False, encoding="utf-8")
+
+
+@pytest.mark.asyncio
+async def test_no_real_robot_and_no_real_cloud_can_be_reached(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A program can have the address of its own robot in it, or look up names in its own way."""
+    reached: list[bytes] = []
+
+    async def real(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        reached.append(await reader.read(1))
+        writer.close()
+
+    with _network.certificates(["localhost"]) as real_cloud:
+        # This computer trusts it, as it trusts iRobot's.
+        monkeypatch.setenv("SSL_CERT_FILE", str(real_cloud.authority))
+        server = await asyncio.start_server(real, "127.0.0.1", 0, ssl=real_cloud.server)
+        port = server.sockets[0].getsockname()[1]
+        async with SimulatedHome(["980"]):
+            for address in ("192.0.2.99", "my-robot.local"):
+                with pytest.raises(ConnectionRefusedError, match="no robot of the simulated home"):
+                    socket.create_connection((address, 8883), timeout=1)
+            # What gets around the addresses ends at the certificate.
+            async with aiohttp.ClientSession() as session:
+                with pytest.raises(aiohttp.ClientConnectorCertificateError):
+                    await session.get(f"https://localhost:{port}/")
+    server.close()
+    assert not reached
+
+
+@pytest.mark.asyncio
+async def test_afterwards_everything_is_as_it_was() -> None:
+    def now() -> tuple[object, ...]:
+        connector = aiohttp.connector
+        return (socket.getaddrinfo, connector.DefaultResolver, connector._SSL_CONTEXT_VERIFIED,
+                os.environ.get("SSL_CERT_FILE"), os.environ.get("ROOMBAPY_PRIME_SIMULATED"))
+
+    before = now()
+    with pytest.raises(ZeroDivisionError):
+        async with SimulatedHome(["max"]):
+            assert now() != before
+            with pytest.raises(RuntimeError, match="One at a time"):
+                async with SimulatedHome(["mini"]):
+                    pass
+            raise ZeroDivisionError
+    with SimulatedHome(["max"]).in_thread():
+        assert now() != before
+    assert now() == before
+
+
+@pytest.mark.asyncio
+async def test_it_listens_on_this_computer_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    loop = asyncio.get_running_loop()
+    listening: list[str] = []
+    create_server = loop.create_server
+
+    async def noted(*args: Any, **kwargs: Any) -> asyncio.Server:
+        server = await create_server(*args, **kwargs)
+        listening.extend(one.getsockname()[0] for one in server.sockets)
+        return server
+
+    monkeypatch.setattr(loop, "create_server", noted)
+    async with SimulatedHome(["980", "max"]):
+        pass
+    assert listening == ["127.0.0.1", "127.0.0.1"]
+
+
+@pytest.mark.asyncio
+async def test_a_second_connect_within_a_second_is_closed() -> None:
+    """Documented by AWS: one connect per second for a client id."""
+    sim = SimulatedHome(["max"])
+    async with sim:
+        aws = sim.cloud.aws
+        hello = Hello(client_id="app", username="", password="", keepalive=20)
+        assert await aws.connecting(hello) == NOT_AUTHORIZED
+        assert await aws.connecting(hello) is None
+        assert aws.counts.throttled_connects == 1
+
+
+@pytest.mark.asyncio
+async def test_a_report_says_that_the_robots_were_simulated() -> None:
+    report = Report()
+    report.add("State", "OK")
+    async with SimulatedHome(["980"]):
+        assert "Simulated robots" in report.to_markdown()
+        assert "title=Simulated" in build_issue_url(report)
+    assert "imulated" not in build_issue_url(report)
+
+
+def test_a_module_runs_as_with_python_m(tmp_path: Path) -> None:
+    """`-P` leaves the folder out of the path, as the installed command does."""
+    (tmp_path / "my_module.py").write_text("import sys; print('ran', sys.argv[1:])")
+    done = subprocess.run(
+        [sys.executable, "-P", "-m", "roombapy_prime_tools.simulator", "980", "--",
+         "-m", "my_module", "--its-option"],
+        cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert "ran ['--its-option']" in done.stdout, done.stderr
 
 
 def test_the_command_runs_a_program_unchanged(tmp_path: Path) -> None:

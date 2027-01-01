@@ -9,7 +9,7 @@ import time
 from typing import Any
 
 from ._mqtt import ACCEPTED, BAD_PASSWORD, Hello, Peer, serve
-from .robots import CLEANING, Clock, Profile, Room, SimulatedRobot
+from .robots import CLEANING, Clock, Profile, Room, SimulatedRobot, _Mission
 
 #: Seen: one of a pair alone changes nothing and gets no answer.
 _PAIRS = (("noAutoPasses", "twoPass"), ("carpetBoost", "vacHigh"))
@@ -143,6 +143,14 @@ class SimulatedClassicRobot(SimulatedRobot):
                     taken.pop(key, None)
         if taken := {key: value for key, value in taken.items() if key in self.state}:
             self.say(taken)
+
+    def _record(self, mission: _Mission, done: str) -> dict[str, Any]:
+        record = super()._record(mission, done)
+        if not self.rooms:
+            return record
+        maps = [{self.map_id: self.map_version}]
+        return record | {"pmaps": maps, "pmaps_robot": maps, "pmaps_info": [
+            {"pmap_id": self.map_id, "pmapv_id": self.map_version}]}
 
     def _accepts(self, command: dict[str, Any]) -> bool:
         # Documented: a robot that cleans has to be paused before it can be sent home.

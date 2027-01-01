@@ -93,7 +93,7 @@
    0.0,
    {
     "cleanMissionStatus": {
-     "cycle": "clean",
+     "cycle": "quick",
      "phase": "run",
      "expireM": 0,
      "rechrgM": 0,
@@ -130,7 +130,7 @@
    2159.5,
    {
     "cleanMissionStatus": {
-     "cycle": "clean",
+     "cycle": "quick",
      "phase": "hmPostMsn",
      "expireM": 0,
      "rechrgM": 0,

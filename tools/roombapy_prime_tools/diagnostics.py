@@ -137,6 +137,7 @@ class Report:
         lines = [
             f"# roombapy-prime Live Validation — {datetime.now(UTC).isoformat()}",
             "",
+            *(["**Simulated robots, no real ones.**", ""] if _simulated() else []),
             f"roombapy-prime {lib_version}, Python {platform.python_version()}, {platform.system()}",
             "",
         ]
@@ -149,6 +150,11 @@ class Report:
         ok, failed, skipped = self.summary()
         lines += ["", f"**Summary:** {ok} OK, {failed} failed, {skipped} skipped."]
         return "\n".join(lines)
+
+
+def _simulated() -> bool:
+    """Whether this runs in a simulated home, which sets it."""
+    return "ROOMBAPY_PRIME_SIMULATED" in os.environ
 
 
 def mask_robots(text: str, robot_ids: Iterable[str]) -> str:
@@ -639,6 +645,8 @@ def build_issue_url(report: Report, repo: str = ISSUE_TRACKER_REPO) -> str:
     does it."""
     ok, failed, skipped = report.summary()
     title = f"Live validation: {ok} OK, {failed} failed, {skipped} skipped"
+    if _simulated():
+        title = f"Simulated, no real robot: {title}"
     body = report.to_markdown()
     return f"https://github.com/{repo}/issues/new?title={quote(title)}&body={quote(body)}"
 
