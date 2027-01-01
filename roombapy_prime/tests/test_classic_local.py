@@ -19,6 +19,8 @@ import roombapy
 from roombapy import RoombaAuthError, RoombaClient, RoombaConnectionError
 
 from roombapy_prime import (
+    ClassicEphemeralHomeRobot,
+    ClassicSmartHomeRobot,
     CloudErrorReason,
     CommandError,
     Home,
@@ -27,14 +29,17 @@ from roombapy_prime import (
     NotSupportedError,
     ShadowConnectionError,
     ShadowError,
+    UnknownRobotError,
     _classic_local,
     home as home_module,
+    open_home,
 )
 from roombapy_prime.auth import RobotLoginEntry
 from roombapy_prime.models import RobotActivity
 from roombapy_prime.tests.test_home import (
     _FIXTURES,
     CLASSIC,
+    UNKNOWN,
     home as home,  # noqa: F401 - a fixture
 )
 
@@ -226,7 +231,7 @@ async def test_rooms_go_out_as_the_app_sends_them(otto: Any, robots: list[_Robot
 async def test_a_robot_without_passes_gets_none(
     otto: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(_classic_local, "_PASSES_TIMEOUT", 0.02)
+    monkeypatch.setattr(_classic_local, "_KEYS_TIMEOUT", 0.02)
     monkeypatch.setattr(_Robot, "first", {"batPct": 80, **_mission("charge"), "twoPass": True})
     await otto.use_local(ADDRESS)
 
@@ -388,6 +393,130 @@ async def test_a_new_address_ends_the_old_connection(otto: Any, robots: list[_Ro
 
     assert [(one.address, one.connected) for one in robots] == [
         (ADDRESS, False), ("192.0.2.21", True)]
+
+
+# --- a robot that is added locally ------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_home_without_an_account_has_the_robots_that_are_added(
+    robots: list[_Robot]
+) -> None:
+    """A 980 from its recording."""
+    async with open_home() as home:
+        assert (home.has_account, home.robots) == (False, [])
+        dusty = await home.add_local(ADDRESS, CLASSIC, "local")
+
+        assert type(dusty) is ClassicEphemeralHomeRobot
+        assert home.robots == [dusty] == [home.robot("Roomba")]
+        assert (dusty.sku, dusty.generation, dusty.connection, dusty.on_account) == (
+            "R980040", "classic", "local", False)
+        assert (robots[0].address, robots[0].blid, robots[0].password) == (
+            ADDRESS, CLASSIC, "local")
+        (report,) = await home.get_current_states()
+        assert report.state is not None
+        assert (report.robot, report.state.bat_pct, report.online) == (dusty, 80, True)
+        await dusty.start(wait=1)
+
+        # Everything from the cloud says that there is none.
+        for call in (dusty.get_missions, dusty.get_parts):
+            with pytest.raises(NotSupportedError, match="is not on an account"):
+                await call()
+        with pytest.raises(NotSupportedError, match="no iRobot account"):
+            _ = home.account
+        with pytest.raises(UnknownRobotError, match="It has: 'Roomba'"):
+            home.robot("Rosie")
+    assert not robots[0].connected
+
+
+@pytest.mark.asyncio
+async def test_an_added_robot_with_maps_knows_its_rooms_only_with_an_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_Robot, "first", {**_STATE, "cap": {"pmaps": 10}, "sku": "i755640"})
+    async with open_home() as home:
+        seven = await home.add_local(ADDRESS, CLASSIC, "local")
+
+        assert type(seven) is ClassicSmartHomeRobot
+        with pytest.raises(NotSupportedError, match=r"get_rooms\(\) reads iRobot's cloud"):
+            await seven.get_rooms()
+        with pytest.raises(NotSupportedError, match=r"clean_rooms\(\) reads iRobot's cloud"):
+            await seven.clean_rooms(["Salon"])
+
+
+@pytest.mark.asyncio
+async def test_a_robot_of_the_account_that_is_added_stays_one_robot(
+    home: Home, otto: Any, robots: list[_Robot]  # noqa: F811
+) -> None:
+    assert await home.add_local(ADDRESS, CLASSIC) is otto
+    assert (len(home.robots), otto.name, otto.connection) == (3, "Otto", "local")
+    assert robots[0].password == "local"
+    assert (otto.on_account, len(await otto.get_rooms())) == (True, 3)
+
+    other = await home.add_local("192.0.2.21", "0123456789ABCDEF", "pw")
+    assert home.robots[-1] is other
+    assert (other.on_account, len(home.robots)) == (False, 4)
+    with pytest.raises(NotSupportedError, match="'Rosie'"):
+        await home.add_local(ADDRESS, home.robot("Rosie").blid, "pw")
+
+
+@pytest.mark.asyncio
+async def test_a_robot_of_an_unknown_model_that_is_added_is_a_classic_one(
+    home: Home  # noqa: F811
+) -> None:
+    """A model that is not in the tables, on the account."""
+    added = await home.add_local(ADDRESS, UNKNOWN, "pw")
+
+    assert home.robot(UNKNOWN) is added
+    assert (len(home.robots), added.generation, added.on_account) == (3, "classic", True)
+
+
+@pytest.mark.asyncio
+async def test_a_robot_added_again_has_the_new_address_and_password(
+    robots: list[_Robot]
+) -> None:
+    async with open_home() as home:
+        dusty = await home.add_local(ADDRESS, CLASSIC, "old")
+        assert await home.add_local("192.0.2.21", CLASSIC, "new") is dusty
+        await dusty.use_local("192.0.2.22")
+        await dusty.find()
+
+        assert [(one.address, one.password, one.connected) for one in robots] == [
+            (ADDRESS, "old", False), ("192.0.2.21", "new", False), ("192.0.2.22", "new", True)]
+
+
+@pytest.mark.asyncio
+async def test_a_client_of_the_caller_can_be_added() -> None:
+    mine = _Robot(ADDRESS, CLASSIC, "local")
+    async with open_home() as home:
+        with pytest.raises(ShadowConnectionError, match="call its connect"):
+            await home.add_local(mine)
+        assert home.robots == []
+        await mine.connect()
+        assert (await home.add_local(mine)).sku == "R980040"
+    assert mine.connected
+
+
+@pytest.mark.asyncio
+async def test_a_robot_that_cannot_be_added_leaves_nothing_behind(
+    robots: list[_Robot], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with open_home() as home:
+        for access in ((ADDRESS, "", "pw"), (ADDRESS, CLASSIC, ""), ("", CLASSIC, "pw")):
+            with pytest.raises(InvalidArgumentError):
+                await home.add_local(*access)
+        assert robots == []
+
+        monkeypatch.setattr(_classic_local, "_KEYS_TIMEOUT", 0.02)
+        monkeypatch.setattr(_Robot, "first", {"batPct": 80})
+        with pytest.raises(ShadowError, match="what it is") as caught:
+            await home.add_local(ADDRESS, CLASSIC, "pw")
+        assert caught.value.reason is CloudErrorReason.TIMEOUT
+        assert (home.robots, robots[0].connected) == ([], False)
+
+        # Seen on a 600: it has no abilities to tell. The model is enough.
+        monkeypatch.setattr(_Robot, "first", {"batPct": 80, "sku": "R694020", "name": "Six"})
+        assert type(await home.add_local(ADDRESS, CLASSIC, "pw")) is ClassicEphemeralHomeRobot
 
 
 @pytest.mark.asyncio

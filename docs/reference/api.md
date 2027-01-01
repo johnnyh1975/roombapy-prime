@@ -33,7 +33,7 @@ docstring and the README; the guide with examples is
 | `CommandError` | exception | A command was not confirmed (PUBLISH_NOT_DELIVERED), or the robot did not do in time what it was told (ROBOT_DID_NOT_REACT). |
 | `ConnectionToken` | dataclass | What opens an MQTT connection, for the robots in `devices`. |
 | `count_associated_robots` | function | How many robots an answer of `get_associated_robots_raw()` lists. |
-| `Home` | class | The robots of one account. |
+| `Home` | class | The robots of an iRobot account, and those added with `add_local()`. |
 | `HomeRobot` | class | One robot of a home. |
 | `HomeRoom` | dataclass | A room or a zone. |
 | `id_problem` | function | What is wrong with an id of a mission or deployment, None if nothing is. |

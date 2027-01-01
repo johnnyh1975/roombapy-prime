@@ -119,6 +119,14 @@ favorites = await rest.get_favorites()
 await prime.run_favorite(favorites[0])
 ```
 
+A Classic robot works without an iRobot account, too:
+
+```python
+async with open_home() as home:
+    dusty = await home.add_local("192.0.2.20", blid, password)
+    await dusty.start(wait=60)
+```
+
 More: [All robots of a home](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md).
 A program that manages the login itself starts with
 [`CloudAccount`](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md).
@@ -129,6 +137,7 @@ environment variables, and those that change something ask for a flag.
 | Example | Covers |
 |---|---|
 | `home.py` | All robots of an account, both kinds: rooms, history, state |
+| `classic_local.py` | A Classic robot on the local network, without an iRobot account |
 | `basic_usage.py` | One Prime robot: connect, read the state, watch for updates |
 | `classic_cloud.py` | Classic robots' cloud side: maps, mission history, part counters |
 | `clean_regions.py` | Send the robot to named rooms and zones |

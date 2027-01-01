@@ -7,7 +7,7 @@ rest.
 
 | File | Holds | Applies to |
 |---|---|---|
-| [`home.md`](home.md) | all robots of an account with the same calls | both |
+| [`home.md`](home.md) | all robots with the same calls, with an account or without | both |
 | [`connection.md`](connection.md) | login, choice of the robot, MQTT, topics, shadows | login: both; the rest: Prime |
 | [`commands.md`](commands.md) | commands, rooms and zones, cleaning parameters | Prime |
 | [`missions.md`](missions.md) | mission history, timeline, result and status values | both, with their differences |

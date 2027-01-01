@@ -18,6 +18,9 @@ What changed for a user of the library. What robots and the cloud send is in
   `ClassicSmartHomeRobot` (i, j, s, m6) or `ClassicEphemeralHomeRobot` (600, 900, Essentials).
   A kind has only the calls it can do, so a 980 has no `clean_rooms()`.
   `home.robot("Rosie", PrimeHomeRobot)` asks for a kind.
+- **A home without an iRobot account**: `open_home()` without arguments, and
+  `await home.add_local(address, blid, password)` for each Classic robot. In a home with an
+  account it adds robots that are not on it.
 - **`robot.get_current_state()` and `robot.get_current_settings()`** read battery,
   dock, mission and settings as objects. Until now the caller had to know the name
   of the shadow and unpack the answer.

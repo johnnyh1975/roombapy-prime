@@ -47,6 +47,7 @@ For both kinds of robots; the place to start. Examples: [home.md](protocol/home.
 | Call | What it does | Tried |
 |---|---|---|
 | `async with open_home(username, password, country_code) as home` | logs in, and closes everything at the end | no; the login, yes |
+| `async with open_home() as home`, `await home.add_local(address, blid, password)` | a [home without an account](protocol/home.md#a-robot-without-an-account), and a Classic robot for it | no |
 | `home.robots`, `home.robot("Rosie")`, `home.robot("Rosie", PrimeHomeRobot)` | all robots, or one by name or id, and of this [kind](protocol/home.md#which-kind-of-robot) | no |
 | `await robot.get_missions()`, `get_parts()` | history and parts of any robot | the reads behind them, yes |
 | `await robot.get_rooms()`, `clean_rooms()` | the rooms, for a `RoomRobot` | the reads and the command behind them, yes |
