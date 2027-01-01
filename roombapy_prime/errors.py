@@ -46,6 +46,8 @@ class CloudErrorReason(StrEnum):
 
     ROBOT_UNKNOWN = "robot_unknown"
     """The account has no robot with this id."""
+    NOT_SUPPORTED = "not_supported"
+    """This kind of robot does not have it, or not over this way."""
 
     # ── the answer ────────────────────────────────────────────────────
     REQUEST_REFUSED = "request_refused"
@@ -127,6 +129,12 @@ class InvalidArgumentError(CloudError, ValueError):
     """An argument cannot be sent. Also a ValueError."""
 
     reason = CloudErrorReason.REQUEST_REFUSED
+
+
+class NotSupportedError(CloudError):
+    """This kind of robot does not have what was asked for."""
+
+    reason = CloudErrorReason.NOT_SUPPORTED
 
 
 class CommandError(CloudError):

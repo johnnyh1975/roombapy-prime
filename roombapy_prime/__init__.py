@@ -5,8 +5,9 @@ MQTT and REST; Classic robots (900, i, s, j series, Braava) over the
 REST calls of their cloud (missions, maps, parts). Which part is for which:
 https://github.com/johnnyh1975/roombapy-prime#what-it-can-do
 
-Start with `CloudAccount.login()`, then `account.prime_robot(blid)` for a
-Prime robot and `account.rest(blid)` for the REST calls of either kind.
+Start with `open_home()`: all robots of an account, both kinds, with the same calls.
+Behind it are `CloudAccount`, `PrimeRobot` and the REST clients, for what only one kind
+has and for programs that manage the login themselves.
 
 The public API is:
 
@@ -56,9 +57,11 @@ from .errors import (
     CloudErrorReason,
     CommandError,
     InvalidArgumentError,
+    NotSupportedError,
     RobotNotReadyError,
     UnknownRobotError,
 )
+from .home import Home, HomeRobot, HomeRoom, RobotReport, open_home
 from .rest import (
     ClassicRestClient,
     CloudRestClient,
@@ -96,8 +99,12 @@ __all__ = [
     "CloudErrorReason",
     "CloudRestClient",
     "CommandError",
+    "Home",
+    "HomeRobot",
+    "HomeRoom",
     "InvalidArgumentError",
     "LoginResult",
+    "NotSupportedError",
     "PrimeFactory",
     "PrimeRestClient",
     "PrimeRobot",
@@ -113,6 +120,7 @@ __all__ = [
     "RestSSLError",
     "RestTimeoutError",
     "RobotLoginEntry",
+    "RobotReport",
     "UnknownRobotError",
     "RobotNotReadyError",
     "count_associated_robots",
@@ -122,5 +130,6 @@ __all__ = [
     "ShadowSSLError",
     "SubscriptionRejectedError",
     "login",
+    "open_home",
 ]
 

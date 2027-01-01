@@ -8,6 +8,10 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ### Added
 
+- **`open_home()`: all robots of an account with the same calls, Prime and Classic.**
+  History, rooms and parts of either kind, and state and commands of Prime robots, one
+  at a time or all at once. It needs no session and no robot id, and connects when it has
+  to. `CloudAccount` and the clients stay for everything else.
 - **`robot.get_current_state()` and `robot.get_current_settings()`** read battery,
   dock, mission and settings as objects. Until now the caller had to know the name
   of the shadow and unpack the answer.

@@ -11,6 +11,7 @@ the cloud send, with examples you can run, is in
 
 | I want to … | |
 |---|---|
+| use all robots of an account, both kinds, with the same calls | [Home](#home) |
 | log in and get a robot | [Account](#account) |
 | read the state, or be told of changes | [State and changes](#state-and-changes) |
 | start, stop or send it to a room | [Commands](#commands) |
@@ -39,6 +40,19 @@ A Classic robot is controlled on the local network with
 or account and it did what it says. *no* means that it is built as iRobot's app
 builds it and nobody has reported trying it.
 
+## Home
+
+For both kinds of robots; the place to start. Examples: [home.md](protocol/home.md).
+
+| Call | What it does | Tried |
+|---|---|---|
+| `async with open_home(username, password, country_code) as home` | logs in, and closes everything at the end | no; the login, yes |
+| `home.robots`, `home.robot("Rosie")` | all robots, or one by name or id | no |
+| `await robot.get_missions()`, `get_rooms()`, `get_parts()` | history, rooms and parts of either kind | the reads behind them, yes |
+| `await robot.start()` and the other [commands](#commands) | as on a `PrimeRobot`, where `robot.can_control` | the commands they send, yes |
+| `await home.get_current_states()`, `home.watch_current_states()` | the state of all robots at once | no |
+| `await robot.prime()`, `home.account` | the `PrimeRobot` and the account behind it | no |
+
 ## Account
 
 For both kinds of robots. Examples: [connection.md](protocol/connection.md).
@@ -57,8 +71,8 @@ For both kinds of robots. Examples: [connection.md](protocol/connection.md).
 
 `PrimeFactory` still works through 1.x and is deprecated.
 
-There is no class for both kinds of robots on purpose: half of its methods would
-fail for one of them.
+`PrimeRobot` is for Prime robots only. What both kinds can do is on the robots of a
+[home](#home).
 
 Ids of missions: `is_valid_id(value)`, `normalise_id(value)` for comparing, and
 `id_problem(value)`, which says what is wrong with one. Ids of robots and maps have
