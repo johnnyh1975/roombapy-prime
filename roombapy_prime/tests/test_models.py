@@ -7325,7 +7325,7 @@ def test_robot_info_still_holds_every_name_after_the_split() -> None:
         module = importlib.import_module(f"roombapy_prime.models.{part}")
         for name in module.__all__:
             homes.setdefault(name, []).append(part)
-    assert len(robot_info.__all__) == 94
+    assert len(robot_info.__all__) == 95
     for name in robot_info.__all__:
         assert getattr(robot_info, name) is getattr(models, name), name
         assert len(homes.get(name, [])) == 1, (name, homes.get(name))
@@ -8989,3 +8989,34 @@ def test_every_ending_seen_on_a_robot_has_a_result() -> None:
     seen = ("ok", "cncl", "stuck", "inc", "full", "bat", "schErr")
 
     assert None not in [MissionHistoryEntry.from_json({"done": d}).result for d in seen]
+
+
+@pytest.mark.parametrize(("phase", "cycle", "activity"), [
+    ("run", "clean", "cleaning"),
+    ("stop", "clean", "paused"),
+    ("stop", "none", "stopped"),
+    ("charge", "none", "docked"),
+    ("charge", "clean", "recharging"),
+    ("charge", None, "docked"),
+    ("evac", "evac", "emptying_bin"),
+    ("padWash", "clean", "washing_pad"),
+    ("hmUsrDock", "none", "docked"),
+    ("hmPostMsn", "none", "docked"),
+    ("hmUsrDock", "clean", "returning"),
+    ("hmUsrDock", "dock", "returning"),
+    ("hmPostMsn", None, "returning"),
+    ("hmMidMsn", "clean", "returning"),
+    ("stuck", "clean", "stuck"),
+    ("somethingNew", "clean", None),
+    (None, None, None),
+    (["run"], "clean", None),
+])
+def test_what_a_robot_is_doing(phase: object, cycle: object, activity: str | None) -> None:
+    """The phases of docs/protocol/missions.md, Status now."""
+    state = CurrentStateShadow.from_json({"cleanMissionStatus": {"phase": phase, "cycle": cycle}})
+
+    assert state.activity == activity
+
+
+def test_without_a_mission_status_it_is_not_known_what_a_robot_does() -> None:
+    assert CurrentStateShadow.from_json({"batPct": 80}).activity is None

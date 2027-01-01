@@ -46,7 +46,7 @@ async def watch_dock(robot: PrimeRobot) -> None:
     A separate stream from position, and the one that tells you what
     the DOCK is doing rather than the robot.
     """
-    async for report in robot.watch_dock_reports():
+    async for report in robot.watch_dock():
         print(f"  dock: {report}")
 
 

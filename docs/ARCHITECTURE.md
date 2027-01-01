@@ -102,8 +102,8 @@ flowchart TB
   returns a typed object. It opens no connection, so a recorded answer is
   enough to test it.
 - **`mqtt_client` knows no models.** It delivers a `ShadowResponse` with a
-  topic and a payload. The caller applies the model, except for the live
-  map, which `PrimeRobot.watch_live_map()` parses itself.
+  topic and a payload. `PrimeRobot` applies the model. `_shadow_view` puts
+  the updates of a shadow together for `watch_current_state()`.
 - **`errors` imports nothing from the library.**
 - Beside the layers stand `content` and `obstacle_images` (downloads from
   addresses of their own), `aws_sigv4` (the signature) and the tables from

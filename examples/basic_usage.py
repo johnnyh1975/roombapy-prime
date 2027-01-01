@@ -34,23 +34,16 @@ async def main() -> None:
             print(f"On this account: {entry.name}, id {robot_id}")
         # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
         blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
-        robot = await account.prime_robot(blid)
-        await robot.connect()
-        print(f"Connected to robot {robot.blid}")
+        async with await account.prime_robot(blid) as robot:
+            print(f"Connected to robot {robot.blid}")
 
-        state = await robot.get_current_state()
-        mission = state.clean_mission_status
-        print(f"Battery: {state.bat_pct} %, phase: {mission.phase if mission else 'unknown'}")
-
-        print("\nWatching for updates (Ctrl+C to stop)...")
-        try:
-            async for update in robot.watch_named_shadows_updates():
-                print("Update:", update.topic, update.payload)
-        except KeyboardInterrupt:
-            pass
-        finally:
-            await robot.disconnect()
+            print("\nThe state now and after each change (Ctrl+C to stop)...")
+            async for state in robot.watch_current_state():
+                print(f"Battery: {state.bat_pct} %, {state.activity or 'unknown'}")
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass

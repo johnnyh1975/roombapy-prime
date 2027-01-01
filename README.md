@@ -95,11 +95,8 @@ async def main():
             robot = await account.prime_robot("0123456789ABCDEF", auto_refresh=True)
             await robot.connect()
 
-            state = await robot.get_current_state()
-            print(state.bat_pct, state.dock, state.clean_mission_status)
-
-            async for update in robot.watch_named_shadows_updates():  # until cancelled
-                print(update.topic, update.payload)
+            async for state in robot.watch_current_state():  # until cancelled
+                print(state.bat_pct, state.activity)  # 80 cleaning
 
 asyncio.run(main())
 ```
@@ -189,7 +186,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-3790+ tests for the library, and more for the tools. They compare what the
+3830+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. A few
 run the MQTT connection against a real broker; they are skipped unless

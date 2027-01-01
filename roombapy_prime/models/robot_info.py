@@ -78,6 +78,7 @@ __all__ = [
     "RegionDefaults",
     "ResolvedMissionStatus",
     "ResponseError",
+    "RobotActivity",
     "RobotPart",
     "RobotPartsInfo",
     "RobotSerialInfo",
