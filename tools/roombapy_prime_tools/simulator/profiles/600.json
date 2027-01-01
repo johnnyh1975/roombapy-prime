@@ -1,0 +1,168 @@
+{
+ "model": "600",
+ "title": "Roomba 675",
+ "sku": "R675020",
+ "firmware": "3.5.18+we+8",
+ "kind": "classic",
+ "recording": "classic_600_app_no_position",
+ "rooms": [],
+ "initial": {
+  "wifistat": {
+   "wifi": 1,
+   "uap": false,
+   "cloud": 1
+  },
+  "cap": {
+   "ota": 1,
+   "eco": 1,
+   "svcConf": 1
+  },
+  "binPause": false,
+  "carpetBoost": false,
+  "noAutoPasses": false,
+  "openOnly": false,
+  "schedHold": false,
+  "twoPass": false,
+  "vacHigh": false,
+  "ecoCharge": false,
+  "cleanMissionStatus": {
+   "initiator": "localApp",
+   "missionId": "",
+   "mssnStrtTm": 0,
+   "nMssn": 100,
+   "sqft": 0,
+   "cycle": "none",
+   "phase": "charge",
+   "expireM": 0,
+   "rechrgM": 0,
+   "error": 0,
+   "notReady": 0,
+   "mssnM": 0
+  },
+  "dock": {
+   "known": false
+  },
+  "bin": {
+   "present": true,
+   "full": false
+  },
+  "batteryType": "lith",
+  "batPct": 100
+ },
+ "course": [
+  [
+   0.0,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "mssnM": 0
+    },
+    "dock": {
+     "known": false
+    }
+   }
+  ],
+  [
+   2.6,
+   {
+    "dock": {
+     "known": true
+    }
+   }
+  ],
+  [
+   1520.3,
+   {
+    "batPct": 90
+   }
+  ],
+  [
+   2078.9,
+   {
+    "batPct": 80
+   }
+  ],
+  [
+   2159.5,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "hmPostMsn",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "mssnM": 0
+    }
+   }
+  ],
+  [
+   2617.9,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "mssnM": 0
+    }
+   }
+  ],
+  [
+   2618.4,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "stop",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "mssnM": 0
+    }
+   }
+  ],
+  [
+   2620.6,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "mssnM": 0
+    }
+   }
+  ],
+  [
+   3383.3,
+   {
+    "batPct": 90
+   }
+  ],
+  [
+   3837.5,
+   {
+    "batPct": 100
+   }
+  ],
+  [
+   5915.9,
+   {
+    "bin": {
+     "present": true,
+     "full": false
+    }
+   }
+  ]
+ ]
+}

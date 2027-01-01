@@ -1,0 +1,1503 @@
+{
+ "model": "i8",
+ "title": "Roomba i8+",
+ "sku": "i855640",
+ "firmware": "lewis+22.52.10+2023-10-03-e032ab4903c+Firmware-Build+4820",
+ "kind": "classic",
+ "recording": "classic_i8_clean_base_two_recharges_bin_full",
+ "rooms": [
+  {
+   "id": "1",
+   "type": "lounge"
+  },
+  {
+   "id": "13",
+   "type": "hallway"
+  },
+  {
+   "id": "9",
+   "type": "family_room"
+  },
+  {
+   "id": "12",
+   "type": "media_room"
+  },
+  {
+   "id": "10",
+   "type": "bathroom"
+  },
+  {
+   "id": "11",
+   "type": "bedroom"
+  }
+ ],
+ "initial": {
+  "batPct": 100,
+  "batteryType": "F12433159T",
+  "batInfo": {
+   "mDate": "2025-10-18",
+   "mDaySerial": 1518,
+   "cCount": 23,
+   "afCount": 0
+  },
+  "bbchg": {
+   "nChatters": 370,
+   "nKnockoffs": 2850,
+   "nLithF": 40,
+   "nChgOk": 640,
+   "aborts": [
+    0,
+    26,
+    0
+   ],
+   "chgErr": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "smberr": 50432,
+   "nChgErr": 0
+  },
+  "bbchg3": {
+   "estCap": 1877,
+   "nAvail": 3447,
+   "hOnDock": 33829,
+   "avgMin": 117
+  },
+  "bbmssn": {
+   "aCycleM": 97,
+   "nMssnF": 248,
+   "nMssnC": 128,
+   "nMssnOk": 457,
+   "aMssnM": 286,
+   "nMssn": 845
+  },
+  "bbnav": {
+   "aMtrack": 4,
+   "nGoodLmrks": 2,
+   "aGain": 24,
+   "aExpo": 73
+  },
+  "bbpause": {
+   "pauses": [
+    42,
+    33,
+    46,
+    2,
+    15,
+    46,
+    46,
+    46,
+    46,
+    46
+   ]
+  },
+  "bbrstinfo": {
+   "nNavRst": 319,
+   "nOomRst": 9,
+   "nMapLoadRst": 0,
+   "nMobRst": 319,
+   "nSafRst": 3,
+   "safCauses": [
+    18,
+    18,
+    18,
+    13841,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  "bbrun": {
+   "nCBump": 0,
+   "nMBStll": 61571,
+   "nPanics": 2633,
+   "nOvertemps": 0,
+   "nPicks": 668,
+   "nOpticalDD": 1102,
+   "nPiezoDD": 67,
+   "nWStll": 2,
+   "nScrubs": 1272,
+   "nEvacs": 1727,
+   "nStuck": 433,
+   "nCliffsF": 47963,
+   "nCliffsR": 0
+  },
+  "bin": {
+   "present": true,
+   "full": false,
+   "type": "std"
+  },
+  "binPause": true,
+  "cap": {
+   "binFullDetect": 2,
+   "addOnHw": 1,
+   "oMode": 2,
+   "dockComm": 1,
+   "wDevLoc": 2,
+   "bleDevLoc": 1,
+   "maps": 3,
+   "pmaps": 10,
+   "mc": 2,
+   "tLine": 2,
+   "area": 1,
+   "eco": 1,
+   "multiPass": 2,
+   "edge": 0,
+   "pp": 0,
+   "team": 1,
+   "pose": 2,
+   "lang": 2,
+   "5ghz": 1,
+   "prov": 3,
+   "sched": 2,
+   "svcConf": 1,
+   "ota": 2,
+   "log": 2,
+   "langOta": 0,
+   "ns": 1,
+   "tileScan": 1
+  },
+  "carpetBoost": false,
+  "cleanMissionStatus": {
+   "initiator": "localApp",
+   "missionId": "",
+   "mssnStrtTm": 0,
+   "nMssn": 100,
+   "sqft": 0,
+   "cycle": "none",
+   "phase": "charge",
+   "expireM": 0,
+   "rechrgM": 0,
+   "error": 0,
+   "notReady": 0,
+   "condNotReady": [],
+   "mssnM": 0,
+   "operatingMode": 0
+  },
+  "dock": {
+   "known": true,
+   "pn": "4638607",
+   "state": 301,
+   "fwVer": "4.8.3",
+   "hwRev": 255,
+   "varID": 0
+  },
+  "ecoCharge": false,
+  "mapUploadAllowed": true,
+  "missionTelemetry": {
+   "aux_comms": 1,
+   "bat_stats": 1,
+   "behaviors_report": 1,
+   "camera_settings": 1,
+   "coverage_report": 1,
+   "learned_policy_report": 1,
+   "map_hypotheses": 1,
+   "map_load": 1,
+   "map_save": 1,
+   "pmap_navigability": 1,
+   "roomseg_report": 1,
+   "sensor_stats": 1,
+   "tumor_classifier_report": 1,
+   "visual_stasis_report": 1,
+   "vital_stats": 1,
+   "vslam_report": 1
+  },
+  "noAutoPasses": false,
+  "openOnly": false,
+  "pmapLearningAllowed": true,
+  "rankOverlap": 15,
+  "runtimeStats": {
+   "min": 0,
+   "sqft": 2374,
+   "hr": 863
+  },
+  "schedHold": false,
+  "twoPass": false,
+  "vacHigh": false,
+  "wifistat": {
+   "cloud": 14,
+   "wifi": 1,
+   "uap": false
+  }
+ },
+ "course": [
+  [
+   0.0,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   0.4,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 2
+    }
+   }
+  ],
+  [
+   4.2,
+   {
+    "dock": {
+     "known": true,
+     "pn": "4638607",
+     "state": 300,
+     "fwVer": "4.8.3",
+     "hwRev": 1,
+     "varID": 4
+    }
+   }
+  ],
+  [
+   12.9,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 1
+    }
+   }
+  ],
+  [
+   16.9,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 2
+    }
+   }
+  ],
+  [
+   541.2,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 1
+    }
+   }
+  ],
+  [
+   563.4,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 2
+    }
+   }
+  ],
+  [
+   899.9,
+   {
+    "batPct": 82
+   }
+  ],
+  [
+   1573.9,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 1
+    }
+   }
+  ],
+  [
+   1604.4,
+   {
+    "batPct": 66
+   }
+  ],
+  [
+   1632.9,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 2
+    }
+   }
+  ],
+  [
+   2337.7,
+   {
+    "batPct": 41
+   }
+  ],
+  [
+   3049.2,
+   {
+    "batPct": 16
+   }
+  ],
+  [
+   3187.8,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 1
+    }
+   }
+  ],
+  [
+   3188.6,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "hmMidMsn",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 1
+    }
+   }
+  ],
+  [
+   3235.2,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "hmMidMsn",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   3250.6,
+   {
+    "dock": {
+     "known": true,
+     "pn": "4638607",
+     "state": 301,
+     "fwVer": "4.8.3",
+     "hwRev": 1,
+     "varID": 4
+    }
+   }
+  ],
+  [
+   3251.8,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "evac",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   3252.0,
+   {
+    "dock": {
+     "known": true,
+     "pn": "unknown",
+     "state": 302,
+     "fwVer": "4.8.3",
+     "hwRev": 255,
+     "varID": 0
+    }
+   }
+  ],
+  [
+   3266.1,
+   {
+    "dock": {
+     "known": true,
+     "pn": "4638607",
+     "state": 303,
+     "fwVer": "4.8.3",
+     "hwRev": 255,
+     "varID": 0
+    }
+   }
+  ],
+  [
+   3267.5,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "hmMidMsn",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   3273.2,
+   {
+    "dock": {
+     "known": true,
+     "pn": "4638607",
+     "state": 301,
+     "fwVer": "4.8.3",
+     "hwRev": 1,
+     "varID": 4
+    }
+   }
+  ],
+  [
+   3277.9,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "hmMidMsn",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 15,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   3278.2,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 15,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   3359.0,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   3781.2,
+   {
+    "batPct": 19
+   }
+  ],
+  [
+   4489.2,
+   {
+    "batPct": 31
+   }
+  ],
+  [
+   5208.2,
+   {
+    "batPct": 43
+   }
+  ],
+  [
+   5924.2,
+   {
+    "batPct": 55
+   }
+  ],
+  [
+   6642.0,
+   {
+    "batPct": 67
+   }
+  ],
+  [
+   7364.2,
+   {
+    "batPct": 79
+   }
+  ],
+  [
+   7678.5,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 2
+    }
+   }
+  ],
+  [
+   7682.3,
+   {
+    "dock": {
+     "known": true,
+     "pn": "4638607",
+     "state": 300,
+     "fwVer": "4.8.3",
+     "hwRev": 1,
+     "varID": 4
+    }
+   }
+  ],
+  [
+   7691.6,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 1
+    }
+   }
+  ],
+  [
+   7730.4,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 2
+    }
+   }
+  ],
+  [
+   8079.5,
+   {
+    "batPct": 77
+   }
+  ],
+  [
+   8808.6,
+   {
+    "batPct": 61
+   }
+  ],
+  [
+   9101.8,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 1
+    }
+   }
+  ],
+  [
+   9160.2,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 2
+    }
+   }
+  ],
+  [
+   9556.2,
+   {
+    "batPct": 42
+   }
+  ],
+  [
+   9750.0,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 1
+    }
+   }
+  ],
+  [
+   9750.1,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "hmMidMsn",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 1
+    }
+   }
+  ],
+  [
+   9750.3,
+   {
+    "bin": {
+     "present": true,
+     "full": true,
+     "type": "std"
+    }
+   }
+  ],
+  [
+   9816.4,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "hmMidMsn",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   9832.3,
+   {
+    "dock": {
+     "known": true,
+     "pn": "4638607",
+     "state": 301,
+     "fwVer": "4.8.3",
+     "hwRev": 1,
+     "varID": 4
+    }
+   }
+  ],
+  [
+   9833.0,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "evac",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   9833.2,
+   {
+    "dock": {
+     "known": true,
+     "pn": "unknown",
+     "state": 302,
+     "fwVer": "4.8.3",
+     "hwRev": 255,
+     "varID": 0
+    }
+   }
+  ],
+  [
+   9848.6,
+   {
+    "dock": {
+     "known": true,
+     "pn": "4638607",
+     "state": 303,
+     "fwVer": "4.8.3",
+     "hwRev": 255,
+     "varID": 0
+    }
+   }
+  ],
+  [
+   9848.7,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "hmMidMsn",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   9855.8,
+   {
+    "bin": {
+     "present": true,
+     "full": false,
+     "type": "std"
+    }
+   }
+  ],
+  [
+   9855.9,
+   {
+    "dock": {
+     "known": true,
+     "pn": "4638607",
+     "state": 301,
+     "fwVer": "4.8.3",
+     "hwRev": 1,
+     "varID": 4
+    }
+   }
+  ],
+  [
+   9859.2,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   9862.4,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 2
+    }
+   }
+  ],
+  [
+   9866.2,
+   {
+    "dock": {
+     "known": true,
+     "pn": "4638607",
+     "state": 300,
+     "fwVer": "4.8.3",
+     "hwRev": 1,
+     "varID": 4
+    }
+   }
+  ],
+  [
+   9874.4,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 1
+    }
+   }
+  ],
+  [
+   9913.0,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 2
+    }
+   }
+  ],
+  [
+   10259.1,
+   {
+    "batPct": 24
+   }
+  ],
+  [
+   10648.0,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 1
+    }
+   }
+  ],
+  [
+   10648.2,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "hmMidMsn",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 1
+    }
+   }
+  ],
+  [
+   10716.4,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "hmMidMsn",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   10731.8,
+   {
+    "dock": {
+     "known": true,
+     "pn": "4638607",
+     "state": 301,
+     "fwVer": "4.8.3",
+     "hwRev": 1,
+     "varID": 4
+    }
+   }
+  ],
+  [
+   10733.0,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "evac",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   10733.3,
+   {
+    "dock": {
+     "known": true,
+     "pn": "unknown",
+     "state": 302,
+     "fwVer": "4.8.3",
+     "hwRev": 255,
+     "varID": 0
+    }
+   }
+  ],
+  [
+   10744.8,
+   {
+    "dock": {
+     "known": true,
+     "pn": "4638607",
+     "state": 303,
+     "fwVer": "4.8.3",
+     "hwRev": 255,
+     "varID": 0
+    }
+   }
+  ],
+  [
+   10748.8,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "hmMidMsn",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   10754.9,
+   {
+    "dock": {
+     "known": true,
+     "pn": "4638607",
+     "state": 301,
+     "fwVer": "4.8.3",
+     "hwRev": 1,
+     "varID": 4
+    }
+   }
+  ],
+  [
+   10759.2,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "hmMidMsn",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 15,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   10759.6,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 15,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   10816.0,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   10968.2,
+   {
+    "batPct": 15
+   }
+  ],
+  [
+   11705.8,
+   {
+    "batPct": 27
+   }
+  ],
+  [
+   12453.2,
+   {
+    "batPct": 39
+   }
+  ],
+  [
+   13200.6,
+   {
+    "batPct": 51
+   }
+  ],
+  [
+   13944.2,
+   {
+    "batPct": 63
+   }
+  ],
+  [
+   14071.8,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 2
+    }
+   }
+  ],
+  [
+   14075.6,
+   {
+    "dock": {
+     "known": true,
+     "pn": "4638607",
+     "state": 300,
+     "fwVer": "4.8.3",
+     "hwRev": 1,
+     "varID": 4
+    }
+   }
+  ],
+  [
+   14084.8,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 1
+    }
+   }
+  ],
+  [
+   14130.2,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 2
+    }
+   }
+  ],
+  [
+   14549.2,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 1
+    }
+   }
+  ],
+  [
+   14549.4,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "hmPostMsn",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 1
+    }
+   }
+  ],
+  [
+   14615.6,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "hmPostMsn",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   14631.0,
+   {
+    "dock": {
+     "known": true,
+     "pn": "4638607",
+     "state": 301,
+     "fwVer": "4.8.3",
+     "hwRev": 1,
+     "varID": 4
+    }
+   }
+  ],
+  [
+   14632.2,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "evac",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   14635.9,
+   {
+    "dock": {
+     "known": true,
+     "pn": "unknown",
+     "state": 302,
+     "fwVer": "4.8.3",
+     "hwRev": 255,
+     "varID": 0
+    }
+   }
+  ],
+  [
+   14644.8,
+   {
+    "dock": {
+     "known": true,
+     "pn": "4638607",
+     "state": 303,
+     "fwVer": "4.8.3",
+     "hwRev": 255,
+     "varID": 0
+    }
+   }
+  ],
+  [
+   14651.4,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "hmPostMsn",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   14651.8,
+   {
+    "dock": {
+     "known": true,
+     "pn": "4638607",
+     "state": 301,
+     "fwVer": "4.8.3",
+     "hwRev": 255,
+     "varID": 0
+    }
+   }
+  ],
+  [
+   14666.5,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   14667.0,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 39,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   14693.2,
+   {
+    "batPct": 52
+   }
+  ],
+  [
+   14757.1,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   14757.2,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 68,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   14770.8,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   14785.4,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 68,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   14800.6,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   15397.2,
+   {
+    "batPct": 64
+   }
+  ],
+  [
+   16128.2,
+   {
+    "batPct": 76
+   }
+  ],
+  [
+   16852.6,
+   {
+    "batPct": 88
+   }
+  ],
+  [
+   17580.8,
+   {
+    "batPct": 100
+   }
+  ]
+ ]
+}

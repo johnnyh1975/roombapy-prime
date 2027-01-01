@@ -52,6 +52,7 @@ Issues = "https://github.com/johnnyh1975/roombapy-prime/issues"
 [project.scripts]
 roombapy-prime-validate = "roombapy_prime_tools.diagnostics:main"
 roombapy-prime-check = "roombapy_prime_tools.check_robot:main"
+roombapy-prime-simulate = "roombapy_prime_tools.simulator.__main__:main"
 roombapy-prime-verify-map-edit = "roombapy_prime_tools.verify_map_edit:main"
 roombapy-prime-verify-mission-timeline = "roombapy_prime_tools.verify_mission_timeline:main"
 roombapy-prime-name-clean-zone = "roombapy_prime_tools.name_clean_zone:main"
@@ -68,6 +69,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["roombapy_prime_tools*"]
+
+[tool.setuptools.package-data]
+roombapy_prime_tools = ["simulator/profiles/*.json"]
 
 [tool.pytest.ini_options]
 # A genuinely un-awaited coroutine in production code is a real bug that

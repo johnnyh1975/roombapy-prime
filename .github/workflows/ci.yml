@@ -7,7 +7,8 @@ on:
   workflow_dispatch:
   schedule:
     # Every night the property tests search a hundred times as far as on
-    # a push (HYPOTHESIS_PROFILE=nightly, roombapy_prime/tests/conftest.py).
+    # a push (HYPOTHESIS_PROFILE=nightly, roombapy_prime/tests/conftest.py), and the
+    # simulated robots lose their connection for minutes (tools/tests/test_simulator.py).
     - cron: "41 2 * * *"
 
 permissions:
@@ -62,6 +63,8 @@ jobs:
       - name: Run test suite with coverage
         env:
           HYPOTHESIS_PROFILE: ${{ github.event_name == 'schedule' && 'nightly' || 'ci' }}
+          # How long the simulated home is disturbed: a moment in a run, minutes at night.
+          SIMULATOR_SECONDS: ${{ github.event_name == 'schedule' && '240' || '' }}
           # A broker that is not found fails its tests instead of skipping them.
           ROOMBAPY_PRIME_REQUIRE_BROKER: "1"
         run: |

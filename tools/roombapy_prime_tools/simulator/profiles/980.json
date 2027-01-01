@@ -1,0 +1,207 @@
+{
+ "model": "980",
+ "title": "Roomba 980",
+ "sku": "R980040",
+ "firmware": "v2.4.17-138",
+ "kind": "classic",
+ "recording": "shadow_get_classic_ephemeral, course of classic_600_app_no_position",
+ "rooms": [],
+ "initial": {
+  "migrated": true,
+  "cleanMissionStatus": {
+   "cycle": "none",
+   "phase": "charge",
+   "expireM": 0,
+   "rechrgM": 0,
+   "error": 0,
+   "notReady": 0,
+   "mssnM": 0,
+   "sqft": 0,
+   "initiator": "localApp",
+   "nMssn": 100,
+   "mssnStrtTm": 0,
+   "expireTm": 0,
+   "rechrgTm": 0
+  },
+  "deploymentState": 0,
+  "country": "DE",
+  "svcEndpoints": {
+   "svcDeplId": "v007"
+  },
+  "cloudEnv": "prod",
+  "mapUploadAllowed": true,
+  "batPct": 80,
+  "dock": {
+   "known": false
+  },
+  "bin": {
+   "present": true,
+   "full": false
+  },
+  "audio": {
+   "active": false
+  },
+  "language": 4,
+  "noAutoPasses": false,
+  "noPP": false,
+  "ecoCharge": false,
+  "vacHigh": false,
+  "binPause": false,
+  "carpetBoost": true,
+  "openOnly": false,
+  "twoPass": false,
+  "schedHold": false,
+  "cap": {
+   "pose": 1,
+   "ota": 2,
+   "multiPass": 2,
+   "carpetBoost": 1,
+   "pp": 1,
+   "binFullDetect": 1,
+   "langOta": 1,
+   "maps": 1,
+   "edge": 1,
+   "eco": 1,
+   "svcConf": 1
+  },
+  "hardwareRev": 3,
+  "batteryType": "nimh",
+  "tz": {
+   "events": [
+    {
+     "dt": 1782907200,
+     "off": 120
+    },
+    {
+     "dt": 1792890001,
+     "off": 60
+    },
+    {
+     "dt": 1806195601,
+     "off": 120
+    }
+   ],
+   "ver": 31
+  },
+  "timezone": "Europe/Berlin",
+  "digiCap": {
+   "appVer": 0
+  }
+ },
+ "course": [
+  [
+   0.0,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "mssnM": 0
+    },
+    "dock": {
+     "known": false
+    }
+   }
+  ],
+  [
+   2.6,
+   {
+    "dock": {
+     "known": true
+    }
+   }
+  ],
+  [
+   1520.3,
+   {
+    "batPct": 90
+   }
+  ],
+  [
+   2078.9,
+   {
+    "batPct": 80
+   }
+  ],
+  [
+   2159.5,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "hmPostMsn",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "mssnM": 0
+    }
+   }
+  ],
+  [
+   2617.9,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "mssnM": 0
+    }
+   }
+  ],
+  [
+   2618.4,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "stop",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "mssnM": 0
+    }
+   }
+  ],
+  [
+   2620.6,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "mssnM": 0
+    }
+   }
+  ],
+  [
+   3383.3,
+   {
+    "batPct": 90
+   }
+  ],
+  [
+   3837.5,
+   {
+    "batPct": 100
+   }
+  ],
+  [
+   5915.9,
+   {
+    "bin": {
+     "present": true,
+     "full": false
+    }
+   }
+  ]
+ ]
+}

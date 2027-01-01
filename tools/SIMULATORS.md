@@ -1,0 +1,122 @@
+# Simulated robots and cloud
+
+How to try a program without a robot and without an iRobot account.
+
+**Applies to:** both, Prime and Classic robots.
+
+```bash
+pip install roombapy-prime-tools
+roombapy-prime-simulate i7 max -- my_program.py
+```
+
+`my_program.py` runs unchanged, in a home with a Roomba i7 and a Roomba Max 705. It logs in as
+`user@example.com` with the password `password`. All addresses of iRobot lead to this computer
+while it runs, so no real robot can move and no real account is touched.
+
+| I want to … | |
+|---|---|
+| see which robots there are | `roombapy-prime-simulate --list` |
+| try the check program | `roombapy-prime-simulate 980 -- roombapy-prime-check --address 192.0.2.21` |
+| let the robots live faster | `--speed 60`: an hour takes a minute |
+| see a login expire | `--login-minutes 6`: it is renewed after one minute |
+| use it in a test | [In a test](#in-a-test) |
+| know how far to trust it | [What it rests on](#what-it-rests-on) |
+
+The first Classic robot has the address 192.0.2.21, the next one 192.0.2.22, and so on; the
+command prints them with the local passwords. They can be reached only from the program that
+runs in the simulation.
+
+## In a test
+
+```python
+from roombapy_prime import RobotActivity, open_home
+from roombapy_prime_tools.simulator import SimulatedHome
+
+async def test_my_robot_goes_home_when_it_is_stuck():
+    async with SimulatedHome(["max"], speed=300) as simulated:
+        async with open_home(simulated.username, simulated.password, "DE") as home:
+            robot, simulated_robot = home.robots[0], simulated.robots[0]
+            await robot.start(wait=10)
+            simulated_robot.get_stuck(error=9)
+            state = await robot.dock(wait=10)
+            assert state.activity is RobotActivity.RETURNING
+```
+
+What a test can change:
+
+| | |
+|---|---|
+| `robot.get_stuck(error)` | it gets stuck, with one of iRobot's error numbers |
+| `robot.offline = True` | it is switched off; its last state stays in the cloud |
+| `robot.hangs = True` | it hangs in an old mission and ignores every command |
+| `robot.refuses_with = 15` | it does not start, and says why with this number |
+| `robot.commands`, `robot.chimes`, `robot.history` | what arrived, and what it did |
+| `home.cloud.expire_logins()` | REST answers 403, new connections are refused |
+| `home.cloud.faults` | every request fails with a status, or breaks off |
+| `home.cloud.aws.faults` | slow answers, lost answers, subscriptions that nobody confirms, no connection at all |
+| `home.cloud.aws.drop_all()` | every connection ends at once |
+| `home.cloud.limits`, `SimulatedHome(aws=AwsLimits(...))` | limits that are reached sooner |
+| `home.cloud.unanswered` | requests that the simulation does not know |
+
+## When it goes wrong
+
+| What you see | Why | What to do |
+|---|---|---|
+| `Not simulated, answered with 404` | nobody has recorded an answer to this request | nothing is wrong with your program; a recording helps |
+| the robot is not found on the network | the search by UDP is not simulated | give the address |
+| `RestClientError` with the status 403 | the program signs a request itself, and wrongly | compare with [connection.md](../docs/protocol/connection.md) |
+| an answer looks older or newer than the robot | `speed` is for the robots only; the cloud and AWS keep the real time | a smaller `--speed` |
+
+## What it rests on
+
+A simulation repeats what we know, also where that is wrong. It shows that the library does the
+right thing when a robot behaves like this. It does not show that your robot does.
+
+*Recorded* is a recording of a real robot or cloud. *Documented* is a page of AWS, or a document
+in [`docs/protocol/`](../docs/protocol/README.md) that names its source. *Assumed* is a guess.
+
+### Robots
+
+| What | Known from |
+|---|---|
+| the course of a mission: phases, times, battery, emptying the bin, washing the pad | recorded; `--list` names the recording of each model |
+| the mission of the 980 | assumed to be that of the 600; its state is recorded |
+| a Mini that is paused, stopped and sent home | recorded |
+| pause, stop and the way home of the other robots | assumed to be as on the Mini |
+| a Classic robot that cleans ignores "go home" until it is paused | documented |
+| error 224 for an old version of the map; a start that is dropped while the robot saves its map | recorded on Classic robots |
+| no reaction to a command without `initiator`, to `id` instead of `region_id`, and to `select_all` | seen on Prime robots |
+| a room that the robot does not know | seen on Prime robots; assumed on Classic ones |
+| one local connection at a time, the newest wins | documented |
+| no confirmation of a subscription on firmware 3.5 | seen |
+| the name of a 980 arrives 20 seconds after the connection | seen |
+| settings in pairs, of which one alone is ignored | seen |
+| values of settings and capabilities of Prime robots | the keys are documented, the values made up |
+| cleaned area, rooms of a visit, positions | made up |
+
+### AWS IoT and iRobot's cloud
+
+| What | Known from |
+|---|---|
+| 50 subscriptions for a connection, 8 in a request, 128 KB for a message, 7 slashes in a topic | documented by AWS; the 50 were seen too |
+| a second connection with the same client id ends the first | documented by AWS, and seen |
+| one connection per second for a client id | documented by AWS; that the connection is then closed is assumed |
+| 100 messages a second | documented by AWS; that the others are dropped is assumed |
+| shadows: versions, differences, refusals, 8 KB, 20 requests a second for a robot | documented by AWS |
+| `#` below `$aws` ends the connection; a topic with the wrong prefix is taken and ignored | seen |
+| some sessions never get a confirmation of a subscription | seen |
+| a login lasts about an hour; five robots for a token | seen; asked for by the app |
+| a locked account, and each further attempt extends the lock | seen; after how many attempts and for how long is made up |
+| login, maps, history, parts, schedules, favorites | recorded or documented |
+| a new schedule: of several at once the cloud keeps the last | seen |
+| how many sessions and requests an account may have | not known; off until a test sets it |
+
+Not simulated: the search for robots on the network, asking a robot for its password, pictures of
+obstacles, map edits other than a new name for a room, quiet times, and firmware updates.
+
+## Add a robot
+
+The course of a model comes from a recording that Roomba+ made
+([its recordings](https://github.com/johnnyh1975/ha_roomba_plus/tree/main/tests/fixtures/recordings)).
+Add it to `ROBOTS` in `scripts/build_simulator_profiles.py` and run the script; it leaves out
+ids, times of day and mission numbers.
