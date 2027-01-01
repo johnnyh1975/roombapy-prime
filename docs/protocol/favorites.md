@@ -22,8 +22,9 @@ The examples need the REST client and the id of the robot (`blid`), no
 connection to the robot:
 
 ```text
-account = await CloudAccount.login(session, username, password, "DE")
-rest = account.prime_rest()
+async with open_home(username, password, "DE") as home:
+    rest = home.account.prime_rest()
+    blid = home.robot("Rosie").blid
 ```
 
 A complete program: [`favorites_and_history.py`](../../examples/favorites_and_history.py).

@@ -1,8 +1,7 @@
-"""Classic robots in the cloud: one login, maps, mission history, parts.
+"""Classic robots in the cloud: maps, mission history, parts.
 
-Classic robots (900 series, i/s/j series) are controlled locally with
-roombapy; this library carries their cloud side. One login serves every
-robot on the account, and each robot gets the client for its generation.
+Classic robots (900 series, i/s/j series) are controlled on the local network; see
+"Control a Classic robot" in docs/protocol/home.md. This is their cloud side.
 
 Reads only -- nothing here changes anything on the account or a robot.
 
@@ -15,14 +14,34 @@ Credentials come from environment variables:
 """
 
 import asyncio
-import datetime
 import os
 import sys
 
-import aiohttp
+from roombapy_prime import CloudError, HomeRobot, open_home
 
-from roombapy_prime import CloudAccount, CloudError
-from roombapy_prime.account import CLASSIC
+
+async def show(robot: HomeRobot) -> None:
+    rooms = await robot.get_rooms()
+    print(f"  {len({room.map_id for room in rooms})} saved map(s) with rooms")
+    for room in rooms:
+        kind = "zone" if room.is_zone else "room"
+        print(f"    {kind} {room.name or room.room_id} on {room.map_name or room.map_id}")
+
+    missions = await robot.get_missions(limit=5)
+    print(f"  last {len(missions)} mission(s)")
+    for mission in missions:
+        when = mission.started_at.isoformat(timespec="minutes") if mission.started_at else "?"
+        print(f"    {when}  {mission.result or mission.done_code}  "
+              f"area={mission.square_feet_covered} sq ft")
+
+    print("  part counters (percent used)")
+    for part in (await robot.get_parts()).parts:
+        # A Roomba 980 lists three parts with counter -1 and no minutes: the cloud
+        # does not track them.
+        if part.counter is None or part.counter < 0:
+            print(f"    part {part.part_id}: not tracked by the cloud")
+            continue
+        print(f"    part {part.part_id}: {part.counter} %  ({part.minutes_remaining} min left)")
 
 
 async def main() -> None:
@@ -34,62 +53,19 @@ async def main() -> None:
         print("Set ROOMBAPY_PRIME_USERNAME and ROOMBAPY_PRIME_PASSWORD first.", file=sys.stderr)
         sys.exit(1)
 
-    async with aiohttp.ClientSession() as session:
-        # One login for the whole account. Every failure from iRobot's
-        # cloud -- wrong password, rate limit, network, timeout -- is a
-        # CloudError; the subclasses tell them apart when that matters.
-        try:
-            account = await CloudAccount.login(session, username, password, country_code)
-        except CloudError as exc:
-            print(f"Login failed: {exc}", file=sys.stderr)
-            sys.exit(1)
-
-        # One client serves every Classic robot on the account.
-        classic = account.classic_rest()
-
-        for blid, entry in account.robots.items():
-            generation = account.generation(blid)
-            # The BLID always, the name beside it: the diagnostic tools
-            # need the BLID, and a named robot used to show only its name.
-            print(f"\n{entry.name or '(unnamed)'}  blid={blid}  sku={entry.sku}  "
-                  f"generation={generation or 'unknown'}")
-            if generation != CLASSIC:
-                # Prime robots: account.prime_robot(blid). Unknown SKUs are
-                # not guessed -- see CloudAccount.rest().
-                continue
-
-            try:
-                maps = await classic.list_maps(blid)
-                missions = await classic.get_missions(blid, limit=5)
-                parts = await classic.get_robot_parts(blid)
-            except CloudError as exc:
-                print(f"  cloud request failed: {exc}")
-                continue
-
-            print(f"  {len(maps)} saved map(s)")
-            for entry_map in maps:
-                rooms = ", ".join(room.name or room.region_id or "?" for room in entry_map.rooms)
-                print(f"    {entry_map.name or entry_map.map_id}: {rooms}")
-
-            print(f"  last {len(missions)} mission(s)")
-            for mission in missions:
-                started = mission.start_time
-                when = (
-                    datetime.datetime.fromtimestamp(started, datetime.UTC).isoformat(timespec="minutes")
-                    if isinstance(started, int)
-                    else "?"
-                )
-                print(f"    {when}  result={mission.done_code}  area={mission.square_feet_covered} sq ft")
-
-            print("  part counters (percent used)")
-            for part in parts.parts:
-                # A Roomba 980 lists three parts with counter -1 and no
-                # minutes: the cloud does not track them. Printed as such
-                # rather than as "-1 %".
-                if part.counter is None or part.counter < 0:
-                    print(f"    part {part.part_id}: not tracked by the cloud")
-                    continue
-                print(f"    part {part.part_id}: {part.counter} %  ({part.minutes_remaining} min left)")
+    # Every failure from iRobot's cloud -- wrong password, rate limit, network,
+    # timeout -- is a CloudError. error_handling.py tells them apart.
+    try:
+        async with open_home(username, password, country_code) as home:
+            for robot in home.robots:
+                # The tools of roombapy-prime-tools ask for the id.
+                print(f"\n{robot.name}  blid={robot.blid}  sku={robot.sku}  "
+                      f"generation={robot.generation or 'unknown'}")
+                if robot.generation == "classic":
+                    await show(robot)
+    except CloudError as exc:
+        print(f"iRobot's cloud refused or did not answer: {exc}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

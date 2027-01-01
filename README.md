@@ -17,7 +17,7 @@ robot generations:
   adds what the robot itself does not have: maps and the names of rooms,
   mission history, part counters, favorites and automations.
 
-One login per account serves every robot on it (`CloudAccount`).
+`open_home()` logs in once and has every robot of the account.
 
 > **Status: v1.2.0.** Used by the Home Assistant integration
 > [Roomba+](https://github.com/johnnyh1975/ha_roomba_plus) and tried on the
@@ -129,8 +129,8 @@ environment variables, and those that change something ask for a flag.
 | Example | Covers |
 |---|---|
 | `home.py` | All robots of an account, both kinds: rooms, history, state |
-| `basic_usage.py` | Log in, connect, read state, watch for updates |
-| `classic_cloud.py` | Classic robots' cloud side: one login for the account, maps, mission history, part counters |
+| `basic_usage.py` | One Prime robot: connect, read the state, watch for updates |
+| `classic_cloud.py` | Classic robots' cloud side: maps, mission history, part counters |
 | `clean_regions.py` | Send the robot to named rooms and zones |
 | `mission_control.py` | Start, pause, resume, dock |
 | `schedules.py` | Reading and writing cleaning schedules |

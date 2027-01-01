@@ -9,6 +9,10 @@ watching): Prime robots. A Classic robot is read and controlled on the
 local network with [roombapy](https://github.com/pschmitt/roombapy); the login
 here gives you the password for that.
 
+**Most programs do not need this page**: [`open_home()`](home.md#open-a-home) logs in,
+connects and closes by itself, and `home.account` is the `CloudAccount` used here. Log in
+with `CloudAccount` when your program keeps the login itself.
+
 | I want to … | | For |
 |---|---|---|
 | log in, and tell a wrong password from a bad moment | [Log in](#log-in) | both |

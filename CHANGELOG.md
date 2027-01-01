@@ -12,7 +12,8 @@ What changed for a user of the library. What robots and the cloud send is in
   History, rooms and parts, state and commands, one at a time or all at once. A Prime
   robot is controlled over the cloud, a Classic robot on the local network:
   `await robot.use_local("192.0.2.20")`, with the new extra `roombapy-prime[local]`. It needs no session and no robot id, and connects when it has
-  to. `CloudAccount` and the clients stay for everything else.
+  to. `CloudAccount` and the clients stay for everything else. The guides and the
+  examples start with it now.
 - **`robot.get_current_state()` and `robot.get_current_settings()`** read battery,
   dock, mission and settings as objects. Until now the caller had to know the name
   of the shadow and unpack the answer.

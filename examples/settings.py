@@ -20,9 +20,7 @@ import dataclasses
 import os
 import sys
 
-import aiohttp
-
-from roombapy_prime import CloudAccount, CommandError
+from roombapy_prime import CommandError, open_home
 
 
 async def main() -> None:
@@ -38,36 +36,34 @@ async def main() -> None:
         )
         sys.exit(1)
 
-    async with aiohttp.ClientSession() as session:
-        account = await CloudAccount.login(session, username, password, country_code)
-        # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
-        blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
-        async with await account.prime_robot(blid) as robot:
-            settings = await robot.get_current_settings()
-            for field in dataclasses.fields(settings):
-                value = getattr(settings, field.name)
-                if value is not None:
-                    print(f"  {field.name:28s} {value!r}")
+    async with open_home(username, password, country_code) as home:
+        # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
+        robot = await home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT")).prime()
+        settings = await robot.get_current_settings()
+        for field in dataclasses.fields(settings):
+            value = getattr(settings, field.name)
+            if value is not None:
+                print(f"  {field.name:28s} {value!r}")
 
-            if not write:
-                print("\nRead-only. Pass --write to change one and change it back.")
-                return
+        if not write:
+            print("\nRead-only. Pass --write to change one and change it back.")
+            return
 
-            # The child lock: harmless, and on every robot seen so far.
-            before = settings.child_lock
-            if before is None:
-                print("\nThis robot has no child lock, so there is nothing to show.")
-                return
+        # The child lock: harmless, and on every robot seen so far.
+        before = settings.child_lock
+        if before is None:
+            print("\nThis robot has no child lock, so there is nothing to show.")
+            return
 
-            print(f"\nChild lock: {before} -> {not before}")
-            try:
-                await robot.change_settings(child_lock=not before, wait=15)
-                print("  the robot reports the new value")
-            except CommandError as err:
-                print(f"  {err}")
-            finally:
-                print(f"Back to {before}")
-                await robot.change_settings(child_lock=before)
+        print(f"\nChild lock: {before} -> {not before}")
+        try:
+            await robot.change_settings(child_lock=not before, wait=15)
+            print("  the robot reports the new value")
+        except CommandError as err:
+            print(f"  {err}")
+        finally:
+            print(f"Back to {before}")
+            await robot.change_settings(child_lock=before)
 
 
 if __name__ == "__main__":

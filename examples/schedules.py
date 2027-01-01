@@ -14,9 +14,7 @@ import asyncio
 import os
 import sys
 
-import aiohttp
-
-from roombapy_prime import CloudAccount
+from roombapy_prime import open_home
 
 _DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -37,9 +35,8 @@ async def main() -> None:
         )
         sys.exit(1)
 
-    async with aiohttp.ClientSession() as session:
-        account = await CloudAccount.login(session, username, password, country_code)
-        rest = account.prime_rest()  # no robot connection needed
+    async with open_home(username, password, country_code) as home:
+        rest = home.account.prime_rest()  # no robot connection needed
 
         # With several households on the account: rest.list_schedules(household_id)
         schedules = await rest.list_schedules()

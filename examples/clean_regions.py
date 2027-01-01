@@ -20,9 +20,7 @@ import asyncio
 import os
 import sys
 
-import aiohttp
-
-from roombapy_prime import CloudAccount, CommandError, InvalidArgumentError
+from roombapy_prime import CommandError, InvalidArgumentError, open_home
 from roombapy_prime.models import RegionType
 
 
@@ -42,57 +40,50 @@ async def main() -> None:
         )
         sys.exit(1)
 
-    async with aiohttp.ClientSession() as session:
-        account = await CloudAccount.login(session, username, password, country_code)
-        # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
-        blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
-        robot = await account.prime_robot(blid)
-        rest = account.prime_rest()
-        await robot.connect()
+    async with open_home(username, password, country_code) as home:
+        # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
+        robot = await home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT")).prime()
+        rest = home.account.prime_rest()
 
+        versions = await rest.list_maps(robot.blid)
+        if not versions:
+            print("No active map versions -- has the robot mapped your home?")
+            return
+
+        # The first active map. A multi-map household has more, and
+        # picking one for the user is exactly the guess that cleans
+        # the wrong floor -- so this prints which one it chose.
+        floor = versions[0]
+        print(f"Map: {floor.name or floor.p2map_id}")
+
+        rooms = await rest.get_rooms(floor.p2map_id)
+        if not rooms:
+            print("No rooms on this map.")
+            return
+
+        for room in rooms:
+            kind = "zone" if room.region_type == RegionType.ZID else "room"
+            print(f"  {room.room_id:>5}  {kind:5s}  {room.name or '(unnamed)'}")
+
+        if not wanted:
+            print("\nRead-only. Pass --clean ID [ID ...] to send a command.")
+            return
+
+        by_id = {room.room_id: room for room in rooms}
+        missing = [room_id for room_id in wanted if room_id not in by_id]
+        if missing:
+            print(f"\nNot on this map: {missing}. Nothing sent.")
+            return
         try:
-            versions = await rest.list_maps(blid)
-            if not versions:
-                print("No active map versions -- has the robot mapped your home?")
-                return
-
-            # The first active map. A multi-map household has more, and
-            # picking one for the user is exactly the guess that cleans
-            # the wrong floor -- so this prints which one it chose.
-            home = versions[0]
-            print(f"Map: {home.name or home.p2map_id}")
-
-            rooms = await rest.get_rooms(home.p2map_id)
-            if not rooms:
-                print("No rooms on this map.")
-                return
-
-            for room in rooms:
-                kind = "zone" if room.region_type == RegionType.ZID else "room"
-                print(f"  {room.room_id:>5}  {kind:5s}  {room.name or '(unnamed)'}")
-
-            if not wanted:
-                print("\nRead-only. Pass --clean ID [ID ...] to send a command.")
-                return
-
-            by_id = {room.room_id: room for room in rooms}
-            missing = [room_id for room_id in wanted if room_id not in by_id]
-            if missing:
-                print(f"\nNot on this map: {missing}. Nothing sent.")
-                return
-            try:
-                print("\nSending, and waiting up to a minute for the robot ...")
-                await robot.clean_rooms(
-                    [by_id[room_id] for room_id in wanted], home=home, wait=60
-                )
-                print("The robot has started.")
-            except InvalidArgumentError as err:
-                print(f"Nothing sent: {err}")
-            except CommandError as err:
-                print(err)
-
-        finally:
-            await robot.disconnect()
+            print("\nSending, and waiting up to a minute for the robot ...")
+            await robot.clean_rooms(
+                [by_id[room_id] for room_id in wanted], home=floor, wait=60
+            )
+            print("The robot has started.")
+        except InvalidArgumentError as err:
+            print(f"Nothing sent: {err}")
+        except CommandError as err:
+            print(err)
 
 
 if __name__ == "__main__":

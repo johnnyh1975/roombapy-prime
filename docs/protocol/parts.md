@@ -20,8 +20,9 @@ The examples need the REST client and the id of the robot (`blid`), no
 connection to the robot:
 
 ```text
-account = await CloudAccount.login(session, username, password, "DE")
-rest = account.prime_rest()      # account.classic_rest() for a Classic robot
+async with open_home(username, password, "DE") as home:
+    rest = home.account.prime_rest()  # home.account.classic_rest() for a Classic robot
+    blid = home.robot("Rosie").blid
 ```
 
 A complete program: [`maintenance.py`](../../examples/maintenance.py).

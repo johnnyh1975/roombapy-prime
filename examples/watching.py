@@ -15,9 +15,7 @@ import asyncio
 import os
 import sys
 
-import aiohttp
-
-from roombapy_prime import CloudAccount, PrimeRobot
+from roombapy_prime import PrimeRobot, open_home
 from roombapy_prime.models import MapUpdateMessage, PositionUpdateMessage
 
 
@@ -58,12 +56,9 @@ async def main() -> int:
         return 1
     country = os.environ.get("ROOMBAPY_PRIME_COUNTRY", "US")
 
-    async with aiohttp.ClientSession() as session:
-        account = await CloudAccount.login(session, username, password, country)
-        # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
-        blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
-        robot = await account.prime_robot(blid)
-        await robot.connect()
+    async with open_home(username, password, country) as home:
+        # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
+        robot = await home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT")).prime()
         print("Watching. Ctrl-C to stop.\n")
 
         # Both streams at once. Each has its own subscription, so one
@@ -80,7 +75,6 @@ async def main() -> int:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
-            await robot.disconnect()
 
     return 0
 
