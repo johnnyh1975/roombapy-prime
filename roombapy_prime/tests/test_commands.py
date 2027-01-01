@@ -151,6 +151,33 @@ async def test_a_robot_that_does_not_react_is_an_error(
 
 
 @pytest.mark.asyncio
+async def test_a_robot_that_does_not_count_its_missions_has_started_when_it_cleans(
+    fake: _Robot
+) -> None:
+    fake.status = {"phase": "charge", "cycle": "none"}
+    fake.reacts = [{"phase": "run", "cycle": "clean"}]
+    assert (await fake.robot.start(wait=2)).activity is RobotActivity.CLEANING
+
+    fake.status, fake.reacts = {"phase": "run", "cycle": "clean"}, []
+    with pytest.raises(CommandError):
+        await fake.robot.start(wait=0.06)
+
+
+@pytest.mark.asyncio
+async def test_a_robot_that_is_back_at_its_dock_has_stopped(fake: _Robot) -> None:
+    fake.status = _CLEANING
+    fake.reacts = [{**_CLEANING, "phase": "hmUsrDock", "cycle": "none"}, _DOCKED]
+
+    assert (await fake.robot.stop(wait=2)).activity is RobotActivity.DOCKED
+
+
+@pytest.mark.asyncio
+async def test_a_robot_that_is_docked_already_is_not_waited_for(fake: _Robot) -> None:
+    async with asyncio.timeout(5):
+        await fake.robot.dock(wait=60)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("phase", ["evac", "padWash", "padDry", "refill"])
 async def test_stop_is_not_confirmed_by_a_robot_that_is_at_its_dock_between_two_rooms(
     fake: _Robot, phase: str
@@ -188,8 +215,11 @@ async def test_the_last_state_of_a_robot_that_is_offline_confirms_nothing(
 ) -> None:
     monkeypatch.setattr(fake.robot, "is_online", AsyncMock(return_value=online))
 
-    with contextlib.nullcontext() if confirmed else pytest.raises(CommandError, match="offline"):
+    with contextlib.nullcontext() if confirmed else pytest.raises(
+            CommandError, match="offline") as caught:
         await fake.robot.dock(wait=0.05)
+
+    assert caught is None or caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
 
 
 @pytest.mark.asyncio
@@ -587,6 +617,19 @@ async def test_with_wait_change_settings_ends_when_the_robot_reports_all(fake: _
 
     assert settings is not None
     assert (settings.child_lock, settings.eco_charge) == (True, False)
+
+
+@pytest.mark.asyncio
+async def test_with_wait_a_new_pad_wetness_is_seen_in_what_the_robot_reports(
+    fake: _Robot
+) -> None:
+    """A robot reports it as one object; the write names the part that changes."""
+    fake.settings = {"padWetness": {"padPlate": 2}}
+    settings = await fake.robot.change_settings(
+        pad_wetness=PadWetnessParam(pad_plate=2), wait=0.05)
+
+    assert settings is not None and settings.pad_wetness is not None
+    assert settings.pad_wetness.pad_plate == 2
 
 
 @pytest.mark.asyncio

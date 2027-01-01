@@ -116,6 +116,21 @@ Rounds so far:
   read, credentials that are no object) and have a test now. In the changed
   functions of `prime_robot.py`, `rest/prime.py` and `shadow_state.py` 249
   killed, 15 timed out, 38 left.
+- Before 1.3.0b1, the new modules `home.py`, `_commands.py`, `_classic_local.py` and
+  `_shadow_view.py`: 1 005 mutants, 792 killed or timed out, 213 left. Most of those are
+  the wording of a message. Nine were a realistic fault (arguments that do not reach the
+  cloud, a room sent to another map, a zone sent as a room, a lost connection that wakes
+  nobody, an older update taken) and have a test now.
+  After the robot kinds and the home without an account, `home.py` and `_classic_local.py`
+  again: 819 mutants, 639 killed or timed out. Four more realistic faults have a test now: a
+  kind and the passes of a room taken before the robot has said them, abilities that are
+  not read, and a cloud call for a robot that is not on the account.
+  After the move to one object per robot, `robots.py`, `classic_robot.py`, `home.py`,
+  `_commands.py` and `_classic_local.py` with the tests of the home, the commands and the
+  two kinds: 1 420 mutants, 1 129 killed or timed out, 291 left. Nine were a realistic
+  fault and have a test now, among them a start that is confirmed by a robot that cleaned
+  already, a wait that goes on to its end at a robot that is docked, and a robot that joins
+  the account and becomes a second object.
 
 A run over everything takes about one hour on two cores;
 most of it is spent on mutants that make a watcher wait for mutmut's

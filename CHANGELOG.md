@@ -6,6 +6,8 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ## [Unreleased]
 
+## [1.3.0b1] - 2027-01-01
+
 ### Added
 
 - **`open_home()`: all robots of an account with the same calls, Prime and Classic.**
@@ -42,9 +44,10 @@ What changed for a user of the library. What robots and the cloud send is in
 - **`robot.change_settings(child_lock=True)`** takes the names of `RobotSettings`, and
   with `wait` ends when the robot reports the new value. Until now a setting was read
   as `child_lock` and written as `"childLock"`.
-- **`CloudErrorReason.ROBOT_DID_NOT_REACT` and `LOCAL_PASSWORD_REJECTED`**, for a program
-  that translates the reasons. The second is a Classic robot that refuses its local
-  password; `CREDENTIALS_REJECTED` is only about the account.
+- **Three reasons more, `CloudErrorReason.ROBOT_DID_NOT_REACT`, `NOT_SUPPORTED` and
+  `LOCAL_PASSWORD_REJECTED`.** A program that translates the reasons needs a text for each. The
+  last one is a Classic robot that refuses its local password; `CREDENTIALS_REJECTED` is only
+  about the account.
 - **`robot.watch_current_state()`** yields the whole state, now and after each
   change, also across a lost connection. Until now the caller had to put the updates
   together. `watch_current_settings()`, `watch_mission()` and `watch_dock()` have

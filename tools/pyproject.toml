@@ -1,6 +1,6 @@
 [project]
 name = "roombapy-prime-tools"
-version = "1.2.0"
+version = "1.3.0b1"
 description = "Diagnostic and field-test tooling for roombapy-prime (moves real robots -- read the safety notes)"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -24,7 +24,7 @@ dependencies = [
     # made the package unpublishable.
     # [images]: the obstacle photo tool needs cryptography. [local]: a Classic robot is
     # checked on the local network.
-    "roombapy-prime[images,local]==1.2.0",
+    "roombapy-prime[images,local]==1.3.0b1",
 ]
 
 [project.optional-dependencies]

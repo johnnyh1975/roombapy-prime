@@ -19,7 +19,7 @@ robot generations:
 
 `open_home()` logs in once and has every robot of the account.
 
-> **Status: v1.2.0.** Used by the Home Assistant integration
+> **Status: v1.3.0-beta.** Used by the Home Assistant integration
 > [Roomba+](https://github.com/johnnyh1975/ha_roomba_plus) and tried on the
 > robots of about a dozen owners.
 
@@ -62,7 +62,7 @@ document and in [What it can do](#what-it-can-do).
 ## Installation
 
 ```bash
-pip install roombapy-prime
+pip install "roombapy-prime>=1.3.0b1"   # with Classic robots: "roombapy-prime[local]>=1.3.0b1"
 ```
 
 Python 3.11 or newer. Three extras: `[local]` to control Classic robots on the
@@ -73,7 +73,7 @@ This is the library only, without any command. The command-line tools are a
 package of their own, because some of them move a robot:
 
 ```bash
-pip install roombapy-prime-tools
+pip install "roombapy-prime-tools>=1.3.0b1"
 ```
 
 It brings the library with it. **If you have the tools, upgrade the tools**

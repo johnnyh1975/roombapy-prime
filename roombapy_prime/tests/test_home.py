@@ -227,6 +227,30 @@ async def test_history_parts_and_rooms_read_the_same_for_both_kinds(home: Home) 
     classic = await upstairs.get_rooms()
     assert [(one.room_id, one.name, one.is_zone, one.map_name) for one in classic] == [
         ("1", "Salon", False, "Dom"), ("4", "Kuchnia", False, "Dom"), ("5", "Hol", False, "Dom")]
+    assert {one.map_id for one in classic} == {_ANSWERS[f"/v1/{CLASSIC}/pmaps"][0]["pmap_id"]}
+
+
+@pytest.mark.asyncio
+async def test_what_a_caller_asks_for_reaches_the_cloud(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[dict[str, str]] = []
+
+    async def answer(_method: str, _url: str, **how: Any) -> Any:
+        asked.append(how["query"])
+        return []
+
+    monkeypatch.setattr(CloudRestClient, "_request", staticmethod(answer))
+    downstairs = home.robot("Downstairs")
+    await downstairs.get_missions()
+    await downstairs.get_missions(limit=7, before=1787562322, include_canceled=True)
+    await downstairs.get_rooms()
+
+    plain, chosen, maps = asked
+    assert "7" in chosen.values() and "1787562322" in chosen.values()
+    hides_canceled = "omit_quickly_canceled_not_scheduled"
+    assert hides_canceled in plain.values() and hides_canceled not in chosen.values()
+    assert PRIME in maps.values()
 
 
 @pytest.mark.asyncio
@@ -290,6 +314,26 @@ async def test_rooms_are_cleaned_by_name_or_entry(home: Home) -> None:
         with pytest.raises(InvalidArgumentError):
             await downstairs.clean_rooms(rooms)  # type: ignore[arg-type]
     assert len(sent) == 2
+    await home.close()
+
+
+@pytest.mark.asyncio
+async def test_a_room_goes_to_its_own_map_when_two_maps_have_one_like_it(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(_ANSWERS, "/v1/p2maps", [{"p2map_id": "M1"}, {"p2map_id": "M2"}])
+    monkeypatch.setitem(_ANSWERS, "/v1/p2maps/M2", {"p2map_id": "M2", "rooms_metadata": [_ROOM]})
+    sent: list[dict[str, Any]] = []
+    _broker_of(home).on_publish = (
+        lambda _conn, _topic, payload: sent.append(json.loads(payload)))
+    downstairs = home.robot("Downstairs", RoomRobot)
+
+    for map_id in ("M1", "M2"):
+        (hall,) = [one for one in await downstairs.get_rooms()
+                   if (one.map_id, one.name) == (map_id, "Hall")]
+        await downstairs.clean_rooms([hall])
+
+    assert [one["p2map_id"] for one in sent] == ["M1", "M2"]
     await home.close()
 
 
@@ -512,6 +556,7 @@ async def test_the_states_of_all_robots_with_the_one_that_does_not_answer(home: 
     good.is_online.side_effect = ShadowError("no answer")
     downstairs, _ = await home.get_current_states()
     assert (downstairs.state is not None, downstairs.online, downstairs.error) == (True, None, None)
+    assert downstairs.robot is home.robot("Downstairs")
 
 
 @pytest.mark.asyncio

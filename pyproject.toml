@@ -1,7 +1,7 @@
 [project]
 name = "roombapy-prime"
 authors = [{ name = "Jean-Christoph" }]
-version = "1.2.0"
+version = "1.3.0b1"
 description = "Async client for iRobot robots: Prime over iRobot's cloud, Classic on the local network, with the history and the maps of both"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -68,7 +68,7 @@ tools = [
     #
     # The pin keeps the pair in step: the tools import from this library
     # and the two are released together from one tag.
-    "roombapy-prime-tools>=1.2.0",
+    "roombapy-prime-tools>=1.3.0b1",
 ]
 
 [build-system]
