@@ -156,3 +156,39 @@ class TestLoggedInCloudClients:
             asyncio.run(go())
 
         assert "secret" not in report.results[-1].detail
+
+
+class TestFieldHelperHandlesBothShapes:
+    """The replacement has to work for both, since the call sites
+    genuinely cannot tell which they will get -- some REST wrappers
+    return `list[dict]` and others return parsed models."""
+
+    def test_reads_a_dict(self):
+        from roombapy_prime_tools._cli import field
+
+        # Values taken from a real field report where this returned None.
+        raw = {"p2map_id": "FEDCBA9876543210FEDCBA9876543210-1767019490",
+               "active_p2mapv_id": "260725T101729.167"}
+
+        assert field(raw, "p2map_id").endswith("-1767019490")
+        assert field(raw, "active_p2mapv_id") == "260725T101729.167"
+
+    def test_reads_a_typed_object(self):
+        from types import SimpleNamespace
+
+        from roombapy_prime_tools._cli import field
+
+        assert field(SimpleNamespace(p2map_id="X"), "p2map_id") == "X"
+
+    def test_a_missing_key_returns_the_default_for_both_shapes(self):
+        from types import SimpleNamespace
+
+        from roombapy_prime_tools._cli import field
+
+        assert field({}, "nope", "fallback") == "fallback"
+        assert field(SimpleNamespace(), "nope", "fallback") == "fallback"
+
+    def test_none_is_survivable(self):
+        from roombapy_prime_tools._cli import field
+
+        assert field(None, "anything") is None

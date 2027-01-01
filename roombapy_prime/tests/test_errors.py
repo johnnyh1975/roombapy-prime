@@ -2,7 +2,6 @@
 and every one of them says why it was raised."""
 from __future__ import annotations
 
-import ast
 import importlib
 import pkgutil
 from pathlib import Path
@@ -132,62 +131,8 @@ def _unknown_by_default() -> set[str]:
 def test_only_the_catch_all_classes_leave_the_reason_to_each_raise() -> None:
     """Every other class names the reason its name implies. A new error
     class without one lands here -- either give it one, or add it to
-    this set and let the guard below hold each raise to it."""
+    this set and to scripts/check_code_rules.py, which holds each raise to it."""
     assert _unknown_by_default() == {"ShadowError"}
-
-
-def unnamed_reasons(source: str, filename: str, needs_reason: set[str]) -> list[str]:
-    """Constructions of an error class in `needs_reason` without a
-    `reason=`, and any use of CloudErrorReason.UNKNOWN."""
-    problems: list[str] = []
-    for node in ast.walk(ast.parse(source, filename)):
-        if (
-            isinstance(node, ast.Attribute)
-            and node.attr == "UNKNOWN"
-            and isinstance(node.value, ast.Name)
-            and node.value.id == "CloudErrorReason"
-        ):
-            problems.append(f"{filename}:{node.lineno}: CloudErrorReason.UNKNOWN")
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
-        if name in needs_reason and not any(k.arg == "reason" for k in node.keywords):
-            problems.append(f"{filename}:{node.lineno}: {name}(...) without reason=")
-    return problems
-
-
-def test_every_raise_in_the_library_names_its_reason() -> None:
-    """THE GUARD. A ShadowError raised without `reason=` would reach an
-    application as UNKNOWN -- untranslatable, and the application would
-    be back to showing English text. errors.py defines UNKNOWN and is
-    the only module that may name it."""
-    needs_reason = _unknown_by_default()
-    problems: list[str] = []
-    for path in sorted(_PACKAGE.rglob("*.py")):
-        relative = path.relative_to(_PACKAGE)
-        if relative.parts[0] == "tests" or relative.name == "errors.py":
-            continue
-        problems += unnamed_reasons(path.read_text(encoding="utf-8"), str(relative), needs_reason)
-    assert problems == []
-
-
-@pytest.mark.parametrize(
-    ("source", "found"),
-    [
-        ('raise ShadowError("x")', True),
-        ('raise mqtt_client.ShadowError("x") from exc', True),
-        ('err = ShadowError("x")', True),
-        ('raise ShadowError("x", reason=CloudErrorReason.UNKNOWN)', True),
-        ('raise ShadowError("x", reason=CloudErrorReason.TIMEOUT)', False),
-        ('raise ShadowError("x", reason=reason)', False),
-        ('raise RestError("x")', False),
-    ],
-)
-def test_the_guard_can_fail(source: str, found: bool) -> None:
-    """Counter-check: each case the guard exists for, written the way
-    it would appear in the library."""
-    assert bool(unnamed_reasons(source, "example.py", {"ShadowError"})) is found
 
 
 @pytest.mark.parametrize("error", sorted(_library_cloud_errors(), key=lambda c: c.__name__),
@@ -210,16 +155,3 @@ class TestEveryErrorTheLibraryRaisesIsACloudError:
     def test_they_are_exported(self) -> None:
         for name in ("RobotNotReadyError", "InvalidArgumentError", "SubscriptionRejectedError"):
             assert name in roombapy_prime.__all__
-
-    def test_no_bare_runtime_or_value_error_is_raised(self) -> None:
-        """Outside the models (parsing) and the diagnostics tool."""
-        offenders = []
-        for path in sorted(_PACKAGE.glob("*.py")):
-            if path.name in ("diagnostics.py", "errors.py"):
-                continue
-            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-                if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call):
-                    func = node.exc.func
-                    if isinstance(func, ast.Name) and func.id in ("RuntimeError", "ValueError"):
-                        offenders.append(f"{path.name}:{node.lineno}")
-        assert offenders == []

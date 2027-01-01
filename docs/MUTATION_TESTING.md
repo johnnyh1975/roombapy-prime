@@ -1,5 +1,7 @@
 # Mutation testing
 
+**Applies to:** the code for Prime and Classic robots
+
 [mutmut](https://mutmut.readthedocs.io/) changes the library one small
 step at a time (a key, an operator, a constant) and runs the tests that
 reach the changed function. A change no test notices is a gap: the code

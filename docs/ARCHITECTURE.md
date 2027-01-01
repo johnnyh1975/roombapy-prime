@@ -1,5 +1,7 @@
 # Architecture
 
+**Applies to:** Prime and Classic
+
 The map of the library for anyone changing it: which parts there are, who
 may use whom, and what happens from login to a robot's answer. It is kept
 short. What each method does is in [API_REFERENCE.md](API_REFERENCE.md),
