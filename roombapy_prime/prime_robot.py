@@ -806,7 +806,7 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         Requests that fail are logged and repeated more slowly.
 
         A caller that is too slow loses the oldest messages (`queue_maxsize`). A
-        message of an unknown shape raises ValueError. Raises RobotNotReadyError when
+        message that cannot be read is left out and logged. Raises RobotNotReadyError when
         the login gave no topic prefix.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#follow-the-robot"""
         async with contextlib.aclosing(

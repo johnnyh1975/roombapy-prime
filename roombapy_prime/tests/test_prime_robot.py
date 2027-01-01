@@ -885,28 +885,6 @@ async def test_watch_live_map_yields_map_update_message() -> None:
     await agen.aclose()
 
 
-@pytest.mark.asyncio
-async def test_watch_live_map_propagates_unrecognized_shape_as_error() -> None:
-    """SYNTHETIC -- confirms an unrecognized message shape on a never
-    live-tested channel surfaces loudly to the caller instead of being
-    silently dropped (see watch_live_map()'s docstring)."""
-    robot, mqtt, rest = _robot_with_mocks()
-    captured: dict = {}
-    mqtt.subscribe.side_effect = lambda topic, cb: captured.update(topic=topic, callback=cb)
-    mqtt.livemap_topic.return_value = "irbt-fake-prefix/BLID123/livemap/update"
-
-    agen = robot.watch_live_map(keep_alive_interval=999.0)
-    next_task = asyncio.ensure_future(agen.__anext__())
-    await _wait_until(lambda: "topic" in captured)
-
-    captured["callback"](ShadowResponse(topic=captured["topic"], payload={"something_else": True}))
-
-    with pytest.raises(ValueError, match="Unrecognized"):
-        await next_task
-
-    await agen.aclose()
-
-
 # --- proactive token refresh ---------------------------------------------
 
 @pytest.mark.asyncio
@@ -1169,27 +1147,6 @@ async def test_put_with_backpressure_no_drop_when_not_full() -> None:
     assert queue.qsize() == 2
     assert queue.get_nowait() == "a"
     assert queue.get_nowait() == "b"
-
-
-@pytest.mark.asyncio
-async def test_put_with_backpressure_dropping_an_exception_logs_error_level(caplog) -> None:
-    """NEU -- verlorener Fehler wird als ERROR geloggt, nicht WARNING,
-    damit er nicht in der Masse gewoehnlicher Drops untergeht (siehe
-    put_with_backpressure()'s Docstring)."""
-    import logging
-
-    from roombapy_prime._prime_watch import put_with_backpressure
-
-    queue: asyncio.Queue = asyncio.Queue(maxsize=1)
-    queue.put_nowait(ValueError("boom"))
-
-    with caplog.at_level(logging.WARNING):
-        put_with_backpressure(queue, "normal message", "some/topic")
-
-    error_records = [r for r in caplog.records if r.levelname == "ERROR"]
-    assert len(error_records) == 1
-    assert "an ERROR was dropped" in error_records[0].message
-    assert queue.get_nowait() == "normal message"
 
 
 # =========================================================================

@@ -16,6 +16,12 @@ What changed for a user of the library. What robots and the cloud send is in
 - A robot comes back when the cloud refuses its login although the login still has time left: it
   logs in again at the next attempt, for this reason at most every 15 minutes. Before, it could
   stay away for up to an hour.
+- `watch_live_map()` goes on after a message it cannot read. It is left out and logged; before, a
+  single one ended the map with a `ValueError`.
+- The error for a refused read or change shows the cloud's text without robot ids and secrets.
+- A value the cloud did not send is None: `estimate`, `unit` and `confidence` of a `TimeEstimate`
+  (before 0.0 and an empty text), `is_default`, `is_deleted` and `is_hidden` of a favorite that
+  was read (before False). A type checker may now ask you to handle None.
 
 ## [1.3.0b2] - 2027-01-01
 

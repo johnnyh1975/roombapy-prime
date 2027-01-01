@@ -313,6 +313,24 @@ async def test_update_shadow_accepted(fixtures_dir: Path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("request_name", ["get", "update"])
+async def test_a_refusal_shows_no_robot_id_and_no_secret(request_name: str) -> None:
+    client, fake = _connected_client()
+    fake.on_publish_react = _react_with(client, request_name, "rejected", {
+        "code": 404, "token": "abc", "message": "No shadow for 0123456789ABCDEF"})
+
+    with pytest.raises(ShadowError, match="404") as refused:
+        if request_name == "get":
+            await client.get_shadow(timeout=1.0)
+        else:
+            await client.update_shadow({"binPause": False}, timeout=1.0)
+
+    assert "0123456789ABCDEF" not in str(refused.value)
+    assert "abc" not in str(refused.value)
+    assert "…CDEF" in str(refused.value)
+
+
+@pytest.mark.asyncio
 async def test_update_shadow_rejected_and_unanswered() -> None:
     client, fake = _connected_client()
     fake.on_publish_react = _react_with(client, "update", "rejected", {"code": 400, "message": "no"})

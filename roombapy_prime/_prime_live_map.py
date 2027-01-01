@@ -45,24 +45,28 @@ class _StreamExpiry:
 
 
 def _live_map_receiver(
-    queue: asyncio.Queue[PositionUpdateMessage | MapUpdateMessage | Exception],
+    queue: asyncio.Queue[PositionUpdateMessage | MapUpdateMessage],
     expiry: _StreamExpiry, topic: str,
 ) -> Callable[[ShadowResponse], None]:
-    """The callback of the live map topic: reads a message and puts it, or the
-    error, into `queue`. Called in the event loop it will be read in."""
+    """The callback of the live map topic: reads a message and puts it into `queue`.
+    One it cannot read is left out, since the next position says more than an end of
+    the map. Called in the event loop it will be read in."""
     loop = asyncio.get_running_loop()
+    skipped = 0
 
     def on_message(response: ShadowResponse) -> None:
-        item: PositionUpdateMessage | MapUpdateMessage | Exception
-        if not isinstance(response.payload, dict):
-            item = ValueError(
-                f"Expected JSON object on livemap topic, got: {response.payload!r}"
+        nonlocal skipped
+        try:
+            item = parse_livemap_message_data(response.payload)
+        except ValueError as exc:
+            # A robot with new messages would otherwise fill the log every second.
+            level = logging.DEBUG if skipped else logging.WARNING
+            skipped += 1
+            _LOGGER.log(
+                level, "watch_live_map(): left out a message it cannot read (%s). The live "
+                "map goes on. Please report it with your robot's model and firmware.", exc,
             )
-        else:
-            try:
-                item = parse_livemap_message_data(response.payload)
-            except ValueError as exc:
-                item = exc
+            return
         expires = getattr(item, "expires_at", None)
         if expires is not None:
             loop.call_soon_threadsafe(expiry.set_result_if_pending, expires)
@@ -130,7 +134,7 @@ class LiveMap:
         mqtt = await self._session.ready()
         topic = mqtt.livemap_topic(self._session.require_prefix("watch_live_map"))
         prefix = self._session.prefix
-        queue: asyncio.Queue[PositionUpdateMessage | MapUpdateMessage | Exception] = asyncio.Queue(
+        queue: asyncio.Queue[PositionUpdateMessage | MapUpdateMessage] = asyncio.Queue(
             maxsize=queue_maxsize
         )
         expiry = _StreamExpiry()
@@ -158,10 +162,7 @@ class LiveMap:
                     reconnected.set()
                     continue
 
-                item = get_task.result()
-                if isinstance(item, Exception):
-                    raise item
-                yield item
+                yield get_task.result()
         finally:
             keep_alive_task.cancel()
             await asyncio.wait({keep_alive_task})
