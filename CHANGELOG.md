@@ -6,6 +6,11 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ## [Unreleased]
 
+### Fixed
+
+- A Roomba 980 that is paused, or charges in the middle of a mission, is `paused` and
+  `recharging`, no longer `stopped` and `docked`.
+
 ## [1.3.0b2] - 2027-01-01
 
 ### Added

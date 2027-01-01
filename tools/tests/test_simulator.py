@@ -101,6 +101,17 @@ async def test_every_robot_does_what_it_is_told() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_980_reports_what_a_real_one_did() -> None:
+    """"Reported on the way" of the check program on a R980040 with 2.4.17-138."""
+    sim = SimulatedHome(["980"], speed=600)
+    async with at_home(sim) as home:
+        robot, seen = home.robots[0], phases(sim.robots[0])
+        for command in (robot.start, robot.pause, robot.resume, robot.stop, robot.dock):
+            await command(wait=10)
+    assert seen == ["run/quick", "stop/quick", "run/quick", "stop/none", "hmUsrDock/dock"]
+
+
+@pytest.mark.asyncio
 async def test_a_mini_sent_home_reports_what_the_recorded_one_did() -> None:
     """The order of prime_mini_ha_room_stopped_sent_home, a recording of Roomba+."""
     sim = SimulatedHome(["mini"], speed=600)

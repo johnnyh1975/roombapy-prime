@@ -137,7 +137,7 @@ in [`docs/protocol/`](../docs/protocol/README.md) that names its source. *Assume
 | What | Known from |
 |---|---|
 | the course of a mission: phases, times, battery, emptying the bin, washing the pad | recorded; `--list` names the recording of each model |
-| the mission of the 980 | assumed to be that of the 600; its state is recorded |
+| the mission of the 980 | assumed to be that of the 600; its state and its `cycle` `quick` are seen |
 | a Mini that is paused, stopped and sent home | recorded |
 | pause, stop and the way home of the other robots | assumed to be as on the Mini |
 | stuck: the error, its change when somebody lifts the robot, `resume`, the timeline | recorded on a 775 Combo; assumed to be the same on the others |

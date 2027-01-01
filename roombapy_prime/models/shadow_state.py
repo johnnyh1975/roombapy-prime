@@ -329,12 +329,16 @@ _ACTIVITIES: dict[str, RobotActivity] = {
 }
 
 
+#: What `cycle` is while a mission is open. "clean" and "quick" are seen, "spot" is not.
+OPEN_CYCLES = frozenset({"clean", "quick", "spot"})
+
+
 @dataclass(frozen=True)
 class CleanMissionStatus:
     """What the robot is doing now (`cleanMissionStatus`).
 
     `phase` says what it does, `cycle` whether a mission is open: `stop` with
-    `cycle` "clean" is a pause.
+    one of `OPEN_CYCLES` is a pause.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#status-now"""
 
     #: Reasons why the robot refuses to start; empty when there is none.
@@ -371,7 +375,7 @@ class CleanMissionStatus:
         """What the robot is doing, from `phase` and `cycle`. None for a phase that
         this library does not know; `phase` has it."""
         known = _ACTIVITIES.get(self.phase) if isinstance(self.phase, str) else None
-        if self.cycle == "clean":
+        if isinstance(self.cycle, str) and self.cycle in OPEN_CYCLES:
             # The mission is still open.
             if known is RobotActivity.STOPPED:
                 return RobotActivity.PAUSED

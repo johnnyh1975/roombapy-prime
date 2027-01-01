@@ -262,16 +262,20 @@ app (`TravelStatus`).
 | `activity` | `phase` | Means | Known from |
 |---|---|---|---|
 | `cleaning` | `run`, `room`, `zone` | cleans | seen |
-| `paused` | `stop` while `cycle` is `clean`; `pause` | paused | seen |
+| `paused` | `stop` while a mission is open; `pause` | paused | seen |
 | `stopped` | `stop` otherwise | stands still without a mission | seen |
 | `docked` | `charge`; also `hmUsrDock`, `hmPostMsn`, `hmMidMsn` while `cycle` is `none` | on the dock, charging or full | seen |
-| `recharging` | `charge` while `cycle` is `clean` | on the dock in the middle of a mission, which goes on afterwards | seen |
+| `recharging` | `charge` while a mission is open | on the dock in the middle of a mission, which goes on afterwards | seen |
 | `emptying_bin`, `washing_pad`, `refilling_tank` | `evac`, `padWash`, `refill` | at the dock | seen |
 | `drying_pad` | `padDry` | at the dock | app |
 | `returning` | `hmUsrDock`, `hmPostMsn` otherwise | drives home: sent by the user, or done | seen |
 | `returning` | `hmMidMsn` otherwise | drives home to continue later | seen on Classic |
 | `stuck` | `stuck` | stuck | seen |
 | None | any other | look at `phase` | |
+
+A mission is open while `cycle` is `clean`, `quick` or `spot`. `clean` is what nearly all
+recordings have; a Roomba 980 (2.4.17) said `quick` for a whole mission that was started locally,
+its pause included. `spot` is not seen yet.
 
 `cycle` has the last word, because Roomba+ saw the phase alone mislead on Prime robots: one
 that charged during its mission looked docked, and another looked as if it drove home while

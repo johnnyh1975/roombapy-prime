@@ -109,7 +109,8 @@ def profile(model: str, folder: Path) -> dict[str, Any]:
 
 def _of_the_980() -> dict[str, Any]:
     """Its state was recorded over the cloud, a mission was not: the course is that of the
-    600, the other robot without a dock that talks."""
+    600, the other robot without a dock that talks. That a 980 says "quick" where the 600
+    says "clean" is from a run of the check program."""
     answer = json.loads((
         TARGET.parents[3] / "roombapy_prime/tests/fixtures/shadow_get_classic_ephemeral.json"
     ).read_text(encoding="utf-8"))
@@ -118,6 +119,9 @@ def _of_the_980() -> dict[str, Any]:
         state.pop(key, None)
     like = json.loads((TARGET / "600.json").read_text(encoding="utf-8"))
     state["cleanMissionStatus"] |= {"nMssn": 100, "initiator": "localApp"}
+    for _, said in like["course"]:
+        if said.get("cleanMissionStatus", {}).get("cycle") == "clean":
+            said["cleanMissionStatus"]["cycle"] = "quick"
     return {**like, "model": "980", "title": "Roomba 980", "sku": "R980040",
             "firmware": "v2.4.17-138", "initial": state,
             "recording": "shadow_get_classic_ephemeral, course of classic_600_app_no_position"}

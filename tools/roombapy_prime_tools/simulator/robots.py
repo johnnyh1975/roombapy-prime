@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from roombapy_prime.models.shadow_state import OPEN_CYCLES
+
 _PROFILES = Path(__file__).parent / "profiles"
 
 #: The phases in which a robot drives and cleans.
@@ -251,7 +253,7 @@ class SimulatedRobot:
         return False
 
     def _pause(self, command: dict[str, Any]) -> None:
-        if self.mission and self.status["cycle"] == "clean" and self.phase != "stop":
+        if self.mission and self.status["cycle"] in OPEN_CYCLES and self.phase != "stop":
             self._interrupt(self.mission)
             self.mission.note("cmd", cmd=command)
             self.say_status(phase="stop")
