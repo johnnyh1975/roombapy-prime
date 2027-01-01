@@ -1340,18 +1340,57 @@ class TestSeveralRobotsOnOneConnection:
         assert published_at_reconnect == [2] and len(fake.published) == 3
 
     @pytest.mark.asyncio
+    async def test_a_change_to_one_robot_does_not_wait_for_another(self) -> None:
+        answer = asyncio.Event()
+        client, fake, _read = self._reading(answer)
+        changes = [
+            asyncio.ensure_future(client.update_shadow({"n": 1}, "x", timeout=1.0, blid=blid))
+            for blid in ("A", "B")
+        ]
+        await asyncio.sleep(0.01)
+        sent = len(fake.published)
+        answer.set()
+        await asyncio.gather(*changes)
+        assert sent == 2
+
+    @pytest.mark.asyncio
     async def test_a_topic_of_a_robot_with_a_request_is_not_released(self) -> None:
         """Its next subscription could overtake the release, and the read would get no
         answer."""
-        client, fake = _connected_client("A")
-        client._subscriptions.answers.update({
-            f"{blid}/{n}": blid for n in range(PrimeMqttClient.GET_SUBSCRIPTION_CACHE)
-            for blid in ("B", "C")
-        })
+        answer = asyncio.Event()
+        answer.set()
+        client, fake, read = self._reading(answer)
+        await asyncio.gather(read("B", "x"), read("C", "x"))
+        client.GET_SUBSCRIPTION_CACHE = 0  # type: ignore[misc]
         async with client._turns.request("B"):
             await client._requests._release_oldest_answers("A")
-        assert {topic[0] for topic in fake.unsubscribed} == {"C"}
-        assert len(client._subscriptions.answers) == PrimeMqttClient.GET_SUBSCRIPTION_CACHE
+        assert {topic.split("/")[2] for topic in fake.unsubscribed} == {"C"}
+        assert {topic.split("/")[2] for topic in client._subscriptions.answers} == {"B"}
+
+    @pytest.mark.asyncio
+    async def test_a_read_waits_while_a_topic_of_its_robot_is_released(self) -> None:
+        answer, released = asyncio.Event(), asyncio.Event()
+        answer.set()
+        client, fake, read = self._reading(answer)
+        await read("B", "x")
+        client.GET_SUBSCRIPTION_CACHE = 1  # type: ignore[misc]
+
+        async def unsubscribe(topic: str, timeout: float | None = None) -> None:
+            await released.wait()
+            fake.order.append(f"unsubscribe:{topic}")
+
+        fake.unsubscribe = unsubscribe  # type: ignore[method-assign]
+        fake.order.clear()
+        release = asyncio.ensure_future(client._requests._release_oldest_answers("A"))
+        await asyncio.sleep(0)
+        again = read("B", "x")
+        await asyncio.sleep(0.01)
+        assert fake.order == []
+        released.set()
+        await asyncio.gather(release, again)
+        topic = "$aws/things/B/shadow/name/x/get"
+        assert fake.order[:3] == [
+            f"unsubscribe:{topic}/accepted", f"subscribe:{topic}/accepted", f"publish:{topic}"]
 
 
 # --- the connection itself, against a stand-in aiomqtt client ------------
