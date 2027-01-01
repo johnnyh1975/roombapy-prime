@@ -12,7 +12,7 @@ the cloud send, with examples you can run, is in
 | I want to … | |
 |---|---|
 | use all robots of an account, both kinds, with the same calls | [Home](#home) |
-| log in and get a robot | [Account](#account) |
+| keep the login yourself | [Account](#account) |
 | read the state, or be told of changes | [State and changes](#state-and-changes) |
 | start, stop or send it to a room | [Commands](#commands) |
 | read or change what lies in the cloud | [REST calls for Prime robots](#rest-calls-for-prime-robots) |
@@ -26,11 +26,11 @@ the cloud send, with examples you can run, is in
 In the tables, `account`, `robot`, `rest` and `classic` are:
 
 ```python
-account = await CloudAccount.login(session, username, password, "DE")
-robot = await account.prime_robot(blid, auto_refresh=True)
-await robot.connect()
-rest = account.prime_rest()         # for Prime robots, needs no connection
-classic = account.classic_rest()    # for Classic robots
+async with open_home(username, password, "DE") as home:
+    account = home.account
+    robot = await home.robot("Rosie").prime()  # a PrimeRobot, connected
+    rest = account.prime_rest()                # for Prime robots, needs no connection
+    classic = account.classic_rest()           # for Classic robots
 ```
 
 A Classic robot is controlled on the local network: in a [home](#home) after
@@ -56,7 +56,8 @@ For both kinds of robots; the place to start. Examples: [home.md](protocol/home.
 
 ## Account
 
-For both kinds of robots. Examples: [connection.md](protocol/connection.md).
+For both kinds of robots: what a home uses, and a program that keeps the login itself.
+Examples: [connection.md](protocol/connection.md).
 
 | Call | What it does | Tried |
 |---|---|---|

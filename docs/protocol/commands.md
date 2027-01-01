@@ -26,10 +26,10 @@ took commands over the cloud, with `account.prime_robot(blid, allow_classic=True
 The examples need a connected robot and a REST client:
 
 ```text
-account = await CloudAccount.login(session, username, password, "DE")
-robot = await account.prime_robot(blid)
-rest = account.prime_rest()
-await robot.connect()
+async with open_home(username, password, "DE") as home:
+    robot = await home.robot("Rosie").prime()  # connected
+    rest = home.account.prime_rest()
+    blid = robot.blid
 ```
 
 A complete program is [`examples/clean_regions.py`](../../examples/clean_regions.py).

@@ -14,9 +14,7 @@ import os
 import sys
 from datetime import time
 
-import aiohttp
-
-from roombapy_prime import CloudAccount
+from roombapy_prime import open_home
 
 
 async def main() -> int:
@@ -28,9 +26,8 @@ async def main() -> int:
     country = os.environ.get("ROOMBAPY_PRIME_COUNTRY", "US")
     do_write = "--set-quiet-hours" in sys.argv
 
-    async with aiohttp.ClientSession() as session:
-        account = await CloudAccount.login(session, username, password, country)
-        rest = account.prime_rest()  # no robot connection needed
+    async with open_home(username, password, country) as home:
+        rest = home.account.prime_rest()  # no robot connection needed
 
         # Quiet times belong to a household, and count for all its robots.
         households = [one.household_id for one in await rest.get_households() if one.household_id]

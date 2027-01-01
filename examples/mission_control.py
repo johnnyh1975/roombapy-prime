@@ -16,9 +16,7 @@ import asyncio
 import os
 import sys
 
-import aiohttp
-
-from roombapy_prime import CloudAccount, CommandError
+from roombapy_prime import CommandError, open_home
 
 AVAILABLE_COMMANDS = ("start", "stop", "pause", "resume", "dock")
 
@@ -44,22 +42,20 @@ async def main() -> None:
         print("Aborted.")
         return
 
-    async with aiohttp.ClientSession() as session:
-        account = await CloudAccount.login(session, username, password, country_code)
-        # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
-        blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
-        async with await account.prime_robot(blid) as robot:
-            calls = {
-                "start": robot.start, "stop": robot.stop, "pause": robot.pause,
-                "resume": robot.resume, "dock": robot.dock,
-            }
-            print("Sending, and waiting up to a minute for the robot ...")
-            try:
-                state = await calls[command](wait=60)
-            except CommandError as err:
-                print(err)
-                return
-            print(f"The robot reports: {state.activity if state else 'unknown'}")
+    async with open_home(username, password, country_code) as home:
+        # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
+        robot = await home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT")).prime()
+        calls = {
+            "start": robot.start, "stop": robot.stop, "pause": robot.pause,
+            "resume": robot.resume, "dock": robot.dock,
+        }
+        print("Sending, and waiting up to a minute for the robot ...")
+        try:
+            state = await calls[command](wait=60)
+        except CommandError as err:
+            print(err)
+            return
+        print(f"The robot reports: {state.activity if state else 'unknown'}")
 
 
 if __name__ == "__main__":

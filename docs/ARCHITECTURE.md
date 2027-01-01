@@ -7,8 +7,9 @@ the working rules are in [AGENTS.md](../AGENTS.md).
 
 ## Overview
 
-An application logs in once per iRobot account and gets a `CloudAccount`.
-The account hands out everything else.
+An application opens a `Home` once per iRobot account, with `open_home()`. It has all
+robots with the same calls. Below it is the `CloudAccount`, which holds the login and
+hands out everything else; a program that keeps the login itself starts there.
 
 ```mermaid
 flowchart TB
@@ -32,7 +33,9 @@ flowchart TB
     classic(["Classic robot"])
     local["roombapy<br/>extra local"]
 
-    app --> account
+    app --> home["Home<br/>open_home()"]
+    home --> account
+    app -. "keeps the login itself" .-> account
     account --> login
     account --> robot
     account --> prest
@@ -43,8 +46,6 @@ flowchart TB
     prest --> api
     crest --> api
     iot <--> prime
-    app --> home["Home<br/>open_home()"]
-    home --> account
     home --> local
     local <-. "local network" .-> classic
 ```
@@ -122,7 +123,7 @@ flowchart TB
 
 ```mermaid
 sequenceDiagram
-    participant App as Application
+    participant App as Application or Home
     participant Acc as CloudAccount
     participant Cloud as iRobot login
     participant Bot as PrimeRobot

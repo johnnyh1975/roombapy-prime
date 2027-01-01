@@ -30,7 +30,7 @@ Everything new follows them. Existing names, texts and docs follow step by step.
 
 ### Easy to use
 
-9. **One main way.** `CloudAccount` is the entry point, and the README and the examples show only that way. What it replaces is deprecated and names it.
+9. **One main way.** `open_home()` is the entry point, and the README, the examples and the guides start there. `home.account`, a `CloudAccount`, is the layer below it, and the place to start only for a program that keeps the login itself ([connection.md](docs/protocol/connection.md)). What it replaces is deprecated and names it.
 10. **Zero, unknown and missing stay apart.** What the robot does not report is `None`, never 0, False or an empty text. An unknown value of a list of known ones stays readable as what was sent.
 11. **Python's own building blocks.** Dataclasses, enums, `async with`, `async for` and exceptions, no framework of our own. Fully typed, so that an editor and the type checker find a wrong name.
 12. **Show it before it is merged.** A pull request that changes the public API shows a caller's code before and after. One that changes a message shows both texts, with invented data only.

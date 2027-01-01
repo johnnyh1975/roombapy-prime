@@ -6,7 +6,7 @@ and share — nothing sensitive is hardcoded:
     export ROOMBAPY_PRIME_USERNAME=you@example.com
     export ROOMBAPY_PRIME_PASSWORD=hunter2
     export ROOMBAPY_PRIME_COUNTRY=US   # optional, defaults to US
-    export ROOMBAPY_PRIME_BLID=...     # needed when the account has several robots
+    export ROOMBAPY_PRIME_ROBOT=Rosie  # needed when the account has several robots
     python examples/basic_usage.py
 """
 
@@ -14,9 +14,7 @@ import asyncio
 import os
 import sys
 
-import aiohttp
-
-from roombapy_prime import CloudAccount
+from roombapy_prime import open_home
 
 
 async def main() -> None:
@@ -28,18 +26,16 @@ async def main() -> None:
         print("Set ROOMBAPY_PRIME_USERNAME and ROOMBAPY_PRIME_PASSWORD first.", file=sys.stderr)
         sys.exit(1)
 
-    async with aiohttp.ClientSession() as session:
-        account = await CloudAccount.login(session, username, password, country_code)
-        for robot_id, entry in account.robots.items():
-            print(f"On this account: {entry.name}, id {robot_id}")
-        # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
-        blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
-        async with await account.prime_robot(blid) as robot:
-            print(f"Connected to robot {robot.blid}")
+    async with open_home(username, password, country_code) as home:
+        for one in home.robots:
+            print(f"On this account: {one.name}, id {one.blid}")
+        # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
+        robot = await home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT")).prime()
+        print(f"Connected to robot {robot.blid}")
 
-            print("\nThe state now and after each change (Ctrl+C to stop)...")
-            async for state in robot.watch_current_state():
-                print(f"Battery: {state.bat_pct} %, {state.activity or 'unknown'}")
+        print("\nThe state now and after each change (Ctrl+C to stop)...")
+        async for state in robot.watch_current_state():
+            print(f"Battery: {state.bat_pct} %, {state.activity or 'unknown'}")
 
 
 if __name__ == "__main__":

@@ -20,14 +20,15 @@ them.
 | find out why a name or a zone is missing | [When it goes wrong](#when-it-goes-wrong) |
 | look up a value | [Reference](#reference) |
 
-The examples need a [login](connection.md#log-in):
+The examples need an [open home](home.md#open-a-home):
 
 ```text
-account = await CloudAccount.login(session, username, password, "DE")
-rest = account.prime_rest()
+async with open_home(username, password, "DE") as home:
+    rest = home.account.prime_rest()
+    blid = home.robot("Rosie").blid
 ```
 
-`blid` is the id of the robot, `map_id` and `version` come from
+`map_id` and `version` come from
 [List maps and rooms](#list-maps-and-rooms). Only [Follow the
 robot](#follow-the-robot) needs a connected robot; the rest are calls to
 iRobot's cloud. A complete program is

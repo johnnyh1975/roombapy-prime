@@ -14,8 +14,6 @@ import asyncio
 import os
 import sys
 
-import aiohttp
-
 from roombapy_prime import (
     AuthConnectionError,
     AuthCredentialsError,
@@ -23,74 +21,56 @@ from roombapy_prime import (
     AuthRateLimitedError,
     AuthSSLError,
     AuthTimeoutError,
-    CloudAccount,
     CloudErrorReason,
-    PrimeRobot,
+    Home,
     RestError,
-    ShadowError,
+    open_home,
 )
-from roombapy_prime.models import CurrentStateShadow, NamedShadow
+
+ATTEMPTS = 3
 
 
-async def connect_with_retry(
-    session: aiohttp.ClientSession,
-    username: str,
-    password: str,
-    country: str = "US",
-    attempts: int = 3,
-) -> PrimeRobot:
-    """Log in, retrying only the failures that can succeed on retry.
+async def use(home: Home) -> None:
+    """What a program does with its robots. One that fails does not stop the others."""
+    for report in await home.get_current_states():
+        name = report.robot.name
+        if report.error is not None:
+            # A ShadowError: no connection, or no answer in time.
+            print(f"{name} did not answer: {report.error}")
+        elif report.online is False:
+            # Normal for a robot that is switched off, not a bug. The cloud still has
+            # its last state.
+            print(f"{name} is offline")
+        elif report.state is not None:
+            print(f"{name}: {report.state.activity or 'unknown'}")
 
-    THE ONE DISTINCTION THAT MATTERS. `AuthCredentialsError` means the
-    credentials were rejected or the account is locked -- retrying fails
-    identically, and makes a lock last longer. Everything else is a transport
-    condition that may well work a second later.
-
-    Retrying a credentials failure is not merely useless: repeated
-    rejected logins are what produces `AuthRateLimitedError`, so a naive
-    retry loop turns a fixable problem into a waiting one.
-    """
-    for attempt in range(1, attempts + 1):
         try:
-            account = await CloudAccount.login(session, username, password, country)
-            # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
-            blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
-            return await account.prime_robot(blid)
+            missions = await report.robot.get_missions(limit=1)
+        except RestError as err:
+            # HTTP: iRobot's API is unreachable or slow. What you have read before
+            # is still good.
+            print(f"No history: {err}")
+        else:
+            print(f"Last mission: {missions[0].result if missions else 'none'}")
 
-        except AuthCredentialsError as err:
-            # The reason decides what to tell the user: a locked account needs
-            # ten quiet minutes, and a new password does not help.
-            if err.reason is CloudErrorReason.ACCOUNT_LOCKED:
-                print("Account locked after too many attempts: wait ten minutes.")
-            else:
-                print("Login rejected: check the username and password.")
-            raise
 
-        except AuthRateLimitedError:
-            # iRobot limits how many app sessions an account may have.
-            # Signing out of the phone app frees one. Waiting also works,
-            # but not on the timescale of a retry loop.
-            print("Too many active sessions. Sign out of the iRobot app.")
-            raise
-
-        except AuthSSLError as err:
-            # Not transient. A certificate failure means something is
-            # intercepting the connection, or the system trust store is
-            # out of date -- retrying hides the cause.
-            print(f"TLS verification failed: {err}")
-            raise
-
-        except (AuthTimeoutError, AuthConnectionError) as err:
-            # Worth retrying: the request never arrived or never came
-            # back.
-            if attempt == attempts:
-                print(f"Giving up after {attempts} attempts: {err}")
-                raise
-            wait = 2 ** attempt
-            print(f"Attempt {attempt} failed ({err}); retrying in {wait}s")
-            await asyncio.sleep(wait)
-
-    raise AssertionError("unreachable")
+def advice(err: AuthError) -> str:
+    """What to tell the user about a login that no second attempt helps."""
+    if isinstance(err, AuthCredentialsError):
+        # The reason decides: a locked account needs ten quiet minutes, and a new
+        # password does not help.
+        if err.reason is CloudErrorReason.ACCOUNT_LOCKED:
+            return "Account locked after too many attempts: wait ten minutes."
+        return "Login rejected: check the username and password."
+    if isinstance(err, AuthRateLimitedError):
+        # iRobot limits how many app sessions an account may have. Signing out of the
+        # phone app frees one.
+        return "Too many active sessions. Sign out of the iRobot app."
+    if isinstance(err, AuthSSLError):
+        # Something intercepts the connection, or the system's certificates are out of
+        # date. Retrying hides the cause.
+        return f"TLS verification failed: {err}"
+    return f"The login failed: {err}"
 
 
 async def main() -> int:
@@ -99,47 +79,32 @@ async def main() -> int:
     if not username or not password:
         print("Set ROOMBAPY_PRIME_USERNAME and ROOMBAPY_PRIME_PASSWORD.")
         return 1
+    country = os.environ.get("ROOMBAPY_PRIME_COUNTRY", "US")
 
-    async with aiohttp.ClientSession() as session:
-        country = os.environ.get("ROOMBAPY_PRIME_COUNTRY", "US")
-
+    for attempt in range(1, ATTEMPTS + 1):
         try:
-            robot = await connect_with_retry(
-                session, username, password, country
-            )
-        except AuthError:
-            # Every auth failure derives from AuthError, so this catches
-            # anything the function re-raised. It must come LAST: listed
-            # before the specific cases it would swallow them.
+            async with open_home(username, password, country) as home:
+                await use(home)
+                return 0
+
+        # THE ONE DISTINCTION THAT MATTERS. These two never arrived or never came back
+        # and may work a moment later. A rejected login fails again, and each attempt
+        # makes a lock last longer, so it is not repeated.
+        except (AuthTimeoutError, AuthConnectionError) as err:
+            if attempt == ATTEMPTS:
+                print(f"Giving up after {ATTEMPTS} attempts: {err}")
+                return 1
+            wait = 2 ** attempt
+            print(f"Attempt {attempt} failed ({err}); retrying in {wait}s")
+            await asyncio.sleep(wait)
+
+        # Every other login error. It must come LAST: listed first it would catch the
+        # two above as well.
+        except AuthError as err:
+            print(advice(err))
             return 1
 
-        try:
-            await robot.connect()
-            # The mission phase lives in the "ro-currentstate" shadow.
-            shadow = await robot.get_named_shadow(NamedShadow.CURRENT_STATE)
-            payload = shadow.payload if isinstance(shadow.payload, dict) else {}
-            state = CurrentStateShadow.from_json(
-                payload.get("state", {}).get("reported", {})
-            )
-            mission = state.clean_mission_status
-            print(f"Connected. Phase: {mission.phase if mission else 'unknown'}")
-
-        except ShadowError as err:
-            # MQTT: the robot may simply be offline. This is the normal
-            # condition for a robot whose dock is unplugged, not a bug.
-            print(f"Could not reach the robot over MQTT: {err}")
-            return 1
-
-        except RestError as err:
-            # HTTP: iRobot's API is unreachable or slow. Cloud-only
-            # features degrade; anything already cached still works.
-            print(f"iRobot's API is unreachable: {err}")
-            return 1
-
-        finally:
-            await robot.disconnect()
-
-    return 0
+    return 1
 
 
 if __name__ == "__main__":

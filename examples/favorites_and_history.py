@@ -11,9 +11,7 @@ import asyncio
 import os
 import sys
 
-import aiohttp
-
-from roombapy_prime import CloudAccount
+from roombapy_prime import open_home
 
 
 async def main() -> None:
@@ -25,11 +23,10 @@ async def main() -> None:
         print("Set ROOMBAPY_PRIME_USERNAME and ROOMBAPY_PRIME_PASSWORD first.", file=sys.stderr)
         sys.exit(1)
 
-    async with aiohttp.ClientSession() as session:
-        account = await CloudAccount.login(session, username, password, country_code)
-        # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
-        blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
-        rest = account.prime_rest()
+    async with open_home(username, password, country_code) as home:
+        # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
+        blid = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT")).blid
+        rest = home.account.prime_rest()
 
         print("== Favorites ==")
         favorites = await rest.get_favorites()
