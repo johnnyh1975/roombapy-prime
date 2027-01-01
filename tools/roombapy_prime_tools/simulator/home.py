@@ -135,6 +135,7 @@ class SimulatedHome:
                     await self._serve(stack)
                     started.set()
                     await end.wait()
+            # Whatever it is, the caller in the other thread raises it.
             except BaseException as error:
                 failed.append(error)
             finally:

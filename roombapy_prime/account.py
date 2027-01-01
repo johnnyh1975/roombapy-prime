@@ -10,7 +10,7 @@ import asyncio
 import functools
 import time
 from weakref import WeakSet
-from typing import Any, TypeVar
+from typing import Any, Protocol, TypeVar
 
 import aiohttp
 
@@ -25,7 +25,6 @@ from .auth import (
     is_prime_sku,
     login,
 )
-from ._prime_session import PrimeSession
 from ._redact import mask_id
 from .errors import InvalidArgumentError, UnknownRobotError, copy_of
 from .mqtt_client import PrimeMqttClient, RobotChannel
@@ -34,6 +33,12 @@ from .prime_robot import PrimeRobot
 from .rest import ClassicRestClient, CloudRestClient, PrimeRestClient
 
 _ClientT = TypeVar("_ClientT", bound=CloudRestClient)
+
+class _Session(Protocol):
+    """The connection of one robot."""
+
+    async def disconnect(self) -> None: ...
+
 
 #: What `generation()` returns.
 PRIME = "prime"
@@ -80,7 +85,7 @@ class CloudAccount:
         # Told after each login, so that they notice a new topic prefix.
         self._prime_robots: WeakSet[PrimeRobot] = WeakSet()
         #: One can outlive its robot until the next refresh of its token.
-        self._prime_sessions: WeakSet[PrimeSession] = WeakSet()
+        self._prime_sessions: WeakSet[_Session] = WeakSet()
         #: Classic's mission history sends it again with every request.
         self.app_id = app_id
         self.request_timeout = request_timeout
