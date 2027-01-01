@@ -7,13 +7,16 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import io
 import json
 import os
 import signal
 import socket
 from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from dataclasses import replace
 from functools import partial
+from itertools import product
 from pathlib import Path
 from typing import Any, TextIO, cast
 from unittest.mock import AsyncMock, patch
@@ -28,6 +31,7 @@ from roombapy_prime import (
     CloudError,
     CloudErrorReason,
     Home,
+    NotSupportedError,
     RobotLoginEntry,
     RobotNotReadyError,
     ShadowConnectionError,
@@ -343,7 +347,7 @@ async def test_all_parts_with_a_prime_robot_of_an_account(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("picked", "sent"), [("1", "Salon"), ("", None)])
+@pytest.mark.parametrize(("picked", "sent"), [("1", "Salon"), ("", None), ("4", None)])
 async def test_advanced_cleans_the_room_that_was_picked(
     home: Home, robots: list[_Robot], questions: dict[str, str],  # noqa: F811
     picked: str, sent: str | None,
@@ -361,6 +365,38 @@ async def test_advanced_cleans_the_room_that_was_picked(
     if sent:
         assert len(starts[1]["regions"]) == 1
     assert robots[0].verbs[-1] == "dock"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("empties", ["during the drive", "during the question"])
+async def test_a_room_is_not_cleaned_with_an_empty_battery(
+    home: Home, robots: list[_Robot], questions: dict[str, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch, empties: str,
+) -> None:
+    """Ready for the first drive, and not for the next one."""
+    questions.update({"put them back": "", "70 more minutes": ""})
+    asked = []
+
+    async def ask(question: str) -> str:
+        asked.append(question)
+        if empties == "during the question":
+            robots[0].report({"batPct": 20})
+        return "1"
+
+    async def go_home(*_args: Any) -> None:
+        robots[0].report({**_mission("charge"), **({"batPct": 20} if "drive" in empties else {})})
+
+    monkeypatch.setattr(_check_advanced, "ask", ask)
+    monkeypatch.setattr(check_robot, "_go_home", go_home)
+    robot = home.robot("Upstairs", ClassicSmartRobot)
+    home.account._login_result.robots[CLASSIC] = replace(robot._entry, password="local")
+    with patch.object(CloudAccount, "login", AsyncMock(return_value=home.account)):
+        found = await _check(no_account=False, advanced=True)
+
+    assert found["Clean one room"][0] == "SKIPPED"
+    assert "battery is at 20 %" in found["Clean one room"][1]
+    assert robots[0].verbs.count("start") == 1
+    assert len(asked) == (1 if empties == "during the question" else 0)
 
 
 def _favorite(name: str, blid: str, region: str) -> dict[str, Any]:
@@ -492,6 +528,33 @@ async def test_a_search_that_cannot_start_leaves_the_rest(
 
 
 @pytest.mark.asyncio
+async def test_a_typed_name_of_the_robot_in_the_network_is_hidden(
+    home: Home, questions: dict[str, str], monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    """An address is recognised anywhere, a name only when somebody typed it."""
+    questions["Address of the robot"] = "roomba-of-anna"
+    robot = home.robot("Upstairs", ClassicSmartRobot)
+    home.account._login_result.robots[CLASSIC] = replace(robot._entry, password="local")
+    monkeypatch.setattr(roombapy, "RoombaDiscovery", lambda: nullcontext(
+        AsyncMock(get_all=AsyncMock(return_value=set()))))
+    checks = Checks(Report())
+
+    assert await check_robot._search(checks, robot) == "roomba-of-anna"
+    checks.add("State", "FAILED", checks.told(ShadowConnectionError("no roomba-of-anna here")))
+    assert checks.report.results[-1].detail.endswith("no [hidden] here")
+
+
+@pytest.mark.parametrize("one", [*_check_settings._PRIME, *_check_settings._CLASSIC],
+                         ids=lambda one: one.names[0])
+def test_the_other_value_of_a_setting_is_another_one(one: _check_settings._Setting) -> None:
+    """Otherwise a robot that ignores the setting passes."""
+    numbers = {"suction_level": range(1, 5), "audio_volume": range(0, 101, 10)}
+    numbers |= dict.fromkeys(("autoevac_freq", "pad_wash_return", "pad_dry_duration"), range(5))
+    for now in product(*(numbers.get(name, (False, True)) for name in one.names)):
+        assert one.say(*one.other(*now)) != one.say(*now), now
+
+
+@pytest.mark.asyncio
 async def test_a_refused_login_says_what_to_do(capsys: pytest.CaptureFixture[str]) -> None:
     refused = AuthCredentialsError("The password is wrong. (Invalid LoginID)")
     with patch.object(CloudAccount, "login", AsyncMock(side_effect=refused)):
@@ -518,8 +581,9 @@ async def test_it_waits_only_once_for_settings_the_robot_does_not_have(
     assert float(found["Settings as before"][1].split(" s")[0]) < 0.4
 
 
-def test_wrong_options_are_refused_before_the_password() -> None:
-    with patch("sys.argv", ["check", "--no-account"]), \
+@pytest.mark.parametrize("given", [[], ["--address", ADDRESS], ["--blid", CLASSIC]])
+def test_wrong_options_are_refused_before_the_password(given: list[str]) -> None:
+    with patch("sys.argv", ["check", "--no-account", *given]), \
          patch.object(check_robot, "resolve_credentials", side_effect=AssertionError), \
          pytest.raises(SystemExit) as ended:
         check_robot.main()
@@ -763,6 +827,8 @@ async def test_a_late_robot_does_not_keep_the_other_value(
     ({"blid": PRIME, "address": ADDRESS}, "", "is for a Classic robot"),
     ({"blid": None}, "", "no robot chosen"),
     ({"blid": None}, "1", "G185020"),
+    ({"blid": None}, "3", "unknown, "),
+    ({"blid": None}, "4", "no robot chosen"),
     ({"blid": None, "address": ADDRESS}, "", "i355640"),
 ])
 async def test_the_robot_is_named_and_never_guessed(
@@ -805,6 +871,24 @@ def test_known_names_are_hidden_in_any_case() -> None:
     checks.hide("Rosi")
     checks.add("State", "OK", "ROSI is docked, rosin stays")
     assert checks.report.results[0].detail == "[hidden] is docked, rosin stays"
+
+
+def test_a_name_within_another_leaves_nothing_of_it() -> None:
+    checks = Checks(Report())
+    checks.hide("Anna", "Anna Smith", "Smith")
+    checks.add("State", "OK", "Anna Smith is docked")
+    assert checks.report.results[0].detail == "[hidden] is docked"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("error", "status"), [
+    (NotSupportedError("not with this robot"), "SKIPPED"),
+    (RobotNotReadyError("no topic prefix"), "FAILED"),
+])
+async def test_what_a_robot_does_not_have_is_no_failure(error: CloudError, status: str) -> None:
+    checks = Checks(Report())
+    assert await checks.run("Parts", AsyncMock(side_effect=error), str) is None
+    assert checks.report.results[0].status == status
 
 
 @pytest.mark.asyncio
@@ -870,6 +954,23 @@ def test_a_closed_screen_does_not_end_what_is_still_to_be_done() -> None:
         print("The setting is being put back.", file=cast(TextIO, screen), flush=True)
 
 
+def test_a_letter_the_console_does_not_have_silences_nothing() -> None:
+    console = io.BytesIO()
+    screen = Screen(io.TextIOWrapper(console, encoding="cp1252"))
+
+    print("Łazienka", file=cast(TextIO, screen))
+    print("is put back", file=cast(TextIO, screen), flush=True)
+
+    assert console.getvalue().split() == [b"?azienka", b"is", b"put", b"back"]
+
+
+@pytest.mark.asyncio
+async def test_without_a_standard_input_a_question_is_a_no(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.stdin", None)
+
+    assert await asyncio.wait_for(_stop.yes("Drive?"), 2) is False
+
+
 @pytest.mark.asyncio
 async def test_what_takes_long_says_that_it_goes_on(
     robots: list[_Robot], questions: dict[str, str], capsys: pytest.CaptureFixture[str],
@@ -901,6 +1002,21 @@ async def test_a_robot_that_leaves_late_is_sent_home_again(
     found = await asyncio.wait_for(running, 20)
 
     assert robots[0].verbs.count("dock") == 2
+    assert found["Home again"][0] == "OK" and "Not as before" not in found
+
+
+@pytest.mark.asyncio
+async def test_a_robot_that_never_left_is_not_sent_home_again(
+    robots: list[_Robot], questions: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    questions["put them back"] = ""
+    monkeypatch.setattr(check_robot, "WAIT", 0.1)
+    monkeypatch.setattr(_commands, "_SETTLE", 0.05)
+    _Cleaner.deaf_to = {"start"}
+
+    found = await _check()
+
+    assert robots[0].verbs == ["start", "dock"]
     assert found["Home again"][0] == "OK" and "Not as before" not in found
 
 

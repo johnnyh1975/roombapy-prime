@@ -116,6 +116,7 @@ One robot, with what all of them can.
 | `.sku -> str \| None` (property) | The model, such as "G185020". |
 | `.can_control -> bool` (property) | Whether this robot's state and commands work here. |
 | `.connection -> Literal['local', 'cloud'] \| None` (property) | The way state and commands take, None where there is none. |
+| `.has_history -> bool` (property) | Whether the history, the parts and the rooms can be read here. |
 | `await .get_missions(*, limit: int \| None=None, before: int \| None=None, include_canceled: bool=False) -> list[MissionHistoryEntry]` | The past missions, newest first. |
 | `await .get_parts() -> RobotPartsInfo` | How worn the parts are. |
 | `await .get_current_state() -> CurrentStateShadow` | Battery, dock and what the robot is doing. |
@@ -150,7 +151,9 @@ Inherits: `RoomRobot`.
 |---|---|
 | `.irbt_topic_prefix -> str \| None` (property) | The start of this robot's topics, from the login. |
 | `.svc_deployment_id -> str \| None` (property) | The part of iRobot's cloud this robot lives in; decides its prefix. |
+| `.svc_deployment_id(value: str \| None) -> None` | **Deprecated:** pass it to PrimeRobot(). |
 | `.deployment -> dict[str, Any]` (property) | What the login said about that part, for diagnostics. |
+| `.deployment(value: dict[str, Any]) -> None` | **Deprecated:** pass it to PrimeRobot(). |
 | `.token_expires_at -> float \| None` (property) | When the MQTT token expires, in epoch seconds. |
 | `.token_seconds_remaining(now: float \| None=None) -> float \| None` | Seconds until the MQTT token expires. |
 | `.topic_prefix_changed -> bool` (property) | Whether a newer login gave this robot another topic prefix. |

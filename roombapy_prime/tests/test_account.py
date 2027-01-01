@@ -519,6 +519,26 @@ async def test_account_observation_does_not_keep_abandoned_robot_handles(deploym
 
 
 @pytest.mark.asyncio
+async def test_a_dropped_robot_reports_no_moved_topics(
+    deployment_login, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Also before the garbage collector has run."""
+    import gc
+    blid = '0123456789ABCDEF'
+    account = _account(deployment_login({blid: 'v007'}))
+    after = deployment_login({blid: 'v011'})
+    gc.disable()
+    try:
+        robot = await account.prime_robot(blid)
+        del robot
+        with patch.object(account_module, 'login', AsyncMock(return_value=after)):
+            await account.relogin()
+    finally:
+        gc.enable()
+    assert "rebuild the robot" not in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_prefix_observer_reads_the_committed_login_snapshot(deployment_login):
     blid = '0123456789ABCDEF'
     before = deployment_login({blid: 'v007'}, token='old')

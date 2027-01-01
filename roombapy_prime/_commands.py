@@ -103,6 +103,15 @@ DONE: dict[str, Done] = {
     "start": has_begun, "pause": PAUSED, "resume": resumed, "stop": stopped, "dock": docking}
 
 
+def check_wait(wait: object) -> None:
+    """Raise InvalidArgumentError for what is no number of seconds: after the command was
+    sent it would be too late to say so."""
+    if wait is None:
+        return
+    if isinstance(wait, bool) or not isinstance(wait, (int, float)) or not wait >= 0:
+        raise InvalidArgumentError(f"wait takes seconds, such as wait=30, not {wait!r}")
+
+
 async def send_and_wait(
     name: str, send: Callable[[], Awaitable[bool]],
     watch: Callable[[], AsyncGenerator[CurrentStateShadow, None]],
@@ -112,7 +121,10 @@ async def send_and_wait(
     """Send a command, and with `wait` watch the state until the robot has done it.
 
     Listens first, so that a quick robot is not missed. `is_online` is for a robot whose
-    last state can still be read when it is switched off. Raises CommandError."""
+    last state can still be read when it is switched off. Raises CommandError, and
+    InvalidArgumentError before anything is sent."""
+    check_wait(wait)
+
     async def send_it() -> None:
         if not await send():
             raise CommandError(
@@ -264,7 +276,8 @@ def map_with(
     raise InvalidArgumentError(
         (f"No map of this robot has {' or '.join(map(_shown, missing))}. " if missing else
          "These rooms are on different maps; a robot cleans one map at a time. ")
-        + f"The names it knows: {', '.join(map(repr, known)) or 'none'}."
+        + f"The names it knows: {', '.join(map(repr, known)) or 'none'}.",
+        reason=CloudErrorReason.ROOM_UNKNOWN if missing else None,
     )
 
 

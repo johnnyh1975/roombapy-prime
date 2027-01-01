@@ -63,7 +63,7 @@ def _mqtt_mock() -> MagicMock:
 
 
 def _never_disconnects(mqtt: MagicMock) -> None:
-    """NEW (this session, reconnect hardening). watch_state() now races
+    """watch_state() races
     queue.get() against self._mqtt.wait_for_disconnect() -- tests that
     only care about normal delta delivery need the disconnect side to
     simply never fire. A fresh, never-.set() asyncio.Event's wait()
@@ -1359,9 +1359,8 @@ async def test_time_estimates_delegate_with_the_robots_blid() -> None:
 
 
 # =========================================================================
-# watch_mission_timeline() (this session) -- EXPLORATORY, see its own
-# docstring for exact confidence level. Mirrors watch_state()'s own test
-# structure, since both now share _watch_topic() as their common core.
+# watch_mission_timeline(): the same tests as for watch_state(), for both
+# follow a topic through TopicWatch.
 # =========================================================================
 
 
@@ -1401,9 +1400,7 @@ async def test_watch_mission_timeline_without_irbt_prefix_raises() -> None:
 
 @pytest.mark.asyncio
 async def test_watch_mission_timeline_reconnects_after_disconnect() -> None:
-    """Confirms the shared _watch_topic() reconnect-hardening (see
-    watch_state()'s own equivalent test) also applies to this newer
-    method, not just the original one it was extracted from."""
+    """It goes on after a drop, like watch_state()."""
     robot, mqtt, _rest = _robot_with_mocks()
     robot._session.prefix = "irbt-prefix"
     captured: dict = {}
@@ -1564,15 +1561,8 @@ async def test_watch_named_shadows_updates_subscribes_to_plus_wildcard() -> None
 
 @pytest.mark.asyncio
 async def test_watch_state_aclose_propagates_to_inner_watch_topic_generator() -> None:
-    """Regression test for a real bug found this session, while
-    extracting _watch_topic() as shared code behind watch_state() AND
-    watch_mission_timeline(): a bare `async for x in inner_gen(): yield
-    x` does NOT guarantee inner_gen's .aclose() runs when the OUTER
-    generator (watch_state() here) is closed -- unsubscribe() in
-    _watch_topic()'s own `finally` block silently never fired on
-    agen.aclose(), only on natural exhaustion. Fixed via
-    contextlib.aclosing() wrapping the inner generator; this test
-    exists so a future refactor can't quietly reintroduce the same gap."""
+    """A bare `async for` does not close the inner generator with the outer one, and the
+    topic was never unsubscribed."""
     robot, mqtt, _rest = _robot_with_mocks()
     _never_disconnects(mqtt)
     captured: dict = {}
@@ -2350,9 +2340,20 @@ class TestTopicPrefixChangeSignal:
         assert not caplog.records
 
 
+def test_what_could_be_set_in_1_2_can_still_be_set() -> None:
+    robot, _mqtt, _rest = _robot_with_mocks()
+
+    with pytest.warns(DeprecationWarning, match="since roombapy-prime 1.3; pass it"):
+        robot.deployment = {"irbtTopics": "v011-irbthbu"}
+    with pytest.warns(DeprecationWarning, match="since roombapy-prime 1.3; pass it"):
+        robot.svc_deployment_id = "v011"
+
+    assert robot.deployment == {"irbtTopics": "v011-irbthbu"}
+    assert robot.svc_deployment_id == "v011"
+
+
 class TestWhatAnApplicationMayReadOffTheRobot:
-    """1.0: Roomba+ read `robot._session.prefix` and
-    `robot._session.mqtt._token` with getattr, out of sight of mypy."""
+    """Without these, Roomba+ read private names, out of sight of mypy."""
 
     def test_the_prefix_and_the_token_lifetime(self) -> None:
         import time
@@ -2744,7 +2745,7 @@ def test_the_pacing_falls_back_and_stays_between_a_second_and_an_hour() -> None:
 
 # --- The resume after a drop, stage by stage --------------------------------
 #
-# mutmut left most of `_resume_after_end()` unpinned: which drop reason is
+# mutmut left most of `ConnectionRepair.resume_after_end()` unpinned: which drop reason is
 # reported, how the backoff grows, how long each stage took and which
 # connection a reconnect is meant for. The connection below is scripted
 # and the clock only moves when the connection does something, so every
@@ -2763,7 +2764,7 @@ class _Clock:
 
 
 class _ScriptedConnection:
-    """What `_resume_after_end()` and `_confirm_subscriptions()` read of a
+    """What `ConnectionRepair` reads of a
     connection, scripted. Each step moves the clock by a fixed amount."""
 
     def __init__(self, clock: _Clock, *, generation: int = 1) -> None:

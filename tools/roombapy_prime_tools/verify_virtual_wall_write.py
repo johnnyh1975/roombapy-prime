@@ -38,7 +38,7 @@ from roombapy_prime.models import PolicyZoneFeature, parse_map_bundle
 from roombapy_prime.models.geometry import LineString, Polygon
 from roombapy_prime.models.map_editing import SetVirtualWallsV1, policy_zones_to_virtual_walls
 from roombapy_prime_tools._map_edit import EditOutcome, send_edit
-from roombapy_prime_tools._stop import leave, stoppable, yes
+from roombapy_prime_tools._stop import is_stopping, leave, stoppable, yes
 from roombapy_prime_tools.diagnostics import Report
 
 _GEOMETRY_FIELDS = ("polygon", "geometry", "line")
@@ -242,6 +242,8 @@ async def send_update_unchanged(
             outcome = await send_edit(robot, p2map_id, command, response_type=response_type)
             if outcome.error:
                 report.add(f"edit_map() -- {label}", "FAILED", outcome.error)
+                if is_stopping():
+                    return
                 continue
             report.add(f"edit_map() -- {label}", "OK", f"response: {outcome.answer!r}")
             print("\nPlease look at the map in the iRobot app and compare the zones.")

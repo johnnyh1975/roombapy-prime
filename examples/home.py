@@ -12,7 +12,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import AuthError, RobotKind, RoomRobot, open_home
+from roombapy_prime import AuthError, RoomRobot, open_home
 
 
 async def main() -> None:
@@ -27,7 +27,7 @@ async def main() -> None:
         async with open_home(username, password, country_code) as home:
             for robot in home.robots:
                 print(f"\n{robot.name} ({robot.sku}, {robot.kind})")
-                if robot.kind is RobotKind.UNKNOWN:
+                if not robot.has_history:  # a model this library does not know
                     continue
                 if isinstance(robot, RoomRobot):  # one that keeps maps
                     for room in await robot.get_rooms():

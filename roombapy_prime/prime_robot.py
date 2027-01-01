@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import weakref
 from collections.abc import (
     AsyncGenerator,
     AsyncIterator,
@@ -26,6 +27,7 @@ from typing import Any, Literal, Self, Unpack, overload
 from ._commands import (
     DONE,
     Done,
+    check_wait,
     favorite_command,
     has_begun,
     map_with,
@@ -35,6 +37,7 @@ from ._commands import (
     settings_not_in,
     settings_to_wire,
 )
+from ._deprecation import warn_deprecated
 from ._prime_live_map import LiveMap
 from ._prime_repair import ConnectionRepair
 from ._prime_session import PrimeSession
@@ -134,10 +137,13 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         self.robot_id = robot_id or blid
         self._from_classic = from_classic
         self._rest = rest_client
+        # Weak, or a robot nobody holds any more would stay and go on reporting that its
+        # topics have moved.
+        me = weakref.ref(self)
         self._session = PrimeSession(
             blid, mqtt_client, open_channel, relogin, prefix=irbt_topic_prefix,
             deployment=deployment or {}, svc_deployment_id=svc_deployment_id,
-            is_closed=lambda: self._closed,
+            is_closed=lambda: (robot := me()) is not None and robot._closed,
         )
         self._repair = ConnectionRepair(self._session)
         self._watch = TopicWatch(self._session, self._repair)
@@ -151,6 +157,10 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
     @property
     def connection(self) -> Literal["local", "cloud"] | None:
         return "cloud"
+
+    @property
+    def has_history(self) -> bool:
+        return not self._from_classic and (self._listed is None or self.on_account)
 
     def _cloud(self, what: str) -> PrimeRestClient:
         if self._from_classic:
@@ -178,10 +188,20 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         """The part of iRobot's cloud this robot lives in; decides its prefix."""
         return self._session.svc_deployment_id
 
+    @svc_deployment_id.setter
+    def svc_deployment_id(self, value: str | None) -> None:
+        warn_deprecated("Setting PrimeRobot.svc_deployment_id", "pass it to PrimeRobot()", since="1.3")
+        self._session.svc_deployment_id = value
+
     @property
     def deployment(self) -> dict[str, Any]:
         """What the login said about that part, for diagnostics."""
         return self._session.deployment
+
+    @deployment.setter
+    def deployment(self, value: dict[str, Any]) -> None:
+        warn_deprecated("Setting PrimeRobot.deployment", "pass it to PrimeRobot()", since="1.3")
+        self._session.deployment = value
 
     @property
     def token_expires_at(self) -> float | None:
@@ -296,6 +316,7 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         and for None, CommandError when the robot did not report the change in time, and
         ShadowError when the cloud refused it.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-setting"""
+        check_wait(wait)
         desired = settings_to_wire(changes)
         if wait is None:
             await (await self._session.ready()).update_shadow(desired, NamedShadow.SETTINGS)
@@ -495,6 +516,8 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         None when no household lists it."""
         from .models import parse_user_households
 
+        if self._closed:
+            raise closed_error("This home")
         for household in parse_user_households(await self._rest.get_user_households()):
             if any(r.robot_id in (self.robot_id, self.blid) for r in household.household_robots):
                 return household.household_id

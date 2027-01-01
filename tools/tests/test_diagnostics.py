@@ -961,3 +961,26 @@ def test_only_the_list_of_robots_shows_the_full_id(monkeypatch, capsys):
 async def _nothing():
     for _ in ():
         yield
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("deletes", "status"), [
+    ([None], "OK"),
+    ([RuntimeError("HTTP 500"), None], "OK"),
+    ([RuntimeError("HTTP 500"), RuntimeError("HTTP 500")], "FAILED"),
+], ids=["at once", "at the second try", "never"])
+async def test_the_test_favorite_is_deleted_or_named(
+    monkeypatch: pytest.MonkeyPatch, deletes: list[Exception | None], status: str
+) -> None:
+    monkeypatch.setattr(diagnostics, "_BEFORE_DELETING_AGAIN", 0)
+    report = Report()
+    robot = AsyncMock()
+    robot.create_favorite.return_value = {"favorite_id": "FAV1"}
+    robot.get_favorites.return_value = [SimpleNamespace(favorite_id="FAV1")]
+    robot.delete_favorite.side_effect = deletes
+
+    await diagnostics._round_trip_favorite_test(robot, report)
+
+    last = report.results[-1]
+    assert (last.status, robot.delete_favorite.await_count) == (status, len(deletes))
+    assert ("FAV1" in last.detail) is (status == "FAILED")

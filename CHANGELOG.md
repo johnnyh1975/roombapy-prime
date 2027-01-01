@@ -6,17 +6,19 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ## [Unreleased]
 
-### Added
-
-- Tools: `roombapy-prime-simulate` runs a program without a robot and without an account, against
-  twelve simulated robots, iRobot's cloud and AWS IoT with its limits.
-  `roombapy_prime_tools.simulator` does the same in a test. What is recorded and what is a guess is
-  in [`tools/SIMULATORS.md`](tools/SIMULATORS.md).
-
 ## [1.3.0b2] - 2027-01-01
 
 ### Added
 
+- `robot.has_history` says whether `get_missions()`, `get_parts()` and `get_rooms()` work for a
+  robot: not for one that is only known locally, and not for an unknown model.
+- `CloudErrorReason.ROOM_UNKNOWN`, for a room that no map of the robot has. `home.robot()` raises
+  with `ROBOT_AMBIGUOUS` when several robots fit. Both were `REQUEST_REFUSED`; the exceptions are
+  the same.
+- Tools: `roombapy-prime-simulate` runs a program without a robot and without an account, against
+  twelve simulated robots, iRobot's cloud and AWS IoT with its limits.
+  `roombapy_prime_tools.simulator` does the same in a test. What is recorded and what is a guess is
+  in [`tools/SIMULATORS.md`](tools/SIMULATORS.md).
 - Tools: `roombapy-prime-check --advanced` starts a favorite of a Prime robot that you choose,
   and its long watch covers all Prime robots of the account. `roombapy-prime-validate` reads
   all nine parts of the robot's state.
@@ -25,7 +27,8 @@ What changed for a user of the library. What robots and the cloud send is in
 
 - Several Prime robots of an account are read side by side. Before, each waited for the answer
   to the others.
-- `robot.deployment` and `robot.svc_deployment_id` can be read, no longer set.
+- Setting `robot.deployment` or `robot.svc_deployment_id` is deprecated: pass them to
+  `PrimeRobot()`.
 - A login refused for a wrong e-mail address or password now says so, and what to check, in
   place of "Gigya login failed: Invalid LoginID". The exception and its `reason` are the same.
 - Tools: `roombapy-prime-check` finds a Classic robot of the account on the network by itself;
@@ -38,10 +41,19 @@ What changed for a user of the library. What robots and the cloud send is in
 - Tools: `verify-commands`, `verify-settings-write`, `verify-region-commands`,
   `verify-region-commands-session`, `verify-shared-connection`, `verify-favorite-write`,
   `verify-schedule-write` and `verify-named-shadows`. `roombapy-prime-check` and
-  `roombapy-prime-validate` do what they did; the README of the tools says which for what.
+  `roombapy-prime-validate` do most of it; the README of the tools says which for what, and what
+  none of them does any more.
 
 ### Fixed
 
+- When iRobot's cloud does not answer, several Prime robots of a home say so at the same time.
+  They waited one after the other, five of them up to 40 seconds.
+- A `wait` that is no number of seconds, such as `wait="30"`, is refused before the command is
+  sent. The robot drove off, and the error came after that.
+- An address such as `192.0.2..20` is refused. Connecting to it never ended.
+- Connecting to a Classic robot ends after 45 seconds at the latest.
+- A robot that nobody holds any more is gone at once, and reports no change of its topics.
+- `get_household_id()` of a robot of a closed home says that the home was closed.
 - After a read or a change of a Prime robot was cancelled, or got no answer in time, every
   later one of the same shadow could end in a timeout until the next connection. The same
   after a watcher of `…/accepted` had ended.
@@ -50,6 +62,10 @@ What changed for a user of the library. What robots and the cloud send is in
 - Tools: `verify-map-edit`, `verify-virtual-wall-write` and `verify-mission-timeline` put the map
   back, or send the robot home, also after a second Ctrl+C and when the terminal is closed.
   Until now that left the map changed or the robot driving.
+- Tools: `verify-map-edit` sets the room back without asking, also when the keyboard is gone.
+  After Ctrl+C `verify-virtual-wall-write` does not send the zones once more in another form.
+  Questions without a standard input are a no; a letter that the console does not have no longer
+  ends the output. `validate` tries twice to delete its test favorite, and then names it.
 
 ## [1.3.0b1] - 2027-01-01
 

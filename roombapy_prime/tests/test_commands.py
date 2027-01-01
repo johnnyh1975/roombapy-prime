@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import json
 from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import replace
+from datetime import timedelta
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -432,9 +434,11 @@ async def test_clean_rooms_sends_nothing_without_one_map_for_all(
 ) -> None:
     _account_has(fake, *maps)
 
-    with pytest.raises(InvalidArgumentError, match=says):
+    with pytest.raises(InvalidArgumentError, match=says) as caught:
         await fake.robot.clean_rooms(rooms)
 
+    assert (caught.value.reason is CloudErrorReason.ROOM_UNKNOWN) is (
+        caught.value.args[0].startswith("No map"))
     assert fake.commands == []
 
 
@@ -600,6 +604,20 @@ async def test_what_is_no_room_of_a_map_is_an_error(fake: _Robot) -> None:
 
 
 # --- settings -------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wait", ["30", True, -1, float("nan"), timedelta(seconds=30)])
+async def test_a_wait_that_is_no_time_sends_nothing(fake: _Robot, wait: Any) -> None:
+    """The command went out, and the error came after it."""
+    for call in (
+        fake.robot.start, functools.partial(fake.robot.run_favorite, _FAVORITE),
+        functools.partial(fake.robot.change_settings, child_lock=True),
+    ):
+        with pytest.raises(InvalidArgumentError, match="wait takes seconds, such as wait=30"):
+            await call(wait=wait)
+
+    assert (fake.commands, fake.written) == ([], [])
 
 
 @pytest.mark.asyncio

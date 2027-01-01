@@ -2062,6 +2062,87 @@ async def test_a_waiting_reconnect_does_not_repeat_one_that_just_succeeded(
     await client.disconnect()
 
 
+class _Unreachable(_LiveFake):
+    async def __aenter__(self) -> _LiveFake:
+        await asyncio.sleep(0.02)
+        raise MqttError("Operation timed out")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dropped", [False, True], ids=["first connect", "after a drop"])
+async def test_who_waits_for_an_attempt_that_fails_does_not_repeat_it(
+    monkeypatch: pytest.MonkeyPatch, dropped: bool
+) -> None:
+    """Five robots of a home waited 8, 16, 24, 32 and 40 seconds for a cloud that was down."""
+    client = await _live_client(monkeypatch, _LiveFake())
+    builds: list[int] = []
+
+    def build(timeout: float) -> _LiveFake:
+        builds.append(1)
+        return _Unreachable()
+
+    monkeypatch.setattr(client._connection, "build", build)
+    if dropped:
+        client._connection._connection_lost("gone")
+        attempts = [client.reconnect(timeout=1.0) for _ in range(5)]
+    else:
+        await client.disconnect()
+        attempts = [client.connect(timeout=1.0) for _ in range(5)]
+
+    errors = await asyncio.gather(*attempts, return_exceptions=True)
+
+    assert [type(one) for one in errors] == [ShadowError] * 5
+    assert len(builds) == 1
+
+    # Whoever comes later tries again.
+    with pytest.raises(ShadowError):
+        await (client.reconnect(timeout=1.0) if dropped else client.connect(timeout=1.0))
+    assert len(builds) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_drop_after_a_reconnect_of_ours_is_a_drop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Taken for a close of ours, nobody would reconnect."""
+    client = await _live_client(monkeypatch, _LiveFake())
+    await client.reconnect(timeout=1.0)
+
+    client._connection._connection_lost("gone")
+
+    assert client.last_disconnect_was_deliberate is False
+
+
+@pytest.mark.asyncio
+async def test_a_closed_connection_is_not_reconnected(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = await _live_client(monkeypatch, _LiveFake())
+    await client.disconnect()
+
+    with pytest.raises(ShadowError) as caught:
+        await client.reconnect(timeout=1.0)
+
+    assert caught.value.reason is CloudErrorReason.NOT_CONNECTED
+
+
+@pytest.mark.asyncio
+async def test_a_new_token_is_tried_although_the_old_one_just_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = await _live_client(monkeypatch, _LiveFake())
+    await client.disconnect()
+    fakes = [_Unreachable(), _LiveFake()]
+    monkeypatch.setattr(client._connection, "build", lambda timeout: fakes.pop(0))
+
+    first = asyncio.ensure_future(client.connect(timeout=1.0))
+    second = asyncio.ensure_future(client.connect(timeout=1.0))
+    await asyncio.sleep(0.005)
+    client._connection.token = _dummy_token("new")
+
+    with pytest.raises(ShadowError):
+        await first
+    await second
+    assert client.connected
+    await client.disconnect()
+
+
 # --- second review of 0.5.0b1 ---------------------------------------------
 
 

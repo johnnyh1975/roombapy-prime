@@ -203,6 +203,9 @@ class MqttConnection:
         self._reconnect_lock = asyncio.Lock()
         #: Counts successful connects.
         self.generation = 0
+        #: How many attempts to connect have failed; the last one's error and token.
+        self._failures = 0
+        self._last_failure: tuple[ShadowError, ConnectionToken] | None = None
         #: How recent connections ended: (reason, deliberate) by generation.
         self._ends: dict[int, tuple[str, bool]] = {}
         #: Set by disconnect(). a closed connection does not reconnect on its own.
@@ -260,12 +263,14 @@ class MqttConnection:
         Raises ShadowError or a subclass."""
         # A disconnect() that comes while this runs must win.
         close_requests = self._close_requests
+        failures = self._failures
         async with self._reconnect_lock:
             if self.connected:
                 _LOGGER.debug("roombapy-prime: connect() on a connected client -- nothing to do")
                 if self._close_requests == close_requests:
                     self._set_closed(False)
                 return
+            self._share_failure(since=failures)
             await self._open(timeout)
             # Only now: a failed connect leaves a closed client closed.
             if self._close_requests == close_requests:
@@ -273,7 +278,27 @@ class MqttConnection:
             if self.listener.watched():
                 await self.listener.restore()
 
+    def _share_failure(self, *, since: int) -> None:
+        """Raise the failure of an attempt that ended while this caller waited for its turn.
+        Each robot of a home would otherwise wait for a whole attempt of its own, one after
+        the other. Not when there is a new token since."""
+        if self._failures != since and self._last_failure is not None:
+            error, token = self._last_failure
+            if token is self.token:
+                # Without the old traceback, which would grow with each caller.
+                raise error.with_traceback(None)
+
     async def _open(self, timeout: float) -> None:
+        token = self.token
+        try:
+            await self._open_once(timeout)
+        except ShadowError as err:
+            self._failures += 1
+            self._last_failure = (err, token)
+            raise
+        self._last_failure = None
+
+    async def _open_once(self, timeout: float) -> None:
         _LOGGER.debug(
             "roombapy-prime: connecting blid=%s with client_id=%s",
             mask_id(self._blid), mask_id(self.token.client_id),
@@ -450,6 +475,7 @@ class MqttConnection:
                 reason=CloudErrorReason.NOT_CONNECTED,
             )
         generation = self.generation if if_generation is None else if_generation
+        failures = self._failures
         async with self._reconnect_lock:
             if self.closed:
                 raise ShadowError(
@@ -458,6 +484,8 @@ class MqttConnection:
                 )
             if not force and self.connected and self.generation != generation:
                 return  # another caller reconnected while this one waited
+            if not self.connected:
+                self._share_failure(since=failures)
             _LOGGER.info(
                 "roombapy-prime MQTT: reconnecting (%d persistent subscription(s) to restore)",
                 self.listener.watched(),

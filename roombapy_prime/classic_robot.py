@@ -10,7 +10,17 @@ from collections.abc import AsyncGenerator, Callable, Sequence
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from ._classic_local import ClassicLocal, as_prime_map, classic_room_start, need_roombapy
-from ._commands import DONE, PAUSED, Done, has_begun, map_with, params_by_room, send_and_wait, stopped
+from ._commands import (
+    DONE,
+    PAUSED,
+    Done,
+    check_wait,
+    has_begun,
+    map_with,
+    params_by_room,
+    send_and_wait,
+    stopped,
+)
 from .auth import RobotLoginEntry, is_prime_sku
 from .errors import (
     CloudErrorReason,
@@ -60,6 +70,10 @@ class ClassicRobot(Robot):
     @property
     def connection(self) -> Literal["local", "cloud"] | None:
         return "local" if self._local is not None else None
+
+    @property
+    def has_history(self) -> bool:
+        return self._rest is not None and self.on_account
 
     def _cloud(self, what: str) -> ClassicRestClient:
         if self._closed:
@@ -166,6 +180,7 @@ class ClassicRobot(Robot):
             name, lambda: way.send(verb or name, params), way.watch, wait, done)
 
     async def _do(self, command: str, wait: float | None) -> CurrentStateShadow | None:
+        check_wait(wait)
         if command == "dock":
             await self._pause_first()
         return await self._command(command, wait, DONE[command])
@@ -263,6 +278,11 @@ def local_way(
             "into client=")
     if not address:
         raise InvalidArgumentError("The address of the robot is missing")
+    try:
+        # As the name lookup does it, whose error would only end roombapy's task.
+        address.encode("idna")
+    except UnicodeError:
+        raise InvalidArgumentError(f"{address!r} is not an address") from None
     need_roombapy()
     return ClassicLocal(address=address, blid=blid, password=password)
 

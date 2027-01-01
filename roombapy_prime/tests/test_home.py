@@ -186,8 +186,9 @@ def test_a_robot_can_be_asked_for_by_its_kind(home: Home) -> None:
     assert home.robot(of_type=ClassicRobot) is upstairs
     with pytest.raises(NotSupportedError, match="No PrimeRobot here: 'Upstairs' is a ClassicSm"):
         home.robot("Upstairs", PrimeRobot)
-    with pytest.raises(InvalidArgumentError, match="Several"):
+    with pytest.raises(InvalidArgumentError, match="Several") as caught:
         home.robot(of_type=RoomRobot)
+    assert caught.value.reason is CloudErrorReason.ROBOT_AMBIGUOUS
 
 
 @pytest.mark.parametrize(("name", "error", "says"), [
@@ -464,6 +465,20 @@ async def test_a_closed_home_says_so_also_for_what_the_cloud_keeps(home: Home, n
     for call in (robot.get_missions, robot.get_parts, robot.get_rooms):
         with pytest.raises(ShadowConnectionError, match="This home was closed"):
             await call()
+
+
+@pytest.mark.asyncio
+async def test_a_closed_home_looks_up_no_household(home: Home) -> None:
+    robot = home.robot("Downstairs", PrimeRobot)
+    await home.close()
+
+    with pytest.raises(ShadowConnectionError, match="This home was closed"):
+        await robot.get_household_id()
+
+
+def test_a_robot_says_whether_it_has_a_history(home: Home) -> None:
+    assert [(one.kind, one.has_history) for one in home.robots] == [
+        ("prime", True), ("classic_smart", True), ("unknown", False)]
 
 
 @pytest.mark.parametrize("sent", [980, ["i3"], {"a": 1}])

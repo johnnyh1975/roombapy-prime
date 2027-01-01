@@ -391,3 +391,13 @@ class TestRejectedReportIsOptedIn:
         )
 
         assert "rejected/report" in [label for _factory, label in specs]
+
+
+@pytest.mark.parametrize("given", ["nan", "inf", "-1", "soon"])
+def test_a_time_that_never_ends_is_refused(given, monkeypatch, capsys):
+    from roombapy_prime_tools import verify_mission_timeline as tool
+
+    monkeypatch.setattr("sys.argv", ["tool", "--blid", "B", "--duration", given])
+    with pytest.raises(SystemExit) as ended:
+        tool.main()
+    assert ended.value.code == 2 and "invalid seconds value" in capsys.readouterr().err

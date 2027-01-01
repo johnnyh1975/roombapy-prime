@@ -579,6 +579,10 @@ def _extract_first_id(data: Any, keys: list[str]) -> str | None:
     return None
 
 
+#: Seconds.
+_BEFORE_DELETING_AGAIN = 3.0
+
+
 async def _round_trip_favorite_test(robot: Any, report: Report) -> None:
     """Create a favorite without rooms, look for it in the list and delete it."""
     from roombapy_prime.models import FavoriteV1
@@ -611,7 +615,23 @@ async def _round_trip_favorite_test(robot: Any, report: Report) -> None:
         found = any(getattr(f, "favorite_id", None) == created_id for f in favorites) if isinstance(favorites, list) else False
         report.add("Test favorite found in list", "OK" if found else "FAILED", f"id={created_id}")
 
-    await _try(report, "Deleting test favorite again (delete_favorite)", robot.delete_favorite(created_id))
+    await _delete_test_favorite(robot, report, created_id)
+
+
+async def _delete_test_favorite(robot: Any, report: Report, favorite_id: str) -> None:
+    """Twice, if need be; what is left then is in the account for good."""
+    name = "Deleting test favorite again (delete_favorite)"
+    for pause in (_BEFORE_DELETING_AGAIN, None):
+        try:
+            await robot.delete_favorite(favorite_id)
+        except Exception as exc:  # noqa: BLE001 - whatever fails is the result
+            error = f"{type(exc).__name__}: {exc}"
+            if pause is not None:
+                await asyncio.sleep(pause)
+        else:
+            report.add(name, "OK")
+            return
+    report.add(name, "FAILED", f"{error}; please delete it in the iRobot app. Its id is {favorite_id}")
 
 
 def build_issue_url(report: Report, repo: str = ISSUE_TRACKER_REPO) -> str:

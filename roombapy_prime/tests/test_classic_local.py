@@ -180,6 +180,20 @@ async def test_a_cleaning_robot_is_paused_before_it_is_sent_home(
 
 
 @pytest.mark.asyncio
+async def test_a_connect_that_never_ends_is_an_error(
+    upstairs: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_classic_local, "CONNECT_TIMEOUT", 0.05)
+    monkeypatch.setattr(_Robot, "gate", asyncio.Event())
+    await upstairs.use_local(ADDRESS)
+
+    with pytest.raises(ShadowConnectionError, match="No local connection") as caught:
+        await asyncio.wait_for(upstairs.get_current_state(), 2)
+
+    assert caught.value.reason is CloudErrorReason.TIMEOUT
+
+
+@pytest.mark.asyncio
 async def test_a_robot_that_does_nothing_is_an_error(upstairs: Any, robots: list[_Robot]) -> None:
     await upstairs.use_local(ADDRESS)
     await upstairs.get_current_state()
@@ -189,6 +203,20 @@ async def test_a_robot_that_does_nothing_is_an_error(upstairs: Any, robots: list
         await upstairs.start(wait=0.02)
 
     assert caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
+
+
+@pytest.mark.asyncio
+async def test_a_wait_that_is_no_time_does_not_even_pause_it(
+    upstairs: Any, robots: list[_Robot]
+) -> None:
+    await upstairs.use_local(ADDRESS)
+    await upstairs.get_current_state()
+    robots[0].report(_mission("run"))
+
+    with pytest.raises(InvalidArgumentError, match="wait takes seconds"):
+        await upstairs.dock(wait="30")
+
+    assert robots[0].verbs == []
 
 
 @pytest.mark.asyncio
@@ -454,6 +482,7 @@ async def test_a_home_without_an_account_has_the_robots_that_are_added(
 
         assert type(garage) is ClassicEphemeralRobot
         assert home.robots == [garage] == [home.robot("Roomba")]
+        assert garage.has_history is False
         assert (garage.sku, garage.kind, garage.connection, garage.on_account) == (
             "R980040", "classic_ephemeral", "local", False)
         assert (robots[0].address, robots[0].blid, robots[0].password) == (
@@ -626,6 +655,8 @@ async def test_what_use_local_refuses(
         await upstairs.use_local(client=_Robot(ADDRESS, "0123456789ABCDEF", "local"))
     with pytest.raises(InvalidArgumentError, match="missing"):
         await upstairs.use_local("")
+    with pytest.raises(InvalidArgumentError, match="'192.0.2..20' is not an address"):
+        await upstairs.use_local("192.0.2..20")
     mine = _Robot(ADDRESS, CLASSIC, "local")
     with pytest.raises(InvalidArgumentError, match="client="):
         await upstairs.use_local(mine)

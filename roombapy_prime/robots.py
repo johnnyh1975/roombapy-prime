@@ -121,6 +121,12 @@ class Robot:
         """The way state and commands take, None where there is none."""
         return None
 
+    @property
+    def has_history(self) -> bool:
+        """Whether the history, the parts and the rooms can be read here. They come from the
+        account: False for a robot that is only known locally, and for an unknown model."""
+        return False
+
     def _not_supported(self, what: str) -> NotSupportedError:
         return NotSupportedError(
             f"{what} does not work for {self._label} ({self.sku}), a robot of the kind "
