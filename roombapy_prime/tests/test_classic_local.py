@@ -321,7 +321,7 @@ async def test_a_password_refused_later_ends_the_watch_and_is_tried_anew(
         with contextlib.suppress(StopAsyncIteration), pytest.raises(ShadowError) as caught:
             while True:
                 await asyncio.wait_for(anext(states), 1)
-    assert caught.value.reason is CloudErrorReason.CREDENTIALS_REJECTED
+    assert caught.value.reason is CloudErrorReason.LOCAL_PASSWORD_REJECTED
 
     await upstairs.get_current_state()
     assert len(robots) == 2
@@ -329,7 +329,7 @@ async def test_a_password_refused_later_ends_the_watch_and_is_tried_anew(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("refusal", "error", "reason"), [
-    (RoombaAuthError("no"), ShadowError, CloudErrorReason.CREDENTIALS_REJECTED),
+    (RoombaAuthError("no"), ShadowError, CloudErrorReason.LOCAL_PASSWORD_REJECTED),
     (RoombaConnectionError("no"), ShadowConnectionError, CloudErrorReason.CONNECTION_FAILED),
 ])
 async def test_a_robot_out_of_reach_is_an_error_of_this_library(

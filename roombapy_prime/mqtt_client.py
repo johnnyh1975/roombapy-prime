@@ -982,6 +982,14 @@ class PrimeMqttClient:
         if callback not in callbacks:
             callbacks.append(callback)
 
+    def move_topics(self, old: str, new: str) -> None:
+        """Keep what is subscribed under the start `old` under `new` from now on. The next
+        connection subscribes to that; this one goes on listening to the old topics."""
+        for topic in [one for one in self._persistent if one.startswith(old)]:
+            moved = self._persistent.setdefault(new + topic[len(old):], [])
+            moved.extend(one for one in self._persistent.pop(topic) if one not in moved)
+            self._subscribe_tasks.pop(topic, None)
+
     async def unsubscribe(self, topic: str, callback: Callable[[ShadowResponse], None]) -> None:
         """Remove this callback, and the subscription with the last one. Does not
         raise, because it runs in `finally` blocks."""
@@ -994,7 +1002,11 @@ class PrimeMqttClient:
             return
         self._persistent.pop(topic, None)
         self._subscribe_tasks.pop(topic, None)
-        if self._client is None or not self._connected:
+        # A request may rely on this subscription for its answer, see _request().
+        if any(mqtt.topic_matches_sub(topic, answer) for answer in self._pending):
+            async with self._lock:
+                pass
+        if self._client is None or not self._connected or topic in self._persistent:
             return
         try:
             await self._client.unsubscribe(topic, timeout=3.0)
@@ -1251,6 +1263,11 @@ class RobotChannel:
 
     async def unsubscribe(self, topic: str, callback: Callable[[ShadowResponse], None]) -> None:
         await self.connection.unsubscribe(topic, callback)
+
+    def move_topics(self, old_prefix: str, new_prefix: str) -> None:
+        """Take this robot's watchers to the topics under another prefix."""
+        robot = f"/things/{self.blid}/"
+        self.connection.move_topics(old_prefix + robot, new_prefix + robot)
 
     def shadow_topic(self, suffix: str, named: str | None = None) -> str:
         return self.connection.shadow_topic(suffix, named, blid=self.blid)

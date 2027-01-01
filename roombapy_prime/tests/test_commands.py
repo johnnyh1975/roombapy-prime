@@ -193,6 +193,55 @@ async def test_the_last_state_of_a_robot_that_is_offline_confirms_nothing(
 
 
 @pytest.mark.asyncio
+async def test_a_command_to_a_robot_that_is_offline_says_so(
+    fake: _Robot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fake.robot, "is_online", AsyncMock(return_value=False))
+
+    with pytest.raises(CommandError, match="the robot is offline") as caught:
+        await fake.robot.start(wait=0.05)
+
+    assert caught.value.state is not None
+    assert caught.value.state.activity is RobotActivity.DOCKED
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["evac", "padWash", "charge", "hmMidMsn"])
+async def test_dock_is_not_confirmed_by_a_mission_that_has_the_robot_at_its_dock(
+    fake: _Robot, phase: str
+) -> None:
+    """It goes on cleaning afterwards, so the command has not arrived yet."""
+    fake.status = {**_CLEANING, "phase": phase}
+
+    with pytest.raises(CommandError):
+        await fake.robot.dock(wait=0.1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reacts", [
+    {**_CLEANING, "phase": "hmUsrDock"}, {**_CLEANING, "phase": "charge", "cycle": "none"},
+], ids=["sent-home", "mission-ended"])
+async def test_dock_is_confirmed_when_that_mission_ends(
+    fake: _Robot, reacts: dict[str, Any]
+) -> None:
+    fake.status = {**_CLEANING, "phase": "hmMidMsn"}
+    fake.reacts = [reacts]
+
+    assert await fake.robot.dock(wait=2) is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("phase", "goes_on"), [("hmUsrDock", False), ("hmMidMsn", True)])
+async def test_a_robot_on_its_way_home_has_resumed_only_within_its_mission(
+    fake: _Robot, phase: str, goes_on: bool
+) -> None:
+    fake.status = {**_CLEANING, "phase": phase}
+
+    with contextlib.nullcontext() if goes_on else pytest.raises(CommandError):
+        await fake.robot.resume(wait=0.1)
+
+
+@pytest.mark.asyncio
 async def test_a_new_number_without_an_open_mission_is_no_start(fake: _Robot) -> None:
     """A robot that gives up at once has counted the mission and closed it."""
     fake.reacts = [{**_DOCKED, "nMssn": 8}]

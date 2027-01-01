@@ -27,7 +27,7 @@ docstring and the README; the guide with examples is
 | `ClassicSmartRobot` | class | A Classic robot that keeps maps of rooms: the i, j and s series, the Braava m6 and the Combos of the j series. |
 | `CloudAccount` | class | An iRobot account after login, for Prime and Classic robots. |
 | `CloudCredentials` | dataclass | AWS keys from the login that sign the REST requests of both generations. |
-| `CloudError` | exception | Base of every error raised for iRobot's cloud -- login, REST, MQTT. |
+| `CloudError` | exception | Base of every error of this library, also for a robot on the local network. |
 | `CloudErrorReason` | enum | Why a CloudError was raised. |
 | `CloudRestClient` | class | What the clients of both kinds of robots share. |
 | `CommandError` | exception | A command was not confirmed (PUBLISH_NOT_DELIVERED), or the robot did not do in time what it was told (ROBOT_DID_NOT_REACT). |
@@ -41,6 +41,7 @@ docstring and the README; the guide with examples is
 | `is_valid_id` | function | True if `value` is a well-formed id of a mission or deployment. |
 | `login` | async function | Log in and return what the cloud says about the account. |
 | `LoginResult` | dataclass | What a login returned: the robots, their MQTT tokens, the keys for REST and the addresses. |
+| `MissionResult` | enum | How a mission ended, in one word: `MissionHistoryEntry.result`. |
 | `normalise_id` | function | The id in capitals, as robots send it, for comparing. |
 | `NotSupportedError` | exception | This kind of robot does not have what was asked for. |
 | `open_home` | function | Log in, and close everything afterwards: `async with open_home(username, password, "DE") as home:`. |
@@ -57,6 +58,7 @@ docstring and the README; the guide with examples is
 | `RestSSLError` | exception | iRobot's certificate could not be checked. |
 | `RestTimeoutError` | exception | No answer in time. |
 | `Robot` | class | One robot, with what all of them can. |
+| `RobotActivity` | enum | What a robot is doing, in this library's words. |
 | `RobotKind` | enum | What kind of robot it is, as a text that can be stored and compared. |
 | `RobotLoginEntry` | dataclass | One robot of the account, from `LoginResult.robots`. |
 | `RobotNotReadyError` | exception | The login did not give what this call needs, usually the topic prefix. |

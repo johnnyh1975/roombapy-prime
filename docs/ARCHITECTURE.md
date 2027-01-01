@@ -150,7 +150,7 @@ flowchart TB
 - **`mqtt_client` knows no models.** It delivers a `ShadowResponse` with a
   topic and a payload. `PrimeRobot` applies the model. `_shadow_view` puts
   the updates of a shadow together for `watch_current_state()`.
-- **`errors` imports nothing from the library.**
+- **`errors` imports nothing from the library**, except the type of a state.
 - Beside the layers stand `content` and `obstacle_images` (downloads from
   addresses of their own), `aws_sigv4` (the signature) and the tables from
   iRobot's app: `vendor_reference`, `vendor_errors`,

@@ -38,11 +38,13 @@ What changed for a user of the library. What robots and the cloud send is in
 - **`robot.start()`, `pause()`, `resume()`, `stop()`, `dock()`, `find()` and
   `run_favorite()`.** With `wait=30` they end when the robot does it, and return its
   state. When it does not, or the cloud did not take the command, they raise the new
-  `CommandError`.
+  `CommandError`, with the last state of the robot as `state`.
 - **`robot.change_settings(child_lock=True)`** takes the names of `RobotSettings`, and
   with `wait` ends when the robot reports the new value. Until now a setting was read
   as `child_lock` and written as `"childLock"`.
-- **`CloudErrorReason.ROBOT_DID_NOT_REACT`**, for a program that translates the reasons.
+- **`CloudErrorReason.ROBOT_DID_NOT_REACT` and `LOCAL_PASSWORD_REJECTED`**, for a program
+  that translates the reasons. The second is a Classic robot that refuses its local
+  password; `CREDENTIALS_REJECTED` is only about the account.
 - **`robot.watch_current_state()`** yields the whole state, now and after each
   change, also across a lost connection. Until now the caller had to put the updates
   together. `watch_current_settings()`, `watch_mission()` and `watch_dock()` have

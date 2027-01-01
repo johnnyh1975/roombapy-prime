@@ -63,6 +63,7 @@ from .errors import (
 )
 from .classic_robot import ClassicEphemeralRobot, ClassicRobot, ClassicSmartRobot
 from .home import Home, RobotReport, open_home
+from .models import MissionResult, RobotActivity
 from .robots import Robot, RobotKind, Room, RoomRobot
 from .rest import (
     ClassicRestClient,
@@ -107,6 +108,7 @@ __all__ = [
     "Home",
     "InvalidArgumentError",
     "LoginResult",
+    "MissionResult",
     "NotSupportedError",
     "PrimeFactory",
     "PrimeRestClient",
@@ -123,6 +125,7 @@ __all__ = [
     "RestSSLError",
     "RestTimeoutError",
     "Robot",
+    "RobotActivity",
     "RobotKind",
     "RobotLoginEntry",
     "RobotReport",

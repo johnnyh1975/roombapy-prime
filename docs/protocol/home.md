@@ -252,7 +252,7 @@ time for them.
 | `NotSupportedError` | a Classic robot has no address yet, or `home.robot()` was asked for [another kind](#which-kind-of-robot) | ask `can_control`; [`use_local()`](#control-a-classic-robot) |
 | `AttributeError` for `clean_rooms` or `use_local` | this [kind of robot](#which-kind-of-robot) cannot do it | `isinstance(robot, RoomRobot)` before the call |
 | `ShadowConnectionError` from a Classic robot | it does not answer at this address, or another program took the connection | check the address; close the other program |
-| `ShadowError` with `CREDENTIALS_REJECTED` from a Classic robot | its local password is another one, for example after a factory reset | open the home again, the account has the new one |
+| `ShadowError` with `LOCAL_PASSWORD_REJECTED` from a Classic robot | its local password is another one, for example after a factory reset | open the home again, the account has the new one |
 | `ShadowConnectionError` with `NOT_CONNECTED`, "was closed" | the home was closed, or the robot got another address, while the call was busy | call it again on an open home |
 | a Classic robot takes the room command, and `error` is 224 | the map has changed since it was last saved in the app | save the map in the app once |
 | `kind` is `unknown`, and every call raises `NotSupportedError` | the model is not in the library's tables | [tell us the model](https://github.com/johnnyh1975/roombapy-prime/issues) |

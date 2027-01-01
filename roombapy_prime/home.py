@@ -19,7 +19,12 @@ from ._classic_local import RETRY_FIRST, RETRY_MOST, ClassicLocal
 from ._commands import loosely
 from ._redact import mask_id
 from .account import DEFAULT_APP_ID, CloudAccount
-from .auth import DEFAULT_REQUEST_TIMEOUT, RobotLoginEntry
+from .auth import (
+    DEFAULT_REQUEST_TIMEOUT,
+    AuthCredentialsError,
+    AuthRateLimitedError,
+    RobotLoginEntry,
+)
 from .classic_robot import ClassicRobot, classic_robot, local_way, refuse_prime, who
 from .errors import (
     CloudError,
@@ -55,6 +60,13 @@ def _online_after(robot: Robot, error: CloudError) -> bool | None:
     lost = robot.connection == "local" and error.reason in (
         CloudErrorReason.CONNECTION_FAILED, CloudErrorReason.NOT_CONNECTED)
     return False if lost else None
+
+
+def _refused(error: CloudError) -> bool:
+    """Whether trying again does harm: each login counts towards locking the account, and
+    keeps a locked one locked; each is a session more when there are too many."""
+    return (isinstance(error, (AuthCredentialsError, AuthRateLimitedError))
+            or error.reason is CloudErrorReason.LOCAL_PASSWORD_REJECTED)
 
 
 class _Newest:
@@ -101,7 +113,7 @@ class _Newest:
                 # Once, and not again with every attempt.
                 if self._report.error is None or self._report.error.reason is not err.reason:
                     self._set(state=None, online=_online_after(self._robot, err), error=err)
-                if err.reason is CloudErrorReason.CREDENTIALS_REJECTED:
+                if _refused(err):
                     return
             finally:
                 connection.cancel()
@@ -110,16 +122,24 @@ class _Newest:
             pause = min(2 * pause, RETRY_MOST)
 
     async def _watch_connection(self) -> None:
-        try:
-            async with contextlib.aclosing(self._robot.watch_online()) as changes:
-                async for online in changes:
-                    self._connection_known = True
-                    self._set(online=online)
-        except CloudError as err:
-            _LOGGER.debug("roombapy-prime: whether %s is online is not known: %s",
-                          mask_id(self._robot.blid), err)
-        self._connection_known = True
-        self._news.set()
+        pause = RETRY_FIRST
+        while True:
+            try:
+                async with contextlib.aclosing(self._robot.watch_online()) as changes:
+                    async for online in changes:
+                        pause = RETRY_FIRST
+                        self._connection_known = True
+                        self._set(online=online)
+            except CloudError as err:
+                _LOGGER.debug("roombapy-prime: whether %s is online is not known: %s",
+                              mask_id(self._robot.blid), err)
+                # The state does not wait for a connection that nobody can name.
+                self._connection_known = True
+                self._news.set()
+                if _refused(err):
+                    return
+            await asyncio.sleep(pause)
+            pause = min(2 * pause, RETRY_MOST)
 
     def take(self) -> RobotReport | None:
         """The report if it is a new one. A state waits until the connection is known."""
