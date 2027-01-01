@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import unicodedata
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
@@ -92,9 +93,17 @@ async def send_and_wait(
         return now
 
 
+def loosely(name: str | None) -> str | None:
+    """A name as people mean it: capitals, spaces around it and the two ways to write an
+    umlaut do not count."""
+    if name is None:
+        return None
+    return " ".join(unicodedata.normalize("NFC", name).casefold().split())
+
+
 def _meant(room: RoomMetadataEntry, wanted: str | RoomMetadataEntry) -> bool:
     if isinstance(wanted, str):
-        return room.name == wanted
+        return loosely(room.name) == loosely(wanted)
     # The name too: the same id on another map is another room. And the kind: room 5
     # and zone 5 can be on one map.
     return (
@@ -104,20 +113,30 @@ def _meant(room: RoomMetadataEntry, wanted: str | RoomMetadataEntry) -> bool:
     )
 
 
+def _rooms_for(
+    home: P2MapVersion, wanted: str | RoomMetadataEntry
+) -> list[RoomMetadataEntry]:
+    """The rooms that can be meant. One that is written just like that counts alone."""
+    found = [room for room in home.rooms_metadata if _meant(room, wanted)]
+    return [room for room in found if room.name == wanted] or found
+
+
+def _shown(wanted: str | RoomMetadataEntry) -> str:
+    return repr(wanted) if isinstance(wanted, str) else f"the room with the id {wanted.room_id!r}"
+
+
 def room_on(home: P2MapVersion, wanted: str | RoomMetadataEntry) -> RoomMetadataEntry:
     """The one room or zone of the map that is meant. Raises InvalidArgumentError:
     a guess would clean another room, or the whole house."""
-    found = [room for room in home.rooms_metadata if _meant(room, wanted)]
-    shown = (
-        repr(wanted) if isinstance(wanted, str) else f"the room with the id {wanted.room_id!r}"
-    )
+    found = _rooms_for(home, wanted)
     if not found:
         raise InvalidArgumentError(
-            f"{shown} is not on this map. Take the name or the entry from rest.get_rooms()."
+            f"{_shown(wanted)} is not on this map. Take the name or the entry from "
+            "rest.get_rooms()."
         )
     if len(found) > 1:
         raise InvalidArgumentError(
-            f"{shown} is on this map {len(found)} times. Pass the entry "
+            f"{_shown(wanted)} is on this map {len(found)} times. Pass the entry "
             "from rest.get_rooms() that you mean instead of the name."
         )
     return found[0]
@@ -127,9 +146,7 @@ def map_with(
     maps: Sequence[P2MapVersion], rooms: Sequence[str | RoomMetadataEntry]
 ) -> P2MapVersion:
     """The one map that has all these rooms. Raises InvalidArgumentError."""
-    found = [home for home in maps if all(
-        any(_meant(room, wanted) for room in home.rooms_metadata) for wanted in rooms
-    )]
+    found = [home for home in maps if all(_rooms_for(home, wanted) for wanted in rooms)]
     if len(found) == 1:
         return found[0]
     if found:
@@ -139,9 +156,11 @@ def map_with(
             "robot of a Home the entries of its get_rooms() instead of the names."
         )
     known = sorted({room.name for home in maps for room in home.rooms_metadata if room.name})
+    missing = [one for one in rooms if not any(_rooms_for(home, one) for home in maps)]
     raise InvalidArgumentError(
-        "No map of this robot has all these rooms. The names it knows: "
-        f"{', '.join(map(repr, known)) or 'none'}."
+        (f"No map of this robot has {' or '.join(map(_shown, missing))}. " if missing else
+         "These rooms are on different maps; a robot cleans one map at a time. ")
+        + f"The names it knows: {', '.join(map(repr, known)) or 'none'}."
     )
 
 

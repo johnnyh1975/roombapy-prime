@@ -64,7 +64,7 @@ lowercase.
 await robot.clean_rooms(["Kitchen", "Hall"], ordered=True)
 ```
 
-The names are those of the app. Zones work the same way. With `ordered=True` the
+The names are those of the app; capitals do not count. Zones work the same way. With `ordered=True` the
 robot cleans in this order.
 
 The call looks up the maps of the robot and their rooms. Where several maps have the

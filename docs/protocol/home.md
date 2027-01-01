@@ -33,8 +33,8 @@ async with open_home("user@example.com", "hunter2", "DE") as home:
 The country is that of the iRobot account, as two letters. At the end of `async with`
 all connections are closed.
 
-`home.robot("Rosie")` finds one by its name or id. With one robot on the account
-`home.robot()` is enough.
+`home.robot("Rosie")` finds one by its name or id; capitals do not count. With one robot
+on the account `home.robot()` is enough.
 
 **Do not repeat a refused login**: each attempt counts towards locking the account. What
 to tell the user is in [Log in](connection.md#log-in).

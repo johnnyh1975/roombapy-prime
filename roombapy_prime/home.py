@@ -23,6 +23,7 @@ from ._commands import (
     STOPPED,
     Done,
     has_begun,
+    loosely,
     map_with,
     params_by_room,
     send_and_wait,
@@ -452,7 +453,8 @@ class Home:
         return [self._robots[blid] for blid in self.account.robots]
 
     def robot(self, name: str | None = None) -> HomeRobot:
-        """The robot with this name or id; without one the only robot there is.
+        """The robot with this name or id; without one the only robot there is. Capitals in
+        a name do not count.
 
         Raises UnknownRobotError when there is none, and InvalidArgumentError when
         several fit."""
@@ -460,6 +462,7 @@ class Home:
         found = robots if name is None else (
             [one for one in robots if one.blid == name]
             or [one for one in robots if one.name == name]
+            or [one for one in robots if loosely(one.name) == loosely(name)]
         )
         if len(found) == 1:
             return found[0]

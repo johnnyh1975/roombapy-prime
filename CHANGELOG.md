@@ -17,7 +17,7 @@ What changed for a user of the library. What robots and the cloud send is in
   dock, mission and settings as objects. Until now the caller had to know the name
   of the shadow and unpack the answer.
 - **`robot.clean_rooms(["Kitchen", "Hall"])`** cleans rooms and zones by name and finds
-  their map. It sends nothing when no room is given or one is in doubt; a hand-built
+  their map. Capitals in a name do not count. It sends nothing when no room is given or one is in doubt; a hand-built
   command without rooms cleans the whole house.
 - **`rest.get_rooms(map_id)`** lists the rooms and zones a Prime map has now. The list on
   the map alone can miss rooms, and keep some that were merged in the app.
