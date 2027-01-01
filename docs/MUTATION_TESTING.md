@@ -5,8 +5,15 @@ step at a time (a key, an operator, a constant) and runs the tests that
 reach the changed function. A change no test notices is a gap: the code
 could be wrong there and the suite would pass.
 
-It is not part of CI. Run it before a release on the modules that
-changed, one module at a time:
+**At night the CI does it** for the library modules that changed since the last release, if
+something was merged since the night before. The list of what no test noticed is in the summary
+of the last run of
+[Mutation tests](https://github.com/johnnyh1975/roombapy-prime/actions/workflows/mutation.yml);
+changes of a text only are counted there and not listed. Read it before a release. A gap turns
+nothing red and holds no pull request up; only a run that could not take place is red. To
+have a list now, start it there by hand.
+
+On your own computer, for one module at a time, or for the tools, which the night leaves out:
 
 ```bash
 pip install -e ".[test,map,images,local]" "mutmut==3.10.*"
@@ -16,7 +23,7 @@ mutmut show <name>      # the change itself
 ```
 
 The configuration is `[tool.mutmut]` in `pyproject.toml`. To run a single
-module, add the others to `do_not_mutate` for the run; the tests live
+module, set `only_mutate = ["roombapy_prime/home.py"]` there for the run; the tests live
 inside the package and are never mutated.
 
 What a survivor means in a parser: most are a JSON key that no test
@@ -147,5 +154,4 @@ Rounds so far:
 
 A run over everything takes about one hour on two cores;
 most of it is spent on mutants that make a watcher wait for mutmut's
-timeout. One module at a time (a temporary `do_not_mutate` listing the
-others) takes minutes.
+timeout. One module at a time takes minutes.
