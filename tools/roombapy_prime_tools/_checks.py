@@ -50,6 +50,8 @@ class Checks:
         #: Whether the robot answered at all, and whether an error said that it cannot.
         self.reached = False
         self.unreachable = False
+        #: Whether iRobot refused the login.
+        self.refused = False
         #: The last error of `run()`, and what an error says to do on this computer.
         self.error: Exception | None = None
         self.advice = ""
@@ -74,6 +76,7 @@ class Checks:
         if isinstance(err, CloudError):
             self.unreachable |= err.reason in (
                 CloudErrorReason.CONNECTION_FAILED, CloudErrorReason.CONNECT_REFUSED)
+            self.refused |= err.reason is CloudErrorReason.CREDENTIALS_REJECTED
             if err.reason.startswith("ssl_"):  # Has paths of this computer, so not in the report.
                 self.advice = str(err)
             seen = f" ({shown(err.state)})" if isinstance(err, CommandError) and err.state else ""

@@ -1,7 +1,7 @@
 """Test your robot with the library. For every kind of robot, Prime and Classic.
 
-    roombapy-prime-check                                  a Prime robot
-    roombapy-prime-check --address 192.0.2.20             a Classic robot at its address
+    roombapy-prime-check                                  any robot of your account
+    roombapy-prime-check --address 192.0.2.20             a Classic robot that is not found
     roombapy-prime-check --no-account --address 192.0.2.20 --blid 0123456789ABCDEF
     roombapy-prime-check --only-read                      changes and moves nothing
     roombapy-prime-check --advanced                       more of each part, see below
@@ -82,6 +82,8 @@ TRIES_HOME = 3
 #: How long a robot that was not seen leaving may still do so.
 LINGER = 60.0
 LOWEST_BATTERY = 30
+#: How long a Classic robot may take to answer the search on the network.
+SEARCH = 5.0
 #: Errors before anything was sent, which another try does not change.
 _NOTHING_SENT = (RobotNotReadyError, NotSupportedError, InvalidArgumentError)
 #: The pause before something is tried again, when the connection was lost.
@@ -108,7 +110,7 @@ async def check_reads(checks: Checks, home: Home, robot: Robot) -> CurrentStateS
                 "State, watched", lambda: _first(robot.watch_current_state()), shown)
             await checks.run("Online", robot.is_online, str)
     else:
-        checks.add("State", "SKIPPED", "a Classic robot needs --address"
+        checks.add("State", "SKIPPED", "a Classic robot is asked on the local network"
                    if isinstance(robot, ClassicRobot) else "the library does not know this model")
     if isinstance(robot, PrimeRobot):
         await checks.run(
@@ -291,6 +293,32 @@ async def _choose(home: Home, args: argparse.Namespace) -> Robot:
     raise CheckError("no robot chosen")
 
 
+async def _search(checks: Checks, robot: ClassicRobot) -> str | None:
+    """The address of this robot, as it answers on the local network; None without one."""
+    if not robot._entry.password:  # noqa: SLF001 - the tools pin this exact core version
+        checks.add("Search on the network", "SKIPPED",
+                   "the account does not say the local password of this robot; use --no-account")
+        return None
+    from roombapy import RoombaDiscovery
+
+    print("Looking for the robot on your network ...")
+    try:
+        async with RoombaDiscovery() as search:
+            answers = await search.get_all(SEARCH)
+    except OSError as err:  # Another program searches, or there is no network.
+        checks.add("Search on the network", "SKIPPED",
+                   f"{checks.told(err)}; give the address of the robot with --address")
+        return None
+    for one in answers:
+        if one.blid.casefold() == robot.blid.casefold():
+            checks.hide(one.ip)
+            checks.add("Search on the network", "OK", "the robot answered")
+            return one.ip
+    checks.add("Search on the network", "SKIPPED",
+               "the robot did not answer; give its address with --address")
+    return None
+
+
 @asynccontextmanager
 async def _home_with_robot(
     checks: Checks, args: argparse.Namespace, secrets: tuple[str, str]
@@ -308,11 +336,12 @@ async def _home_with_robot(
         for one in home.robots:
             checks.hide(one.name, one.blid)
         robot = await _choose(home, args)
-        if isinstance(robot, ClassicRobot) and args.address:
-            if not robot._entry.password:  # noqa: SLF001 - see above
+        if isinstance(robot, ClassicRobot):
+            if args.address and not robot._entry.password:  # noqa: SLF001 - see above
                 raise CheckError("the account does not say the local password of this robot; "
                                  "use --no-account")
-            await robot.use_local(args.address)
+            if address := args.address or await _search(checks, robot):
+                await robot.use_local(address)
         yield home, robot
 
 
@@ -410,6 +439,12 @@ def _last_words(args: argparse.Namespace, checks: Checks) -> None:
     """What the person has to do, as the last thing on the screen."""
     if checks.advice:
         print(f"\n{checks.advice}")
+    if checks.refused and not checks.opened:
+        print(
+            "\nRun the program again and type the e-mail address and the password of your iRobot "
+            f"account anew.\nIt used the country {args.country_code}; another one goes behind "
+            "--country-code. A password in\nROOMBAPY_PRIME_PASSWORD is used without asking. Each "
+            "wrong try counts towards locking the account.")
     if args.address and checks.unreachable and not checks.reached:
         print(
             "\nThe robot could not be reached. Is the address right, and is the robot switched "
@@ -445,7 +480,8 @@ def main() -> None:
     add_account_arguments(parser)
     parser.add_argument(
         "--address", default=os.environ.get("ROOMBA_ADDRESS"),
-        help="The address of a Classic robot on your network. Falls back to ROOMBA_ADDRESS.")
+        help="The address of a Classic robot, when the search on your network does not find it. "
+        "Falls back to ROOMBA_ADDRESS.")
     parser.add_argument(
         "--no-account", action="store_true",
         help="Only the local network. Needs --address and --blid, and asks for the local "

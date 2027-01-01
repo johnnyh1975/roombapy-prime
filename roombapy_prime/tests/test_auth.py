@@ -546,10 +546,11 @@ async def test_login_gigya_error_code_raises() -> None:
         ]
     )
 
-    with pytest.raises(AuthCredentialsError, match="Gigya login failed") as excinfo:
+    with pytest.raises(AuthCredentialsError, match="password .* is wrong.*country code") as excinfo:
         await login(session, "user@example.com", "hunter2", "US")
 
     assert excinfo.value.reason is CloudErrorReason.CREDENTIALS_REJECTED
+    assert "(Invalid login)" in str(excinfo.value)
 
 
 _LEAK = {"credentials": {"SecretKey": "FAKE-SECRET"}, "robots": {"0123456789ABCDEF": {"password": "FAKE-SECRET"}}}

@@ -64,11 +64,12 @@ is listed as tested.
 
 | Your robot | Command |
 |---|---|
-| Prime | `roombapy-prime-check` |
-| Classic, with your account | `roombapy-prime-check --address 192.0.2.20` |
+| Prime or Classic, with your account | `roombapy-prime-check` |
+| Classic that the search does not find | `roombapy-prime-check --address 192.0.2.20` |
 | Classic, without an account | `roombapy-prime-check --no-account --address 192.0.2.20 --blid 0123456789ABCDEF` |
 
-The address is that of the robot in your network, as your router shows it. A Classic robot
+The program looks for a Classic robot on your network. When it does not find it, for example
+because the robot is in another network, give the address that your router shows. A Classic robot
 takes one local connection: turn its entry in Home Assistant off for the run and close the
 iRobot app.
 

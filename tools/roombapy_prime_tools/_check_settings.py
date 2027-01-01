@@ -107,11 +107,14 @@ class _ClassicSettings:
 
     def __init__(self, robot: ClassicRobot) -> None:
         self._local = robot._way("check")  # noqa: SLF001 - the tools pin this exact core version
+        self._names = [name for one in self.known for name in one.names]
 
     async def read(self) -> dict[str, Any]:
-        # Waits for those that are still on their way after the connection.
-        return await self._local._reported(  # noqa: SLF001
-            *(name for one in self.known for name in one.names))
+        # Waits for those that are still on their way after the connection, and only the
+        # first time for those that this model does not have.
+        found = await self._local._reported(*self._names)  # noqa: SLF001
+        self._names = [name for name in self._names if found.get(name) is not None]
+        return found
 
     async def change(self, values: Mapping[str, object]) -> None:
         client = await self._local._connected()  # noqa: SLF001
