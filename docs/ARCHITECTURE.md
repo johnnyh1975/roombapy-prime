@@ -254,7 +254,8 @@ connections with the same client id. Three rules follow from that.
 account, one at a time. Whoever asks while a login runs gets its result. A
 failed login answers for `FAILURE_REUSE_SECONDS`, a refused one for
 `REFUSAL_REUSE_SECONDS`, because each attempt on a locked account extends the
-lock.
+lock. When the cloud refuses a token that has time left, the next attempt to connect
+logs in again; if it refuses the new one too, no further login comes for 15 minutes.
 
 **One connection per client id.** Robots with the same token share a
 `PrimeMqttClient`; each holds a `RobotChannel` of it. The connection closes
@@ -269,7 +270,7 @@ flowchart TB
     drop["Connection dropped"] --> lock
     lock["Wait for the connection's lock"] --> check{"Already repaired<br/>by another robot<br/>or watcher?"}
     check -- yes --> go["Carry on with<br/>the new connection"]
-    check -- no --> token{"Token due?"}
+    check -- no --> token{"Token due<br/>or refused?"}
     token -- yes --> relogin["Fresh token<br/>from the account"]
     token -- no --> reconnect["Reconnect with<br/>the same token"]
     relogin --> reconnect2["Reconnect with<br/>the new token"]

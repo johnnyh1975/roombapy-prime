@@ -90,7 +90,7 @@ class PrimeSession:
                     await self.connect(10.0)
                 else:
                     # The connection may have been down for longer than its token lasts.
-                    await self._renew_expired_token()
+                    await self._renew_spent_token()
             except CloudError as err:
                 self._failed_connects = (failed + 1, copy_of(err))
                 raise
@@ -194,7 +194,7 @@ class PrimeSession:
     _REFRESH_RETRY_SECONDS = 60.0
 
     async def connect(self, timeout: float) -> None:
-        await self._renew_expired_token()
+        await self._renew_spent_token()
         if self.closed:
             raise closed_error("This home")
         await self.mqtt.connect(timeout)
@@ -210,11 +210,13 @@ class PrimeSession:
     #: A token with less than this left is renewed before the connect.
     _TOKEN_TOO_OLD_SECONDS = 30.0
 
-    async def _renew_expired_token(self) -> None:
-        remaining = self.mqtt._token.seconds_until_expiry()  # noqa: SLF001 - own transport
-        if self.relogin is None or self.mqtt.connected or remaining is None:
+    async def _renew_spent_token(self) -> None:
+        """Log in again when the token has expired or the cloud has refused it."""
+        if self.relogin is None or self.mqtt.connected:
             return
-        if remaining < self._TOKEN_TOO_OLD_SECONDS:
+        remaining = self.mqtt._token.seconds_until_expiry()  # noqa: SLF001 - own transport
+        expired = remaining is not None and remaining < self._TOKEN_TOO_OLD_SECONDS
+        if expired or self.mqtt.token_refused:
             await self.mqtt.use_token((await self.relogin()).token_for_blid(self.blid))
 
     async def disconnect(self) -> None:
@@ -278,8 +280,7 @@ class PrimeSession:
                 else:
                     _LOGGER.exception(
                         "roombapy-prime: proactive token refresh failed for %s -- "
-                        "next attempt in %.0fs. A token that the cloud refuses right after "
-                        "the login is replaced at its next refresh only",
+                        "next attempt in %.0fs",
                         mask_id(self.blid), self._REFRESH_RETRY_SECONDS,
                     )
                 await asyncio.sleep(self._REFRESH_RETRY_SECONDS)

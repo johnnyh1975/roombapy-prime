@@ -295,6 +295,14 @@ class MqttConnection:
             if token is self.token and not too_short:
                 raise copy_of(error)
 
+    @property
+    def token_refused(self) -> bool:
+        """Whether the cloud refused the current token at the last attempt to connect."""
+        if self._last_failure is None:
+            return False
+        error, token, _ = self._last_failure
+        return token is self.token and error.reason is CloudErrorReason.CONNECT_REFUSED
+
     async def _open(self, timeout: float) -> None:
         token = self.token
         try:

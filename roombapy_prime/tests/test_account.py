@@ -7,9 +7,13 @@ import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from aiomqtt.exceptions import MqttConnectError
+from paho.mqtt.packettypes import PacketTypes
+from paho.mqtt.reasoncodes import ReasonCode
 
-from roombapy_prime import CloudErrorReason, NotSupportedError, UnknownRobotError
+from roombapy_prime import CloudErrorReason, NotSupportedError, ShadowError, UnknownRobotError
 from roombapy_prime import account as account_module
+from roombapy_prime._mqtt_connection import MqttConnection
 from roombapy_prime.account import CLASSIC, PRIME, CloudAccount
 from roombapy_prime.auth import (
     AuthCredentialsError,
@@ -821,6 +825,69 @@ class TestTokenFreshnessBoundaries:
         with patch.object(account_module, "login", AsyncMock(return_value=_tokens({"P1": 3600}))) as fake:
             await account._prime_relogin("P1")
         assert fake.await_count == (1 if logs_in else 0)
+
+
+class TestATokenRefusedBeforeItsTime:
+    """Seen with simulated logins that end early; iRobot's cloud answers the same way to a
+    token that has expired."""
+
+    @pytest.fixture
+    def refused(self, monkeypatch: pytest.MonkeyPatch) -> set[str]:
+        """The tokens that the cloud refuses."""
+        tokens: set[str] = set()
+
+        class Client:
+            def __init__(self, token: str) -> None:
+                self._token = token
+                self._closed = asyncio.Event()
+
+            async def __aenter__(self) -> Client:
+                if self._token in tokens:
+                    raise MqttConnectError(ReasonCode(PacketTypes.CONNACK, "Not authorized"))
+                return self
+
+            async def __aexit__(self, *exc_info: object) -> None:
+                self._closed.set()
+
+            @property
+            async def messages(self):
+                await self._closed.wait()
+                return
+                yield
+
+        monkeypatch.setattr(
+            MqttConnection, "build", lambda self, timeout: Client(self.token.iot_token))
+        return tokens
+
+    @pytest.mark.asyncio
+    async def test_the_next_connect_logs_in_again(self, refused: set[str]) -> None:
+        account = _account(_prime_login("old", 3600))
+        robot = await account.prime_robot(_PRIME_BLID, auto_refresh=True)
+        refused.add("old")
+        with patch.object(
+                account_module, "login", AsyncMock(return_value=_prime_login("new", 3600))) as fake:
+            with pytest.raises(ShadowError) as caught:
+                await robot.connect()
+            assert caught.value.reason is CloudErrorReason.CONNECT_REFUSED
+            await robot.connect()
+        assert fake.await_count == 1
+        await account.close()
+
+    @pytest.mark.asyncio
+    async def test_a_cloud_that_refuses_every_token_gets_one_login_in_15_minutes(
+        self, refused: set[str], clock: _Clock
+    ) -> None:
+        account = _account(_prime_login("old", 3600))
+        robot = await account.prime_robot(_PRIME_BLID, auto_refresh=True)
+        refused |= {"old", "new"}
+        with patch.object(
+                account_module, "login", AsyncMock(return_value=_prime_login("new", 3600))) as fake:
+            for later, logins in ((0, 0), (1, 1), (1, 1), (890, 1), (20, 2)):
+                clock.monotonic_now += later
+                with pytest.raises(ShadowError):
+                    await robot.connect()
+                assert fake.await_count == logins
+        await account.close()
 
 
 class TestAFailedLoginIsReused:
