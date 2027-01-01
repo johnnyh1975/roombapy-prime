@@ -67,6 +67,9 @@ class PrimeMqttClient:
 
     REFRESH_MARGIN_SECONDS = 300
     SUBACK_TIMEOUT_SECONDS = 3.0
+    #: Answer topics that stay subscribed between requests. AWS IoT allows 50
+    #: subscriptions per connection; the others are for the watchers. One token covers five
+    #: robots, and a request has up to three answer topics.
     GET_SUBSCRIPTION_CACHE = 16
 
     def __init__(self, token: ConnectionToken, endpoint: str, blid: str) -> None:

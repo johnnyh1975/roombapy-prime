@@ -18,14 +18,10 @@ class Turns:
         self._idle = asyncio.Event()
         self._idle.set()
 
-    def of(self, blid: str) -> asyncio.Lock:
-        """Held while this robot has a request."""
-        return self._robots.setdefault(blid, asyncio.Lock())
-
     @contextlib.asynccontextmanager
     async def request(self, blid: str) -> AsyncGenerator[None, None]:
         """This robot's turn for one request."""
-        async with self.of(blid):
+        async with self._robots.setdefault(blid, asyncio.Lock()):
             async with self._alone:
                 self._running += 1
                 self._idle.clear()
