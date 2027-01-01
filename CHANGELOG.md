@@ -6,6 +6,8 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ## [Unreleased]
 
+## [1.3.0b1] - 2027-01-01
+
 ### Added
 
 - **`open_home()`: all robots of an account with the same calls, Prime and Classic.**
