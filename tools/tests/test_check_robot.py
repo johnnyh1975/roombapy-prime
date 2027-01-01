@@ -10,8 +10,10 @@ import asyncio
 import json
 import os
 import signal
+import socket
 from collections.abc import Callable, Iterator
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any, TextIO, cast
 from unittest.mock import AsyncMock, patch
@@ -20,6 +22,7 @@ import pytest
 import roombapy
 
 from roombapy_prime import (
+    AuthCredentialsError,
     ClassicSmartRobot,
     CloudAccount,
     CloudError,
@@ -102,6 +105,7 @@ def robots(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[list[_Ro
     monkeypatch.setattr(_check_settings, "RETRY", 0.01)
     monkeypatch.setattr(check_robot, "RETRY", 0.05)
     monkeypatch.setattr(check_robot, "LINGER", 0.2)
+    monkeypatch.setattr(check_robot, "SEARCH", 0.3)
     monkeypatch.setattr(_check_advanced, "HOLD", 0.2)
     yield made
 
@@ -165,6 +169,9 @@ async def test_settings_are_changed_and_put_back_as_they_were(
         "Suction": "OK", "Passes": "OK", "Child lock": "SKIPPED", "Stop at a full bin": "OK",
         "Edge cleaning": "OK", "Find": "OK"}
     assert "precondition missing" in found["Child lock"][1]
+    assert found["Read the settings"][1].split(" s, ")[1] == (
+        "Suction: automatic; Passes: automatic; Stop at a full bin: off; Edge cleaning: on; "
+        "Save energy on the dock: off; not reported: Child lock")
     # A pair goes out together, for the robot ignores half of it.
     assert _settings_sent(robots[0])[:2] == [
         {"carpetBoost": False, "vacHigh": False}, {"carpetBoost": True, "vacHigh": False}]
@@ -350,12 +357,123 @@ async def test_advanced_cleans_the_room_that_was_picked(
     assert robots[0].verbs[-1] == "dock"
 
 
+class _Answering(asyncio.DatagramProtocol):
+    """A Classic robot that answers roombapy's search. SYNTHETIC: the keys roombapy reads."""
+
+    def __init__(self, blid: str) -> None:
+        self.answer = {
+            "hostname": f"iRobot-{blid}", "robotname": "Upstairs", "ip": ADDRESS,
+            "mac": "aa:bb:cc:dd:ee:ff", "sw": "3.20.7", "sku": "i355640", "cap": {"pmaps": 5}}
+
+    def connection_made(self, transport: asyncio.BaseTransport) -> None:
+        self.transport = cast(asyncio.DatagramTransport, transport)
+
+    def datagram_received(self, data: bytes, addr: tuple[str | Any, int]) -> None:
+        if data == b"irobotmcs":
+            self.transport.sendto(json.dumps(self.answer).encode(), addr)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("who", "password", "typed", "status", "why", "state"), [
+    (CLASSIC.lower(), "local", "", "OK", "the robot answered", "OK"),
+    # Another robot answers; this one is in another network.
+    ("FEDCBA9876543210", "local", ADDRESS, "SKIPPED", "its address was typed", "OK"),
+    ("FEDCBA9876543210", "local", "", "SKIPPED", "its address is needed", "SKIPPED"),
+    (CLASSIC, None, ADDRESS, "SKIPPED", "--no-account", "SKIPPED"),
+])
+async def test_it_finds_a_classic_robot_of_the_account_by_itself(
+    home: Home, robots: list[_Robot], questions: dict[str, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    who: str, password: str | None, typed: str, status: str, why: str, state: str,
+) -> None:
+    """Through roombapy's real search, with this computer in place of the whole network."""
+    questions["Address of the robot"] = typed
+    robot = home.robot("Upstairs", ClassicSmartRobot)
+    home.account._login_result.robots[CLASSIC] = replace(robot._entry, password=password)
+    transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(
+        lambda: _Answering(who), local_addr=("127.0.0.1", 0))
+    monkeypatch.setattr(roombapy.discovery, "UDP_ADDRESS", "127.0.0.1")
+    monkeypatch.setattr(roombapy, "RoombaDiscovery", partial(
+        roombapy.RoombaDiscovery, port=transport.get_extra_info("sockname")[1], bind_port=0))
+    try:
+        with patch.object(CloudAccount, "login", AsyncMock(return_value=home.account)):
+            found = await _check(no_account=False, address=None, blid=CLASSIC, only_read=True)
+    finally:
+        transport.close()
+
+    assert found["Search on the network"][0] == status
+    assert why in found["Search on the network"][1]
+    assert found["State"][0] == state
+    assert found["History"][0] == "OK"
+    assert ADDRESS not in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+async def test_a_search_that_cannot_start_leaves_the_rest(
+    home: Home, questions: dict[str, str], monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    questions["Address of the robot"] = ""
+    robot = home.robot("Upstairs", ClassicSmartRobot)
+    home.account._login_result.robots[CLASSIC] = replace(robot._entry, password="local")
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as taken:
+        taken.bind(("127.0.0.1", 0))
+        monkeypatch.setattr(roombapy, "RoombaDiscovery", partial(
+            roombapy.RoombaDiscovery, port=taken.getsockname()[1]))
+        with patch.object(CloudAccount, "login", AsyncMock(return_value=home.account)):
+            found = await _check(no_account=False, address=None, blid=CLASSIC, only_read=True)
+
+    assert found["Search on the network"][0] == "SKIPPED"
+    assert "EADDRINUSE" in found["Search on the network"][1]
+    assert found["History"][0] == "OK"
+
+
+@pytest.mark.asyncio
+async def test_a_refused_login_says_what_to_do(capsys: pytest.CaptureFixture[str]) -> None:
+    refused = AuthCredentialsError("The password is wrong. (Invalid LoginID)")
+    with patch.object(CloudAccount, "login", AsyncMock(side_effect=refused)):
+        code = await check_robot._run(
+            _args(no_account=False, address=None), ("user@example.com", SECRET))
+
+    shown = capsys.readouterr().out
+    assert code == 1
+    assert "used the country DE" in shown and "--country-code" in shown
+    assert SECRET not in shown and "user@example.com" not in shown
+
+
+@pytest.mark.asyncio
+async def test_it_waits_only_once_for_settings_the_robot_does_not_have(
+    robots: list[_Robot], questions: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 980 has no child lock: the reading before and after, and four times putting back."""
+    questions["drive home"] = ""
+    monkeypatch.setattr(_classic_local, "_KEYS_TIMEOUT", 0.5)
+
+    found = await _check()
+
+    assert float(found["Read the settings"][1].split(" s")[0]) >= 0.5
+    assert float(found["Settings as before"][1].split(" s")[0]) < 0.4
+
+
 def test_wrong_options_are_refused_before_the_password() -> None:
     with patch("sys.argv", ["check", "--no-account"]), \
          patch.object(check_robot, "resolve_credentials", side_effect=AssertionError), \
          pytest.raises(SystemExit) as ended:
         check_robot.main()
     assert ended.value.code == 2
+
+
+def test_it_says_which_password_it_asks_for(
+    robots: list[_Robot], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with patch("sys.argv", [
+            "check", "--no-account", "--address", ADDRESS, "--blid", CLASSIC, "--only-read"]), \
+         patch("getpass.getpass", return_value=SECRET), pytest.raises(SystemExit) as ended:
+        check_robot.main()
+
+    shown = capsys.readouterr().out
+    assert ended.value.code == 0
+    assert "not the one of your iRobot account" in shown and "roombapy discover" in shown
+    assert SECRET not in shown
 
 
 def test_the_command_saves_the_report_and_prints_a_link_to_share(

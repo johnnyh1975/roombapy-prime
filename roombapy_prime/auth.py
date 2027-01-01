@@ -934,6 +934,8 @@ async def login(
 #: without it; the code comes first because the text is translated.
 _GIGYA_LOCKOUT_CODE = 403041
 _GIGYA_LOCKOUT_PHRASES = ("temporarily locked", "locked out")
+#: Its code for a wrong user name or password.
+_GIGYA_WRONG_LOGIN_CODE = 403042
 
 
 def _is_temporary_lockout(result: dict[str, object], message: str) -> bool:
@@ -1004,6 +1006,13 @@ async def _login_gigya(
                 reason=CloudErrorReason.ACCOUNT_LOCKED,
             )
 
+        if result.get("errorCode") == _GIGYA_WRONG_LOGIN_CODE:
+            raise AuthCredentialsError(
+                "The e-mail address or the password of the iRobot account is wrong. Try both "
+                "in the iRobot app, and check that the country code is the one of the "
+                f"account. ({message})",
+                result,
+            )
         raise AuthCredentialsError(f"Gigya login failed: {message}", result)
 
     try:

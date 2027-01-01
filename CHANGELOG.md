@@ -6,6 +6,19 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ## [Unreleased]
 
+### Changed
+
+- A login refused for a wrong e-mail address or password now says so, and what to check, in
+  place of "Gigya login failed: Invalid LoginID". The exception and its `reason` are the same.
+- Tools: `roombapy-prime-check` finds a Classic robot of the account on the network by itself;
+  it asks for the address of one that it does not find, for example in another VLAN. Its report lists the settings it read.
+  With `--no-account` it says what the local password of a robot is and how to get it.
+
+### Fixed
+
+- Tools: `roombapy-prime-check` waited five seconds at each reading of the settings for those
+  that a Classic robot does not have.
+
 ## [1.3.0b1] - 2027-01-01
 
 ### Added

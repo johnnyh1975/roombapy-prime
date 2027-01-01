@@ -107,11 +107,14 @@ class _ClassicSettings:
 
     def __init__(self, robot: ClassicRobot) -> None:
         self._local = robot._way("check")  # noqa: SLF001 - the tools pin this exact core version
+        self._names = [name for one in self.known for name in one.names]
 
     async def read(self) -> dict[str, Any]:
-        # Waits for those that are still on their way after the connection.
-        return await self._local._reported(  # noqa: SLF001
-            *(name for one in self.known for name in one.names))
+        # Waits for those that are still on their way after the connection, and only the
+        # first time for those that this model does not have.
+        found = await self._local._reported(*self._names)  # noqa: SLF001
+        self._names = [name for name in self._names if found.get(name) is not None]
+        return found
 
     async def change(self, values: Mapping[str, object]) -> None:
         client = await self._local._connected()  # noqa: SLF001
@@ -127,17 +130,35 @@ class _ClassicSettings:
 _Way = _PrimeSettings | _ClassicSettings
 
 
+def _of(one: _Setting, read: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What was read of this setting, None when the robot does not report it."""
+    values = {name: read.get(name) for name in one.names}
+    return values if all(isinstance(value, int) for value in values.values()) else None
+
+
+def _listed(known: tuple[_Setting, ...], read: Mapping[str, Any]) -> str:
+    """Every setting with what it is now."""
+    found = {one.label: _of(one, read) for one in known}
+    said = [f"{one.label}: {one.say(*values.values())}"
+            for one in known if (values := found[one.label]) is not None]
+    missing = [label for label, values in found.items() if values is None]
+    return "; ".join(said + ([f"not reported: {', '.join(missing)}"] if missing else []))
+
+
 async def check_settings(checks: Checks, robot: Robot, *, advanced: bool) -> None:
     """Change each setting, see whether the robot takes it, and put it back."""
     way: _Way | None = _PrimeSettings(robot) if isinstance(robot, PrimeRobot) else (
         _ClassicSettings(robot) if isinstance(robot, ClassicRobot) else None)
-    now = None if way is None else await checks.run("Read the settings", way.read, lambda _: "")
-    if way is None or now is None:
+    if way is None:
+        return
+    known = way.known
+    now = await checks.run("Read the settings", way.read, lambda read: _listed(known, read))
+    if now is None:
         return
     first = {}
-    for one in (one for one in way.known if advanced or not one.advanced):
-        before = {name: now.get(name) for name in one.names}
-        if not all(isinstance(value, int) for value in before.values()):
+    for one in (one for one in known if advanced or not one.advanced):
+        before = _of(one, now)
+        if before is None:
             checks.add(one.label, "SKIPPED", "precondition missing: the robot does not report it")
             continue
         if checks.left:

@@ -64,13 +64,20 @@ is listed as tested.
 
 | Your robot | Command |
 |---|---|
-| Prime | `roombapy-prime-check` |
-| Classic, with your account | `roombapy-prime-check --address 192.0.2.20` |
+| Prime or Classic, with your account | `roombapy-prime-check` |
+| Classic in another network or VLAN | `roombapy-prime-check --address 192.0.2.20` |
 | Classic, without an account | `roombapy-prime-check --no-account --address 192.0.2.20 --blid 0123456789ABCDEF` |
 
-The address is that of the robot in your network, as your router shows it. A Classic robot
-takes one local connection: turn its entry in Home Assistant off for the run and close the
-iRobot app.
+The program looks for a Classic robot on your network. The search does not reach another network,
+such as a VLAN of its own: then the program asks for the address, which your router shows. `--address` skips the search.
+
+Without an account the program asks for the local password of the robot, which is not the one of
+your iRobot account. Put the robot on its dock, hold its HOME button until it plays tones, and run
+`pip install "roombapy[cli]"` and `roombapy discover 192.0.2.20`: it prints the id and the
+password. Some models give the password only to the account.
+
+A Classic robot takes one local connection: turn its entry in Home Assistant off for the run and
+close the iRobot app.
 
 | Part | Basic, about five minutes | `--advanced` adds |
 |---|---|---|
