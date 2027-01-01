@@ -105,8 +105,8 @@ def _ready(start_mission: bool) -> bool:
         )
         return confirm("Send 'start' and begin watching now?")
     print(
-        "Start a cleaning now, with the button on the robot, in the app or with "
-        "roombapy-prime-verify-commands in another terminal. This run sends nothing."
+        "Start a cleaning now, with the button on the robot or in the app. "
+        "This run sends nothing."
     )
     return confirm("Ready to start watching?")
 

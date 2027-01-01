@@ -1,7 +1,7 @@
 """Every script that reads or writes over MQTT must actually connect.
 
 REAL FIELD BUG (DaRealGuGu, stage 0 of the settings test). Named
-shadows travel over MQTT, not REST. `verify_settings_write --list-settings`
+shadows travel over MQTT, not REST. A tool that only listed the settings
 called get_settings() without ever opening the connection, and failed
 with a bare AssertionError four frames down -- on the very first run
 anyone had ever given that script.
@@ -45,7 +45,7 @@ def test_every_connection_site_asks_for_mqtt_when_the_script_needs_it(script: Pa
     mentions connect_mqtt somewhere.
 
     The first version of this test did the latter, and it gave false
-    confidence: verify_settings_write has two connection sites, one was
+    confidence: that tool had two connection sites, one was
     fixed, and the whole file passed. The unfixed one -- written on a
     single line rather than across three, which is also why a
     text-pattern fix missed it -- then failed for a tester on the very

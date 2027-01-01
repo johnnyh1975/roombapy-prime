@@ -21,10 +21,9 @@ unless the [list](#all-tools) says otherwise.
 |---|---|---|
 | [Check your robot, Prime or Classic](#check-your-robot) | `roombapy-prime-check` | asks before each part that does |
 | Help with a report about your robot | [`roombapy-prime-validate`](#your-first-report) | no |
-| See everything the robot reports about itself | `roombapy-prime-verify-named-shadows` | no |
+| See everything the robot reports about itself | `roombapy-prime-validate --dump-config answers.json` | no |
 | Watch what is reported while the robot cleans | `roombapy-prime-verify-mission-timeline` | no |
-| Find out whether starting and stopping works | `roombapy-prime-verify-commands` | moves the robot |
-| [Clean one room](#clean-one-room) | `roombapy-prime-verify-region-commands` | moves the robot |
+| [Clean one room, or run a favorite](#clean-one-room) | `roombapy-prime-check --advanced` | moves the robot |
 | Try one call nobody has tried on your model | `roombapy-prime-verify-writes --list` | each check says so |
 
 ## Install
@@ -136,35 +135,30 @@ it.**
 This moves the robot. Stay with it; to stop it, use its button or the app.
 
 ```bash
-roombapy-prime-verify-region-commands --list-favorites
-roombapy-prime-verify-region-commands-session \
-    --i-understand-this-will-move-my-robot \
-    --i-understand-this-is-experimental-and-unconfirmed
+roombapy-prime-check --advanced
 ```
 
-The first command only lists your favorites. The second lets you pick one and sends it
-twice, as it is and with another suction level, each after a question. Pick a favorite with one or two rooms: when the
-robot cleans the whole home, you only know that it got the command. What such a command
-has to contain: [commands.md](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md).
+Press Enter at the question about the settings and answer the one about the drive with `y`. After
+the first short drive the program lists your rooms, and then your favorites: type a number, or
+Enter for none. It starts what you picked and sends the robot home after a few seconds. Pick a
+favorite with one or two rooms: when the robot cleans the whole home, you only know that it got
+the command. What such a command has to contain: [commands.md](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md).
 
 ## All tools
 
 Every tool explains itself with `--help`. Whatever changes something needs a flag that
 begins with `--i-understand`; without it the tool says what is missing before it asks for
-your password. Four are different: `check` asks
-before each part, `validate` changes something only with
-`--allow-writes`, `verify-shared-connection` plays a sound only with `--find`, and
-`obstacle-images register` lets you type a word first, unless you give `--yes`.
+your password. Three are different: `check` asks before each part, `validate` changes something
+only with `--allow-writes`, and `obstacle-images register` lets you type a word first, unless you
+give `--yes`.
 
 ### Only read
 
 | Command | What it does |
 |---|---|
 | `roombapy-prime-validate` | Reads what the library can read and reports what worked. With `--allow-writes` it also creates a favorite and deletes it again. |
-| `roombapy-prime-verify-named-shadows` | Prints the nine parts of the robot's state. |
 | `roombapy-prime-verify-mission-timeline` | Prints what is reported about a mission. With `--start-mission` it starts one and **moves the robot**; at the end, or after Ctrl+C, it sends it home. |
 | `roombapy-prime-verify-local-channel` | Checks whether the robot answers on the local network. Needs no account. |
-| `roombapy-prime-verify-shared-connection` | For two or more robots: does one connection serve them all? Takes 75 minutes; `--token-only` answers the first half at once. Close the iRobot app for the run. |
 | `roombapy-prime-capture-obstacle-review` | For robots with a camera: records the form of the answer about obstacle photos, without photos, names or addresses. |
 
 ### Move the robot
@@ -172,9 +166,6 @@ before each part, `validate` changes something only with
 | Command | What it does |
 |---|---|
 | `roombapy-prime-check` | [Checks a Prime or a Classic robot](#check-your-robot). Asks before it changes or moves anything. |
-| `roombapy-prime-verify-commands` | Start, stop, pause and dock, one after another, with the state before and after. |
-| `roombapy-prime-verify-region-commands` | Cleans rooms in single steps. `--list-favorites` and `--list-rooms` only read. |
-| `roombapy-prime-verify-region-commands-session` | Sends a favorite as it is and with another suction level, with one login. |
 
 ### Change the account or the map
 
@@ -186,9 +177,6 @@ The options that begin with `--list` only read.
 | `roombapy-prime-verify-map-edit` | Renames a room, or changes its category, and changes it back. | |
 | `roombapy-prime-verify-virtual-wall-write` | Sends the keep-out zones back unchanged, without one of them, or with one moved, and restores them. | works; a new zone and an empty list are untested |
 | `roombapy-prime-name-clean-zone` | Gives a clean zone a name. Only shows what it would send, unless you give its flag. | nobody has reported whether the app shows the name |
-| `roombapy-prime-verify-settings-write` | Changes one setting, such as the child lock. | values are stored; whether the robot obeys is open for most |
-| `roombapy-prime-verify-favorite-write` | Sends a favorite back, changes its color, or creates and deletes one. | works |
-| `roombapy-prime-verify-schedule-write` | Sends a schedule back or turns it off. | works |
 
 ### Classic robots
 
@@ -196,6 +184,15 @@ The options that begin with `--list` only read.
 |---|---|
 | `roombapy-prime-verify-classic-cloud` | Checks whether the Prime app's calls for history, favorites and parts also work for a Classic robot. `--compare-reads` only reads; the other step resets the counter of a part, so use it only after you have replaced that part. |
 | `roombapy-prime-obstacle-images` | For robots with a camera, a prototype. `register` adds a key for photos to your account and robot, **which cannot be undone**; `fetch` decrypts the photos of a later mission. The robot takes one local connection, so turn off its entry in Home Assistant while `register` runs. |
+
+### Tools that are gone
+
+| Until 1.3.0b1 | Now |
+|---|---|
+| `verify-commands`, `verify-settings-write` | `roombapy-prime-check` |
+| `verify-region-commands`, `verify-region-commands-session`, `verify-shared-connection` | `roombapy-prime-check --advanced` |
+| `verify-named-shadows` | `roombapy-prime-validate --dump-config answers.json` |
+| `verify-favorite-write`, `verify-schedule-write` | nothing: what they tried works. `validate --allow-writes` creates and deletes a favorite, `verify-writes` has a check for schedules. |
 
 ## When it goes wrong
 

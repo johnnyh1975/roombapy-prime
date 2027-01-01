@@ -1378,8 +1378,7 @@ def test_schedule_options_to_json_uses_confirmed_snake_case_keys() -> None:
 
 
 def test_household_schedule_round_trips_through_from_json_and_to_json() -> None:
-    """NEW -- added specifically to support verify_schedule_write.py's
-    stage 1 ("resend an existing schedule completely unchanged").
+    """For sending an existing schedule back completely unchanged.
     commands/end_commands round-trip as raw dicts (no
     RoutineCommand.from_json() exists in this library), not parsed
     RoutineCommand objects -- exercised here with a commands entry
@@ -4819,7 +4818,7 @@ class TestSelectAllNeverTravelsWithRegions:
 
 class TestTheLibraryCanNameAnError:
     """This library had **no error table at all**. It passed codes
-    through as integers, so `verify_region_commands` printed
+    through as integers, so a tool printed
     `ERROR value=46` and left the reader to look it up — and looking it
     up meant asking us.
 

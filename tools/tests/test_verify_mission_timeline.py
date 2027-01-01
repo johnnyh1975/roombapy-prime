@@ -367,8 +367,7 @@ class TestRejectedReportIsOptedIn:
 
     watch_rejected_commands() is EXPLORATORY, never confirmed live, and
     across five real runs by three testers has produced zero messages.
-    So it moved behind its own flag here too, matching the same fix in
-    verify_region_commands.py."""
+    So it moved behind its own flag here too,"""
 
     def test_default_omits_the_unconfirmed_channel(self):
         from roombapy_prime_tools.verify_mission_timeline import _build_watch_specs

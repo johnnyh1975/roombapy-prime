@@ -1,8 +1,7 @@
 """Tests for the testable parts of verify_map_edit.py -- _pick_test_room()'s
 logic, completely mocked (no real robot, no real network). The actual
 purpose of the script (editing a real room name on a real device) is by
-nature not automatable to test -- see the module docstring, and
-verify_mission_commands.py's own test file for the same reasoning.
+nature not automatable to test, see the module docstring.
 
 SOURCE SWITCH (this session): room data now comes exclusively from the
 downloaded map bundle (RoomFeature), not from get_active_map_versions().

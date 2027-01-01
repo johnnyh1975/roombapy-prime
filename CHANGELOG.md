@@ -21,6 +21,13 @@ What changed for a user of the library. What robots and the cloud send is in
   report lists the settings it read. With `--no-account` it says what the local password of a
   robot is and how to get it.
 
+### Removed
+
+- Tools: `verify-commands`, `verify-settings-write`, `verify-region-commands`,
+  `verify-region-commands-session`, `verify-shared-connection`, `verify-favorite-write`,
+  `verify-schedule-write` and `verify-named-shadows`. `roombapy-prime-check` and
+  `roombapy-prime-validate` do what they did; the README of the tools says which for what.
+
 ### Fixed
 
 - Tools: `roombapy-prime-check` waited five seconds at each reading of the settings for those
