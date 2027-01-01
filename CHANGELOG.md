@@ -57,6 +57,8 @@ What changed for a user of the library. What robots and the cloud send is in
   settings and puts them back, starts the robot and sends it home, and asks before each part.
   `--advanced` adds a room, more settings, response times and a connection of 70 minutes. Its
   report has no names, addresses or ids.
+- **The tools run on Windows** with an event loop that can carry an MQTT connection. Before,
+  every robot looked unreachable there.
 - **`RobotActivity` and `MissionResult`** can be imported from `roombapy_prime`.
 - **`state.activity`** says what the robot is doing, as one of the new
   `RobotActivity`: cleaning, paused, returning, docked and so on. A robot that charges
