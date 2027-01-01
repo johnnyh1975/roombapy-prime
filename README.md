@@ -84,7 +84,7 @@ both keep the same version. What each tool does: [`tools/README.md`](https://git
 
 ```python
 import asyncio
-from roombapy_prime import open_home
+from roombapy_prime import PrimeHomeRobot, open_home
 
 async def main():
     async with open_home("you@example.com", "hunter2", "US") as home:
@@ -94,10 +94,10 @@ async def main():
                 print(mission.started_at, mission.result)
 
         # A Classic robot is controlled on the local network, with roombapy-prime[local]:
-        # await home.robot("Otto").use_local("192.0.2.20")
+        # await home.robot("Otto", ClassicHomeRobot).use_local("192.0.2.20")
 
         # State and commands. These move your robot.
-        rosie = home.robot("Rosie")
+        rosie = home.robot("Rosie", PrimeHomeRobot)
         await rosie.clean_rooms(["Kitchen"], wait=60)  # until it starts, at most a minute
         await rosie.dock(wait=30)
 
@@ -111,7 +111,7 @@ asyncio.run(main())
 One login serves every robot of the account. The rest is one step away:
 
 ```python
-prime = await home.robot("Rosie").prime()  # the PrimeRobot: settings, live map
+prime = await rosie.prime()  # the PrimeRobot: settings, live map
 await prime.change_settings(child_lock=True, wait=10)
 
 rest = home.account.prime_rest()  # maps, favorites, schedules, quiet times
@@ -190,7 +190,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-3975+ tests for the library, and more for the tools. They compare what the
+3995+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. A few
 run the MQTT connection against a real broker; they are skipped unless

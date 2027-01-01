@@ -27,7 +27,7 @@ The examples need a connected robot and a REST client:
 
 ```text
 async with open_home(username, password, "DE") as home:
-    robot = await home.robot("Rosie").prime()  # connected
+    robot = await home.robot("Rosie", PrimeHomeRobot).prime()  # connected
     rest = home.account.prime_rest()
     blid = robot.blid
 ```

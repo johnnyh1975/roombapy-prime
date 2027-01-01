@@ -20,7 +20,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import CommandError, InvalidArgumentError, open_home
+from roombapy_prime import CommandError, InvalidArgumentError, PrimeHomeRobot, open_home
 from roombapy_prime.models import RegionType
 
 
@@ -42,7 +42,8 @@ async def main() -> None:
 
     async with open_home(username, password, country_code) as home:
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
-        robot = await home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT")).prime()
+        robot = await home.robot(
+            os.environ.get("ROOMBAPY_PRIME_ROBOT"), PrimeHomeRobot).prime()
         rest = home.account.prime_rest()
 
         versions = await rest.list_maps(robot.blid)

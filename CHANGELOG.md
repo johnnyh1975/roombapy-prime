@@ -14,6 +14,10 @@ What changed for a user of the library. What robots and the cloud send is in
   `await robot.use_local("192.0.2.20")`, with the new extra `roombapy-prime[local]`. It needs no session and no robot id, and connects when it has
   to. `CloudAccount` and the clients stay for everything else. The guides and the
   examples start with it now.
+- **Each robot of a home is an object of its kind**: `PrimeHomeRobot`,
+  `ClassicSmartHomeRobot` (i, j, s, m6) or `ClassicEphemeralHomeRobot` (600, 900, Essentials).
+  A kind has only the calls it can do, so a 980 has no `clean_rooms()`.
+  `home.robot("Rosie", PrimeHomeRobot)` asks for a kind.
 - **`robot.get_current_state()` and `robot.get_current_settings()`** read battery,
   dock, mission and settings as objects. Until now the caller had to know the name
   of the shadow and unpack the answer.

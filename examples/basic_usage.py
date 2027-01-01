@@ -14,7 +14,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import open_home
+from roombapy_prime import PrimeHomeRobot, open_home
 
 
 async def main() -> None:
@@ -30,7 +30,8 @@ async def main() -> None:
         for one in home.robots:
             print(f"On this account: {one.name}, id {one.blid}")
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
-        robot = await home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT")).prime()
+        robot = await home.robot(
+            os.environ.get("ROOMBAPY_PRIME_ROBOT"), PrimeHomeRobot).prime()
         print(f"Connected to robot {robot.blid}")
 
         print("\nThe state now and after each change (Ctrl+C to stop)...")
