@@ -3,9 +3,10 @@
     roombapy-prime-obstacle-images register --help
     roombapy-prime-obstacle-images fetch --help
 
-`register` adds a key for this computer to the account and the robot, as the app does
-for a phone. It needs the local address of the robot. It cannot be undone, and without
-the key file the entry is useless and harmless.
+`register` adds a key for this computer to the account, as the app does for a phone. It
+works only for a robot the account is registered with already, and asks the robot at its
+local address for its `cloudEnv`. It cannot be undone, and without the key file the entry
+is useless and harmless.
 
 `fetch` reads one mission after that: the review, and the photos, decrypted with the
 key. It prints a summary without ids, positions and times, and writes photos only to
@@ -42,15 +43,13 @@ from roombapy_prime.rest_client import RestHTTPError
 from ._cli import add_account_arguments, require_blid, resolve_credentials, run_and_keep
 from .capture_obstacle_review import error_message
 
-#: How long to wait for the robot's state and its epoch answer.
+#: How long to wait for the robot's state.
 LOCAL_TIMEOUT = 20.0
 _EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 
 
 class LocalRobot(Protocol):
     async def cloud_env(self) -> str | None: ...
-
-    async def epoch(self, message: dict[str, Any]) -> str: ...
 
 
 class _MqttRobot:
@@ -78,17 +77,6 @@ class _MqttRobot:
             await self._until(lambda r: "cloudEnv" in r)
         value = self._reported.get("cloudEnv")
         return value if isinstance(value, str) else None
-
-    async def epoch(self, message: dict[str, Any]) -> str:
-        self._reported.pop("epochseedencr", None)
-        await self._client.publish("delta", json.dumps(message))
-        try:
-            await self._until(lambda r: isinstance(r.get("epochseedencr"), str))
-        except TimeoutError:
-            raise SystemExit(
-                f"The robot did not answer getEpoch within {LOCAL_TIMEOUT:.0f} s."
-            ) from None
-        return str(self._reported["epochseedencr"])
 
 
 @contextlib.asynccontextmanager
@@ -140,7 +128,6 @@ def save_registration(path: Path, registration: oi.DeviceRegistration) -> None:
         "blid": registration.blid,
         "private_key_pem": registration.private_key_pem.decode("ascii"),
         "app_certificate": registration.app_certificate,
-        "registration_certificate": registration.registration_certificate,
     }
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
@@ -155,7 +142,6 @@ def load_registration(path: Path) -> oi.DeviceRegistration:
         blid=data["blid"],
         private_key_pem=data["private_key_pem"].encode("ascii"),
         app_certificate=data["app_certificate"],
-        registration_certificate=data["registration_certificate"],
     )
 
 
@@ -198,6 +184,11 @@ async def _register(
             raise SystemExit(f"Robot {mask_id(blid)} is not a Classic robot on this account.")
         if not entry.password:
             raise SystemExit("The login carries no local password for this robot.")
+        if not entry.user_cert:
+            raise SystemExit(
+                "Nothing registered: the login does not list this account as registered "
+                "with the robot, and this tool does not change that."
+            )
         async with connect(host, blid, entry.password) as robot:
             reported = await robot.cloud_env()
             env = cloud_env or reported
@@ -206,7 +197,7 @@ async def _register(
             try:
                 registration = await oi.register_device(
                     session, account.login_result, blid,
-                    app_id=app_id, fetch_epoch=robot.epoch, cloud_env=env,
+                    app_id=app_id, cloud_env=env,
                 )
             except CloudError as exc:
                 return {"robot": mask_id(blid), "registered": False, **_refusal(exc)}
@@ -279,8 +270,8 @@ def _confirm(skip: bool) -> None:
     if skip:
         return
     print(
-        "This registers a key for this tool on your iRobot account and robot, as a\n"
-        "phone does. It cannot be undone from here; deleting the key file makes it\n"
+        "This registers a key for this tool on your iRobot account, as a phone\n"
+        "does. It cannot be undone from here; deleting the key file makes it\n"
         "useless. Type 'register' to go on: ", end="",
     )
     if input().strip() != "register":

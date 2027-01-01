@@ -1,9 +1,11 @@
 """Register an app key for obstacle photos, and decrypt the photos.
 
 NOT PART OF THE STABLE API: it is outside `roombapy_prime.__all__` and may
-change in any release, because nobody has decrypted a photo with it yet. The
-names in the requests were confirmed on a j7 with another program (#145). For
+change in any release, because nobody has decrypted a photo with it yet. For
 Classic robots with a camera only. Needs `pip install "roombapy-prime[images]"`.
+
+Thanks to @BookCatKid, who registered an app key on a j7, decrypted its photos
+and shared the names and formats the service uses (#145).
 
 A registration writes to the account and cannot be undone. The steps, the
 encryption and what is not known:
@@ -20,14 +22,14 @@ import os
 import tarfile
 import types
 import zlib
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import aiohttp
 
 from .auth import DEFAULT_REQUEST_TIMEOUT, GigyaSession, LoginResult
-from .errors import CloudError, CloudErrorReason, InvalidArgumentError
+from .errors import CloudError, CloudErrorReason, InvalidArgumentError, UnknownRobotError
 from .models._unpack import unpack
 from .models.obstacle_review import MissionImageReview, ObstacleImage
 from .rest._transport import send
@@ -47,13 +49,9 @@ __all__ = [
     "app_certificate_request",
     "build_cca_request",
     "certificate_from_reply",
-    "decrypt_epoch",
     "decrypt_mission_images",
-    "epoch_request",
-    "new_epoch_secret",
     "read_bundle",
     "register_device",
-    "robot_association_request",
     "signed_string",
 ]
 
@@ -62,12 +60,10 @@ __all__ = [
 #: the app's constant, read from libcore_jni.so.
 ALGORITHM_INFO = "MA0GCSqGSIb3DQEBCwUA"
 
-#: The epoch of an app certificate. Only a robot association needs the
-#: robot's own (#145, j7).
+#: The epoch of an app certificate (#145, j7).
 APP_CERTIFICATE_EPOCH = "1"
 
 CREATE_APP_CERTIFICATE_PATH = "/CreateAppCertificate"
-ASSOCIATE_USER_TO_ROBOT_PATH = "/AssociateUserToRobot"
 
 #: Upper bounds for a downloaded bundle, against an archive that unpacks
 #: to more than any mission's few photos.
@@ -176,41 +172,6 @@ class DeviceKey:
         return "DeviceKey(<private>)"
 
 
-def new_epoch_secret() -> bytes:
-    """The fresh AES-256 key a `getEpoch` request carries."""
-    return os.urandom(32)
-
-
-def epoch_request(secret: bytes) -> dict[str, Any]:
-    """The `getEpoch` message for the robot's local `delta` topic.
-
-    `{"getEpoch": {"params": {"key": <Base64 of the 32-byte key>}}}`, flat,
-    with no `state` around it, and the key without line breaks
-    (`Base64.NO_WRAP`), as `postGetEpochCommand` and
-    `createRobotEpochSecretKey` build it. The robot answers on `wifistat`
-    with `state.reported.epochseedencr`."""
-    if len(secret) != 32:
-        raise InvalidArgumentError("The epoch key is 32 bytes (AES-256)")
-    return {"getEpoch": {"params": {"key": base64.b64encode(secret).decode("ascii")}}}
-
-
-def decrypt_epoch(secret: bytes, epochseedencr: str) -> str:
-    """The robot's epoch, Base64, from its `epochseedencr` answer.
-
-    AES/ECB/NoPadding with the key sent in epoch_request(), no IV, as
-    `CryptographyHandlerImpl.decryptRobotEpoch`. In and out without line
-    breaks (`Base64.NO_WRAP`), and that text is what gets signed."""
-    c = _crypto()
-    data = _b64decode(epochseedencr)
-    if not data or len(data) % 16:
-        raise InvalidArgumentError(
-            f"epochseedencr is {len(data)} bytes, not a whole number of AES blocks"
-        )
-    decryptor = c.Cipher(c.algorithms.AES(secret), c.modes.ECB()).decryptor()
-    plain = decryptor.update(data) + decryptor.finalize()
-    return base64.b64encode(plain).decode("ascii")
-
-
 def signed_string(parameters: Sequence[tuple[str, str]], signed: Sequence[str]) -> str:
     """What the app signs: for each name in `signed`, in that order, the
     name and its value, all run together with no separator
@@ -228,15 +189,13 @@ def build_cca_request(
     key: DeviceKey,
     gigya: GigyaSession,
     cloud_env: str,
-    *,
-    certificate: str | None = None,
 ) -> dict[str, Any]:
     """The `CCARequest` body, keys in the app's serializer order.
 
     ```
     {"certification": {"parameters": [{"token", "value"}...],
                        "algInfo", "signedParameters", "signature",
-                       "replyKeys", "certificate"?},
+                       "replyKeys"},
      "cloudEnv": ...,
      "gigya": {"uid", "signature", "timestamp", "dc"}}
     ```
@@ -251,8 +210,6 @@ def build_cca_request(
         "signature": key.sign(signed_string(parameters, signed)),
         "replyKeys": list(reply_keys),
     }
-    if certificate is not None:
-        certification["certificate"] = certificate
     return {
         "certification": certification,
         "cloudEnv": cloud_env,
@@ -279,20 +236,6 @@ def app_certificate_request(
         ],
         ["userId", "appId"],
         key, gigya, cloud_env,
-    )
-
-
-def robot_association_request(
-    blid: str, gigya: GigyaSession, epoch: str, key: DeviceKey,
-    app_certificate: str, cloud_env: str,
-) -> dict[str, Any]:
-    """`AssociateUserToRobot`: robotId, userId, epoch, with the app
-    certificate; replies robotId, userId."""
-    return build_cca_request(
-        [("robotId", blid), ("userId", gigya.uid), ("epoch", epoch)],
-        ["robotId", "userId"],
-        key, gigya, cloud_env,
-        certificate=app_certificate,
     )
 
 
@@ -345,16 +288,12 @@ async def _post_cca(
 class DeviceRegistration:
     """What a registration leaves the caller: the app id it was made
     for, the robot, the key and the certificates. Store all of it
-    together, as safely as the password; repr shows only the app id.
-
-    `registration_certificate` is None when the account was registered
-    with the robot before."""
+    together, as safely as the password; repr shows only the app id."""
 
     app_id: str
     blid: str = field(repr=False)
     private_key_pem: bytes = field(repr=False)
     app_certificate: str = field(repr=False)
-    registration_certificate: str | None = field(default=None, repr=False)
 
     def key(self, password: bytes | None = None) -> DeviceKey:
         return DeviceKey.from_pem(self.private_key_pem, password)
@@ -367,26 +306,26 @@ async def register_device(
     *,
     app_id: str,
     cloud_env: str,
-    fetch_epoch: Callable[[dict[str, Any]], Awaitable[str]] | None = None,
     key: DeviceKey | None = None,
     request_timeout: float | None = DEFAULT_REQUEST_TIMEOUT,
 ) -> DeviceRegistration:
     """Register an app key for one robot, as the Classic app does.
 
     THIS WRITES TO THE ACCOUNT: it adds an app certificate, and there is
-    no call to take that back. Ask the owner first. When the login says
-    that the account is not registered with the robot (`user_cert` false),
-    it is associated with it too.
+    no call to take that back. Ask the owner first.
+
+    The account must be registered with the robot already (`user_cert` true
+    in the login). Any other robot is refused with the reason
+    `not_supported`, before anything is written: registering it would change
+    the robot and the account, and nobody has tried that step.
 
     `app_id` must be the app id the account logs in with when it later
     asks for the review: it is the `association_id` the image key is
-    encrypted for. `fetch_epoch` is needed for the association only: it
-    sends the given `getEpoch` message to the robot's local `delta` topic
-    and returns the `epochseedencr` it answers. `cloud_env` is the environment the app runs in; which values
-    the app uses is not read from the APK, and the robot's reported
+    encrypted for. `cloud_env` is the environment the app runs in; which
+    values the app uses is not read from the APK, and the robot's reported
     `cloudEnv`, which the app compares with its own, is the best stand-in
-    known. `login` must be recent: its Gigya signature goes into
-    both requests."""
+    known. `login` must be recent: its Gigya signature goes into the
+    request."""
     if login.gigya is None:
         raise InvalidArgumentError("The login carries no Gigya session (GigyaSession)")
     base = login.deployment.get("httpProdSecBaseAuth")
@@ -397,36 +336,25 @@ async def register_device(
         )
     base = base.rstrip("/")
     robot = login.robots.get(blid)
-    associated = robot is not None and bool(robot.user_cert)
+    if robot is None:
+        raise UnknownRobotError("The account has no robot with this id")
+    if not robot.user_cert:
+        raise CloudError(
+            "The login does not list this account as registered with the robot "
+            "(user_cert), and registering it is not supported",
+            reason=CloudErrorReason.NOT_SUPPORTED,
+        )
     key = key or DeviceKey.generate()
-    epoch = ""
-    if not associated:
-        # Before anything is written: without the epoch the app certificate
-        # would stay on the account for nothing.
-        if fetch_epoch is None:
-            raise InvalidArgumentError(
-                "The account is not registered with this robot: fetch_epoch is needed"
-            )
-        secret = new_epoch_secret()
-        epoch = decrypt_epoch(secret, await fetch_epoch(epoch_request(secret)))
     app_certificate = certificate_from_reply(await _post_cca(
         session, base + CREATE_APP_CERTIFICATE_PATH,
         app_certificate_request(app_id, login.gigya, key, cloud_env),
         request_timeout,
     ))
-    registration_certificate = None
-    if not associated:
-        registration_certificate = certificate_from_reply(await _post_cca(
-            session, base + ASSOCIATE_USER_TO_ROBOT_PATH,
-            robot_association_request(blid, login.gigya, epoch, key, app_certificate, cloud_env),
-            request_timeout,
-        ))
     return DeviceRegistration(
         app_id=app_id,
         blid=blid,
         private_key_pem=key.to_pem(),
         app_certificate=app_certificate,
-        registration_certificate=registration_certificate,
     )
 
 
