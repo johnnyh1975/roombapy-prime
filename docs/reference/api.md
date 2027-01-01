@@ -105,6 +105,10 @@ A Prime robot over the cloud.
 | `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Sends a command you built, such as that of a favorite or one with other parameters for each room. |
 | `await .send_umi_get_request(args: list[str], request_id: int=1) -> None` | EXPERIMENTAL. |
 | `await .get_household_id() -> str \| None` | The id of the household this robot belongs to, for schedules and quiet times. |
+| `await .watch_current_state() -> AsyncGenerator[CurrentStateShadow, None]` | Battery, dock and what the robot is doing: as it is now, and again whenever something in it changes. |
+| `await .watch_current_settings() -> AsyncGenerator[RobotSettings, None]` | The settings: as they are now, and again whenever one changes, also from the app. |
+| `await .watch_mission() -> AsyncGenerator[MissionTimelineReport, None]` | What the robot reports about its mission while it runs: which room, what came before. |
+| `await .watch_dock() -> AsyncGenerator[DockReport, None]` | What the dock reports about its work, such as drying the pad. |
 | `await .watch_state(named: str \| None=None, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what differs between the wanted and the reported state of one shadow; `named=None` is the unnamed one. |
 | `await .request_mission_timeline() -> int` | Asks the robot for a mission report now and returns the number of the request. |
 | `await .watch_mission_timeline(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what this robot reports about its mission while it runs. |
@@ -457,7 +461,7 @@ Dataclasses: `BinStatus`, `ClassicShadowState`, `CleanMissionStatus`,
 Enums: `DockDetergent`, `DockEvacuation`, `DockFluidRefill`, `DockPadDrying`,
 `DockPadWashing`, `DockPadWetOut`, `DockState`, `DryDebrisMode`,
 `MidMissionAdjustments`, `PointCleanSupport`, `ResolvedMissionStatus`,
-`SanitizationMode`, `ScrubSupport`, `SprayMode`.
+`RobotActivity`, `SanitizationMode`, `ScrubSupport`, `SprayMode`.
 
 ### `shadow_stats`
 

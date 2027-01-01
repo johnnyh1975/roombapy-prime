@@ -10,6 +10,7 @@ table says "Classic", it was seen there under the same name.
 | I want to … | |
 |---|---|
 | read battery and state | [Read battery and state](#read-battery-and-state) |
+| be told when something changes | [Follow the state](#follow-the-state) |
 | know what the dock does and what it lacks | [Ask the dock](#ask-the-dock) |
 | know what the dock can do | [Ask what a dock can do](#ask-what-a-dock-can-do) |
 | read lifetime counters | [Read the counters](#read-the-counters) |
@@ -30,18 +31,30 @@ await robot.connect()
 
 ```python
 state = await robot.get_current_state()
-mission = state.clean_mission_status
-if mission is not None:
-    print(state.bat_pct, "%", mission.phase, mission.cycle)
+print(state.bat_pct, "%", state.activity)
 ```
 
-**There is no field for "charging".** `phase` is `charge` while the robot
-stands on the dock, also when the battery is full. What each phase means is in
-[missions.md](missions.md#status-now).
+`activity` is a [`RobotActivity`](missions.md#status-now), such as `cleaning`,
+`paused` or `docked`, and None for something this library does not know.
+
+**There is no field for "charging".** The robot is `docked` while it stands on
+the dock, also when the battery is full.
 
 An offline robot leaves its last state behind. Look at `connected` in
 `rw-constatus` first, as in [connection.md](connection.md#connect-and-read).
-To be told of changes see [Watch for changes](connection.md#watch-for-changes).
+
+## Follow the state
+
+```python
+async for state in robot.watch_current_state():
+    print(state.bat_pct, "%", state.activity)
+```
+
+The first state comes at once, the next whenever something changed. Each one is
+the whole state. After a lost connection the loop goes on by itself and reads
+again what it missed. It ends when you leave it, for example with `break`.
+
+`robot.watch_current_settings()` does the same for the [settings](settings.md#settings).
 
 ## Ask the dock
 
@@ -125,7 +138,7 @@ The library cannot start an update.
 
 | What you see | Why | What to do |
 |---|---|---|
-| the battery never changes | you read an old state, or watch with `watch_state()` | look at `connected`; watch with [`watch_named_shadows_updates()`](connection.md#watch-for-changes) |
+| the battery never changes | you read an old state, or watch with `watch_state()` | look at `connected`; watch with [`watch_current_state()`](#follow-the-state) |
 | `runtime_stats.hours` is absurd, for example 498,268 | some Combo robots (g28 series) send this from the start | a value above `bbsys.hours` is wrong; leave it out |
 | `runtime_stats` is 0 after 170 missions, or `n_mssn_ok` is 0 | the Roomba Mini does not count these | leave them out |
 | the parts of `bbmssn` do not add up to `n_mssn` | a mission is running, or it is a Roomba Mini | do not calculate one from the others |
@@ -220,8 +233,8 @@ Three more levels are about the robot and belong to
 
 ### Dock reports
 
-`robot.watch_dock_reports()` yields them, `DockReport.from_json(message.payload)`
-reads them. One kind was seen, `padDry`, right after a mission had started.
+`robot.watch_dock()` yields them as `DockReport`, `robot.watch_dock_reports()` as
+they were sent. One kind was seen, `padDry`, right after a mission had started.
 
 | Attribute | Key | Is |
 |---|---|---|

@@ -29,9 +29,11 @@ from roombapy_prime import (
 from roombapy_prime import account as account_module
 from roombapy_prime.models import (
     ClassicMap,
+    CurrentStateShadow,
     FavoriteV1,
     FirmwareItem,
     MissionImageReview,
+    MissionTimelineReport,
     PartsCatalog,
     RobotPartsInfo,
     RobotSerialInfo,
@@ -204,14 +206,14 @@ async def test_rooms_of_a_mission_are_in_order_and_leave_out_the_unfinished() ->
 
 @pytest.mark.asyncio
 async def test_follow_it_live_ends_with_the_mission(capsys: pytest.CaptureFixture[str]) -> None:
-    async def reports() -> AsyncIterator[ShadowResponse]:
+    async def reports() -> AsyncIterator[MissionTimelineReport]:
         for kind in ("room", "fin", "never read"):
-            yield ShadowResponse(topic="t", payload={
+            yield MissionTimelineReport.from_json({
                 "event": [{"type": kind, "ts": 1100}], "finEvents": [{"type": "start", "ts": 1000}],
             })
 
     robot = MagicMock(spec=PrimeRobot)
-    robot.watch_mission_timeline = reports
+    robot.watch_mission = reports
     await _run("Follow it live", "missions.md", robot=robot)
     assert capsys.readouterr().out == "room after 1 earlier events\nfin after 1 earlier events\n"
 
@@ -598,7 +600,21 @@ async def test_read_battery_and_state(capsys: pytest.CaptureFixture[str]) -> Non
         {"batPct": 72, "cleanMissionStatus": {"phase": "charge", "cycle": "none"}}
     )
     await _run("Read battery and state", "status.md", robot=robot)
-    assert capsys.readouterr().out.split() == ["72", "%", "charge", "none"]
+    assert capsys.readouterr().out.split() == ["72", "%", "docked"]
+
+
+@pytest.mark.asyncio
+async def test_follow_the_state_prints_each_state(capsys: pytest.CaptureFixture[str]) -> None:
+    async def states() -> AsyncIterator[CurrentStateShadow]:
+        for level in (72, 71):
+            yield CurrentStateShadow.from_json(
+                {"batPct": level, "cleanMissionStatus": {"phase": "run", "cycle": "clean"}}
+            )
+
+    robot = MagicMock(spec=PrimeRobot)
+    robot.watch_current_state = states
+    await _run("Follow the state", "status.md", robot=robot)
+    assert capsys.readouterr().out == "72 % cleaning\n71 % cleaning\n"
 
 
 @pytest.mark.asyncio

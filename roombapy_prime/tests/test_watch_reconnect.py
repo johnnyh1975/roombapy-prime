@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import json
 import re
 import time
 from collections.abc import Callable
@@ -1145,3 +1146,165 @@ def test_three_drops_count_within_five_minutes_exactly(monkeypatch, caplog, ago,
         now[0] += ago - 1.0
         robot._report_drop(3, "r", "t")
     assert ("3 disconnections in five minutes" in caplog.text) is warned
+
+
+# --- the whole state instead of single updates ----------------------------
+
+
+class _Cloud:
+    """Answers reads of the shadows; SYNTHETIC values."""
+
+    def __init__(self, broker: _Broker) -> None:
+        self.reported: dict[str, Any] = {"batPct": 80, "dock": {"state": 301}}
+        self.version = 1
+        self.reads = 0
+        self.silent = False
+        broker.on_publish = self._answer
+
+    def _answer(self, conn: _Conn, topic: str, _payload: Any) -> None:
+        if topic.endswith("/get") and not self.silent:
+            self.reads += 1
+            conn.deliver(f"{topic}/accepted", self._document(self.reported))
+
+    def _document(self, reported: dict[str, Any]) -> bytes:
+        return json.dumps({"state": {"reported": reported}, "version": self.version}).encode()
+
+    def report(self, conn: _Conn, name: str = "ro-currentstate", **reported: Any) -> None:
+        self.version += 1
+        conn.deliver(
+            f"$aws/things/{BLID}/shadow/name/{name}/update/accepted", self._document(reported)
+        )
+
+
+def _levels(watch: _Watch) -> list[int | None]:
+    return [state.bat_pct for state in watch.got]
+
+
+@pytest.mark.asyncio
+async def test_each_state_is_the_whole_one() -> None:
+    robot, _, broker = await _setup()
+    cloud = _Cloud(broker)
+    watch = _Watch(robot.watch_current_state())
+    await _until(lambda: _levels(watch) == [80])
+
+    cloud.report(broker.live, batPct=79)
+    cloud.report(broker.live, name="rw-settings", batPct=1)
+    cloud.report(broker.live, batPct=79)
+    cloud.report(broker.live, batPct=None, dock={"error": 5})
+    await _until(lambda: len(watch.got) == 3)
+
+    assert _levels(watch) == [80, 79, 79]
+    dock = watch.got[-1].dock
+    assert (dock.state, dock.error) == (301, 5)
+    assert cloud.reads == 1
+    await watch.stop()
+    await robot.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_after_a_drop_the_state_is_read_again() -> None:
+    robot, _, broker = await _setup()
+    cloud = _Cloud(broker)
+    watch = _Watch(robot.watch_current_state())
+    await _until(lambda: _levels(watch) == [80])
+
+    cloud.reported = {"batPct": 60}
+    broker.live.drop("blip")
+    await _until(lambda: _levels(watch) == [80, 60])
+
+    assert watch.got[-1].dock is None
+    await watch.stop()
+    await robot.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_a_read_that_fails_after_a_drop_is_repeated_with_the_next_update(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    robot, client, broker = await _setup()
+    cloud = _Cloud(broker)
+    watch = _Watch(robot.watch_current_state())
+    await _until(lambda: _levels(watch) == [80])
+    read = client.get_shadow
+    monkeypatch.setattr(client, "get_shadow", AsyncMock(side_effect=ShadowError("no answer")))
+
+    broker.live.drop("blip")
+    await _until(lambda: "could not read ro-currentstate again" in caplog.text)
+    monkeypatch.setattr(client, "get_shadow", read)
+    cloud.reported = {"batPct": 60, "dock": {"state": 302}}
+    cloud.report(broker.live, batPct=59)
+    await _until(lambda: len(watch.got) == 2)
+
+    assert watch.got[-1].dock.state == 302
+    await watch.stop()
+    await robot.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_a_first_read_that_fails_reaches_the_caller(monkeypatch: pytest.MonkeyPatch) -> None:
+    robot, client, _ = await _setup()
+    monkeypatch.setattr(client, "get_shadow", AsyncMock(side_effect=ShadowError("no answer")))
+
+    with pytest.raises(ShadowError):
+        await anext(robot.watch_current_state())
+    await robot.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_a_slow_caller_who_lost_updates_gets_the_state_read_again() -> None:
+    robot, _, broker = await _setup()
+    cloud = _Cloud(broker)
+    hold = asyncio.Event()
+    watch = _Watch(robot.watch_current_state(), hold)
+    await _until(lambda: _levels(watch) == [80])
+
+    cloud.report(broker.live, dock={"state": 302})
+    for _ in range(100):
+        cloud.report(broker.live, batPct=50)
+    await asyncio.sleep(0.05)
+    cloud.reported = {"batPct": 50, "dock": {"state": 302}}
+    hold.set()
+    await _until(lambda: len(watch.got) == 2)
+
+    assert watch.got[-1].dock.state == 302
+    await watch.stop()
+    await robot.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_settings_mission_and_dock_come_as_objects() -> None:
+    robot, client, broker = await _setup()
+    cloud = _Cloud(broker)
+    cloud.reported = {"childLock": False}
+    settings = _Watch(robot.watch_current_settings())
+    mission = _Watch(robot.watch_mission())
+    dock = _Watch(robot.watch_dock())
+    dock_topic = client.dock_report_topic("irbt", None)
+    await _until(lambda: len(settings.got) == 1)
+    await _subscribed(broker, _timeline_topic(client), dock_topic)
+
+    cloud.report(broker.live, name="rw-settings", childLock=True)
+    for topic in (_timeline_topic(client), dock_topic):
+        broker.live.deliver(topic, b"[]")
+    broker.live.deliver(_timeline_topic(client), b'{"event": [{"type": "room"}]}')
+    broker.live.deliver(dock_topic.replace("+", "padDry"), b'{"reportType": "padDry"}')
+    await _until(lambda: len(settings.got) == 2 and bool(mission.got) and bool(dock.got))
+
+    assert [one.child_lock for one in settings.got] == [False, True]
+    assert [report.event[0].event_type for report in mission.got] == ["room"]
+    assert [report.report_type for report in dock.got] == ["padDry"]
+    for watch in (settings, mission, dock):
+        await watch.stop()
+    await robot.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_async_with_connects_and_disconnects() -> None:
+    robot, client, broker = await _setup()
+    await robot.disconnect()
+
+    async with robot as same:
+        assert same is robot
+        assert client.connected
+    assert client.closed
+    assert broker.open_connections() == []

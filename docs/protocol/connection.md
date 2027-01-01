@@ -80,12 +80,10 @@ names it. It raises when there are several, instead of picking one.
 ```python
 from roombapy_prime.models import ConnectionStatusShadow, NamedShadow
 
-robot = await account.prime_robot(blid)
-await robot.connect()
-
-answer = await robot.get_named_shadow(NamedShadow.CONNECTION_STATUS)
-status = ConnectionStatusShadow.from_json(answer.payload["state"]["reported"])
-print("robot is online:", status.connected)
+async with await account.prime_robot(blid) as robot:
+    answer = await robot.get_named_shadow(NamedShadow.CONNECTION_STATUS)
+    status = ConnectionStatusShadow.from_json(answer.payload["state"]["reported"])
+    print("robot is online:", status.connected)
 ```
 
 What a robot last reported lies in the cloud as documents, called *shadows*.
@@ -93,10 +91,15 @@ What a robot last reported lies in the cloud as documents, called *shadows*.
 `ro-currentstate`. The cloud can answer with an old state while the robot is
 away, so look at `connected` before you trust the rest.
 
-`await robot.disconnect()` ends the connection of one robot,
-`await account.close()` those of all robots.
+`async with` connects the robot and ends its connection afterwards. In a program
+that keeps the robot, call `await robot.connect()` and `await robot.disconnect()`
+yourself; `await account.close()` ends the connections of all robots.
 
 ## Watch for changes
+
+For battery, state and settings use [`watch_current_state()`](status.md#follow-the-state)
+and `watch_current_settings()`, which do the work below for you. For every other
+shadow:
 
 ```python
 async for message in robot.watch_named_shadows_updates():

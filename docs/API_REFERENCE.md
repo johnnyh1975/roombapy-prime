@@ -76,12 +76,16 @@ and [status.md](protocol/status.md).
 | `await robot.get_named_shadow(name)` | reads one of the [shadows](protocol/connection.md#shadows) | yes |
 | `await robot.get_state()`, `await robot.get_settings()` | the unnamed shadow, and `rw-settings`, as they were sent | yes |
 | `await robot.set_setting(key, value)` | changes one [setting](protocol/settings.md#settings) | yes |
-| `robot.watch_named_shadows_updates()` | every change of every shadow | yes |
+| `robot.watch_current_state()` | [the whole state](protocol/status.md#follow-the-state), now and after each change | no |
+| `robot.watch_current_settings()` | the same for the settings | no |
+| `robot.watch_mission()` | the [mission](protocol/missions.md#follow-it-live) while it runs, as objects | no; the messages behind it, yes |
+| `robot.watch_dock()` | [reports of the dock](protocol/status.md#dock-reports), as objects | no; the messages behind it, yes |
+| `robot.watch_named_shadows_updates()` | every change of every shadow, as it was sent | yes |
 | `robot.watch_state()` | only what differs between asked and reported; no battery | yes |
-| `robot.watch_mission_timeline()` | the [mission](protocol/missions.md#follow-it-live) while it runs | yes |
+| `robot.watch_mission_timeline()` | the mission reports as they were sent | yes |
 | `await robot.request_mission_timeline()` | asks for that report now | yes; a robot at rest did not answer |
 | `robot.watch_live_map()` | [position and map](protocol/maps.md#follow-the-robot) while it drives | yes |
-| `robot.watch_dock_reports()` | what the [dock](protocol/status.md) does | yes, drying |
+| `robot.watch_dock_reports()` | the dock reports as they were sent | yes, drying |
 | `robot.watch_rejected_commands()` | commands the robot refused | no |
 | `robot.watch_raw_topic(topic)` | any other topic, for research | yes |
 | `robot.reconnect_log` | the last 20 reconnects: when, why, and how long each step took | yes |

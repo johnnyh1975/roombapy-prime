@@ -6,7 +6,7 @@ from __future__ import annotations
 from ..vendor_errors import vendor_error
 
 from dataclasses import dataclass, field
-from enum import IntEnum
+from enum import IntEnum, StrEnum
 from typing import Any
 
 from .enums_common import _enum_or_none
@@ -37,6 +37,7 @@ __all__ = [
     "PointCleanSupport",
     "RaasStatus",
     "ResolvedMissionStatus",
+    "RobotActivity",
     "RuntimeStatsSummary",
     "SanitizationMode",
     "ScheduleShadow",
@@ -286,6 +287,45 @@ class BinStatus:
         return cls(present=data.get("present"), full=data.get("full"))
 
 
+class RobotActivity(StrEnum):
+    """What a robot is doing, in this library's words.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#status-now"""
+
+    CLEANING = "cleaning"
+    PAUSED = "paused"
+    #: Drives to the dock, also in the middle of a mission to charge.
+    RETURNING = "returning"
+    #: On the dock, charging or full.
+    DOCKED = "docked"
+    EMPTYING_BIN = "emptying_bin"
+    WASHING_PAD = "washing_pad"
+    DRYING_PAD = "drying_pad"
+    REFILLING_TANK = "refilling_tank"
+    STUCK = "stuck"
+    #: Stands still without a mission, away from the dock.
+    STOPPED = "stopped"
+
+
+#: By `phase`. Seen on robots, `room`, `zone` and `refill` by Roomba+; `padDry` is
+#: from the app. Others exist in the firmware only and stay unknown.
+_ACTIVITIES: dict[str, RobotActivity] = {
+    "run": RobotActivity.CLEANING,
+    "room": RobotActivity.CLEANING,
+    "zone": RobotActivity.CLEANING,
+    "pause": RobotActivity.PAUSED,
+    "hmUsrDock": RobotActivity.RETURNING,
+    "hmPostMsn": RobotActivity.RETURNING,
+    "hmMidMsn": RobotActivity.RETURNING,
+    "charge": RobotActivity.DOCKED,
+    "evac": RobotActivity.EMPTYING_BIN,
+    "padWash": RobotActivity.WASHING_PAD,
+    "padDry": RobotActivity.DRYING_PAD,
+    "refill": RobotActivity.REFILLING_TANK,
+    "stuck": RobotActivity.STUCK,
+    "stop": RobotActivity.STOPPED,
+}
+
+
 @dataclass(frozen=True)
 class CleanMissionStatus:
     """What the robot is doing now (`cleanMissionStatus`).
@@ -319,6 +359,14 @@ class CleanMissionStatus:
     phase: str | None = None
     #: Cleaned so far, in square feet.
     sqft: int | None = None
+
+    @property
+    def activity(self) -> RobotActivity | None:
+        """What the robot is doing, from `phase` and `cycle`. None for a phase that
+        this library does not know; `phase` has it."""
+        if self.phase == "stop" and self.cycle == "clean":
+            return RobotActivity.PAUSED
+        return _ACTIVITIES.get(self.phase) if isinstance(self.phase, str) else None
 
     @property
     def error_text(self) -> dict[str, str] | None:
@@ -773,8 +821,8 @@ class StreamingVideoStatus:
 class CurrentStateShadow:
     """Battery, dock, bin and mission (shadow `ro-currentstate`).
 
-    There is no field for charging: `clean_mission_status.phase` is "charge" on
-    the dock. An offline robot leaves its last state behind.
+    `activity` says what the robot is doing. There is no field for charging: on the
+    dock it is `DOCKED`, also with a full battery. An offline robot leaves its last state behind.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#current-state"""
 
     bat_pct: int | None = None
@@ -801,6 +849,12 @@ class CurrentStateShadow:
     pmap_share: PmapShareStatus | None = None
     hw_debugger: HwDebugStatus | None = None
     streaming_video: StreamingVideoStatus | None = None
+
+    @property
+    def activity(self) -> RobotActivity | None:
+        """What the robot is doing, None when that is not known."""
+        status = self.clean_mission_status
+        return status.activity if status is not None else None
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> CurrentStateShadow:
