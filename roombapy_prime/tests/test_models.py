@@ -9039,9 +9039,11 @@ def test_a_classic_room_has_its_id_under_either_key(
 @pytest.mark.parametrize(("phase", "cycle", "activity"), [
     ("run", "clean", "cleaning"),
     ("stop", "clean", "paused"),
+    ("stop", "quick", "paused"),
     ("stop", "none", "stopped"),
     ("charge", "none", "docked"),
     ("charge", "clean", "recharging"),
+    ("charge", "quick", "recharging"),
     ("charge", None, "docked"),
     ("evac", "evac", "emptying_bin"),
     ("padWash", "clean", "washing_pad"),

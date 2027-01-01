@@ -19,7 +19,13 @@ from aiomqtt.exceptions import MqttConnectError
 
 from ._redact import mask_id, redact_ids, redact_topic
 from .auth import ConnectionToken, _ssl_diagnosis
-from .errors import CloudErrorReason, ShadowConnectionError, ShadowError, ShadowSSLError
+from .errors import (
+    CloudErrorReason,
+    ShadowConnectionError,
+    ShadowError,
+    ShadowSSLError,
+    copy_of,
+)
 
 #: The name that callers set a level for.
 _LOGGER = logging.getLogger("roombapy_prime.mqtt_client")
@@ -203,9 +209,9 @@ class MqttConnection:
         self._reconnect_lock = asyncio.Lock()
         #: Counts successful connects.
         self.generation = 0
-        #: How many attempts to connect have failed; the last one's error and token.
+        #: How many attempts to connect have failed; the last one's error, token and timeout.
         self._failures = 0
-        self._last_failure: tuple[ShadowError, ConnectionToken] | None = None
+        self._last_failure: tuple[ShadowError, ConnectionToken, float] | None = None
         #: How recent connections ended: (reason, deliberate) by generation.
         self._ends: dict[int, tuple[str, bool]] = {}
         #: Set by disconnect(). a closed connection does not reconnect on its own.
@@ -270,7 +276,7 @@ class MqttConnection:
                 if self._close_requests == close_requests:
                     self._set_closed(False)
                 return
-            self._share_failure(since=failures)
+            self._share_failure(since=failures, timeout=timeout)
             await self._open(timeout)
             # Only now: a failed connect leaves a closed client closed.
             if self._close_requests == close_requests:
@@ -278,15 +284,16 @@ class MqttConnection:
             if self.listener.watched():
                 await self.listener.restore()
 
-    def _share_failure(self, *, since: int) -> None:
+    def _share_failure(self, *, since: int, timeout: float) -> None:
         """Raise the failure of an attempt that ended while this caller waited for its turn.
         Each robot of a home would otherwise wait for a whole attempt of its own, one after
-        the other. Not when there is a new token since."""
+        the other. Not when there is a new token since, or when the attempt had less time than
+        this caller gives."""
         if self._failures != since and self._last_failure is not None:
-            error, token = self._last_failure
-            if token is self.token:
-                # Without the old traceback, which would grow with each caller.
-                raise error.with_traceback(None)
+            error, token, waited = self._last_failure
+            too_short = error.reason is CloudErrorReason.TIMEOUT and waited < timeout
+            if token is self.token and not too_short:
+                raise copy_of(error)
 
     async def _open(self, timeout: float) -> None:
         token = self.token
@@ -294,7 +301,7 @@ class MqttConnection:
             await self._open_once(timeout)
         except ShadowError as err:
             self._failures += 1
-            self._last_failure = (err, token)
+            self._last_failure = (copy_of(err), token, timeout)
             raise
         self._last_failure = None
 
@@ -485,7 +492,7 @@ class MqttConnection:
             if not force and self.connected and self.generation != generation:
                 return  # another caller reconnected while this one waited
             if not self.connected:
-                self._share_failure(since=failures)
+                self._share_failure(since=failures, timeout=timeout)
             _LOGGER.info(
                 "roombapy-prime MQTT: reconnecting (%d persistent subscription(s) to restore)",
                 self.listener.watched(),

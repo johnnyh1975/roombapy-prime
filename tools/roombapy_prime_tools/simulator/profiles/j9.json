@@ -47,8 +47,6 @@
   "batPct": 29,
   "batteryType": "NILE_ZP_T",
   "batInfo": {
-   "mDate": "2023-12-25",
-   "mDaySerial": 6102,
    "cCount": 604,
    "afCount": 0
   },
@@ -75,10 +73,10 @@
   "bbmssn": {
    "aCycleM": 132,
    "aMssnM": 229,
-   "nMssnF": 88,
-   "nMssnC": 22,
-   "nMssnOk": 1277,
-   "nMssn": 1387
+   "nMssnF": 6,
+   "nMssnC": 2,
+   "nMssnOk": 92,
+   "nMssn": 100
   },
   "bbnav": {
    "aMtrack": 74,

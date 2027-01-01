@@ -18,6 +18,7 @@ from roombapy_prime.auth import (
     LoginResult,
     RobotLoginEntry,
 )
+from roombapy_prime.mqtt_client import PrimeMqttClient
 from roombapy_prime.rest_client import ClassicRestClient, PrimeRestClient, RestClientError
 
 _CLASSIC_BLID = "CLASSIC1"
@@ -391,7 +392,8 @@ class TestOneLoginForEveryPrimeRobot:
                 clock.return_value = 1000.0 + 60 * minute
                 with pytest.raises(AuthCredentialsError) as caught:
                     await robot._session.relogin()
-                assert caught.value is refused
+                assert str(caught.value) == str(refused)
+                assert caught.value.reason is refused.reason
             assert fake_login.await_count == 1
 
             # Somebody who asks on purpose is not held back.
@@ -516,6 +518,27 @@ async def test_account_observation_does_not_keep_abandoned_robot_handles(deploym
     gc.collect()
     assert reference() is None
     assert len(account._prime_robots) == 0
+
+
+@pytest.mark.asyncio
+async def test_closing_the_account_ends_the_token_renewal_of_a_dropped_robot(
+    deployment_login
+) -> None:
+    import gc
+    blid = '0123456789ABCDEF'
+    account = _account(deployment_login({blid: 'v007'}))
+    robot = await account.prime_robot(blid)
+    robot._session.relogin = AsyncMock()
+    with patch.object(PrimeMqttClient, "seconds_until_token_refresh_due", lambda _self: 3600.0):
+        renewal = asyncio.ensure_future(robot._session._refresh_loop())
+        robot._session._refresh_task = renewal
+        await asyncio.sleep(0)
+    del robot
+    gc.collect()
+
+    await account.close()
+
+    assert renewal.cancelled()
 
 
 @pytest.mark.asyncio
@@ -813,7 +836,7 @@ class TestAFailedLoginIsReused:
             with pytest.raises(RuntimeError) as again:
                 await account._login()
         assert fake.await_count == (2 if tries_again else 1)
-        assert (again.value is failure) is not tries_again
+        assert str(again.value) == ("refused again" if tries_again else "refused")
 
 
 @pytest.mark.asyncio

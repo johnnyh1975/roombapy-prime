@@ -115,11 +115,12 @@ def _quick(monkeypatch: pytest.MonkeyPatch) -> None:
     ("start", _DOCKED, [_CLEANING], RobotActivity.CLEANING),
     ("start", _CLEANING, [{**_CLEANING, "nMssn": 9}], RobotActivity.CLEANING),
     ("pause", _CLEANING, [{"phase": "stop"}], RobotActivity.PAUSED),
+    ("pause", {"phase": "run", "cycle": "quick"}, [{"phase": "stop"}], RobotActivity.PAUSED),
     ("resume", {"phase": "stop", "cycle": "clean"}, [{"phase": "run"}], RobotActivity.CLEANING),
     ("stop", _CLEANING, [{"phase": "stop"}, {"cycle": "none"}], RobotActivity.STOPPED),
     ("dock", _CLEANING, [{"phase": "hmUsrDock"}, _DOCKED], RobotActivity.RETURNING),
     ("dock", _DOCKED, [], RobotActivity.DOCKED),
-], ids=["prepares", "starts", "starts-again", "pauses", "resumes", "stops", "docks", "is-docked"])
+], ids=["prepares", "starts", "starts-again", "pauses", "pauses-980", "resumes", "stops", "docks", "is-docked"])
 async def test_with_wait_a_command_ends_when_the_robot_does_it(
     fake: _Robot, command: str, before: dict[str, Any], reacts: list[dict[str, Any]],
     activity: RobotActivity,

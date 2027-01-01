@@ -31,6 +31,7 @@ from ._redact import mask_id as mask_id
 from ._redact import redact_topic as redact_topic
 from ._redact import redact_topics as redact_topics
 from .auth import ConnectionToken
+from .errors import CloudError as CloudError
 from .errors import CloudErrorReason
 from .errors import ShadowConnectionError as ShadowConnectionError
 from .errors import ShadowError as ShadowError
@@ -112,8 +113,9 @@ class PrimeMqttClient:
         return view
 
     def _release(self, view: RobotChannel) -> bool:
-        """Whether the channel now closing is the last open one."""
-        return not any(c is not view and not c.closed_by_robot for c in self._channels)
+        """Whether the channel now closing is the last one that is open or about to be."""
+        return not any(
+            c is not view and (c.opening or not c.closed_by_robot) for c in self._channels)
 
     @property
     def connected(self) -> bool:
@@ -373,18 +375,32 @@ class RobotChannel:
         self.connection = connection
         self.blid = blid
         self.closed_by_robot = True
+        #: How many calls of connect() are running, and how often it was closed.
+        self.opening = 0
+        self._closes = 0
         self._reopened = asyncio.Event()
 
     async def connect(self, timeout: float = 10.0) -> None:
         """Open the shared connection unless it is up."""
-        await self.connection.connect(timeout)
+        closes = self._closes
         if self not in self.connection._channels:  # noqa: SLF001 - its own registry
             self.connection._channels.append(self)  # noqa: SLF001
+        self.opening += 1
+        try:
+            await self.connection.connect(timeout)
+        finally:
+            self.opening -= 1
+        if self._closes != closes:
+            # disconnect() came meanwhile, and wins.
+            if self.connection._release(self):  # noqa: SLF001
+                await self.connection.disconnect()
+            return
         self.closed_by_robot = False
         self._reopened.set()
 
     async def disconnect(self, deliberate: bool = True) -> None:
         """Close this channel, and the connection with the last open one."""
+        self._closes += 1
         last = self.connection._release(self)  # noqa: SLF001 - its own registry
         self.closed_by_robot = True
         self._reopened.clear()

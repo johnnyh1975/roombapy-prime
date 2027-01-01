@@ -90,7 +90,7 @@ class SimulatedPrimeRobot(SimulatedRobot):
     # -- what it says ------------------------------------------------------------------
 
     def _tell(self, change: dict[str, Any]) -> None:
-        if not self.offline:
+        if change and not self.offline:
             self._aws.report(self.blid, "ro-currentstate", change)
             doing = (self.status["phase"], self.status["error"])
             if doing != self._told_doing:
@@ -108,9 +108,9 @@ class SimulatedPrimeRobot(SimulatedRobot):
     def _count(self, _number: int, key: str) -> None:
         """Recorded: a mission counts when it begins, and its result when it ends. Seen: the
         counter of `ro-stats` is another one than that of the missions."""
-        counters = self._stats.setdefault("bbmssn", {})
-        counters[key] = int(counters.get(key) or 0) + 1
-        self._aws.report(self.blid, "ro-stats", {"bbmssn": counters})
+        if counters := self._stats.get("bbmssn"):
+            self._stats["bbmssn"] = self._one_more(counters, key)
+            self._aws.report(self.blid, "ro-stats", {"bbmssn": self._stats["bbmssn"]})
 
     def _count_pause(self, error: int) -> None:
         pauses = self._stats.setdefault("bbpause", {}).get("pauses", [])
