@@ -11,7 +11,8 @@ from contextlib import aclosing
 from roombapy_prime import ClassicSmartRobot, Home, PrimeRobot, Robot, Room, RoomRobot
 from roombapy_prime.models import CurrentStateShadow
 
-from ._checks import Checks, shown
+from ._checks import CheckError, Checks, shown
+from ._stop import ask
 
 #: Reads of the state for the response times.
 READS = 20
@@ -21,7 +22,7 @@ HOLD = 70 * 60.0
 
 async def check_more_reads(checks: Checks, home: Home, robot: Robot) -> None:
     """Response times, and what else the account knows about the robot."""
-    if robot.can_control:
+    if isinstance(robot, PrimeRobot):  # That of a Classic robot is always at hand.
         await checks.run("Response times", lambda: _times(robot), _spread)
     if not robot.on_account:
         return
@@ -57,44 +58,75 @@ async def choose_room(checks: Checks, robot: Robot) -> Room | None:
     if not isinstance(robot, RoomRobot) or not robot.on_account:
         checks.add("Clean one room", "SKIPPED", "precondition missing: no rooms known")
         return None
-    rooms = await robot.get_rooms()
-    for number, room in enumerate(rooms, 1):
+    rooms = await checks.run("Rooms to choose from", robot.get_rooms, lambda found: f"{len(found)}")
+    checks.hide(*(text for one in rooms or () for text in (one.name, one.map_name, one.map_id)))
+    for number, room in enumerate(rooms or (), 1):
         print(f"  [{number}] {room.name}{' (zone)' if room.is_zone else ''}")
-    try:
-        picked = input("Which one is the robot to clean for a moment? Enter for none: ").strip()
-    except EOFError:
-        picked = ""
-    if picked.isdigit() and 1 <= int(picked) <= len(rooms):
+    picked = await ask(
+        "Which one is the robot to clean for a moment? Enter for none: ") if rooms else ""
+    if rooms and picked and picked.isdecimal() and 1 <= int(picked) <= len(rooms):
         return rooms[int(picked) - 1]
-    checks.add("Clean one room", "SKIPPED", "not wanted")
+    checks.add("Clean one room", "SKIPPED", "not wanted" if rooms else "no rooms known")
     return None
 
 
 async def check_connection(checks: Checks, home: Home, robot: Robot) -> None:
     """Whether the connection holds for more than an hour."""
-    print(f"Watching the robot for {HOLD / 60:.0f} minutes. Ctrl+C ends the check.")
+    print(f"Watching the robot for {HOLD / 60:.0f} minutes. Ctrl+C ends this part earlier.")
+    begun = time.monotonic()
     states, problems = 0, []
 
-    async def hold() -> CurrentStateShadow:
+    async def watch() -> None:
         nonlocal states
         online: bool | None = True
-        with contextlib.suppress(TimeoutError):
-            async with asyncio.timeout(HOLD), aclosing(home.watch_current_states()) as reports:
-                async for one in reports:
-                    if one.robot is not robot:
-                        continue
-                    states += one.state is not None
-                    if one.error is not None:
-                        problems.append(str(one.error.reason))
-                    elif online is not False and one.online is False:
-                        problems.append("offline")
-                    online = one.online
+        async with asyncio.timeout(HOLD), aclosing(home.watch_current_states()) as reports:
+            async for one in reports:
+                if one.robot is not robot:
+                    continue
+                states += one.state is not None
+                if one.error is not None:
+                    problems.append(str(one.error.reason))
+                elif online is not False and one.online is False:
+                    problems.append("offline")
+                online = one.online
+
+    async def hold() -> CurrentStateShadow:
+        known = len(robot.reconnect_log) if isinstance(robot, PrimeRobot) else 0
+        drop = _last_drop(robot)
+        try:
+            await watch()
+        except TimeoutError:
+            pass
+        except asyncio.CancelledError:
+            # The end the person was offered, so what was seen so far is the result.
+            if (this := asyncio.current_task()) is not None:
+                this.uncancel()
+        if isinstance(robot, PrimeRobot):
+            # The library connects again by itself, and says nothing to who watches.
+            if lost := robot.reconnect_log[known:]:
+                longest = max(one["total_s"] for one in lost)
+                problems.append(f"connected again {len(lost)} times, the longest {longest:.0f} s")
+            elif _last_drop(robot) != drop:
+                problems.append("connection lost at the end")
+        if problems:
+            raise CheckError(_held(begun, states, problems))
         return await robot.get_current_state()
 
     await checks.run(
         "Long connection", hold,
-        lambda state: f"{states} reports, problems: {', '.join(problems) or 'none'}, "
-        f"then {shown(state)}")
+        lambda state: f"{_held(begun, states, problems)}, then {shown(state)}")
+
+
+def _last_drop(robot: Robot) -> int | None:
+    """Which connection of a Prime robot was the last to break; a planned renewal is none."""
+    if not isinstance(robot, PrimeRobot):
+        return None
+    return robot._share.drop_reported_generation  # noqa: SLF001 - the tools pin this exact core version
+
+
+def _held(begun: float, states: int, problems: list[str]) -> str:
+    return (f"{(time.monotonic() - begun) / 60:.0f} of {HOLD / 60:.0f} minutes, {states} reports, "
+            f"problems: {', '.join(problems) or 'none'}")
 
 
 @contextlib.asynccontextmanager

@@ -127,7 +127,10 @@ def run_and_keep(coro: Coroutine[Any, Any, _T]) -> tuple[int, _T | None]:
     import traceback
 
     try:
-        result = asyncio.run(coro)
+        # Windows has another loop by default, which cannot carry an MQTT connection.
+        with asyncio.Runner(
+                loop_factory=asyncio.SelectorEventLoop if sys.platform == "win32" else None) as runner:
+            result = runner.run(coro)
     except KeyboardInterrupt:
         print("\nInterrupted. Anything already reported above still stands.")
         return 130, None
