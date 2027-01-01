@@ -11,7 +11,7 @@ roombapy-prime-simulate i7 max -- my_program.py
 
 `my_program.py` runs unchanged, in a home with a Roomba i7 and a Roomba Max 705. It logs in as
 `user@example.com` with the password `password`. All addresses of iRobot lead to this computer
-while it runs, so no real robot can move and no real account is touched.
+while it runs, and [nothing real can be reached](#what-it-keeps-away).
 
 | I want to … | |
 |---|---|
@@ -31,9 +31,11 @@ runs in the simulation.
 ## In a test
 
 ```python
+import pytest
 from roombapy_prime import RobotActivity, open_home
 from roombapy_prime_tools.simulator import SimulatedHome
 
+@pytest.mark.asyncio  # from pytest-asyncio
 async def test_my_robot_goes_home_when_it_is_stuck():
     async with SimulatedHome(["max"], speed=300) as simulated:
         async with open_home(simulated.username, simulated.password, "DE") as home:
@@ -44,12 +46,14 @@ async def test_my_robot_goes_home_when_it_is_stuck():
             assert state.activity is RobotActivity.RETURNING
 ```
 
+One simulated home at a time in a process; put all robots of a test into one.
+
 What a test can change:
 
 | | |
 |---|---|
 | `robot.get_stuck(error)` | it gets stuck, with one of iRobot's error numbers; 1 is what it says when somebody lifts it |
-| `robot.offline = True` | it is switched off; its last state stays in the cloud |
+| `robot.offline = True` | it is switched off, and its connections end; its last state stays in the cloud |
 | `robot.hangs = True` | it hangs in an old mission and ignores every command |
 | `robot.refuses_with = 15` | it does not start, and says why with this number |
 | `robot.commands`, `robot.chimes`, `robot.history` | what arrived, and what it did |
@@ -63,7 +67,7 @@ What a test can change:
 ## In your CI
 
 For every program that uses the library: a web app, a script, a server or an integration. It needs
-no robot, no account and no secrets, and nothing leaves the machine. With GitHub Actions:
+no robot, no account, no secrets and no network. With GitHub Actions:
 
 ```yaml
 - run: pip install roombapy-prime-tools pytest pytest-asyncio  # brings the library
@@ -115,6 +119,24 @@ A test then sets up its config entry with `simulated.username`, `simulated.passw
 Classic robot, `simulated.address(robot)` and `robot.password`, and presses start as a user does.
 Tried with Roomba+ on Home Assistant 2025.5.2.
 
+## What it keeps away
+
+While a simulated home runs, in this process:
+
+- The addresses of iRobot lead to the simulation.
+- Port 8883, where a Classic robot listens, is refused at every other address. A program with the
+  address of your own robot in it does not reach it.
+- Only the simulated certificates are trusted, so a program that looks up names in its own way, as
+  with uvloop, a proxy or aiodns, ends with a certificate error instead of at iRobot. So does a
+  request to any other HTTPS address.
+- Afterwards everything is as it was, also after an error.
+
+Another program that yours starts is not in the simulation, and iRobot's addresses are the real
+ones there.
+
+A report of a tool of this package says that the robots were simulated. Your program can ask for
+the variable `ROOMBAPY_PRIME_SIMULATED` in the environment.
+
 ## When it goes wrong
 
 | What you see | Why | What to do |
@@ -122,6 +144,9 @@ Tried with Roomba+ on Home Assistant 2025.5.2.
 | `Not simulated, answered with 404` | nobody has recorded an answer to this request | nothing is wrong with your program; a recording helps |
 | the robot is not found on the network | the search by UDP is not simulated | give the address |
 | `RestClientError` with the status 403 | the program signs a request itself, and wrongly | compare with [connection.md](../docs/protocol/connection.md) |
+| `is no robot of the simulated home` | the address is not one of the simulated robots | take the one that the command prints, or `home.address(robot)` |
+| `CERTIFICATE_VERIFY_FAILED` | the program asks a real HTTPS address | [nothing real can be reached](#what-it-keeps-away) |
+| `async def functions are not natively supported` | pytest-asyncio is missing, or the mark at the test | as in [In a test](#in-a-test) |
 | an answer looks older or newer than the robot | `speed` is for the robots only; the cloud and AWS keep the real time | a smaller `--speed` |
 
 ## What it rests on
@@ -140,9 +165,10 @@ in [`docs/protocol/`](../docs/protocol/README.md) that names its source. *Assume
 | the mission of the 980 | assumed to be that of the 600; its state and its `cycle` `quick` are seen |
 | a Mini that is paused, stopped and sent home | recorded |
 | pause, stop and the way home of the other robots | assumed to be as on the Mini |
+| a robot that drives home and is told to stop, stops | assumed |
 | stuck: the error, its change when somebody lifts the robot, `resume`, the timeline | recorded on a 775 Combo; assumed to be the same on the others |
 | a Prime robot reports its timeline when a phase begins or ends | recorded; of the events only rooms, pauses, errors and commands are simulated |
-| when the counters of missions go up, and who tells the cleaned area | recorded |
+| when the counters of missions go up, which robot leaves one out, and who tells the cleaned area | recorded; every robot begins with 100 missions |
 | a Classic robot that cleans ignores "go home" until it is paused | documented |
 | error 224 for an old version of the map; a start that is dropped while the robot saves its map | recorded on Classic robots |
 | no reaction to a command without `initiator`, to `id` instead of `region_id`, and to `select_all` | seen on Prime robots |
@@ -162,7 +188,7 @@ in [`docs/protocol/`](../docs/protocol/README.md) that names its source. *Assume
 | a second connection with the same client id ends the first | documented by AWS, and seen |
 | one connection per second for a client id | documented by AWS; that the connection is then closed is assumed |
 | 100 messages a second | documented by AWS; that the others are dropped is assumed |
-| shadows: versions, differences, refusals, 8 KB, 20 requests a second for a robot | documented by AWS |
+| shadows: versions, differences, refusals, 8 KB, 20 requests a second for a shadow | documented by AWS |
 | `#` below `$aws` ends the connection; a topic with the wrong prefix is taken and ignored | seen |
 | some sessions never get a confirmation of a subscription | seen |
 | a login lasts about an hour; five robots for a token | seen; asked for by the app |

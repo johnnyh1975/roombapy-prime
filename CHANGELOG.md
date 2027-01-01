@@ -6,11 +6,6 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ## [Unreleased]
 
-### Fixed
-
-- A Roomba 980 that is paused, or charges in the middle of a mission, is `paused` and
-  `recharging`, no longer `stopped` and `docked`.
-
 ## [1.3.0b2] - 2027-01-01
 
 ### Added
@@ -57,6 +52,11 @@ What changed for a user of the library. What robots and the cloud send is in
   sent. The robot drove off, and the error came after that.
 - An address such as `192.0.2..20` is refused. Connecting to it never ended.
 - Connecting to a Classic robot ends after 45 seconds at the latest.
+- A Roomba 980 that is paused, or charges in the middle of a mission, is `paused` and
+  `recharging`, no longer `stopped` and `docked`.
+- When one robot of an account gives up on its connection, another one that connects at the same
+  time keeps it. It looked connected and was closed for good. `disconnect()` during `connect()`
+  wins, for a robot that shares its connection too.
 - A robot that nobody holds any more is gone at once, and reports no change of its topics.
 - `get_household_id()` of a robot of a closed home says that the home was closed.
 - After a read or a change of a Prime robot was cancelled, or got no answer in time, every

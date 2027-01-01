@@ -5,7 +5,7 @@
 
 Each profile holds what one real robot reported: its state on the dock, and the course of
 one mission as the changes of a few blocks. Ids, times and mission numbers are left out;
-the simulated robot fills in its own."""
+the simulated robot fills in its own. So is what tells one battery from all others."""
 from __future__ import annotations
 
 import json
@@ -34,6 +34,10 @@ BLOCKS = ("cleanMissionStatus", "batPct", "bin", "dock", "detectedPad", "tankLvl
 #: What belongs to one mission or one home.
 FILLED_IN = ("missionId", "mssnStrtTm", "nMssn", "initiator", "expireTm", "rechrgTm", "sqft")
 
+OF_ONE_BATTERY = ("mDate", "mDaySerial")
+#: How many missions a robot has behind it when a simulated home starts.
+MISSIONS = 100
+
 
 def _status(status: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in status.items() if key not in FILLED_IN}
@@ -42,8 +46,16 @@ def _status(status: dict[str, Any]) -> dict[str, Any]:
 def _clean(value: Any) -> Any:
     """Without what the recording had to blank out."""
     if isinstance(value, dict):
-        return {key: _clean(one) for key, one in value.items() if one != "**REDACTED**"}
+        return {key: _clean(one) for key, one in value.items()
+                if one != "**REDACTED**" and key not in OF_ONE_BATTERY}
     return value
+
+
+def _counted(counters: dict[str, Any]) -> dict[str, Any]:
+    """The counters of a robot with `MISSIONS` missions, in the same proportions."""
+    share = MISSIONS / counters["nMssn"]
+    return {key: round(value * share) if key.startswith("nMssn") else value
+            for key, value in counters.items()}
 
 
 def _states(recording: dict[str, Any]) -> list[tuple[float, dict[str, Any]]]:
@@ -93,10 +105,17 @@ def profile(model: str, folder: Path) -> dict[str, Any]:
     tells_area = any("sqft" in one.get("cleanMissionStatus", {})
                      for one in (state, *(said for _t, said in _states(recording))))
     state["cleanMissionStatus"] = {
-        "initiator": "localApp", "missionId": "", "mssnStrtTm": 0, "nMssn": 100,
+        "initiator": "localApp", "missionId": "", "mssnStrtTm": 0, "nMssn": MISSIONS,
         **({"sqft": 0} if tells_area else {}),
         **_status(state["cleanMissionStatus"]),
     }
+    # Recorded: on a Classic robot it is the same counter as in the block above.
+    if "bbmssn" in state:
+        state["bbmssn"] = _counted(state["bbmssn"])
+    # A dock that empties the bin says so only after a while.
+    talking = [said["dock"] for _t, said in course if (said.get("dock", {}).get("cap") or {}).get("evac")]
+    if talking and not (state.get("dock", {}).get("cap") or {"evac": 1}).get("evac"):
+        state["dock"] = talking[0]
     for key in ("lastCommand", "pmaps", "mssnNavStats"):
         state.pop(key, None)
     return {
@@ -118,7 +137,7 @@ def _of_the_980() -> dict[str, Any]:
     for key in ("lastCommand", "passwordHash", "sku", "name", "softwareVer", "connected", "langs"):
         state.pop(key, None)
     like = json.loads((TARGET / "600.json").read_text(encoding="utf-8"))
-    state["cleanMissionStatus"] |= {"nMssn": 100, "initiator": "localApp"}
+    state["cleanMissionStatus"] |= {"nMssn": MISSIONS, "initiator": "localApp"}
     for _, said in like["course"]:
         if said.get("cleanMissionStatus", {}).get("cycle") == "clean":
             said["cleanMissionStatus"]["cycle"] = "quick"

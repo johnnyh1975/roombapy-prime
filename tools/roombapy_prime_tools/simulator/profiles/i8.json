@@ -35,8 +35,6 @@
   "batPct": 100,
   "batteryType": "F12433159T",
   "batInfo": {
-   "mDate": "2025-10-18",
-   "mDaySerial": 1518,
    "cCount": 23,
    "afCount": 0
   },
@@ -68,11 +66,11 @@
   },
   "bbmssn": {
    "aCycleM": 97,
-   "nMssnF": 248,
-   "nMssnC": 128,
-   "nMssnOk": 457,
+   "nMssnF": 29,
+   "nMssnC": 15,
+   "nMssnOk": 54,
    "aMssnM": 286,
-   "nMssn": 845
+   "nMssn": 100
   },
   "bbnav": {
    "aMtrack": 4,

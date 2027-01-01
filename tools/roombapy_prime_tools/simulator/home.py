@@ -121,7 +121,10 @@ class SimulatedHome:
 
     @contextlib.contextmanager
     def in_thread(self) -> Iterator[SimulatedHome]:
-        """Start it in a thread of its own, for a program that has its own event loop or none."""
+        """Start it in a thread of its own, for a program that has its own event loop or none.
+
+        Its robots and its cloud live in that thread. To change them in a test, use
+        `async with`."""
         started, loop = threading.Event(), asyncio.new_event_loop()
         end = asyncio.Event()
         failed: list[BaseException] = []
@@ -134,11 +137,14 @@ class SimulatedHome:
                     await end.wait()
             except BaseException as error:
                 failed.append(error)
-                raise
             finally:
                 started.set()
 
-        thread = threading.Thread(target=loop.run_until_complete, args=(live(),), daemon=True)
+        def run() -> None:
+            with contextlib.closing(loop):
+                loop.run_until_complete(live())
+
+        thread = threading.Thread(target=run, daemon=True)
         thread.start()
         started.wait()
         if failed:
