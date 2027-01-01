@@ -24,7 +24,10 @@ class ClassicRoom:
     def from_json(cls, data: Any) -> ClassicRoom:
         if not isinstance(data, dict):
             return cls()
-        region_id = data.get("id")
+        # Which of the two an account gets differs, seen by Roomba+.
+        region_id = data.get("region_id")
+        if region_id is None:
+            region_id = data.get("id")
         return cls(
             region_id=None if region_id is None else str(region_id),
             name=data.get("name"),
