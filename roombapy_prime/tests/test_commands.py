@@ -242,12 +242,46 @@ async def test_clean_rooms_finds_the_map_that_has_the_room(fake: _Robot) -> None
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("typed", "room_id"), [
+    ("kitchen", "11"), (" KITCHEN ", "11"), ("ku\u0308che", "21"),
+    # Written just like that, it is this one.
+    ("bad", "22"), ("Bad", "23"),
+], ids=["small", "capitals-and-spaces", "umlaut-of-two-signs", "exact-small", "exact-capital"])
+async def test_a_room_is_found_as_people_type_it(
+    fake: _Robot, typed: str, room_id: str
+) -> None:
+    _account_has(fake, P2MapVersion.from_json({"p2map_id": "MAP1", "rooms_metadata": [
+        {"room_id": number, "room_metadata": {"name": name, "region_type": "rid"}}
+        for number, name in (("11", "Kitchen"), ("21", "K\u00fcche"), ("22", "bad"), ("23", "Bad"))
+    ]}))
+
+    await fake.robot.clean_rooms([typed])
+
+    (sent,) = fake.commands
+    assert [region["region_id"] for region in sent["regions"]] == [room_id]
+
+
+@pytest.mark.asyncio
+async def test_a_room_that_two_names_fit_is_in_doubt(fake: _Robot) -> None:
+    _account_has(fake, P2MapVersion.from_json({"p2map_id": "MAP1", "rooms_metadata": [
+        {"room_id": "22", "room_metadata": {"name": "bad", "region_type": "rid"}},
+        {"room_id": "23", "room_metadata": {"name": "Bad", "region_type": "rid"}},
+    ]}))
+
+    with pytest.raises(InvalidArgumentError, match="'BAD' is on this map 2 times"):
+        await fake.robot.clean_rooms(["BAD"])
+
+    assert fake.commands == []
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("maps", "rooms", "says"), [
     ([_home(), _upstairs()], ["Kitchen"], "'Home', 'Upstairs'. Pass the one you mean as home="),
-    ([_home(), _upstairs("Office")], ["Kitchen", "Office"], "No map .* has all .*'Office'"),
+    ([_home(), _upstairs("Office")], ["Kitchen", "Office"], "on different maps.*'Office'"),
+    ([_home(), _upstairs("Office")], ["Kitchen", "Attic"], "No map of this robot has 'Attic'\\."),
     ([_home()], [RoomMetadataEntry(room_id="11", name="Attic")], "No map"),
     ([], ["Kitchen"], "names it knows: none"),
-], ids=["on-two-maps", "on-different-maps", "entry-of-another-robot", "no-maps"])
+], ids=["on-two-maps", "on-different-maps", "one-unknown", "entry-of-another-robot", "no-maps"])
 async def test_clean_rooms_sends_nothing_without_one_map_for_all(
     fake: _Robot, maps: list[P2MapVersion], rooms: Any, says: str
 ) -> None:

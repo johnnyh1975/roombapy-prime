@@ -88,6 +88,7 @@ def test_a_home_has_robots_of_both_kinds(home: Home) -> None:
     ]
     assert home.robot("Otto") is home.robot(CLASSIC) is home.robots[1]
     assert CLASSIC not in repr(home.robots)
+    assert home.robot("otto ") is home.robot("Otto")
 
 
 @pytest.mark.parametrize(("name", "error", "says"), [
@@ -112,6 +113,9 @@ def test_the_only_robot_needs_no_name_and_two_of_one_name_an_id() -> None:
         of("Rosie", "Rosie").robot("Rosie")
     assert of("Rosie", "Rosie").robot("ID1").blid == "ID1"
     assert of("ID1", "Rosie").robot("ID1").name == "Rosie"
+    assert of("rosie", "Rosie").robot("Rosie").blid == "ID1"
+    with pytest.raises(InvalidArgumentError, match="Several"):
+        of("rosie", "Rosie").robot("ROSIE")
 
 
 @pytest.mark.asyncio
