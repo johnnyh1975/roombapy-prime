@@ -31,6 +31,7 @@ from roombapy_prime import (
     CloudError,
     CloudErrorReason,
     Home,
+    NotSupportedError,
     RobotLoginEntry,
     RobotNotReadyError,
     ShadowConnectionError,
@@ -870,6 +871,24 @@ def test_known_names_are_hidden_in_any_case() -> None:
     checks.hide("Rosi")
     checks.add("State", "OK", "ROSI is docked, rosin stays")
     assert checks.report.results[0].detail == "[hidden] is docked, rosin stays"
+
+
+def test_a_name_within_another_leaves_nothing_of_it() -> None:
+    checks = Checks(Report())
+    checks.hide("Anna", "Anna Smith", "Smith")
+    checks.add("State", "OK", "Anna Smith is docked")
+    assert checks.report.results[0].detail == "[hidden] is docked"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("error", "status"), [
+    (NotSupportedError("not with this robot"), "SKIPPED"),
+    (RobotNotReadyError("no topic prefix"), "FAILED"),
+])
+async def test_what_a_robot_does_not_have_is_no_failure(error: CloudError, status: str) -> None:
+    checks = Checks(Report())
+    assert await checks.run("Parts", AsyncMock(side_effect=error), str) is None
+    assert checks.report.results[0].status == status
 
 
 @pytest.mark.asyncio
