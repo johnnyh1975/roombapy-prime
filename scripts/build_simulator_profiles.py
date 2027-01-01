@@ -28,7 +28,12 @@ ROBOTS = {
     "combo-plus": ("prime_combo_416_app_padwash_mid_mission", "Roomba Plus 416 Combo", "G282240"),
     "combo": ("prime_combo_ha_padwash_evac", "Roomba Plus 505 Combo", "N185240"),
     "max": ("prime_x1_app_rooms_evac", "Roomba Max 705", "X185040"),
+    # "X2" is the 775 in iRobot's list of models; the rest of the SKU is made up.
+    "775": ("prime_combo_775_app_rooms_stuck_resumed", "Roomba Max 775 Combo", "X285040"),
 }
+#: What befell one robot and belongs to no course, in seconds from the start of the mission:
+#: the 775 was stuck until somebody freed it. `get_stuck()` does that when a test wants it.
+MISHAPS = {"775": (4191.0, 4321.0)}
 #: What a course shows. Everything else stays as on the dock.
 BLOCKS = ("cleanMissionStatus", "batPct", "bin", "dock", "detectedPad", "tankLvl", "tankPresent")
 #: What belongs to one mission or one home.
@@ -66,8 +71,11 @@ def _states(recording: dict[str, Any]) -> list[tuple[float, dict[str, Any]]]:
     ]
 
 
-def _course(recording: dict[str, Any]) -> list[tuple[float, dict[str, Any]]]:
-    """The changes from the start of the first mission to its end."""
+def _course(
+    recording: dict[str, Any], mishap: tuple[float, float] | None = None,
+) -> list[tuple[float, dict[str, Any]]]:
+    """The changes from the start of the first mission to its end, without the mishap."""
+    left_out, goes_on = mishap or (float("inf"), float("inf"))
     states = _states(recording)
     begin = next(t for t, said in states
                  if said.get("cleanMissionStatus", {}).get("cycle") == "clean")
@@ -75,7 +83,7 @@ def _course(recording: dict[str, Any]) -> list[tuple[float, dict[str, Any]]]:
     seen: dict[str, Any] = {}
     over = False
     for t, said in states:
-        if t < begin:
+        if t < begin or left_out <= t - begin < goes_on:
             continue
         status = said.get("cleanMissionStatus")
         if over and status and status["cycle"] == "clean":
@@ -87,7 +95,8 @@ def _course(recording: dict[str, Any]) -> list[tuple[float, dict[str, Any]]]:
         change = {key: value for key, value in change.items() if seen.get(key) != value}
         if change:
             seen.update(change)
-            course.append((round(t - begin, 1), change))
+            lost = goes_on - left_out if t - begin >= goes_on else 0.0
+            course.append((round(t - begin - lost, 1), change))
     return course
 
 
@@ -95,7 +104,7 @@ def profile(model: str, folder: Path) -> dict[str, Any]:
     name, title, sku = ROBOTS[model]
     recording = json.loads((folder / f"{name}.json").read_text(encoding="utf-8"))
     initial = _clean(recording["initial"])
-    course = _course(recording)
+    course = _course(recording, MISHAPS.get(model))
     state = initial["shadows"]["ro-currentstate"] if "shadows" in initial else initial
     if state["cleanMissionStatus"]["cycle"] != "none":
         # The recording begins in the middle; the robot stood on the dock at its end.

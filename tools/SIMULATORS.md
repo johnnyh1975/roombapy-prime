@@ -166,7 +166,7 @@ in [`docs/protocol/`](../docs/protocol/README.md) that names its source. *Assume
 | a Mini that is paused, stopped and sent home | recorded |
 | pause, stop and the way home of the other robots | assumed to be as on the Mini |
 | a robot that drives home and is told to stop, stops | assumed |
-| stuck: the error, its change when somebody lifts the robot, `resume`, the timeline | recorded on a 775 Combo; assumed to be the same on the others |
+| stuck: the error, its change when somebody lifts the robot, `resume`, the timeline | recorded on a Max 775 Combo; assumed to be the same on the others. It is left out of the mission of the simulated 775: nobody is stuck before a test says so |
 | a Prime robot reports its timeline when a phase begins or ends | recorded; of the events only rooms, pauses, errors and commands are simulated |
 | when the counters of missions go up, which robot leaves one out, and who tells the cleaned area | recorded; every robot begins with 100 missions |
 | a Classic robot that cleans ignores "go home" until it is paused | documented |
@@ -205,4 +205,5 @@ obstacles, map edits other than a new name for a room, quiet times, and firmware
 The course of a model comes from a recording that Roomba+ made
 ([its recordings](https://github.com/johnnyh1975/ha_roomba_plus/tree/main/tests/fixtures/recordings)).
 Add it to `ROBOTS` in `scripts/build_simulator_profiles.py` and run the script; it leaves out
-ids, times of day and mission numbers.
+ids, times of day and mission numbers. What befell only that one robot, such as being stuck, goes
+into `MISHAPS`. Publish a recording only when its owner agreed.
