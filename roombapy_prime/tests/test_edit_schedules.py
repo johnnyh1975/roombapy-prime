@@ -142,8 +142,10 @@ async def test_other_rooms_replace_the_command(prime: Any, cloud: _Cloud) -> Non
 @pytest.mark.asyncio
 async def test_a_room_that_stays_is_cleaned_as_before(prime: Any, cloud: _Cloud) -> None:
     hall, rug = await prime.get_rooms()
+    strange = {"region_id": "9", "type": ["new"], "params": {"twoPass": True}}
     mop = CommandParams(operating_mode=OperatingMode.MOP)
     made = await prime.add_schedule([0], time(8), rooms=[hall], params=mop)
+    cloud.groups["NEW"][0]["options"]["commands"][0]["command"]["regions"].append(strange)
 
     made = await prime.change_schedule(made, rooms=[rug, hall])
 
@@ -457,6 +459,26 @@ async def test_a_schedule_is_found_when_the_robot_wrote_it_in_another_way_since(
     await classic.remove_schedule(made)
 
     assert await classic.list_schedules() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("command", [
+    {"command": "start", "favorite_id": "F1", "regions": None, "params": None},
+    {"command": "start", "params": {"operatingMode": 4}}, {"command": "dock"},
+])
+async def test_one_that_cleans_something_else_by_now_is_not_the_same(
+    classic: Any, monkeypatch: pytest.MonkeyPatch, command: dict[str, Any], robots: list[_Robot]  # noqa: F811
+) -> None:
+    """SYNTHETIC: what the app can have made of an entry for the whole house."""
+    _keeps(monkeypatch, cleanSchedule2=[])
+    made = await classic.add_schedule([0], time(9))
+    (entry,) = _written()
+    robots[-1].report({"cleanSchedule2": [{**entry, "cmd": command}]})
+    _SettingsRobot.written.clear()
+
+    with pytest.raises(InvalidArgumentError, match="any more"):
+        await classic.remove_schedule(made)
+    assert _SettingsRobot.written == []
 
 
 @pytest.mark.asyncio

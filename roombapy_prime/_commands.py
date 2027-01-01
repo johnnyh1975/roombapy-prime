@@ -291,8 +291,8 @@ def with_old_params(
 ) -> dict[str, Any]:
     """The command, with each room that was cleaned before cleaned as it was then. `map_key`
     is the name of the map in both: the ids of rooms count for one map only."""
-    def room(region: Mapping[str, Any]) -> tuple[str, Any]:
-        return str(region.get("region_id")), region.get("type") or RegionType.RID
+    def room(region: Mapping[str, Any]) -> tuple[str, str]:
+        return str(region.get("region_id")), str(region.get("type") or RegionType.RID)
 
     old = {
         room(region): region["params"]
