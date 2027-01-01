@@ -23,7 +23,7 @@ from collections.abc import (
 )
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Any, Self, TypeVar, Unpack
+from typing import Any, Self, TypeVar, Unpack, overload
 
 from ._commands import (
     DOCKING,
@@ -486,6 +486,16 @@ class PrimeRobot(DeprecatedRestCalls):
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#shadows"""
         return await self._mqtt.get_shadow(name, timeout)
 
+    @overload
+    async def change_settings(
+        self, *, wait: None = None, **changes: Unpack[SettingsChanges]
+    ) -> None: ...
+
+    @overload
+    async def change_settings(
+        self, *, wait: float, **changes: Unpack[SettingsChanges]
+    ) -> RobotSettings: ...
+
     async def change_settings(
         self, *, wait: float | None = None, **changes: Unpack[SettingsChanges]
     ) -> RobotSettings | None:
@@ -572,6 +582,12 @@ class PrimeRobot(DeprecatedRestCalls):
         return await send_and_wait(
             name, send, self.watch_current_state, wait, done, self.is_online)
 
+    @overload
+    async def start(self, *, wait: None = None) -> None: ...
+
+    @overload
+    async def start(self, *, wait: float) -> CurrentStateShadow: ...
+
     async def start(self, *, wait: float | None = None) -> CurrentStateShadow | None:
         """Makes the robot clean the whole house, with its own settings.
 
@@ -587,21 +603,45 @@ class PrimeRobot(DeprecatedRestCalls):
         return await self._command(
             "start", lambda: self.send_simple_command("start"), wait, has_begun)
 
+    @overload
+    async def pause(self, *, wait: None = None) -> None: ...
+
+    @overload
+    async def pause(self, *, wait: float) -> CurrentStateShadow: ...
+
     async def pause(self, *, wait: float | None = None) -> CurrentStateShadow | None:
         """Pauses the robot where it is. `wait` and errors as in `start()`."""
         return await self._command(
             "pause", lambda: self.send_simple_command("pause"), wait, PAUSED)
+
+    @overload
+    async def resume(self, *, wait: None = None) -> None: ...
+
+    @overload
+    async def resume(self, *, wait: float) -> CurrentStateShadow: ...
 
     async def resume(self, *, wait: float | None = None) -> CurrentStateShadow | None:
         """Makes a paused robot go on. `wait` and errors as in `start()`."""
         return await self._command(
             "resume", lambda: self.send_simple_command("resume"), wait, RESUMED)
 
+    @overload
+    async def stop(self, *, wait: None = None) -> None: ...
+
+    @overload
+    async def stop(self, *, wait: float) -> CurrentStateShadow: ...
+
     async def stop(self, *, wait: float | None = None) -> CurrentStateShadow | None:
         """Ends the mission; the robot stays where it is. `wait` and errors as in
         `start()`."""
         return await self._command(
             "stop", lambda: self.send_simple_command("stop"), wait, stopped)
+
+    @overload
+    async def dock(self, *, wait: None = None) -> None: ...
+
+    @overload
+    async def dock(self, *, wait: float) -> CurrentStateShadow: ...
 
     async def dock(self, *, wait: float | None = None) -> CurrentStateShadow | None:
         """Sends the robot to its dock. `wait` waits until it is on its way or there;
@@ -614,11 +654,27 @@ class PrimeRobot(DeprecatedRestCalls):
         await self._command(
             "find", lambda: self.send_simple_command("find"), None, lambda _before, _now: True)
 
+    @overload
+    async def clean_rooms(
+        self, rooms: Sequence[str | RoomMetadataEntry], *, on_map: P2MapVersion | None = None,
+        ordered: bool = False,
+        params: CommandParams | Sequence[CommandParams | None] | None = None,
+        wait: None = None,
+    ) -> None: ...
+
+    @overload
+    async def clean_rooms(
+        self, rooms: Sequence[str | RoomMetadataEntry], *, on_map: P2MapVersion | None = None,
+        ordered: bool = False,
+        params: CommandParams | Sequence[CommandParams | None] | None = None,
+        wait: float,
+    ) -> CurrentStateShadow: ...
+
     async def clean_rooms(
         self,
         rooms: Sequence[str | RoomMetadataEntry],
         *,
-        home: P2MapVersion | None = None,
+        on_map: P2MapVersion | None = None,
         ordered: bool = False,
         params: CommandParams | Sequence[CommandParams | None] | None = None,
         wait: float | None = None,
@@ -627,7 +683,7 @@ class PrimeRobot(DeprecatedRestCalls):
 
         `rooms` are names as in the app, or entries of `rest.get_rooms()` for a room
         without a name. The map is looked up, with two requests for each map and one for
-        their list; `home`, one of `rest.list_maps()`, saves those for the others and
+        their list; `on_map`, one of `rest.list_maps()`, saves those for the others and
         decides where several have the same names. `ordered=True` cleans them in this
         order. `params` says how to clean: one for all, or a list with one for each
         room; without it the robot decides. `wait` as in `start()`.
@@ -637,18 +693,24 @@ class PrimeRobot(DeprecatedRestCalls):
         zone. Raises RestError when the maps cannot be read. Otherwise as `start()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#clean-rooms"""
         how = params_by_room(rooms, params)
-        if home is not None and not home.p2map_id:
+        if on_map is not None and not on_map.p2map_id:
             raise InvalidArgumentError("This map has no id; take one from rest.list_maps()")
-        maps = [home] if home is not None else await self._rest.list_maps(self.blid)
+        maps = [on_map] if on_map is not None else await self._rest.list_maps(self.blid)
         maps = [one for one in maps if one.p2map_id]
         found = await asyncio.gather(*(self._rest._rooms_to_clean(one.p2map_id) for one in maps))
         maps = [
             replace(one, rooms_metadata=listed) for one, listed in zip(maps, found, strict=True)
         ]
-        home = map_with(maps, rooms) if home is None else maps[0]
-        command = room_command(self.blid, home, rooms, ordered=ordered, params=how)
+        chosen = map_with(maps, rooms) if on_map is None else maps[0]
+        command = room_command(self.blid, chosen, rooms, ordered=ordered, params=how)
         return await self._command(
             "clean_rooms", lambda: self.send_routine_command_via_cmd_topic(command), wait, has_begun)
+
+    @overload
+    async def run_favorite(self, favorite: FavoriteV1, *, wait: None = None) -> None: ...
+
+    @overload
+    async def run_favorite(self, favorite: FavoriteV1, *, wait: float) -> CurrentStateShadow: ...
 
     async def run_favorite(
         self, favorite: FavoriteV1, *, wait: float | None = None

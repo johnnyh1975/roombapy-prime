@@ -21,7 +21,7 @@ docstring and the README; the guide with examples is
 | `AuthSSLError` | exception | iRobot's certificate could not be checked. |
 | `AuthTimeoutError` | exception | iRobot's cloud did not answer in time. |
 | `CLASSIC_SKU_PREFIXES` | constant |  |
-| `ClassicEphemeralHomeRobot` | class | A Classic robot that keeps no map, so it cannot be sent to a room: the 600 and 900 series and the Essentials. |
+| `ClassicEphemeralHomeRobot` | class | A Classic robot that keeps no map, so it cannot be sent to a room: the 600, 900 and e series and the Essentials. |
 | `ClassicHomeRobot` | class | A Classic robot: history and parts from the cloud, state and commands on the local network. |
 | `ClassicRestClient` | class | The cloud calls of Classic robots (900, i, s and j series). |
 | `ClassicSmartHomeRobot` | class | A Classic robot that keeps maps of rooms: the i, j and s series, the Braava m6 and the Combos of the j series. |
@@ -59,6 +59,7 @@ docstring and the README; the guide with examples is
 | `RestServerError` | exception | 5xx: the problem is on iRobot's side. |
 | `RestSSLError` | exception | iRobot's certificate could not be checked. |
 | `RestTimeoutError` | exception | No answer in time. |
+| `RobotKind` | enum | What kind of robot it is, as a text that can be stored and compared. |
 | `RobotLoginEntry` | dataclass | One robot of the account, from `LoginResult.robots`. |
 | `RobotNotReadyError` | exception | The login did not give what this call needs, usually the topic prefix. |
 | `RobotReport` | dataclass | What one robot of a home reports: its state, or why there is none. |
@@ -72,6 +73,89 @@ docstring and the README; the guide with examples is
 | `UnknownRobotError` | exception | The account has no robot with this id. |
 
 ## Clients
+
+### `Home`
+
+The robots of an iRobot account, and those added with `add_local()`.
+
+| Call | What it does |
+|---|---|
+| `.has_account -> bool` (property) | Whether `account` is there. |
+| `.account -> CloudAccount` (property) | For everything that is not here: the REST clients, quiet times, schedules. |
+| `.robots -> list[HomeRobot]` (property) | All robots: those of the account first, then those only known locally. |
+| `await .add_local(robot: str \| RoombaClient, blid: str='', password: str='', *, sku: str \| None=None, name: str \| None=None) -> ClassicHomeRobot` | Add a Classic robot on the local network. |
+| `.robot(name: str \| None=None, of_type: type[HomeRobot]=HomeRobot) -> HomeRobot` | The robot with this name or id; without one the only robot there is. |
+| `await .get_current_states() -> list[RobotReport]` | The state of every robot that `can_control`, asked for at the same time. |
+| `async for … in .watch_current_states() -> AsyncGenerator[RobotReport, None]` | The state of every robot that `can_control`: each one as it is now, and again whenever something in it changes or it goes on or offline. |
+| `await .close() -> None` | End the connections of all robots, and every `watch_current_states()`. |
+
+### `HomeRobot`
+
+One robot of a home.
+
+| Call | What it does |
+|---|---|
+| `.on_account -> bool` (property) | Whether the account of the home has this robot. |
+| `.name -> str` (property) | As in the app; the id for a robot without a name. |
+| `.sku -> str \| None` (property) | The model, such as "G185020". |
+| `.generation -> str \| None` (property) | "prime", "classic", or None when the model is not known. |
+| `.can_control -> bool` (property) | Whether this robot's state and commands work here. |
+| `.connection -> Literal['local', 'cloud'] \| None` (property) | The way state and commands take, None where there is none. |
+| `await .get_missions(*, limit: int \| None=None, before: int \| None=None, include_canceled: bool=False) -> list[MissionHistoryEntry]` | The past missions, newest first. |
+| `await .get_parts() -> RobotPartsInfo` | How worn the parts are. |
+| `await .get_current_state() -> CurrentStateShadow` | Battery, dock and what the robot is doing. |
+| `async for … in .watch_current_state() -> AsyncGenerator[CurrentStateShadow, None]` | The state: as it is now, and again whenever something in it changes. |
+| `await .is_online() -> bool \| None` | Whether the robot can be reached: a Prime robot by iRobot's cloud, a Classic robot at its address. |
+| `async for … in .watch_online() -> AsyncGenerator[bool \| None, None]` | `is_online()`: as it is now, and again whenever it changes. |
+| `await .start(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Cleans the whole house. |
+| `await .pause(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Pauses the robot where it is. |
+| `await .resume(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Makes a paused robot go on. |
+| `await .stop(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Ends the mission; the robot stays where it is. |
+| `await .dock(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Sends the robot to its dock. |
+| `await .find() -> None` | Makes the robot chime. |
+
+### `RoomRobot`
+
+A robot that keeps maps and can be sent to a room: every Prime robot, and a Classic robot with Smart Maps.
+
+Inherits: `HomeRobot`.
+
+| Call | What it does |
+|---|---|
+| `await .get_rooms() -> list[HomeRoom]` | The rooms and zones of all its maps; empty while it has no map. |
+| `await .clean_rooms(rooms: Sequence[str \| HomeRoom], *, ordered: bool=False, wait: float \| None=None) -> CurrentStateShadow \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `get_rooms()`. |
+
+### `PrimeHomeRobot`
+
+A Prime robot, over the cloud.
+
+Inherits: `RoomRobot`.
+
+| Call | What it does |
+|---|---|
+| `await .prime() -> PrimeRobot` | The connected `PrimeRobot` behind this one, for all that only Prime robots have. |
+
+### `ClassicHomeRobot`
+
+A Classic robot: history and parts from the cloud, state and commands on the local network.
+
+Inherits: `HomeRobot`.
+
+| Call | What it does |
+|---|---|
+| `await .use_local(robot: str \| RoombaClient) -> None` | Control it on the local network, without the cloud. |
+
+### `ClassicSmartHomeRobot`
+
+A Classic robot that keeps maps of rooms: the i, j and s series, the Braava m6 and the Combos of the j series.
+
+Inherits: `ClassicHomeRobot`, `RoomRobot`.
+
+### `ClassicEphemeralHomeRobot`
+
+A Classic robot that keeps no map, so it cannot be sent to a room: the 600, 900 and e series and the Essentials.
+
+Inherits: `ClassicHomeRobot`.
 
 ### `CloudAccount`
 
@@ -121,17 +205,17 @@ A Prime robot over the cloud.
 | `await .stop(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Ends the mission; the robot stays where it is. |
 | `await .dock(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Sends the robot to its dock. |
 | `await .find() -> None` | Makes the robot chime; it does not move. |
-| `await .clean_rooms(rooms: Sequence[str \| RoomMetadataEntry], *, home: P2MapVersion \| None=None, ordered: bool=False, params: CommandParams \| Sequence[CommandParams \| None] \| None=None, wait: float \| None=None) -> CurrentStateShadow \| None` | Makes the robot clean these rooms or zones, and no others. |
+| `await .clean_rooms(rooms: Sequence[str \| RoomMetadataEntry], *, on_map: P2MapVersion \| None=None, ordered: bool=False, params: CommandParams \| Sequence[CommandParams \| None] \| None=None, wait: float \| None=None) -> CurrentStateShadow \| None` | Makes the robot clean these rooms or zones, and no others. |
 | `await .run_favorite(favorite: FavoriteV1, *, wait: float \| None=None) -> CurrentStateShadow \| None` | Runs a favorite, one of `rest.get_favorites()`: the robot starts to clean. |
 | `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Sends a command you built, such as one with other parameters for each room. |
 | `await .send_umi_get_request(args: list[str], request_id: int=1) -> None` | EXPERIMENTAL. |
 | `await .get_household_id() -> str \| None` | The id of the household this robot belongs to, for schedules and quiet times. |
-| `await .watch_current_state() -> AsyncGenerator[CurrentStateShadow, None]` | Battery, dock and what the robot is doing: as it is now, and again whenever something in it changes. |
-| `await .watch_current_settings() -> AsyncGenerator[RobotSettings, None]` | The settings: as they are now, and again whenever one changes, also from the app. |
-| `await .watch_online() -> AsyncGenerator[bool \| None, None]` | `is_online()`: as it is now, and again whenever it changes. |
-| `await .watch_shadow(name: str) -> AsyncGenerator[dict[str, Any], None]` | What the robot reports in any shadow (`NamedShadow`), for those without a call of their own: as it is now, and again after each update. |
-| `await .watch_mission() -> AsyncGenerator[MissionTimelineReport, None]` | What the robot reports about its mission while it runs: which room, what came before. |
-| `await .watch_dock() -> AsyncGenerator[DockReport, None]` | What the dock reports about its work, such as drying the pad. |
+| `async for … in .watch_current_state() -> AsyncGenerator[CurrentStateShadow, None]` | Battery, dock and what the robot is doing: as it is now, and again whenever something in it changes. |
+| `async for … in .watch_current_settings() -> AsyncGenerator[RobotSettings, None]` | The settings: as they are now, and again whenever one changes, also from the app. |
+| `async for … in .watch_online() -> AsyncGenerator[bool \| None, None]` | `is_online()`: as it is now, and again whenever it changes. |
+| `async for … in .watch_shadow(name: str) -> AsyncGenerator[dict[str, Any], None]` | What the robot reports in any shadow (`NamedShadow`), for those without a call of their own: as it is now, and again after each update. |
+| `async for … in .watch_mission() -> AsyncGenerator[MissionTimelineReport, None]` | What the robot reports about its mission while it runs: which room, what came before. |
+| `async for … in .watch_dock() -> AsyncGenerator[DockReport, None]` | What the dock reports about its work, such as drying the pad. |
 | `await .watch_state(named: str \| None=None, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what differs between the wanted and the reported state of one shadow; `named=None` is the unnamed one. |
 | `await .request_mission_timeline() -> int` | Asks the robot for a mission report now and returns the number of the request. |
 | `await .watch_mission_timeline(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what this robot reports about its mission while it runs. |

@@ -216,7 +216,7 @@ def map_with(
     if found:
         names = ", ".join(repr(home.name or home.p2map_id) for home in found)
         raise InvalidArgumentError(
-            f"Several maps have these rooms: {names}. Pass the one you mean as home=, or to a "
+            f"Several maps have these rooms: {names}. Pass the one you mean as on_map=, or to a "
             "robot of a Home the entries of its get_rooms() instead of the names."
         )
     known = sorted({room.name for home in maps for room in home.rooms_metadata if room.name})

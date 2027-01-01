@@ -2,7 +2,7 @@
 name = "roombapy-prime"
 authors = [{ name = "Jean-Christoph" }]
 version = "1.2.0"
-description = "Async client for iRobot's cloud, both robot generations — Prime/V4 over cloud MQTT and REST, Classic cloud REST (maps, mission history, part counters); confirmed against real hardware"
+description = "Async client for iRobot robots: Prime over iRobot's cloud, Classic on the local network, with the history and the maps of both"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"

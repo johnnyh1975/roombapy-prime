@@ -621,7 +621,7 @@ async def test_control_a_robot_of_a_home(capsys: pytest.CaptureFixture[str]) -> 
     robot.get_current_state.return_value = CurrentStateShadow(bat_pct=80)
     await _run("Control a robot", "home.md", home=_home_with(robot))
     assert capsys.readouterr().out == "80 None\n"
-    robot.clean_rooms.assert_awaited_once_with(["Kitchen"], home=None, ordered=False, wait=60)
+    robot.clean_rooms.assert_awaited_once_with(["Kitchen"], on_map=None, ordered=False, wait=60)
     robot.dock.assert_awaited_once_with(wait=30)
 
 
@@ -641,7 +641,7 @@ async def test_a_robot_without_an_account(
 ) -> None:
     monkeypatch.setattr("roombapy.RoombaClient", _Robot)
     await _run("A robot without an account", "home.md")
-    assert capsys.readouterr().out == "Roomba R980040 80\n"
+    assert capsys.readouterr().out == "Roomba R980040 80\nDusty online: True\n"
 
 
 @pytest.mark.asyncio

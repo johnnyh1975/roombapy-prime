@@ -68,6 +68,7 @@ def test_all_matches_actual_exports() -> None:
         "ClassicHomeRobot",
         "ClassicSmartHomeRobot",
         "PrimeHomeRobot",
+        "RobotKind",
         "RoomRobot",
         "Home",
         "HomeRobot",

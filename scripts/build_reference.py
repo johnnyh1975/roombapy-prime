@@ -30,6 +30,13 @@ sys.path.insert(0, str(ROOT))
 
 #: The classes whose methods the page lists, in this order.
 CLIENTS = (
+    "Home",
+    "HomeRobot",
+    "RoomRobot",
+    "PrimeHomeRobot",
+    "ClassicHomeRobot",
+    "ClassicSmartHomeRobot",
+    "ClassicEphemeralHomeRobot",
     "CloudAccount",
     "PrimeRobot",
     "CloudRestClient",
@@ -130,7 +137,12 @@ def _client_section(name: str, obj: type) -> list[str]:
             continue
         if fn.name.startswith("_") and fn.name not in ("__aenter__",):
             continue
+        if any(isinstance(d, ast.Name) and d.id == "overload" for d in fn.decorator_list):
+            continue
         if fn.name in _SKIP:
+            continue
+        # A call that only does what the one of its base says is listed there.
+        if ast.get_docstring(fn) is None and any(hasattr(b, fn.name) for b in obj.__bases__):
             continue
         if _is_property(fn):
             call = f"`.{fn.name}`"
@@ -138,6 +150,8 @@ def _client_section(name: str, obj: type) -> list[str]:
             call = f"`.{fn.name}{ret}` (property)"
         else:
             prefix = "await " if isinstance(fn, ast.AsyncFunctionDef) else ""
+            if "AsyncGenerator[" in (ast.unparse(fn.returns) if fn.returns else ""):
+                prefix = "async for … in "
             owner = name if _is_classmethod(fn) else ""
             call = f"`{prefix}{owner}.{fn.name}{_signature(fn, method=True)}`"
         note = _summary(ast.get_docstring(fn))

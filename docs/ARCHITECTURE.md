@@ -74,7 +74,12 @@ classDiagram
 ```
 
 A home has one account or none. A robot added with `add_local()` needs none: what a login would
-say about it comes from the robot itself. One that is in both is one object.
+say about it comes from the robot itself, or from the caller. One that is in both is one object.
+
+A Classic robot takes one local connection. `_classic_local.py` holds it, and there is only ever
+one for a robot: a new address closes the old one first, and a closed one never connects
+again, whoever still holds it. `open_home()` closes the account it opened; an account given to
+`Home()` belongs to the caller.
 
 Whether a Classic robot keeps maps comes from `cap` in the login or its state, so it is known before the
 first map is learned and never changes. Where a robot cannot be reached it says so

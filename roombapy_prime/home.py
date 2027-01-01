@@ -10,9 +10,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, overload
+from enum import StrEnum
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar, overload
 
 import aiohttp
 
@@ -66,6 +67,22 @@ _LOGGER = logging.getLogger(__name__)
 
 #: How long a Classic robot may take to pause before it is stopped and sent home.
 _PAUSE_TIMEOUT = 10.0
+
+#: When a Classic robot has done a command.
+_DONE: dict[str, Done] = {
+    "start": has_begun, "pause": PAUSED, "resume": RESUMED, "stop": stopped, "dock": DOCKING}
+
+
+class RobotKind(StrEnum):
+    """What kind of robot it is, as a text that can be stored and compared."""
+
+    PRIME = "prime"
+    #: A Classic robot that keeps maps of rooms.
+    CLASSIC_SMART = "classic_smart"
+    #: A Classic robot that forgets its map after each mission.
+    CLASSIC_EPHEMERAL = "classic_ephemeral"
+    #: A model that this library does not know.
+    UNKNOWN = "unknown"
 
 
 @dataclass(frozen=True)
@@ -175,13 +192,17 @@ class _Newest:
 
 
 class HomeRobot:
-    """One robot of a home. Get it from `home.robot()` or `home.robots`.
+    """One robot of a home. Get it from `home.robot()` or `home.robots`; how it is built
+    is not part of the stable API.
 
     Every robot is of one of the kinds below; only one of an unknown model is a plain
     `HomeRobot`, and cannot be read or controlled. State and commands work where
     `can_control` is True, and raise NotSupportedError elsewhere: for a Prime robot at
     once, for a Classic robot after `use_local()`. The connection for them is made at the
     first such call and kept until the home is closed."""
+
+    #: One of the four kinds; each has its class.
+    kind: ClassVar[RobotKind] = RobotKind.UNKNOWN
 
     def __init__(
         self, account: CloudAccount | None, blid: str, entry: RobotLoginEntry | None = None
@@ -233,7 +254,7 @@ class HomeRobot:
 
     @property
     def generation(self) -> str | None:
-        """"prime", "classic", or None when the model is not known."""
+        """"prime", "classic", or None when the model is not known. `kind` says more."""
         return None
 
     @property
@@ -249,7 +270,7 @@ class HomeRobot:
     def _not_supported(self, what: str) -> NotSupportedError:
         return NotSupportedError(
             f"{what} does not work for {self._label} ({self.sku}), a robot of the kind "
-            f"{self.generation or 'unknown'}"
+            f"{self.kind}"
         )
 
     def _cloud(self, what: str) -> CloudAccount:
@@ -304,28 +325,61 @@ class HomeRobot:
         raise self._not_supported("watch_online()")
         yield
 
+    @overload
+    async def start(self, *, wait: None = None) -> None: ...
+
+    @overload
+    async def start(self, *, wait: float) -> CurrentStateShadow: ...
+
     async def start(self, *, wait: float | None = None) -> CurrentStateShadow | None:
         """Cleans the whole house. Without `wait` the call ends when the command was
-        taken; `wait=60` waits up to a minute until the robot does it, and returns its
-        state. Raises CommandError when it does not.
+        taken; `wait=60` waits after that up to a minute until the robot does it, and
+        returns its state. Raises CommandError when it does not.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#know-whether-it-worked"""
-        raise self._not_supported("start()")
+        return await self._do("start", wait)
+
+    @overload
+    async def pause(self, *, wait: None = None) -> None: ...
+
+    @overload
+    async def pause(self, *, wait: float) -> CurrentStateShadow: ...
 
     async def pause(self, *, wait: float | None = None) -> CurrentStateShadow | None:
         """Pauses the robot where it is. `wait` as in `start()`."""
-        raise self._not_supported("pause()")
+        return await self._do("pause", wait)
+
+    @overload
+    async def resume(self, *, wait: None = None) -> None: ...
+
+    @overload
+    async def resume(self, *, wait: float) -> CurrentStateShadow: ...
 
     async def resume(self, *, wait: float | None = None) -> CurrentStateShadow | None:
         """Makes a paused robot go on. `wait` as in `start()`."""
-        raise self._not_supported("resume()")
+        return await self._do("resume", wait)
+
+    @overload
+    async def stop(self, *, wait: None = None) -> None: ...
+
+    @overload
+    async def stop(self, *, wait: float) -> CurrentStateShadow: ...
 
     async def stop(self, *, wait: float | None = None) -> CurrentStateShadow | None:
         """Ends the mission; the robot stays where it is. `wait` as in `start()`."""
-        raise self._not_supported("stop()")
+        return await self._do("stop", wait)
+
+    @overload
+    async def dock(self, *, wait: None = None) -> None: ...
+
+    @overload
+    async def dock(self, *, wait: float) -> CurrentStateShadow: ...
 
     async def dock(self, *, wait: float | None = None) -> CurrentStateShadow | None:
         """Sends the robot to its dock. `wait` as in `start()`."""
-        raise self._not_supported("dock()")
+        return await self._do("dock", wait)
+
+    async def _do(self, command: str, wait: float | None) -> CurrentStateShadow | None:
+        raise self._not_supported(f"{command}()")
 
     async def find(self) -> None:
         """Makes the robot chime."""
@@ -341,6 +395,16 @@ class RoomRobot(HomeRobot):
         `get_missions()`."""
         raise self._not_supported("get_rooms()")
 
+    @overload
+    async def clean_rooms(
+        self, rooms: Sequence[str | HomeRoom], *, ordered: bool = False, wait: None = None,
+    ) -> None: ...
+
+    @overload
+    async def clean_rooms(
+        self, rooms: Sequence[str | HomeRoom], *, ordered: bool = False, wait: float,
+    ) -> CurrentStateShadow: ...
+
     async def clean_rooms(
         self, rooms: Sequence[str | HomeRoom], *, ordered: bool = False,
         wait: float | None = None,
@@ -349,11 +413,18 @@ class RoomRobot(HomeRobot):
         `get_rooms()`. `ordered=True` keeps this order. `wait` as in `start()`.
 
         Raises InvalidArgumentError and sends nothing when a room is in doubt."""
+        return await self._clean(rooms, ordered, wait)
+
+    async def _clean(
+        self, rooms: Sequence[str | HomeRoom], ordered: bool, wait: float | None
+    ) -> CurrentStateShadow | None:
         raise self._not_supported("clean_rooms()")
 
 
 class PrimeHomeRobot(RoomRobot):
     """A Prime robot, over the cloud."""
+
+    kind = RobotKind.PRIME
 
     def __init__(
         self, account: CloudAccount | None, blid: str, entry: RobotLoginEntry | None = None
@@ -435,40 +506,29 @@ class PrimeHomeRobot(RoomRobot):
             async for online in changes:
                 yield online
 
-    async def start(self, *, wait: float | None = None) -> CurrentStateShadow | None:
-        return await (await self.prime()).start(wait=wait)
-
-    async def pause(self, *, wait: float | None = None) -> CurrentStateShadow | None:
-        return await (await self.prime()).pause(wait=wait)
-
-    async def resume(self, *, wait: float | None = None) -> CurrentStateShadow | None:
-        return await (await self.prime()).resume(wait=wait)
-
-    async def stop(self, *, wait: float | None = None) -> CurrentStateShadow | None:
-        return await (await self.prime()).stop(wait=wait)
-
-    async def dock(self, *, wait: float | None = None) -> CurrentStateShadow | None:
-        return await (await self.prime()).dock(wait=wait)
+    async def _do(self, command: str, wait: float | None) -> CurrentStateShadow | None:
+        robot = await self.prime()
+        call: Callable[..., Awaitable[CurrentStateShadow | None]] = getattr(robot, command)
+        return await call(wait=wait)
 
     async def find(self) -> None:
         await (await self.prime()).find()
 
-    async def clean_rooms(
-        self, rooms: Sequence[str | HomeRoom], *, ordered: bool = False,
-        wait: float | None = None,
+    async def _clean(
+        self, rooms: Sequence[str | HomeRoom], ordered: bool, wait: float | None
     ) -> CurrentStateShadow | None:
         map_id = one_map_of(rooms)
         entries = _as_entries(rooms)
-        home = None
+        on_map = None
         if map_id is not None:
             maps = await self._rest("clean_rooms()").list_maps(self.blid)
-            home = next((one for one in maps if one.p2map_id == map_id), None)
-            if home is None:
+            on_map = next((one for one in maps if one.p2map_id == map_id), None)
+            if on_map is None:
                 raise InvalidArgumentError(
                     f"These rooms are on a map that {self._label} does not have. Take them "
                     "from the get_rooms() of this robot")
         return await (await self.prime()).clean_rooms(
-            entries, home=home, ordered=ordered, wait=wait)
+            entries, on_map=on_map, ordered=ordered, wait=wait)
 
 
 class ClassicHomeRobot(HomeRobot):
@@ -585,29 +645,22 @@ class ClassicHomeRobot(HomeRobot):
         return await send_and_wait(
             name, lambda: way.send(verb or name, params), way.watch, wait, done)
 
-    async def start(self, *, wait: float | None = None) -> CurrentStateShadow | None:
-        return await self._command("start", wait, has_begun)
+    async def _do(self, command: str, wait: float | None) -> CurrentStateShadow | None:
+        if command == "dock":
+            await self._pause_first()
+        return await self._command(command, wait, _DONE[command])
 
-    async def pause(self, *, wait: float | None = None) -> CurrentStateShadow | None:
-        return await self._command("pause", wait, PAUSED)
-
-    async def resume(self, *, wait: float | None = None) -> CurrentStateShadow | None:
-        return await self._command("resume", wait, RESUMED)
-
-    async def stop(self, *, wait: float | None = None) -> CurrentStateShadow | None:
-        return await self._command("stop", wait, stopped)
-
-    async def dock(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+    async def _pause_first(self) -> None:
+        """A Classic robot that cleans is paused before it is sent home, as Roomba+ does."""
         self._way("dock()")
-        # A Classic robot that cleans is paused first, as Roomba+ does it.
-        if (await self.get_current_state()).activity is RobotActivity.CLEANING:
-            try:
-                await self._command("pause", _PAUSE_TIMEOUT, PAUSED)
-            except CommandError as err:
-                if err.reason is not CloudErrorReason.ROBOT_DID_NOT_REACT:
-                    raise
-                await self._command("stop", None, stopped)
-        return await self._command("dock", wait, DOCKING)
+        if (await self.get_current_state()).activity is not RobotActivity.CLEANING:
+            return
+        try:
+            await self._command("pause", _PAUSE_TIMEOUT, PAUSED)
+        except CommandError as err:
+            if err.reason is not CloudErrorReason.ROBOT_DID_NOT_REACT:
+                raise
+            await self._command("stop", None, stopped)
 
     async def find(self) -> None:
         await self._command("find", None, has_begun)
@@ -616,6 +669,8 @@ class ClassicHomeRobot(HomeRobot):
 class ClassicSmartHomeRobot(ClassicHomeRobot, RoomRobot):
     """A Classic robot that keeps maps of rooms: the i, j and s series, the Braava m6 and
     the Combos of the j series. It is one before it has learned its first map, too."""
+
+    kind = RobotKind.CLASSIC_SMART
 
     async def get_rooms(self) -> list[HomeRoom]:
         return [
@@ -628,9 +683,8 @@ class ClassicSmartHomeRobot(ClassicHomeRobot, RoomRobot):
             for room in listed if room.region_id is not None
         ]
 
-    async def clean_rooms(
-        self, rooms: Sequence[str | HomeRoom], *, ordered: bool = False,
-        wait: float | None = None,
+    async def _clean(
+        self, rooms: Sequence[str | HomeRoom], ordered: bool, wait: float | None
     ) -> CurrentStateShadow | None:
         way = self._way("clean_rooms()")
         map_id = one_map_of(rooms)
@@ -648,8 +702,10 @@ class ClassicSmartHomeRobot(ClassicHomeRobot, RoomRobot):
 
 
 class ClassicEphemeralHomeRobot(ClassicHomeRobot):
-    """A Classic robot that keeps no map, so it cannot be sent to a room: the 600 and 900
-    series and the Essentials."""
+    """A Classic robot that keeps no map, so it cannot be sent to a room: the 600, 900
+    and e series and the Essentials."""
+
+    kind = RobotKind.CLASSIC_EPHEMERAL
 
 
 def _local_way(robot: str | RoombaClient, blid: str, password: str) -> ClassicLocal:
@@ -727,8 +783,8 @@ def _classic_kind(entry: RobotLoginEntry) -> type[ClassicHomeRobot]:
 
 class Home:
     """The robots of an iRobot account, and those added with `add_local()`. Get it from
-    `open_home()`; a program that has a `CloudAccount` already can build it from that. One
-    per account, for its robots keep their connection."""
+    `open_home()`; a program that has a `CloudAccount` already can build it from that, and
+    closes that account itself. One per account, for its robots keep their connection."""
 
     def __init__(self, account: CloudAccount | None = None) -> None:
         self._account = account
@@ -751,6 +807,7 @@ class Home:
 
     @property
     def has_account(self) -> bool:
+        """Whether `account` is there."""
         return self._account is not None
 
     @property
@@ -834,16 +891,16 @@ class Home:
     def robot(self, name: str | None = None) -> HomeRobot: ...
 
     @overload
-    def robot(self, name: str | None, kind: type[_KindT]) -> _KindT: ...
+    def robot(self, name: str | None, of_type: type[_KindT]) -> _KindT: ...
 
     @overload
-    def robot(self, *, kind: type[_KindT]) -> _KindT: ...
+    def robot(self, *, of_type: type[_KindT]) -> _KindT: ...
 
     def robot(
-        self, name: str | None = None, kind: type[HomeRobot] = HomeRobot
+        self, name: str | None = None, of_type: type[HomeRobot] = HomeRobot
     ) -> HomeRobot:
         """The robot with this name or id; without one the only robot there is. Capitals in
-        a name do not count. `kind` is the class that it has to be, for the calls that only
+        a name do not count. `of_type` is the class that it has to be, for the calls that only
         this one has: `home.robot("Rosie", PrimeHomeRobot)`.
 
         Raises UnknownRobotError when there is none, InvalidArgumentError when several
@@ -854,7 +911,7 @@ class Home:
             or [one for one in robots if one.name == name]
             or [one for one in robots if loosely(one.name) == loosely(name)]
         )
-        found = [one for one in named if isinstance(one, kind)]
+        found = [one for one in named if isinstance(one, of_type)]
         if len(found) == 1:
             return found[0]
         known = ", ".join(one._label for one in robots) or "none"
@@ -862,7 +919,7 @@ class Home:
             raise UnknownRobotError(f"No robot {name!r} in this home. It has: {known}.")
         if not found:
             others = ", ".join(f"{one._label} is a {type(one).__name__}" for one in named)
-            raise NotSupportedError(f"No {kind.__name__} here: {others}")
+            raise NotSupportedError(f"No {of_type.__name__} here: {others}")
         raise InvalidArgumentError(f"Several robots fit; say which by its name or id: {known}.")
 
     async def get_current_states(self) -> list[RobotReport]:

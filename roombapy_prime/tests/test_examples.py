@@ -108,15 +108,16 @@ async def test_a_classic_robot_without_an_account(
 
 @pytest.mark.asyncio
 async def test_rooms_are_cleaned_only_with_the_flag(
-    robot: MagicMock, monkeypatch: pytest.MonkeyPatch
+    robot: MagicMock, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     room = RoomMetadataEntry(room_id="5", name="Hall")
     monkeypatch.setattr(PrimeRestClient, "get_rooms", AsyncMock(return_value=[room]))
 
     await _run("clean_regions", monkeypatch)
+    assert "room Hall" in capsys.readouterr().out
     robot.clean_rooms.assert_not_awaited()
-    await _run("clean_regions", monkeypatch, "--clean", "5")
-    robot.clean_rooms.assert_awaited_once_with([room], home=P2MapVersion(p2map_id="M1"), wait=60)
+    await _run("clean_regions", monkeypatch, "--clean", "Hall")
+    robot.clean_rooms.assert_awaited_once_with(["Hall"], on_map=None, ordered=False, wait=60)
 
 
 @pytest.mark.asyncio
