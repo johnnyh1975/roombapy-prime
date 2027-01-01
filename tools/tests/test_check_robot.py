@@ -213,7 +213,7 @@ async def test_what_does_not_come_back_is_named_last(
     shown = capsys.readouterr().out
     assert code == 1
     assert shown.rstrip().endswith("It was before:\n  Stop at a full bin: off")
-    assert "Stop at a full bin, put back — it was binPause=False; the robot did not" in shown
+    assert "Stop at a full bin, put back — it was bin_pause=False; " in shown
     # No other setting is touched after it.
     assert {"openOnly": True} not in _settings_sent(robots[0])
 
@@ -1057,7 +1057,7 @@ async def test_a_put_back_that_worked_late_is_no_work_for_the_person(
     monkeypatch.setattr(_check_settings, "RESTORE", 0)
     monkeypatch.setattr(_check_settings, "SETTING", 0.1)
     _Cleaner.late = 0.09
-    change, calls = _check_settings._ClassicSettings.change, 0
+    change, calls = _check_settings._Way.change, 0
 
     async def late(self: Any, values: Any) -> None:
         nonlocal calls
@@ -1066,7 +1066,7 @@ async def test_a_put_back_that_worked_late_is_no_work_for_the_person(
         if calls == 2:
             raise TimeoutError
 
-    with patch.object(_check_settings._ClassicSettings, "change", late):
+    with patch.object(_check_settings._Way, "change", late):
         found = await _check()
 
     assert found["Suction, put back"][0] == "FAILED"

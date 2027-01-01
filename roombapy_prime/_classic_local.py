@@ -4,16 +4,18 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
-from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypeVar
 
+from ._classic_settings import missing, to_wire
 from ._commands import room_on
-from .errors import CloudErrorReason
+from .errors import CloudErrorReason, CommandError
 from .models import (
     ClassicMap,
     CurrentStateShadow,
     P2MapVersion,
     RegionType,
+    RobotSettings,
     RoomMetadataEntry,
 )
 from .mqtt_client import ShadowConnectionError, ShadowError, closed_error
@@ -29,6 +31,9 @@ FIRST_STATE_TIMEOUT = 20.0
 CONNECT_TIMEOUT = 45.0
 #: How long to wait for single things that not every robot reports.
 _KEYS_TIMEOUT = 5.0
+#: A robot has told everything when it was silent this long after its first state. Some
+#: things come much later, such as the name of a 980.
+_SILENCE = 0.5
 #: The pauses between two attempts to reach a robot that somebody watches.
 RETRY_FIRST = 5.0
 RETRY_MOST = 60.0
@@ -70,6 +75,8 @@ class ClassicLocal:
         self._connecting = asyncio.Lock()
         self._attempt: asyncio.Future[None] | None = None
         self._closed = asyncio.Event()
+        #: The client that has told everything about its robot.
+        self._told: RoombaClient | None = None
         #: Those who watch and have to learn that it was closed.
         self._watching: set[asyncio.Event] = set()
 
@@ -238,6 +245,78 @@ class ClassicLocal:
             return False
         return True
 
+    async def _everything(self) -> dict[str, Any]:
+        """All that the robot reports, not only what came first. Raises ShadowError."""
+        client = await self._connected()
+        if self._told is not client:
+            news = asyncio.Event()
+            async with contextlib.aclosing(self.watch()) as states:
+                await anext(states)
+            detach = client.register_on_message_callback(lambda _message: news.set())
+            self._watching.add(news)
+            try:
+                with contextlib.suppress(TimeoutError):
+                    async with asyncio.timeout(_KEYS_TIMEOUT):
+                        while not self._closed.is_set():
+                            news.clear()
+                            await asyncio.wait_for(news.wait(), _SILENCE)
+            finally:
+                self._watching.discard(news)
+                detach()
+            if self._closed.is_set():
+                raise closed_error("The connection to the robot")
+            self._told = client
+        return copy.deepcopy(dict(client.reported))
+
+    async def settings(self) -> RobotSettings:
+        """Raises ShadowError."""
+        return RobotSettings.from_json(await self._everything())
+
+    async def watch_settings(self) -> AsyncGenerator[RobotSettings, None]:
+        """The settings now, and again whenever one changes. Raises ShadowError."""
+        await self._everything()
+
+        async def now(client: RoombaClient, _news: asyncio.Event) -> RobotSettings:
+            return _settings_of(client)
+
+        async with contextlib.aclosing(self._changes(_settings_of, now)) as changes:
+            async for settings in changes:
+                yield settings
+
+    async def change_settings(
+        self, changes: Mapping[str, Any], wait: float | None
+    ) -> RobotSettings | None:
+        """Raises InvalidArgumentError, NotSupportedError, CommandError and ShadowError."""
+        desired = to_wire(changes, await self._everything())
+        await self._write(desired)
+        if wait is None:
+            return None
+        client = await self._connected()
+        try:
+            async with (asyncio.timeout(wait),
+                        contextlib.aclosing(self.watch_settings()) as reports):
+                async for settings in reports:
+                    if not missing(changes, desired, client.reported):
+                        return settings
+        except TimeoutError:
+            pass
+        raise CommandError(
+            f"The change was sent, and the robot did not report it within {wait:g} s: "
+            f"{', '.join(missing(changes, desired, client.reported))}.",
+            reason=CloudErrorReason.ROBOT_DID_NOT_REACT)
+
+    async def _write(self, desired: Mapping[str, Any]) -> None:
+        """All of it in one message. Raises ShadowError."""
+        from roombapy import RoombaConnectionError
+
+        client = await self._connected()
+        try:
+            await client.set_preferences(desired)
+        except RoombaConnectionError as err:
+            raise ShadowConnectionError(
+                "The change did not go out, for the connection to the robot broke off. Try again.",
+                reason=CloudErrorReason.PUBLISH_NOT_DELIVERED) from err
+
     async def passes(self) -> dict[str, bool]:
         """The robot's own number of passes, as a room command carries it; empty for a
         robot that does not report it."""
@@ -297,6 +376,10 @@ class ClassicLocal:
 def _state_of(client: RoombaClient) -> CurrentStateShadow:
     # A copy: roombapy changes the one it keeps.
     return CurrentStateShadow.from_json(copy.deepcopy(dict(client.reported)), from_classic=True)
+
+
+def _settings_of(client: RoombaClient) -> RobotSettings:
+    return RobotSettings.from_json(copy.deepcopy(dict(client.reported)))
 
 
 def _refused(err: Exception) -> ShadowError:

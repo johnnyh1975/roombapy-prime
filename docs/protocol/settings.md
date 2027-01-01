@@ -4,15 +4,18 @@ How to read and change what a robot remembers: its settings, the cleaning
 schedule and the times it stays quiet. And how to find out what one robot can
 do at all.
 
-**Applies to:** Prime robots. A Classic robot keeps its settings and its
-schedule itself; both go over the local network with
-[roombapy](https://github.com/pschmitt/roombapy). One call here is for both
-kinds: `get_automations_raw()`, see [Automations](#automations).
+**Applies to:** the settings to both kinds: a Prime robot over the cloud, a Classic
+robot over the [local network](home.md#control-a-classic-robot). What is special about
+Classic is in [Settings of a Classic robot](#settings-of-a-classic-robot). Schedules and
+quiet times here are for Prime; a Classic robot keeps its schedule itself, and that goes
+over [roombapy](https://github.com/pschmitt/roombapy). `get_automations_raw()` is for
+both, see [Automations](#automations).
 
 | I want to … | |
 |---|---|
 | read the settings | [Read the settings](#read-the-settings) |
 | change one | [Change a setting](#change-a-setting) |
+| change one of a Classic robot | [Settings of a Classic robot](#settings-of-a-classic-robot) |
 | know what this robot can do | [Ask what a robot can do](#ask-what-a-robot-can-do) |
 | read the cleaning schedule | [Read the schedule](#read-the-schedule) |
 | turn a scheduled cleaning on or off | [Turn a schedule on or off](#turn-a-schedule-on-or-off) |
@@ -63,9 +66,48 @@ cannot be changed raises `InvalidArgumentError`, and nothing is sent.
 the cloud took the change. A value the robot reports need not have an effect;
 [the table](#settings) says what was seen to work.
 
-For a key that has no name here there is `robot.set_setting(key, value)`, with the key
+`watch_current_settings()` has them as they are now, and again after each change, also
+one in the app.
+
+For a key that has no name here a Prime robot has `set_setting(key, value)`, with the key
 on the wire. Some keys have a dot, such as `padWetness.padPlate`: send it as it is, it
 is one key. Nothing is checked there.
+
+## Settings of a Classic robot
+
+The same calls, after [`use_local()`](home.md#control-a-classic-robot):
+
+```python
+from roombapy_prime import ClassicRobot
+
+robot = home.robot("Upstairs", ClassicRobot)
+settings = await robot.get_current_settings()
+
+if settings.bin_pause:
+    await robot.change_settings(bin_pause=False, wait=10)
+```
+
+- **A robot has only the settings that it reports.** One that is None raises
+  `NotSupportedError` when you change it.
+- **Use `wait`.** A Classic robot can drop a change without an answer, and only `wait`
+  shows it.
+- **Two settings go in pairs**, `no_auto_passes` with `two_pass` and `carpet_boost` with
+  `vac_high`: the robot drops one that comes alone. So with one of them the other goes out,
+  too, as it is now.
+
+| You want | `no_auto_passes` | `two_pass` |
+|---|---|---|
+| the robot decides, more often where it is dirty | False | False |
+| one pass | True | False |
+| two passes | True | True |
+
+| You want | `carpet_boost` | `vac_high` |
+|---|---|---|
+| more suction on carpet | True | False |
+| always more suction | False | True |
+| less suction | False | False |
+
+Every name is in [the reference](#settings-for-classic).
 
 ## Ask what a robot can do
 
@@ -250,6 +292,25 @@ followed: *works* means the effect was seen, *stored* that the value came back,
 
 The app also writes `detergent` and `odoaMode`. Neither has been seen in an
 answer, so there is no attribute.
+
+### Settings for Classic
+
+What `ClassicRobot.change_settings()` takes. *Works* means that Roomba+ writes it and
+somebody saw the robot report it back, *written* that Roomba+ writes it.
+
+| Attribute | Key | Is | Known from | Writing |
+|---|---|---|---|---|
+| `no_auto_passes`, `two_pass` | `noAutoPasses`, `twoPass` | [the passes](#settings-of-a-classic-robot), only together | seen | works, on an i3 |
+| `carpet_boost`, `vac_high` | `carpetBoost`, `vacHigh` | [the suction](#settings-of-a-classic-robot), only together; an i3 dropped each one alone | seen | written |
+| `bin_pause` | `binPause` | a full bin ends the cleaning | seen | works, on an i3 |
+| `open_only` | `openOnly` | leaves out the edges | seen | works, on an i3 |
+| `child_lock`, `eco_charge` | `childLock`, `ecoCharge` | child lock, save energy on the dock | seen | written |
+| `sched_hold` | `schedHold` | no schedule starts a cleaning; the app does not show it | seen | written; the firmware asks for it before a scheduled start |
+| `gentle` | `gentle` on an i7, `gentleMode` on an S9+ | less suction and brush; the library writes the name this robot uses | seen | written |
+| `rank_overlap` | `rankOverlap` | how far the lanes overlap: 15 seen on vacuums, 85 on a Braava; Roomba+ offers 25, 67 and 85 there | seen | written |
+| `pad_wetness` | `padWetness` | `PadWetnessParam(disposable=, reusable=)`; both go out | seen | written |
+| `odoa_mode` | `odoaMode` | avoiding things: 0 automatic, 1 only docks, 2 off | Roomba+ | written |
+| `charge_light` | `chrgLrPtrn` | the light ring: 0 docking and charging, 1 docking, 2 nothing | seen | written |
 
 ### Values
 

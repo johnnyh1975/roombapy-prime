@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections.abc import AsyncGenerator, Callable, Sequence
-from typing import TYPE_CHECKING, Any, Literal, overload
+from typing import TYPE_CHECKING, Any, Literal, Unpack, overload
 
 from ._classic_local import ClassicLocal, as_prime_map, classic_room_start, need_roombapy
 from ._commands import (
@@ -28,7 +28,12 @@ from .errors import (
     InvalidArgumentError,
     NotSupportedError,
 )
-from .models import CurrentStateShadow, RobotActivity
+from .models import (
+    ClassicSettingsChanges,
+    CurrentStateShadow,
+    RobotActivity,
+    RobotSettings,
+)
 from .mqtt_client import closed_error
 from .rest import ClassicRestClient
 from .robots import (
@@ -162,6 +167,42 @@ class ClassicRobot(Robot):
         async with contextlib.aclosing(self._way("watch_current_state()").watch()) as states:
             async for state in states:
                 yield state
+
+    async def get_current_settings(self) -> RobotSettings:
+        return await self._way("get_current_settings()").settings()
+
+    async def watch_current_settings(self) -> AsyncGenerator[RobotSettings, None]:
+        way = self._way("watch_current_settings()")
+        async with contextlib.aclosing(way.watch_settings()) as reports:
+            async for settings in reports:
+                yield settings
+
+    @overload
+    async def change_settings(
+        self, *, wait: None = None, **changes: Unpack[ClassicSettingsChanges]
+    ) -> None: ...
+
+    @overload
+    async def change_settings(
+        self, *, wait: float, **changes: Unpack[ClassicSettingsChanges]
+    ) -> RobotSettings: ...
+
+    async def change_settings(
+        self, *, wait: float | None = None, **changes: Unpack[ClassicSettingsChanges]
+    ) -> RobotSettings | None:
+        """Changes settings, by their names in RobotSettings: `change_settings(bin_pause=False)`.
+        Several go out together, and what the robot takes only in pairs goes out in pairs.
+
+        Without `wait` the call ends when the change went out. `wait=10` waits up to 10
+        seconds until the robot reports the new values, and returns its settings. A robot
+        can drop a change without a word: only `wait` shows it.
+
+        Raises InvalidArgumentError and sends nothing for a name that cannot be changed and
+        for None, NotSupportedError for a setting that this robot does not report,
+        CommandError when it did not report the change in time, and ShadowError.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#settings-of-a-classic-robot"""
+        check_wait(wait)
+        return await self._way("change_settings()").change_settings(changes, wait)
 
     async def is_online(self) -> bool | None:
         return await self._way("is_online()").is_online()

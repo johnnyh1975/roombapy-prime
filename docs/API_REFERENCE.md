@@ -53,6 +53,7 @@ For both kinds of robots; the place to start. Examples: [home.md](protocol/home.
 | `await robot.get_missions()`, `get_parts()` | history and parts of any robot | yes, with a 980 |
 | `await robot.get_rooms()`, `clean_rooms()` | the rooms, for a `RoomRobot` | the reads and the command behind them, yes |
 | `await robot.start()` and the other [commands](#commands) | the same for every robot, where `robot.can_control` | yes, with a 980; on Prime the commands they send |
+| `await robot.get_current_settings()`, `watch_current_settings()`, `change_settings(...)` | the [settings](protocol/settings.md) of any robot, where `robot.can_control` | on Prime, yes; on Classic no |
 | `await home.get_current_states()`, `home.watch_current_states()` | the state of all robots at once | no |
 | `await robot.use_local("192.0.2.20")` | controls a `ClassicRobot` on the local network; needs the extra `[local]` | yes, with a 980 |
 | `home.account` | the [account](#account) behind the home | no |

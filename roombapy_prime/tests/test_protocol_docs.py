@@ -46,6 +46,7 @@ from roombapy_prime.models import (
     PartsCatalog,
     RobotPartsInfo,
     RobotSerialInfo,
+    RobotSettings,
     RoutineCommand,
     RoutinesDefaultsResponse,
     TimeEstimates,
@@ -540,6 +541,18 @@ async def test_change_a_setting_only_where_the_robot_has_it(
     assert [call.args[:2] for call in update.await_args_list] == (
         [({"childLock": written}, "rw-settings")] if written is not None else []
     )
+
+
+@pytest.mark.asyncio
+async def test_settings_of_a_classic_robot() -> None:
+    robot = MagicMock(spec=ClassicSmartRobot)
+    robot.get_current_settings.return_value = RobotSettings(bin_pause=True)
+    home = MagicMock(spec=Home)
+    home.robot.return_value = robot
+
+    await _run("Settings of a Classic robot", "settings.md", home=home)
+
+    robot.change_settings.assert_awaited_once_with(bin_pause=False, wait=10)
 
 
 @pytest.mark.asyncio
