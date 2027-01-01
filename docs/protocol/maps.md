@@ -101,7 +101,7 @@ everything that came.
 
 A room of which a corner is missing is left out, for it would have another shape; compare the ids
 with `one.rooms`. Zones have no outline in `rooms`: on Prime they are the layer `cleanZones` in
-`raw`.
+`raw`. How a Classic plan has them is not known: the list was empty in the recorded one.
 
 **Tried:** the form for Classic is a recording of an i3+. The one for Prime is that of
 [the layers](#layers-of-the-floor-plan), which were read on robots.
