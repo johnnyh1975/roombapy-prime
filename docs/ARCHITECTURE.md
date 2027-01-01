@@ -157,8 +157,9 @@ flowchart TB
   the updates of a shadow together for `watch_current_state()`.
 - **`mqtt_client` puts its parts together:** `_mqtt_connection` opens, closes and repairs the
   one connection, `_mqtt_subscriptions` knows what is subscribed and hands out the messages,
-  `_mqtt_requests` reads and changes shadows, `_mqtt_topics` names the topics. Each part has
-  its own state. `RobotChannel` is one robot's view of the whole.
+  `_mqtt_requests` reads and changes shadows, `_mqtt_turns` says whose turn it is,
+  `_mqtt_topics` names the topics. Each part has its own state. `RobotChannel` is one
+  robot's view of the whole.
 - **`prime_robot` has the calls, its parts do the lasting work:** `_prime_session` opens the
   connection, renews its token and follows a new topic prefix, `_prime_repair` brings a watcher
   back after a drop, `_prime_watch` hands out the messages of a topic, `_prime_live_map` keeps
@@ -283,7 +284,8 @@ loop gets its next message once the connection is back. After
 `disconnect()` nothing reconnects until `connect()` is called again.
 Renewal ahead of expiry needs `auto_refresh=True`; the robots of a home have it.
 
-One connection answers one request at a time. A renewal waits for that answer, and a dropped
+Each robot has one request at a time on the connection; robots that share it do not wait for
+each other (`_mqtt_turns`). A renewal waits until all are answered, and a dropped
 connection ends the request at once (`ShadowConnectionError`, `CONNECTION_BROKEN`). A command
 does not wait for it: `stop()` goes out while a request is still open.
 
@@ -325,8 +327,6 @@ have a `NotSupportedError`. Nothing was sent then.
 ## Known weaknesses
 
 - `auth.py` is large.
-- Robots that share a connection wait for each other's requests, so the first state of several
-  Prime robots comes one after the other.
 - There is no call for the settings and the schedules of a Classic robot. Those of a Prime
   robot's schedules are at the account, not at the robot.
 - Some REST calls return only the untyped answer: cleaning profiles,

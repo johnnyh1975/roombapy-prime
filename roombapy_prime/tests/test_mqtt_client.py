@@ -1278,6 +1278,82 @@ async def test_the_lock_serializes_get_shadow_and_replace_token() -> None:
     assert order.index("replace start") < order.index("get end")
 
 
+class TestSeveralRobotsOnOneConnection:
+    """One login gives all Prime robots of an account the same connection."""
+
+    @staticmethod
+    def _reading(answer: asyncio.Event) -> tuple[PrimeMqttClient, _FakeAioClient, Callable[..., Any]]:
+        """A client whose broker answers reads once `answer` is set."""
+        client, fake = _connected_client("A")
+        waiting: list[asyncio.Task[None]] = []
+
+        async def reply(topic: str) -> None:
+            await answer.wait()
+            client._subscriptions.deliver(f"{topic}/accepted", b"{}")
+
+        fake.on_publish_react = lambda topic, _p: waiting.append(asyncio.ensure_future(reply(topic)))
+        return client, fake, lambda blid, name: asyncio.ensure_future(
+            client.get_shadow(name, timeout=1.0, blid=blid))
+
+    @pytest.mark.asyncio
+    async def test_reads_of_two_robots_run_side_by_side(self) -> None:
+        answer = asyncio.Event()
+        _client, fake, read = self._reading(answer)
+        reads = [read("A", "x"), read("B", "x")]
+        await asyncio.sleep(0.01)
+        sent = [topic for topic, _payload in fake.published]
+        answer.set()
+        answers = await asyncio.gather(*reads)
+        assert sent == ["$aws/things/A/shadow/name/x/get", "$aws/things/B/shadow/name/x/get"]
+        assert [one.topic.split("/")[2] for one in answers] == ["A", "B"]
+
+    @pytest.mark.asyncio
+    async def test_reads_of_one_robot_go_one_after_the_other(self) -> None:
+        answer = asyncio.Event()
+        _client, fake, read = self._reading(answer)
+        reads = [read("A", "x"), read("A", "x")]
+        await asyncio.sleep(0.01)
+        assert len(fake.published) == 1
+        answer.set()
+        await asyncio.gather(*reads)
+        assert len(fake.published) == 2
+
+    @pytest.mark.asyncio
+    async def test_a_new_token_waits_for_every_read_and_holds_up_the_next(self) -> None:
+        answer = asyncio.Event()
+        client, fake, read = self._reading(answer)
+        reads = [read("A", "x"), read("B", "x")]
+        await asyncio.sleep(0.01)
+        published_at_reconnect: list[int] = []
+
+        async def reconnect(**_kwargs: Any) -> None:
+            assert all(one.done() for one in reads)
+            await asyncio.sleep(0.01)
+            published_at_reconnect.append(len(fake.published))
+
+        client.reconnect = reconnect  # type: ignore[method-assign]
+        swap = asyncio.ensure_future(client.replace_token(_dummy_token("new")))
+        await asyncio.sleep(0)
+        late = read("C", "x")
+        answer.set()
+        await asyncio.gather(*reads, swap, late)
+        assert published_at_reconnect == [2] and len(fake.published) == 3
+
+    @pytest.mark.asyncio
+    async def test_a_topic_of_a_robot_with_a_request_is_not_released(self) -> None:
+        """Its next subscription could overtake the release, and the read would get no
+        answer."""
+        client, fake = _connected_client("A")
+        client._subscriptions.answers.update({
+            f"{blid}/{n}": blid for n in range(PrimeMqttClient.GET_SUBSCRIPTION_CACHE)
+            for blid in ("B", "C")
+        })
+        async with client._turns.request("B"):
+            await client._requests._release_oldest_answers("A")
+        assert {topic[0] for topic in fake.unsubscribed} == {"C"}
+        assert len(client._subscriptions.answers) == PrimeMqttClient.GET_SUBSCRIPTION_CACHE
+
+
 # --- the connection itself, against a stand-in aiomqtt client ------------
 
 class _LiveFake(_FakeAioClient):
@@ -2409,13 +2485,13 @@ class TestTheOldestAnswersAreReleasedExactly:
     @pytest.mark.asyncio
     async def test_nothing_is_released_at_the_limit(self) -> None:
         client, fake, _topics = self._with(PrimeMqttClient.GET_SUBSCRIPTION_CACHE)
-        await client._requests._release_oldest_answers()
+        await client._requests._release_oldest_answers("0000000000000000")
         assert fake.unsubscribed == []
 
     @pytest.mark.asyncio
     async def test_the_oldest_beyond_the_limit_are_released(self) -> None:
         client, fake, topics = self._with(PrimeMqttClient.GET_SUBSCRIPTION_CACHE + 2)
-        await client._requests._release_oldest_answers()
+        await client._requests._release_oldest_answers("0000000000000000")
         assert fake.unsubscribed == topics[:2]
         assert list(client._subscriptions.answers) == topics[2:]
 
@@ -2426,7 +2502,7 @@ class TestTheOldestAnswersAreReleasedExactly:
         client._subscriptions.watchers[topics[1]] = [lambda _r: None]
         never = asyncio.get_running_loop().create_future()
         client._subscriptions.tasks[topics[2]] = never  # type: ignore[assignment]
-        await client._requests._release_oldest_answers()
+        await client._requests._release_oldest_answers("0000000000000000")
         assert fake.unsubscribed == [topics[3]]
         never.cancel()
 
@@ -2441,7 +2517,7 @@ class TestTheOldestAnswersAreReleasedExactly:
                 raise MqttError("Operation timed out")
 
         fake.unsubscribe = unsubscribe  # type: ignore[method-assign]
-        await client._requests._release_oldest_answers()
+        await client._requests._release_oldest_answers("0000000000000000")
         assert tried == [(topics[0], 3.0), (topics[1], 3.0)]
         assert topics[0] in client._subscriptions.answers and topics[1] not in client._subscriptions.answers
 
@@ -2449,7 +2525,7 @@ class TestTheOldestAnswersAreReleasedExactly:
     async def test_nothing_is_released_without_a_connection(self) -> None:
         client, fake, _topics = self._with(PrimeMqttClient.GET_SUBSCRIPTION_CACHE + 3)
         client._connection.connected = False
-        await client._requests._release_oldest_answers()
+        await client._requests._release_oldest_answers("0000000000000000")
         assert fake.unsubscribed == []
 
 
@@ -2708,7 +2784,7 @@ class TestReleasingAnswerTopics:
         done.set_result([1])
         client._subscriptions.tasks["old/topic"] = done  # type: ignore[assignment]
 
-        await client._requests._release_oldest_answers()
+        await client._requests._release_oldest_answers("0000000000000000")
 
         assert fake.unsubscribed == ["old/topic"]
         assert "old/topic" not in client._subscriptions.answers
@@ -2726,7 +2802,7 @@ class TestReleasingAnswerTopics:
 
         fake.unsubscribe = refuse  # type: ignore[method-assign]
 
-        await client._requests._release_oldest_answers()
+        await client._requests._release_oldest_answers("0000000000000000")
 
         assert list(client._subscriptions.answers) == [_SUB_TOPIC, "new/topic"]
         assert _SUB_SHOWN in caplog.text

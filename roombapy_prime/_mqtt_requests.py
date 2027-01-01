@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 from collections.abc import Callable
@@ -12,6 +13,7 @@ from aiomqtt import MqttError
 from ._mqtt_connection import MqttConnection
 from ._mqtt_subscriptions import ShadowResponse, MqttSubscriptions
 from ._mqtt_topics import shadow_base
+from ._mqtt_turns import Turns
 from ._redact import redact_topic
 from .errors import CloudErrorReason, ShadowConnectionError, ShadowError
 
@@ -20,25 +22,24 @@ _LOGGER = logging.getLogger("roombapy_prime.mqtt_client")
 
 
 class ShadowRequests:
-    """One request at a time. `keep` is the number of answer topics that stay subscribed."""
+    """`keep` is the number of answer topics that stay subscribed."""
 
     def __init__(
         self, connection: MqttConnection, subscriptions: MqttSubscriptions,
-        lock: asyncio.Lock, keep: Callable[[], int],
+        turns: Turns, keep: Callable[[], int],
     ) -> None:
         self._connection = connection
         self._subscriptions = subscriptions
         self._keep = keep
-        #: Keeps shadow requests and token swaps out of each other's way.
-        self.lock = lock
+        self._turns = turns
 
     async def get(
         self, blid: str, named: str | None, timeout: float
     ) -> ShadowResponse:
-        async with self.lock:
+        async with self._turns.request(blid):
             base = shadow_base(blid, named)
             response = await self._request(
-                base, "get", b"", ("get/accepted", "get/rejected"), timeout,
+                blid, base, "get", b"", ("get/accepted", "get/rejected"), timeout,
             )
             if response.topic.endswith("/get/rejected"):
                 raise ShadowError(
@@ -49,10 +50,10 @@ class ShadowRequests:
     async def update(
         self, blid: str, desired: dict[str, Any], named: str | None, timeout: float
     ) -> ShadowResponse:
-        async with self.lock:
+        async with self._turns.request(blid):
             base = shadow_base(blid, named)
             response = await self._request(
-                base, "update", json.dumps({"state": {"desired": desired}}),
+                blid, base, "update", json.dumps({"state": {"desired": desired}}),
                 ("update/accepted", "update/rejected", "update/delta"), timeout,
             )
             if response.topic.endswith("/update/rejected"):
@@ -63,14 +64,15 @@ class ShadowRequests:
 
     async def _request(
         self,
+        blid: str,
         base: str,
         request: str,
         payload: str | bytes,
         answers: tuple[str, ...],
         timeout: float,
     ) -> ShadowResponse:
-        """Send one shadow request and return the first answer. Call it with the
-        lock held."""
+        """Send one shadow request and return the first answer. Call it in
+        this robot's turn."""
         if not self._connection.connected:
             await self._connection.reconnect(timeout=timeout)
         loop = asyncio.get_running_loop()
@@ -99,7 +101,7 @@ class ShadowRequests:
                 session = self._connection.client
                 await self._subscriptions.request(fresh)
                 if self._connection.client is session and self._connection.connected:
-                    self._subscriptions.answers.update(dict.fromkeys(fresh))
+                    self._subscriptions.answers.update(dict.fromkeys(fresh, blid))
             try:
                 await self._connection.publish(f"{base}/{request}", payload)
             except ShadowError:
@@ -127,11 +129,11 @@ class ShadowRequests:
                         self._subscriptions.waiters.pop(topic, None)
             task = asyncio.current_task()
             if task is None or not task.cancelling():
-                await self._release_oldest_answers()
+                await self._release_oldest_answers(blid)
 
     async def _answer_or_end(self, answered: asyncio.Future[Any], timeout: float) -> None:
         """Wait for the answer, until the timeout or the end of the connection: no answer
-        comes after that, and a reconnect waits for the lock that the request holds."""
+        comes after that, and a new token waits for the end of the request."""
         connection = self._connection
         ended = asyncio.ensure_future(connection.wait_for_disconnect(connection.generation))
         try:
@@ -140,28 +142,35 @@ class ShadowRequests:
         finally:
             ended.cancel()
 
-    async def _release_oldest_answers(self) -> None:
+    async def _release_oldest_answers(self, blid: str) -> None:
         """Unsubscribe the answer topics not used for longest, beyond `keep`.
 
         Topics in use stay. One whose release was not confirmed stays recorded as
-        subscribed. Runs with the lock held, so that the next subscription cannot
-        overtake it."""
-        excess = len(self._subscriptions.answers) - self._keep()
-        if excess <= 0:
+        subscribed. Runs in the turn of `blid`, and a topic of another robot is released
+        in that one's turn, so that the next subscription cannot overtake it."""
+        answers = self._subscriptions.answers
+        if len(answers) <= self._keep():
             return
         client = self._connection.client
         if client is None or not self._connection.connected:
             return
-        for topic in list(self._subscriptions.answers):
-            if excess <= 0:
+        for topic, owner in list(answers.items()):
+            if len(answers) <= self._keep():
                 break
+            # Another robot may have released it meanwhile.
+            if topic not in answers:
+                continue
             if self._subscriptions.waiters.get(topic) or topic in self._subscriptions.watchers:
                 continue
             inflight = self._subscriptions.tasks.get(topic)
             if inflight is not None and not inflight.done():
                 continue
+            turn = self._turns.of(owner)
+            if owner != blid and turn.locked():
+                continue
             try:
-                await client.unsubscribe(topic, timeout=3.0)
+                async with turn if owner != blid else contextlib.nullcontext():
+                    await client.unsubscribe(topic, timeout=3.0)
             except MqttError as exc:
                 _LOGGER.debug(
                     "roombapy-prime: releasing %s not confirmed -- %s",
@@ -170,7 +179,6 @@ class ShadowRequests:
                 continue
             if self._connection.client is not client:
                 return
-            self._subscriptions.answers.pop(topic, None)
+            answers.pop(topic, None)
             if self._subscriptions.tasks.get(topic) is inflight:
                 self._subscriptions.tasks.pop(topic, None)
-            excess -= 1

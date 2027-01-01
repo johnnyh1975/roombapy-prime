@@ -38,12 +38,14 @@ LAYERS: dict[str, set[str]] = {
     "errors": {"models"},
     "models": {"_redact", "vendor_errors", "vendor_errors_classic"},
     "auth": _BASE,
-    "_mqtt_topics": set(),
+    "_mqtt_topics": set(), "_mqtt_turns": set(),
     "_mqtt_connection": _BASE | {"auth"},
-    "_mqtt_subscriptions": _BASE | {"_mqtt_connection"},
-    "_mqtt_requests": _BASE | {"_mqtt_connection", "_mqtt_subscriptions", "_mqtt_topics"},
+    "_mqtt_subscriptions": _BASE | {"_mqtt_connection", "_mqtt_turns"},
+    "_mqtt_requests": _BASE | {
+        "_mqtt_connection", "_mqtt_subscriptions", "_mqtt_topics", "_mqtt_turns"},
     "mqtt_client": _BASE | {
-        "auth", "_mqtt_connection", "_mqtt_subscriptions", "_mqtt_requests", "_mqtt_topics"},
+        "auth", "_mqtt_connection", "_mqtt_subscriptions", "_mqtt_requests", "_mqtt_topics",
+        "_mqtt_turns"},
     "rest": _BASE | {"auth", "models"},
     "content": _BASE | {"auth", "models", "rest"},
     "obstacle_images": _BASE | {"auth", "models", "rest"},
