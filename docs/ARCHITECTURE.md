@@ -63,9 +63,9 @@ flowchart TB
 | Live state and commands | `PrimeRobot`, over MQTT | `ClassicRobot`, through roombapy on the local network |
 | Rooms, history, parts | `PrimeRobot` | the same calls on `ClassicRobot`; only `ClassicSmartRobot` has rooms |
 | Settings | `PrimeRobot` | `ClassicRobot`, on the local network |
-| Favorites | `PrimeRobot` | `home.account.classic_rest()` |
+| Favorites | list and run: `PrimeRobot`; change: `home.account.prime_rest()` | list and run: `ClassicRobot`; they are stored in the account |
 | Maps, photos and the rest of the cloud | `home.account.prime_rest()` | `home.account.classic_rest()` |
-| Schedules | `home.account.prime_rest()` | not there |
+| Schedules | list, on and off: `PrimeRobot`; the rest: `home.account.prime_rest()` | list, on and off: `ClassicRobot`, on the robot itself; the rest is not there |
 
 Control goes over the local network where a robot has one, and the cloud adds what the robot
 itself does not say. `open_home()` makes an object of its kind for each robot, and a kind has
@@ -81,8 +81,9 @@ classDiagram
     ClassicRobot <|-- ClassicEphemeralRobot
     Robot : state, online, commands
     Robot : history, parts
+    Robot : settings, schedules, favorites
     RoomRobot : get_rooms(), clean_rooms()
-    PrimeRobot : settings, favorites, live map
+    PrimeRobot : live map, more settings
     ClassicRobot : use_local()
 ```
 
@@ -331,7 +332,6 @@ have a `NotSupportedError`. Nothing was sent then.
 ## Known weaknesses
 
 - `auth.py` is large.
-- There is no call for the schedules of a Classic robot. Those of a Prime robot are at the
-  account, not at the robot.
+- A schedule of a Classic robot can be switched on and off, not added or changed.
 - Some REST calls return only the untyped answer: cleaning profiles,
   notifications, the shapes of Classic maps, and the automations of a Classic account.

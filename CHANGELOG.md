@@ -12,10 +12,20 @@ What changed for a user of the library. What robots and the cloud send is in
   robot, also on a Classic one on the local network. What a Classic robot takes only in pairs
   goes out in pairs, and a setting it does not have is refused instead of dropped without a
   word. [`settings.md`](docs/protocol/settings.md#settings-of-a-classic-robot) has the names.
+- `list_favorites()` and `run_favorite("Evening")` work on every robot: the favorites of the app
+  that are for it, by name, id or as listed. A Classic robot gets the command over the local
+  network, with the newest version of its map. `run_favorite()` of a `PrimeRobot` still takes a
+  `FavoriteV1`. An unknown name raises `InvalidArgumentError` with the new reason
+  `CloudErrorReason.FAVORITE_UNKNOWN`. [`commands.md`](docs/protocol/commands.md#run-a-favorite)
+- `list_schedules()` and `set_schedule_enabled()` work on every robot: on Prime those of the
+  household that are for it, on Classic those that the robot keeps itself.
+  [`settings.md`](docs/protocol/settings.md#schedules-of-a-classic-robot)
 - `RobotSettings` has six settings of Classic robots: `bin_pause`, `open_only`, `gentle`,
   `rank_overlap`, `odoa_mode` and `charge_light`.
 - Tools: a simulated Max 775 Combo (`775`), which empties its bin and fills its water in the
   middle of a mission.
+
+- `Schedule.stored`: the entry of a Classic robot as it sent it. `ClassicFavorite.is_deleted`.
 
 ### Fixed
 

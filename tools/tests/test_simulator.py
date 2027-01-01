@@ -329,6 +329,34 @@ async def test_settings_of_a_classic_robot(model: str, changes: dict[str, Any]) 
 
 
 @pytest.mark.asyncio
+async def test_favorites_and_schedules_of_every_kind_of_robot() -> None:
+    sim = SimulatedHome(["max", "i7", "980"], speed=60)
+    when = {"day": [1], "hour": 9, "min": 0}
+    for one in sim.robots:
+        sim.cloud.favorites.append({
+            "favorite_id": f"f-{one.blid}", "name": "Evening",
+            "commanddefs": [{"command": "start", "robot_id": one.blid}]})
+    sim.cloud.schedules.append({"household_schedule_id": "G", "schedules": [{
+        "schedule_id": "G_1", "options": {
+            "robot_id": sim.robots[0].blid, "enabled": True, "frequency": "WEEKLY", "start": when}}]})
+    sim.robots[1].state["cleanSchedule2"] = [
+        {"enabled": True, "type": 0, "start": when, "cmd": {"command": "start"}}]
+    sim.robots[2].state["cleanSchedule"]["cycle"][1] = "start"
+
+    async with at_home(sim) as home:
+        for robot in home.robots:
+            state = await robot.run_favorite("evening", wait=10)
+            assert state is not None and state.activity is not RobotActivity.DOCKED
+
+            (monday,) = await robot.list_schedules()
+            assert (monday.weekdays, str(monday.start), monday.enabled) == ([0], "09:00:00", True)
+            await robot.set_schedule_enabled(monday, False)
+            assert [one.enabled for one in await robot.list_schedules()] in ([False], [])
+            await robot.set_schedule_enabled(monday, True)
+            assert [one.enabled for one in await robot.list_schedules()] == [True]
+
+
+@pytest.mark.asyncio
 async def test_settings_rooms_and_the_live_map_of_a_prime_robot() -> None:
     sim = SimulatedHome(["max"], speed=300)
     async with at_home(sim) as home:

@@ -48,6 +48,7 @@ from ._shadow_view import ShadowView, reported_of
 from .errors import (
     CloudErrorReason,
     CommandError,
+    InvalidArgumentError,
     NotSupportedError,
 )
 from .errors import RobotNotReadyError as RobotNotReadyError
@@ -64,6 +65,7 @@ from .models import (
     RegionType,
     RobotSettings,
     RoutineCommand,
+    Schedule,
     SettingsChanges,
 )
 from .mqtt_client import (
@@ -75,6 +77,7 @@ from .mqtt_client import (
 )
 from .rest import PrimeRestClient
 from .robots import (
+    Favorite,
     Listed,
     RobotKind,
     Room,
@@ -447,22 +450,50 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         return await self._command(
             "clean_rooms", lambda: self.send_routine_command_via_cmd_topic(command), wait, has_begun)
 
-    @overload
-    async def run_favorite(self, favorite: FavoriteV1, *, wait: None = None) -> None: ...
+    async def list_schedules(self) -> list[Schedule]:
+        rest = self._cloud("list_schedules()")
+        household = await self.get_household_id()
+        if household is None:
+            return []
+        return [
+            one for one in await rest.list_schedules(household)
+            # Quiet times come among them, and have an end.
+            if one.robot_id in (None, self.robot_id, self.blid) and not one.options.deleted
+            and one.options.end is None and not one.options.end_commands
+        ]
+
+    async def set_schedule_enabled(self, schedule: Schedule, enabled: bool) -> None:
+        rest = self._cloud("set_schedule_enabled()")
+        if schedule.robot_id not in (None, self.robot_id, self.blid) or not schedule.household_id:
+            raise InvalidArgumentError(
+                f"This schedule is not one of {self._label}; take it from its list_schedules()")
+        await rest.set_schedule_enabled(schedule, enabled)
 
     @overload
-    async def run_favorite(self, favorite: FavoriteV1, *, wait: float) -> CurrentStateShadow: ...
+    async def run_favorite(
+        self, favorite: str | Favorite | FavoriteV1, *, wait: None = None) -> None: ...
+
+    @overload
+    async def run_favorite(
+        self, favorite: str | Favorite | FavoriteV1, *, wait: float) -> CurrentStateShadow: ...
 
     async def run_favorite(
-        self, favorite: FavoriteV1, *, wait: float | None = None
+        self, favorite: str | Favorite | FavoriteV1, *, wait: float | None = None
     ) -> CurrentStateShadow | None:
-        """Runs a favorite, one of `rest.list_favorites()`: the robot starts to clean.
-        `wait` and errors as in `start()`.
+        """Runs a favorite: one of `list_favorites()`, or its name or id, or a FavoriteV1 of
+        `rest.list_favorites()`. The robot starts to clean. `wait` and errors as in `start()`.
 
         Raises InvalidArgumentError and sends nothing for a favorite of another robot, for
         a deleted one, and for one that does not hold exactly one command.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#run-a-favorite"""
-        command = favorite_command(self.blid, favorite)
+        check_wait(wait)
+        if isinstance(favorite, str):
+            favorite = await self._favorite_named(favorite)
+        stored = favorite.stored if isinstance(favorite, Favorite) else favorite
+        if not isinstance(stored, FavoriteV1):
+            raise InvalidArgumentError(
+                "A favorite is a name, or an entry of this robot's list_favorites()")
+        command = favorite_command(self.blid, stored)
         return await self._command(
             "run_favorite", lambda: self.send_routine_command_via_cmd_topic(command), wait, has_begun)
 

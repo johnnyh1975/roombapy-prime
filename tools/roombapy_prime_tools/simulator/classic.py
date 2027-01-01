@@ -34,6 +34,9 @@ class _StreamWire:
     def close(self) -> None:
         self._writer.close()
 
+#: Keeps one time for each weekday. Those with rooms keep a list.
+_BY_WEEKDAY = ("600", "980")
+
 
 class SimulatedClassicRobot(SimulatedRobot):
     """A Classic robot. It takes one local connection at a time: a new one throws out the
@@ -46,7 +49,9 @@ class SimulatedClassicRobot(SimulatedRobot):
         super().__init__(profile, blid=blid, name=name, password=password, clock=clock, rooms=rooms)
         self.state |= {"name": name, "sku": profile.sku, "softwareVer": profile.firmware}
         if self.rooms:
-            self.state["pmaps"] = [{self.map_id: self.map_version}]
+            self.state |= {"pmaps": [{self.map_id: self.map_version}], "cleanSchedule2": []}
+        elif profile.model in _BY_WEEKDAY:
+            self.state["cleanSchedule"] = {"cycle": ["none"] * 7, "h": [9] * 7, "m": [0] * 7}
         #: How many connections it has thrown out for a newer one.
         self.evicted = 0
         self._peer: Peer | None = None

@@ -86,9 +86,10 @@ another form; do not check those with it.
 
 ## State and changes
 
-For both kinds of robots: `get_current_state()`, `watch_current_state()`, `is_online()` and
-`watch_online()`. The rest is for Prime robots. Examples: [connection.md](protocol/connection.md#connect-and-read)
-and [status.md](protocol/status.md).
+For both kinds of robots: `get_current_state()`, `watch_current_state()`, `is_online()`,
+`watch_online()`, and the calls for settings, schedules and favorites. The rest is for Prime
+robots. Examples: [connection.md](protocol/connection.md#connect-and-read),
+[status.md](protocol/status.md) and [settings.md](protocol/settings.md).
 
 | Call | What it does | Tried |
 |---|---|---|
@@ -97,6 +98,8 @@ and [status.md](protocol/status.md).
 | `await robot.get_named_shadow(name)` | reads one of the [shadows](protocol/connection.md#shadows) | yes |
 | `await robot.get_state()`, `await robot.get_settings()` | the unnamed shadow, and `rw-settings`, as they were sent | yes |
 | `await robot.change_settings(child_lock=True)` | changes [settings](protocol/settings.md#change-a-setting); `wait=10` waits until the robot reports them | the change it sends, yes |
+| `await robot.list_schedules()`, `await robot.set_schedule_enabled(schedule, False)` | the [schedules](protocol/settings.md#read-the-schedule) of this robot, and one of them on or off | the calls behind it for Prime, yes; on a Classic robot no |
+| `await robot.list_favorites()` | the [favorites](protocol/favorites.md#list-favorites) for this robot | the read behind it, yes |
 | `await robot.set_setting(key, value)` | the same by the key on the wire, unchecked | yes |
 | `robot.watch_current_state()` | [the whole state](protocol/status.md#follow-the-state), now and after each change | yes, with a 980 |
 | `robot.watch_current_settings()` | the same for the settings | no |
@@ -118,15 +121,15 @@ you leave it. Slow work belongs in a task of its own.
 
 ## Commands
 
-For both kinds of robots: the commands, and `clean_rooms()` where the robot knows rooms. `run_favorite()` and
-the calls with `send_` are for Prime robots. Examples: [commands.md](protocol/commands.md).
+For both kinds of robots: the commands, `run_favorite()`, and `clean_rooms()` where the robot knows
+rooms. The calls with `send_` are for Prime robots. Examples: [commands.md](protocol/commands.md).
 
 | Call | What it does | Tried |
 |---|---|---|
 | `await robot.start()`, `pause()`, `resume()`, `stop()`, `dock()` | what they say | yes, with a 980; on Prime the command they send |
 | `await robot.find()` | makes the robot chime | yes, with a 980; on Prime the command it sends |
 | `await robot.clean_rooms(["Kitchen"])` | cleans [rooms or zones](protocol/commands.md#clean-rooms) | the command it sends, yes |
-| `await robot.run_favorite(favorite)` | runs a [favorite](protocol/commands.md#run-a-favorite) | the command it sends, yes |
+| `await robot.run_favorite("Evening")` | runs a [favorite](protocol/commands.md#run-a-favorite) by its name or id, or one of `list_favorites()` | the command it sends, on Prime yes |
 | `await robot.send_simple_command(command)` | any `MissionCommandType`, for example `reset`, which restarts the robot, or `start_dnd` | not with these two |
 | `await robot.send_routine_command_via_cmd_topic(command)` | sends a command you built | yes |
 

@@ -43,7 +43,7 @@ On the robot. The old calls stay, for what the new ones leave out.
 |---|---|---|
 | `send_simple_command(MissionCommandType.START)` and the like | `start()`, `pause()`, `resume()`, `stop()`, `dock()`, `find()` | `wait=30` ends when the robot does it, and raises `CommandError` when it does not; not for `find()` |
 | a command with regions for `send_routine_command_via_cmd_topic()` | `clean_rooms(["Kitchen"])` | takes names and finds the map |
-| the command of a favorite, sent by you | `run_favorite(favorite)` | |
+| the command of a favorite, sent by you | `run_favorite("Evening")` | takes the name, and refuses one that could clean something else |
 | `get_named_shadow("ro-currentstate")` | `get_current_state()` | an object; `state.activity` says what the robot does |
 | `get_settings()`, `set_setting("childLock", True)` | `get_current_settings()`, `change_settings(child_lock=True)` | one name for reading and changing |
 | `watch_named_shadows_updates()` | `watch_current_state()`, `watch_current_settings()`, `watch_shadow(name)` | begins with the state now, and each step has all of it |
@@ -56,7 +56,7 @@ On `account.prime_rest()`:
 
 | 1.2 | 1.3 |
 |---|---|
-| `get_schedules()`, and writing back a whole group to turn one off | `list_schedules()`, `set_schedule_enabled()` |
+| `get_schedules()`, and writing back a whole group to turn one off | `list_schedules()`, `set_schedule_enabled()`; both on the robot, too, and there for both kinds |
 | `set_dnd_settings()` with minutes | `set_quiet_times()` with times of day |
 | `get_favorites()` | `list_favorites()`, for Classic accounts too |
 

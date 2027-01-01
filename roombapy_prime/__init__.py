@@ -65,7 +65,7 @@ from .errors import (
 from .classic_robot import ClassicEphemeralRobot, ClassicRobot, ClassicSmartRobot
 from .home import Home, RobotReport, open_home
 from .models import MissionResult, RobotActivity
-from .robots import Robot, RobotKind, Room, RoomRobot
+from .robots import Favorite, Robot, RobotKind, Room, RoomRobot
 from .rest import (
     ClassicRestClient,
     CloudRestClient,
@@ -106,6 +106,7 @@ __all__ = [
     "CloudErrorReason",
     "CloudRestClient",
     "CommandError",
+    "Favorite",
     "Home",
     "InvalidArgumentError",
     "LoginResult",

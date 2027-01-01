@@ -80,7 +80,7 @@ Each robot is an object of its kind, and has only the calls that fit this kind:
 
 | Class | `robot.kind` | Robots | Over | More than the others |
 |---|---|---|---|---|
-| `PrimeRobot` | `prime` | Prime | the cloud | `get_rooms()`, `clean_rooms()`, favorites, live map, more settings |
+| `PrimeRobot` | `prime` | Prime | the cloud | `get_rooms()`, `clean_rooms()`, live map, more settings |
 | `ClassicSmartRobot` | `classic_smart` | Classic with maps: i, j and s series, Braava m6 | the local network | `get_rooms()`, `clean_rooms()`, `use_local()` |
 | `ClassicEphemeralRobot` | `classic_ephemeral` | Classic without a lasting map: 600 and 900 series, e series, Essentials | the local network | `use_local()` |
 | `Robot` | `unknown` | a model this library does not know | nothing | |
@@ -277,13 +277,14 @@ from roombapy_prime import PrimeRobot
 robot = home.robot("Downstairs", PrimeRobot)
 settings = await robot.change_settings(child_lock=True, wait=10)
 
-schedules = await home.account.prime_rest().list_schedules()
+maps = await home.account.prime_rest().list_maps(robot.blid)
 ```
 
-A [`PrimeRobot`](../API_REFERENCE.md#state-and-changes) also has its settings, favorites,
-mission and dock reports and the live map. `home.account` is the [`CloudAccount`](connection.md#choose-a-robot): its
-REST clients have maps, favorites, schedules and quiet times. Do not log in a second
-time for them.
+Every robot has its [settings, schedules](settings.md) and [favorites](favorites.md#list-favorites).
+A [`PrimeRobot`](../API_REFERENCE.md#state-and-changes) also has mission and dock reports and the
+live map. `home.account` is the [`CloudAccount`](connection.md#choose-a-robot): its REST clients
+have maps and quiet times, and change favorites and schedules. Do not log in a second time for
+them.
 
 ## When it goes wrong
 

@@ -4,12 +4,12 @@ How to read and change what a robot remembers: its settings, the cleaning
 schedule and the times it stays quiet. And how to find out what one robot can
 do at all.
 
-**Applies to:** the settings to both kinds: a Prime robot over the cloud, a Classic
-robot over the [local network](home.md#control-a-classic-robot). What is special about
-Classic is in [Settings of a Classic robot](#settings-of-a-classic-robot). Schedules and
-quiet times here are for Prime; a Classic robot keeps its schedule itself, and that goes
-over [roombapy](https://github.com/pschmitt/roombapy). `get_automations_raw()` is for
-both, see [Automations](#automations).
+**Applies to:** both kinds: reading and changing settings, reading schedules and turning them
+on or off, and [Automations](#automations). A Prime robot has them in the cloud, a Classic robot
+itself, over the [local network](home.md#control-a-classic-robot). What is special about Classic
+is in [Settings](#settings-of-a-classic-robot) and
+[Schedules of a Classic robot](#schedules-of-a-classic-robot). Changing, adding and deleting a
+schedule and quiet times: Prime.
 
 | I want to … | |
 |---|---|
@@ -19,6 +19,7 @@ both, see [Automations](#automations).
 | know what this robot can do | [Ask what a robot can do](#ask-what-a-robot-can-do) |
 | read the cleaning schedule | [Read the schedule](#read-the-schedule) |
 | turn a scheduled cleaning on or off | [Turn a schedule on or off](#turn-a-schedule-on-or-off) |
+| know what a Classic robot can store | [Schedules of a Classic robot](#schedules-of-a-classic-robot) |
 | give one another time or name | [Change a schedule](#change-a-schedule) |
 | add or delete one | [Add or delete a schedule](#add-or-delete-a-schedule) |
 | set quiet times | [Set quiet times](#set-quiet-times) |
@@ -133,16 +134,17 @@ app.
 ```python
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
-for schedule in await rest.list_schedules():
+for schedule in await robot.list_schedules():
     days = [DAYS[day] for day in schedule.weekdays]
     print(schedule.name, schedule.enabled, days, schedule.start)
 ```
 
 `weekdays` counts as Python does: 0 is Monday. `start` is a `datetime.time` on the
-robot's clock. A schedule belongs to the household, not to one robot; `robot_id` says
-which robot it is for.
+robot's clock. `name` is None for a Classic robot, which keeps no names.
 
-With several households on the account, say which: `rest.list_schedules(household_id)`.
+The schedules of a Prime robot belong to its household. `rest.list_schedules()` has those of
+all its robots, and `schedule.robot_id` says for which one each is. With several households on
+the account, say which: `rest.list_schedules(household_id)`.
 `await robot.get_household_id()` gives that of a robot, `rest.get_households()` lists
 all.
 
@@ -152,17 +154,42 @@ Saturday. `(weekday + 1) % 7` makes one of Python's number.
 ## Turn a schedule on or off
 
 ```python
-schedules = await rest.list_schedules()
-hall = next(schedule for schedule in schedules if schedule.name == "Hall")
-await rest.set_schedule_enabled(hall, False)
+for schedule in await robot.list_schedules():
+    if 5 in schedule.weekdays:  # Saturday
+        await robot.set_schedule_enabled(schedule, False)
 ```
 
-The cloud takes a group of schedules only as a whole, and deletes what is missing. The
-call reads the group again and sends all of it back with this one change. Changes
-through one `CloudAccount` wait for each other. One that somebody makes in the app at the
-same moment can be lost.
+Nothing else about the schedule changes. The cloud and a Classic robot take schedules only
+together, and delete what is missing: the call reads them again and sends all of them back with
+this one change. Changes through one home wait for each other. One that somebody makes in the
+app at the same moment can be lost.
 
-This is also the way to pause a schedule. `schedHold` does not do it.
+On Prime this is also the way to pause a schedule: `schedHold` does not do it there.
+
+## Schedules of a Classic robot
+
+The calls are the same, after [`use_local()`](home.md#control-a-classic-robot). A Classic robot
+keeps its schedule itself, in one of two forms:
+
+| | 600 and 900 series | i, s and j series |
+|---|---|---|
+| key on the wire | `cleanSchedule` | `cleanSchedule2` |
+| holds | one time for each weekday | up to 21 entries: days, time, weekly or once, and what to clean |
+| a schedule here | one day | one entry |
+| one that is off | is not listed, and the robot does not say what it was | stays listed with `enabled` False |
+
+- **`schedule.stored` is the entry as the robot has it**; `stored["cmd"]` says what it cleans.
+- **On the 600 and 900 series keep the schedule that you turn off.** With it you can turn the
+  day on again at its old time; it is not in the list any more.
+- **A schedule has no name and no lasting id.** `schedule_id` is made of its days, such as
+  `mon-wed`. When somebody changed it in the app meanwhile, the call raises
+  `InvalidArgumentError` and writes nothing.
+- The call ends when the robot reports the change, and raises `CommandError` when it did not
+  within ten seconds.
+- Adding a schedule or giving it another time: in the app.
+
+**Tried:** Roomba+ writes both forms this way. These calls have run against simulated robots and
+recorded states, not yet on a robot.
 
 ## Change a schedule
 
@@ -244,6 +271,7 @@ for `rest.set_dnd_settings()`; never send both forms.
 | a setting times out | another program uses the same connection, or the robot has no `rw-settings` | close other programs, see [connection.md](connection.md#several-robots-several-programs) |
 | a level or an interval is not offered in the app | models differ in what they accept | [Values](#values), and the capability beside it |
 | a schedule runs a day late or early | in `options` the week starts on Sunday | `(weekday + 1) % 7` |
+| `NotSupportedError`, "reports no schedule" | this Classic robot sends neither of the two keys | the app; and [tell us the model](https://github.com/johnnyh1975/roombapy-prime/issues) |
 | a schedule is gone after a change | only some entries of its group were sent | send all of them |
 | `create_schedules()` or `delete_schedule()` gives HTTP 500 | too few fields; or `schedule_id` instead of `household_schedule_id` | [Add or delete a schedule](#add-or-delete-a-schedule) |
 | the app still shows the old schedule | its page does not always refresh | read it again with `get_schedules()` |

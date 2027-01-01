@@ -1,117 +1,239 @@
+"""Favorites and the schedules of the account, called on the robot.
+
+SYNTHETIC values; the keys are those of a favorite and its mission recorded on an i7, and
+of docs/protocol/favorites.md."""
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from roombapy_prime import CloudErrorReason, Home, InvalidArgumentError, NotSupportedError
+from roombapy_prime.models import ClassicFavorite, FavoriteV1
+from roombapy_prime.rest import PrimeRestClient
+from roombapy_prime.robots import Favorite
+from roombapy_prime.tests.test_classic_local import ADDRESS
+from roombapy_prime.tests.test_classic_local import robots as robots  # noqa: F401 - a fixture
+from roombapy_prime.tests.test_classic_local import upstairs as upstairs  # noqa: F401
+from roombapy_prime.tests.test_commands import _CLEANING, _Robot as _Prime, fake as fake  # noqa: F401
+from roombapy_prime.tests.test_home import CLASSIC, _ANSWERS, home as home  # noqa: F401
+from roombapy_prime.tests.test_schedules import BLID, _Cloud, _entry
+from roombapy_prime.tests.test_watch_reconnect import BLID as PRIME
+
+_KITCHEN = {
+    "command": "start", "robot_id": CLASSIC, "pmap_id": "M1", "user_pmapv_id": "250101T000000",
+    "ordered": 1, "initiator": "rmtApp", "time": 5, "params": {"twoPass": True},
+    "regions": [{"region_id": "3", "type": "rid"}],
+}
+_HOUSE = {"command": "start", "robot_id": CLASSIC, "regions": None}
 
 
-class TestAFavouriteCommandCarriesItsInitiator:
-    """`_favorite_from_json` read eleven fields of a stored command def
-    and dropped `initiator`, so `to_json()` omitted the key entirely.
-
-    The one region command CONFIRMED working on hardware
-    (@Echovictor37) carries `initiator: "rmtApp"`. That was the only
-    difference between the confirmed payload and the one a favourite
-    button sends — and @chairstacker reports his button does nothing.
-
-    Not proof. A PUBACK with no effect has had several causes in this
-    project, and this one is untested against a robot. But sending a
-    field the server stored, in a payload otherwise identical to one
-    that works, is the change to make before looking further.
-    """
-
-    @staticmethod
-    def _parse(command):
-        from roombapy_prime.rest_client import PrimeRestClient
-
-        return PrimeRestClient._favorite_from_json({
-            "favorite_id": "f1", "name": "Test", "commanddefs": [command],
-        })
-
-    def test_the_stored_initiator_survives_the_round_trip(self):
-        favorite = self._parse({
-            "command": "start", "robot_id": "BLID",
-            "initiator": "rmtApp", "regions": [],
-        })
-
-        assert favorite.command_defs[0].to_json()["initiator"] == "rmtApp"
-
-    def test_a_command_def_with_no_initiator_gets_the_default(self):
-        """`localApp`, matching every other command this library sends.
-        Omitting the key entirely is what the confirmed payload does
-        not do."""
-        favorite = self._parse({
-            "command": "start", "robot_id": "BLID", "regions": [],
-        })
-
-        assert favorite.command_defs[0].to_json()["initiator"] == "localApp"
-
-    def test_the_payload_matches_the_confirmed_shape(self):
-        """Field for field against the command in
-        `send_routine_command_via_cmd_topic`'s docstring, which is the
-        one observed to work on a real robot."""
-        favorite = self._parse({
-            "command": "start", "robot_id": "BLID",
-            "p2map_id": "BLID-1", "initiator": "rmtApp",
-            "regions": [{"region_id": "14", "type": "rid",
-                         "params": {"operatingMode": 2}}],
-        })
-        payload = favorite.command_defs[0].to_json()
-
-        assert set(payload) >= {
-            "command", "robot_id", "p2map_id", "regions", "initiator",
-        }
-        assert payload["command"] == "start"
-        assert payload["regions"][0]["type"] == "rid"
+def _favorite(name: str | None, *commands: Any, **more: Any) -> dict[str, Any]:
+    return {"favorite_id": f"id of {name}", "name": name, "commanddefs": list(commands), **more}
 
 
-class TestAMalformedCommandDoesNotTakeTheFavouriteWithIt:
-    """The parser reads a favourite's command tolerantly — an unknown
-    command becomes None rather than dropping the favourite. Three
-    shapes still crashed:
+def _account(monkeypatch: pytest.MonkeyPatch, *favorites: Any, version: str = "260101T000000") -> None:
+    monkeypatch.setitem(_ANSWERS, "/v1/user/favorites", list(favorites))
+    monkeypatch.setitem(_ANSWERS, f"/v1/{CLASSIC}/pmaps", [
+        {"pmap_id": "M1", "active_pmapv_id": version}, {"pmap_id": "M2", "active_pmapv_id": "9"}])
 
-      - a command def with no `command` key: `to_json()` raised
-        AttributeError on the None the parser had just produced, so a
-        favourite that survived parsing died the moment its button was
-        pressed
-      - a command whose value is a string the enum does not cover: same
-        crash, different route
-      - a command def that is a string but not valid JSON: `json.loads`
-        raised out of the parser, and the caller catches per favourite —
-        so one bad command def deleted a working favourite from the list
 
-    Tolerant on the way in and strict on the way out is not tolerance.
-    """
+# --- which ones -----------------------------------------------------------
 
-    @staticmethod
-    def _parse(commanddefs):
-        from roombapy_prime.rest_client import PrimeRestClient
 
-        return PrimeRestClient._favorite_from_json({
-            "favorite_id": "f1", "name": "Test", "commanddefs": commanddefs,
-        })
+@pytest.mark.asyncio
+@pytest.mark.parametrize("robot", ["Upstairs", "Downstairs"])
+async def test_a_robot_has_its_favorites_and_not_those_of_others(
+    home: Home, monkeypatch: pytest.MonkeyPatch, robot: str  # noqa: F811
+) -> None:
+    mine = home.robot(robot)
+    _account(
+        monkeypatch,
+        _favorite("Mine", {"command": "start", "robot_id": mine.blid}, hidden=True),
+        _favorite("Another's", {"command": "start", "robot_id": "OTHER"}),
+        _favorite("Nobody's", {"command": "start"}),
+        _favorite("Gone", {"command": "start", "robot_id": mine.blid}, deleted=True),
+        {"name": "No id"},
+    )
 
-    def test_a_command_def_with_no_command_serialises(self):
-        payload = self._parse([{}]).command_defs[0].to_json()
+    first, second = await mine.list_favorites()
 
-        assert payload["command"] is None
+    assert (first.favorite_id, first.name, first.is_hidden) == ("id of Mine", "Mine", True)
+    assert (second.name, second.is_hidden in (None, False)) == ("Nobody's", True)
+    assert isinstance(first.stored, FavoriteV1 if robot == "Downstairs" else ClassicFavorite)
+    assert mine.blid not in repr(first)
 
-    def test_an_unmodelled_command_is_sent_as_it_came(self):
-        """Not invented, not dropped. The server stored it."""
-        payload = self._parse([{"command": "somethingNew"}]).command_defs[0].to_json()
 
-        assert payload["command"] == "somethingNew"
+# --- Classic --------------------------------------------------------------
 
-    def test_invalid_json_drops_only_that_command(self):
-        favourite = self._parse([
-            "not json",
-            '{"command": "start", "robot_id": "BLID"}',
-        ])
 
-        assert len(favourite.command_defs) == 1
-        assert favourite.command_defs[0].to_json()["command"] == "start"
+@pytest.mark.asyncio
+async def test_a_favorite_of_a_classic_robot_goes_out_as_the_app_sends_it(
+    home: Home, upstairs: Any, robots: list[Any], monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    _account(monkeypatch, _favorite("Kitchen", _KITCHEN))
+    await upstairs.use_local(ADDRESS)
 
-    def test_a_non_string_non_dict_entry_is_skipped(self):
-        assert self._parse([123]).command_defs == []
+    state = await upstairs.run_favorite(" kitchen", wait=5)
 
-    def test_the_favourite_itself_survives(self):
-        """The point of all four: the user keeps their favourite."""
-        favourite = self._parse(["not json"])
+    (sent,) = robots[0].sent
+    started = {key: sent.pop(key) for key in ("command", "time", "initiator")}
+    assert started["command"] == "start" and started["time"] > 5
+    assert sent == {
+        "robot_id": CLASSIC, "pmap_id": "M1", "ordered": 1, "params": {"twoPass": True},
+        "regions": [{"region_id": "3", "type": "rid"}], "favorite_id": "id of Kitchen",
+        # The map was saved again since; a robot refuses the version of the favorite.
+        "user_pmapv_id": "260101T000000",
+    }
+    assert state.clean_mission_status is not None
 
-        assert favourite.favorite_id == "f1"
-        assert favourite.name == "Test"
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("command", "cloud", "expected"), [
+    (_KITCHEN, "240101T000000", {"user_pmapv_id": "250101T000000"}),
+    ({**_KITCHEN, "pmap_id": "M3"}, "260101T000000", {"user_pmapv_id": "250101T000000"}),
+    ({**_KITCHEN, "user_pmapv_id": None, "regions": [{"region_id": "1", "type": "zid"}]},
+     "260101T000000", {}),
+    (_HOUSE, "260101T000000", {}),
+], ids=["the-favorite-is-newer", "map-not-in-the-cloud", "zones-go-without", "whole-house"])
+async def test_the_version_of_the_map_in_a_favorite(
+    upstairs: Any, robots: list[Any], monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+    command: dict[str, Any], cloud: str, expected: dict[str, Any],
+) -> None:
+    _account(monkeypatch, _favorite("One", command), version=cloud)
+    await upstairs.use_local(ADDRESS)
+    (one,) = await upstairs.list_favorites()
+
+    await upstairs.run_favorite(one)
+
+    (sent,) = robots[0].sent
+    assert {k: v for k, v in sent.items() if k == "user_pmapv_id"} == expected
+    assert ("regions" in sent) is (command is not _HOUSE)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("commands", "says"), [
+    ([], "holds 0 commands"),
+    ([_KITCHEN, _KITCHEN], "holds 2 commands"),
+    ([_KITCHEN, "{not json"], "could not be read"),
+    ([{**_KITCHEN, "robot_id": "OTHER"}], "another robot"),
+    ([{**_KITCHEN, "command": "dock"}], "does not hold a cleaning"),
+    ([{**_KITCHEN, "pmap_id": None}], "not their map"),
+    ([{**_KITCHEN, "regions": []}], "form that cannot be sent"),
+    ([{**_KITCHEN, "regions": [{"region_id": "3", "type": "rid"}, 7]}], "form that cannot be sent"),
+    ([{**_KITCHEN, "regions": {"region_id": "3"}}], "form that cannot be sent"),
+])
+async def test_a_classic_favorite_in_doubt_sends_nothing(
+    upstairs: Any, robots: list[Any], commands: list[Any], says: str  # noqa: F811
+) -> None:
+    await upstairs.use_local(ADDRESS)
+    stored = ClassicFavorite.from_json(_favorite("Odd", *commands))
+
+    with pytest.raises(InvalidArgumentError, match=says):
+        await upstairs.run_favorite(Favorite("F1", "Odd", None, stored))
+
+    assert [one for robot in robots for one in robot.sent] == []
+
+
+@pytest.mark.asyncio
+async def test_a_favorite_by_its_name(
+    upstairs: Any, robots: list[Any], monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    _account(monkeypatch, _favorite("Twice", _HOUSE), {**_favorite("Twice", _HOUSE), "favorite_id": "2"},
+             _favorite("Kitchen", _KITCHEN), _favorite(None, _HOUSE))
+    await upstairs.use_local(ADDRESS)
+
+    with pytest.raises(InvalidArgumentError, match="2 favorites of 'Upstairs' are called 'twice'"):
+        await upstairs.run_favorite("twice")
+    with pytest.raises(
+        InvalidArgumentError, match="has no favorite 'Attic'. It has: 'Kitchen', 'Twice', 'Twice'",
+    ) as caught:
+        await upstairs.run_favorite("Attic")
+    assert caught.value.reason is CloudErrorReason.FAVORITE_UNKNOWN
+    with pytest.raises(InvalidArgumentError, match="A favorite is a name"):
+        await upstairs.run_favorite(7)
+    assert [one for robot in robots for one in robot.sent] == []
+
+    await upstairs.run_favorite("2")
+    assert robots[0].sent[0]["favorite_id"] == "2"
+
+
+@pytest.mark.asyncio
+async def test_without_an_address_a_classic_robot_lists_and_does_not_run(
+    home: Home, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    _account(monkeypatch, _favorite("House", _HOUSE))
+    robot = home.robot("Upstairs")
+
+    (house,) = await robot.list_favorites()
+    for call in (robot.run_favorite(house), robot.list_schedules()):
+        with pytest.raises(NotSupportedError, match=r"use_local\(\)"):
+            await call
+
+
+@pytest.mark.asyncio
+async def test_a_robot_of_unknown_kind_refuses(home: Home) -> None:  # noqa: F811
+    robot = home.robots[2]
+    for call in (
+        robot.run_favorite("x"), robot.list_schedules(),
+        robot.set_schedule_enabled(MagicMock(), True),
+    ):
+        with pytest.raises(NotSupportedError):
+            await call
+
+
+# --- Prime ----------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_prime_robot_runs_a_favorite_by_its_name(fake: _Prime) -> None:  # noqa: F811
+    stored = PrimeRestClient._favorite_from_json(
+        _favorite("Evening", {"command": "start", "robot_id": PRIME, "select_all": True}))
+    fake.robot._rest = MagicMock(
+        spec=PrimeRestClient, list_favorites=AsyncMock(return_value=[stored]))
+    fake.reacts = [_CLEANING]
+
+    await fake.robot.run_favorite("evening", wait=2)
+    await fake.robot.run_favorite((await fake.robot.list_favorites())[0])
+
+    assert [one["favorite_id"] for one in fake.commands] == ["id of Evening"] * 2
+    with pytest.raises(InvalidArgumentError, match="A favorite is a name"):
+        await fake.robot.run_favorite(Favorite("F", "x", None, ClassicFavorite()))
+
+
+@pytest.mark.asyncio
+async def test_a_prime_robot_has_its_schedules_of_the_household(
+    fake: _Prime, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    cloud = _Cloud()
+    cloud.groups["G2"] = [
+        _entry("c", "Everybody's", robot_id=None), _entry("d", "Another's", robot_id="OTHER"),
+        _entry("e", "Gone", deleted=True),
+        _entry("f", "Quiet", end={"day": [0], "hour": 7, "min": 0}),
+    ]
+    monkeypatch.setattr(fake.robot, "robot_id", BLID)
+    monkeypatch.setattr(fake.robot, "get_household_id", AsyncMock(return_value="HOME"))
+    fake.robot._rest = cloud.account(monkeypatch).prime_rest()
+
+    found = await fake.robot.list_schedules()
+    assert [one.name for one in found] == ["Hall", "Bath", "Everybody's"]
+
+    await fake.robot.set_schedule_enabled(found[0], False)
+    assert [one.enabled for one in await fake.robot.list_schedules()] == [False, True, True]
+
+    for foreign in (replace(found[0], robot_id="OTHER"), replace(found[0], household_id="")):
+        with pytest.raises(InvalidArgumentError, match=r"take it from its list_schedules\(\)"):
+            await fake.robot.set_schedule_enabled(foreign, True)
+    assert len(cloud.sent) == 1
+
+
+@pytest.mark.asyncio
+async def test_without_a_household_there_are_no_schedules(
+    fake: _Prime, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    monkeypatch.setattr(fake.robot, "get_household_id", AsyncMock(return_value=None))
+    fake.robot._rest = MagicMock(spec=PrimeRestClient)
+
+    assert await fake.robot.list_schedules() == []
