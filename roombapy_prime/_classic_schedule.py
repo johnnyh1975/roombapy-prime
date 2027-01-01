@@ -116,9 +116,9 @@ def _command_of(entry: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _what(entry: Any, *, switch: bool = True) -> str:
-    """What counts when an entry is looked for in the answer: on or off, when, and which rooms
-    how. The robot may write the rest in another way. Without `switch`, on or off does not
-    count."""
+    """What counts when an entry is looked for in the answer: on or off, when, and what it
+    cleans how. The robot may write the rest in another way. Without `switch`, on or off does
+    not count."""
     if not isinstance(entry, dict):
         return ""
     when, command = entry.get("start"), _command_of(entry)
@@ -127,7 +127,8 @@ def _what(entry: Any, *, switch: bool = True) -> str:
     return json.dumps([
         entry.get("enabled") if switch else None, entry.get("type") == _ONCE,
         sorted(days, key=str) if isinstance(days, list) else days, when.get("hour"), when.get("min"),
-        command.get("pmap_id"), command.get("user_pmapv_id"), bool(command.get("ordered")),
+        *(command.get(key) or None for key in ("command", "favorite_id", "params", "pmap_id")),
+        bool(command.get("ordered")),
         [[one.get(key) for key in ("region_id", "type", "params")] if isinstance(one, dict) else one
          for one in _as_list(command.get("regions"))],
     ], sort_keys=True)

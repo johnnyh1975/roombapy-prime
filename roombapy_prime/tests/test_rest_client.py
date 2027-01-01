@@ -3647,6 +3647,7 @@ def test_the_id_of_a_classic_zone_can_have_a_key_of_its_own() -> None:
     zone = ClassicRoom.from_json({"zone_id": "21", "name": "Couch", "zone_type": "sofa"})
 
     assert zone == ClassicRoom("21", "Couch", "sofa")
+    assert ClassicRoom.from_json({"id": "21", "zone_id": "0"}).region_id == "21"
 
 
 @pytest.mark.asyncio
