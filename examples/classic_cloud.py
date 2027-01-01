@@ -17,10 +17,10 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import ClassicHomeRobot, CloudError, RoomRobot, open_home
+from roombapy_prime import ClassicRobot, CloudError, RoomRobot, open_home
 
 
-async def show(robot: ClassicHomeRobot) -> None:
+async def show(robot: ClassicRobot) -> None:
     # A 600 or 900 keeps no map, so there are no rooms to ask for.
     rooms = await robot.get_rooms() if isinstance(robot, RoomRobot) else []
     print(f"  {len({room.map_id for room in rooms})} saved map(s) with rooms")
@@ -61,8 +61,8 @@ async def main() -> None:
             for robot in home.robots:
                 # The tools of roombapy-prime-tools ask for the id.
                 print(f"\n{robot.name}  blid={robot.blid}  sku={robot.sku}  "
-                      f"generation={robot.generation or 'unknown'}")
-                if isinstance(robot, ClassicHomeRobot):
+                      f"kind={robot.kind}")
+                if isinstance(robot, ClassicRobot):
                     await show(robot)
     except CloudError as exc:
         print(f"iRobot's cloud refused or did not answer: {exc}", file=sys.stderr)

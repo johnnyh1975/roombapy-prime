@@ -91,6 +91,10 @@ class ShadowConnectionError(ShadowError):
     reason: CloudErrorReason = CloudErrorReason.CONNECTION_FAILED
 
 
+def closed_error(what: str) -> ShadowConnectionError:
+    return ShadowConnectionError(f"{what} was closed", reason=CloudErrorReason.NOT_CONNECTED)
+
+
 def _raise_clear_ssl_error(exc: ssl.SSLError) -> NoReturn:
     """Raise the ShadowSSLError for a certificate failure."""
     reason, message = _ssl_diagnosis(exc)

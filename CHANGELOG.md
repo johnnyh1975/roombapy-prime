@@ -14,11 +14,12 @@ What changed for a user of the library. What robots and the cloud send is in
   `await robot.use_local("192.0.2.20")`, with the new extra `roombapy-prime[local]`. It needs no session and no robot id, and connects when it has
   to. `CloudAccount` and the clients stay for everything else. The guides and the
   examples start with it now.
-- **Each robot of a home is an object of its kind**: `PrimeHomeRobot`,
-  `ClassicSmartHomeRobot` (i, j, s, m6) or `ClassicEphemeralHomeRobot` (600, 900, Essentials).
+- **Each robot of a home is an object of its kind**: `PrimeRobot`,
+  `ClassicSmartRobot` (i, j, s, m6) or `ClassicEphemeralRobot` (600, 900, Essentials).
   A kind has only the calls that fit it, so a 980 has no `clean_rooms()`.
-  `home.robot("Rosie", PrimeHomeRobot)` asks for a kind, and `robot.kind` says it as a
-  text: `prime`, `classic_smart`, `classic_ephemeral` or `unknown`.
+  `home.robot("Downstairs", PrimeRobot)` asks for a kind, and `robot.kind` says it as a
+  text: `prime`, `classic_smart`, `classic_ephemeral` or `unknown`. `PrimeRobot` is the class
+  of 1.2.0 with all its calls; from a home it connects by itself.
 - **A home without an iRobot account**: `open_home()` without arguments, and
   `await home.add_local(address, blid, password)` for each Classic robot, with `sku=` and
   `name=` also for one that is switched off. In a home with an account it adds robots that
@@ -30,8 +31,8 @@ What changed for a user of the library. What robots and the cloud send is in
   of the shadow and unpack the answer.
 - **`robot.clean_rooms(["Kitchen", "Hall"])`** cleans rooms and zones by name and finds
   their map. Capitals in a name do not count. It sends nothing when no room is given or one is in doubt; a hand-built
-  command without rooms cleans the whole house. Without a name for the map it looks in all;
-  `on_map=` takes one of `rest.list_maps()`.
+  command without rooms cleans the whole house. Where two maps
+  have the same names it takes the entries of `robot.get_rooms()`, the new `Room`.
 - **`rest.get_rooms(map_id)`** lists the rooms and zones a Prime map has now. The list on
   the map alone can miss rooms, and keep some that were merged in the app.
 - **`robot.start()`, `pause()`, `resume()`, `stop()`, `dock()`, `find()` and

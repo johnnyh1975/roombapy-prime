@@ -73,6 +73,11 @@ def has_begun(before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
     return now.activity is RobotActivity.CLEANING and before.activity is not RobotActivity.CLEANING
 
 
+#: When a robot has done a command, by the name of the method.
+DONE: dict[str, Done] = {
+    "start": has_begun, "pause": PAUSED, "resume": RESUMED, "stop": stopped, "dock": DOCKING}
+
+
 async def send_and_wait(
     name: str, send: Callable[[], Awaitable[bool]],
     watch: Callable[[], AsyncGenerator[CurrentStateShadow, None]],
@@ -190,18 +195,13 @@ def _shown(wanted: str | RoomMetadataEntry) -> str:
 
 
 def room_on(home: P2MapVersion, wanted: str | RoomMetadataEntry) -> RoomMetadataEntry:
-    """The one room or zone of the map that is meant. Raises InvalidArgumentError:
-    a guess would clean another room, or the whole house."""
+    """The one room or zone that is meant, on the map from `map_with()`. Raises
+    InvalidArgumentError: a guess would clean another room, or the whole house."""
     found = _rooms_for(home, wanted)
-    if not found:
-        raise InvalidArgumentError(
-            f"{_shown(wanted)} is not on this map. Take the name or the entry from "
-            "rest.get_rooms()."
-        )
-    if len(found) > 1:
+    if len(found) != 1:
         raise InvalidArgumentError(
             f"{_shown(wanted)} is on this map {len(found)} times. Pass the entry "
-            "from rest.get_rooms() that you mean instead of the name."
+            "from get_rooms() that you mean instead of the name."
         )
     return found[0]
 
@@ -216,8 +216,8 @@ def map_with(
     if found:
         names = ", ".join(repr(home.name or home.p2map_id) for home in found)
         raise InvalidArgumentError(
-            f"Several maps have these rooms: {names}. Pass the one you mean as on_map=, or to a "
-            "robot of a Home the entries of its get_rooms() instead of the names."
+            f"Several maps have these rooms: {names}. Pass the entries of "
+            "get_rooms() that you mean instead of the names."
         )
     known = sorted({room.name for home in maps for room in home.rooms_metadata if room.name})
     missing = [one for one in rooms if not any(_rooms_for(home, one) for home in maps)]

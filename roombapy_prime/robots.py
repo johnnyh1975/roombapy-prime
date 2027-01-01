@@ -1,0 +1,319 @@
+"""What every robot of a home can, and what one that keeps maps can: the base classes of
+`PrimeRobot` and of the Classic robots, without the way to the robot itself.
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md
+"""
+from __future__ import annotations
+
+from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Literal, overload
+
+from ._redact import mask_id
+from .auth import RobotCapabilities, RobotLoginEntry, is_classic_sku, is_prime_sku
+from .errors import InvalidArgumentError, NotSupportedError
+from .models import (
+    CurrentStateShadow,
+    MissionHistoryEntry,
+    RegionType,
+    RobotPartsInfo,
+    RoomMetadataEntry,
+)
+from .rest import ClassicRestClient, PrimeRestClient
+
+#: The robots of the account by id, as the newest login lists them.
+Listed = Callable[[], Mapping[str, RobotLoginEntry]]
+
+
+class RobotKind(StrEnum):
+    """What kind of robot it is, as a text that can be stored and compared."""
+
+    PRIME = "prime"
+    #: A Classic robot that keeps maps of rooms.
+    CLASSIC_SMART = "classic_smart"
+    #: A Classic robot that forgets its map after each mission.
+    CLASSIC_EPHEMERAL = "classic_ephemeral"
+    #: A model that this library does not know.
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class Room:
+    """A room or a zone. An id counts only on its map: room 5 of two maps are two
+    rooms, and a map can have a room 5 and a zone 5."""
+
+    room_id: str
+    #: None when it was never named in the app.
+    name: str | None
+    is_zone: bool
+    map_id: str
+    map_name: str | None
+
+
+class Robot:
+    """One robot, with what all of them can. Get it from `home.robot()` or `home.robots`;
+    how this class is built is not part of the stable API.
+
+    Each robot is a `PrimeRobot`, a `ClassicSmartRobot` or a `ClassicEphemeralRobot`; only
+    one of an unknown model is a plain `Robot`, and cannot be read or controlled. State
+    and commands work where `can_control` is True, and raise NotSupportedError elsewhere:
+    for a Prime robot at once, for a Classic robot after `use_local()`. A robot of a home
+    connects at the first such call and stays connected until the home is closed."""
+
+    #: One of the four kinds, as a text.
+    kind: RobotKind = RobotKind.UNKNOWN
+
+    def __init__(
+        self, blid: str, *, listed: Listed | None = None, entry: RobotLoginEntry | None = None
+    ) -> None:
+        """`listed` has the robots of the account; `entry` is for one that it does not have."""
+        self.blid = blid
+        self._listed = listed
+        self._own_entry = entry
+        self._last_listed: RobotLoginEntry | None = None
+        self._closed = False
+        #: Tells the home that the way to the robot is another one.
+        self._way_changed: Callable[[], None] = lambda: None
+
+    def __repr__(self) -> str:
+        named = repr(self._entry.name) if self._entry.name else "without a name"
+        return f"<{type(self).__name__} {named} {self.sku} {mask_id(self.blid)}>"
+
+    @property
+    def _entry(self) -> RobotLoginEntry:
+        listed = self._listed().get(self.blid) if self._listed is not None else None
+        # A robot that has left the account keeps its name for whoever still holds it.
+        self._last_listed = listed or self._last_listed
+        return listed or self._own_entry or self._last_listed or RobotLoginEntry()
+
+    @property
+    def _label(self) -> str:
+        """The name for messages, which end up in logs: never the whole id."""
+        return repr(self._entry.name) if self._entry.name else mask_id(self.blid)
+
+    def _source(self) -> object | None:
+        """What the state comes from, None without one."""
+        return None
+
+    @property
+    def on_account(self) -> bool:
+        """Whether the account of the home has this robot. History, parts and rooms come
+        from there; for a robot that is only known locally they raise NotSupportedError."""
+        return self._listed is not None and self.blid in self._listed()
+
+    @property
+    def name(self) -> str:
+        """As in the app; the id for a robot without a name."""
+        return self._entry.name or self.blid
+
+    @property
+    def sku(self) -> str | None:
+        """The model, such as "G185020"."""
+        return self._entry.sku
+
+    @property
+    def can_control(self) -> bool:
+        """Whether this robot's state and commands work here."""
+        return self.connection is not None
+
+    @property
+    def connection(self) -> Literal["local", "cloud"] | None:
+        """The way state and commands take, None where there is none."""
+        return None
+
+    def _not_supported(self, what: str) -> NotSupportedError:
+        return NotSupportedError(
+            f"{what} does not work for {self._label} ({self.sku}), a robot of the kind "
+            f"{self.kind}"
+        )
+
+    def _need_account(self, what: str) -> None:
+        if not self.on_account:
+            raise NotSupportedError(
+                f"{what} reads iRobot's cloud, and {self._label} is not on an account of this "
+                "home: open the home with the account it is registered to")
+
+    def _cloud(self, what: str) -> ClassicRestClient | PrimeRestClient:
+        """The client for what iRobot's cloud keeps about this robot."""
+        raise self._not_supported(what)
+
+    # --- from the cloud ---------------------------------------------------
+
+    async def get_missions(
+        self, *, limit: int | None = None, before: int | None = None,
+        include_canceled: bool = False,
+    ) -> list[MissionHistoryEntry]:
+        """The past missions, newest first. `before` is the `start_time` of one: only
+        older ones come back. Raises RestError, and NotSupportedError without
+        `on_account`."""
+        return await self._cloud("get_missions()").get_missions(
+            self.blid, limit=limit, before=before, include_canceled=include_canceled)
+
+    async def get_parts(self) -> RobotPartsInfo:
+        """How worn the parts are. Raises as `get_missions()`."""
+        return await self._cloud("get_parts()").get_robot_parts(self.blid)
+
+    # --- the robot itself -------------------------------------------------
+
+    async def _close(self) -> None:
+        """End the connection for good."""
+        self._closed = True
+
+    async def get_current_state(self) -> CurrentStateShadow:
+        """Battery, dock and what the robot is doing. Raises ShadowError."""
+        raise self._not_supported("get_current_state()")
+
+    async def watch_current_state(self) -> AsyncGenerator[CurrentStateShadow, None]:
+        """The state: as it is now, and again whenever something in it changes."""
+        raise self._not_supported("watch_current_state()")
+        yield  # Makes this a generator, as the real ones are.
+
+    async def is_online(self) -> bool | None:
+        """Whether the robot can be reached: a Prime robot by iRobot's cloud, a Classic
+        robot at its address. None when the cloud does not know. Raises ShadowError.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#know-whether-it-is-online"""
+        raise self._not_supported("is_online()")
+
+    async def watch_online(self) -> AsyncGenerator[bool | None, None]:
+        """`is_online()`: as it is now, and again whenever it changes."""
+        raise self._not_supported("watch_online()")
+        yield
+
+    @overload
+    async def start(self, *, wait: None = None) -> None: ...
+
+    @overload
+    async def start(self, *, wait: float) -> CurrentStateShadow: ...
+
+    async def start(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+        """Cleans the whole house. Without `wait` the call ends when the command was
+        taken; `wait=60` waits after that up to a minute until the robot does it, and
+        returns its state. Raises CommandError when it does not. With `wait` the state is
+        read first, and nothing is sent when that fails (ShadowError).
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#know-whether-it-worked"""
+        return await self._do("start", wait)
+
+    @overload
+    async def pause(self, *, wait: None = None) -> None: ...
+
+    @overload
+    async def pause(self, *, wait: float) -> CurrentStateShadow: ...
+
+    async def pause(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+        """Pauses the robot where it is. `wait` as in `start()`."""
+        return await self._do("pause", wait)
+
+    @overload
+    async def resume(self, *, wait: None = None) -> None: ...
+
+    @overload
+    async def resume(self, *, wait: float) -> CurrentStateShadow: ...
+
+    async def resume(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+        """Makes a paused robot go on. `wait` as in `start()`."""
+        return await self._do("resume", wait)
+
+    @overload
+    async def stop(self, *, wait: None = None) -> None: ...
+
+    @overload
+    async def stop(self, *, wait: float) -> CurrentStateShadow: ...
+
+    async def stop(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+        """Ends the mission; the robot stays where it is. `wait` as in `start()`."""
+        return await self._do("stop", wait)
+
+    @overload
+    async def dock(self, *, wait: None = None) -> None: ...
+
+    @overload
+    async def dock(self, *, wait: float) -> CurrentStateShadow: ...
+
+    async def dock(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+        """Sends the robot to its dock. `wait` as in `start()`."""
+        return await self._do("dock", wait)
+
+    async def _do(self, command: str, wait: float | None) -> CurrentStateShadow | None:
+        raise self._not_supported(f"{command}()")
+
+    async def find(self) -> None:
+        """Makes the robot chime."""
+        raise self._not_supported("find()")
+
+
+class RoomRobot(Robot):
+    """A robot that keeps maps and can be sent to a room: every Prime robot, and a Classic
+    robot with Smart Maps."""
+
+    async def get_rooms(self) -> list[Room]:
+        """The rooms and zones of all its maps; empty while it has no map. Raises as
+        `get_missions()`."""
+        raise self._not_supported("get_rooms()")
+
+    @overload
+    async def clean_rooms(
+        self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: None = None,
+    ) -> None: ...
+
+    @overload
+    async def clean_rooms(
+        self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: float,
+    ) -> CurrentStateShadow: ...
+
+    async def clean_rooms(
+        self, rooms: Sequence[str | Room], *, ordered: bool = False,
+        wait: float | None = None,
+    ) -> CurrentStateShadow | None:
+        """Cleans these rooms or zones, and no others: names as in the app, or entries of
+        `get_rooms()`. `ordered=True` keeps this order. `wait` as in `start()`.
+
+        Raises InvalidArgumentError and sends nothing when a room is in doubt."""
+        raise self._not_supported("clean_rooms()")
+
+
+def as_entries(rooms: Sequence[str | Room]) -> list[str | RoomMetadataEntry]:
+    for room in rooms:
+        if not isinstance(room, (str, Room)):
+            raise InvalidArgumentError(
+                f"A room is a name or an entry of get_rooms(), not a {type(room).__name__}")
+    return [
+        room if isinstance(room, str) else RoomMetadataEntry(
+            room_id=room.room_id, name=room.name,
+            region_type=RegionType.ZID if room.is_zone else RegionType.RID,
+        )
+        for room in rooms
+    ]
+
+
+def one_map_of(rooms: Sequence[str | Room]) -> str | None:
+    """The map all these rooms are on, None when only names were given. Raises
+    InvalidArgumentError for rooms of several maps."""
+    if isinstance(rooms, str):
+        raise InvalidArgumentError("rooms is a list of rooms, not one text")
+    maps = {room.map_id for room in rooms if isinstance(room, Room)}
+    if len(maps) > 1:
+        raise InvalidArgumentError("These rooms are on different maps; a robot cleans one at a time")
+    return next(iter(maps), None)
+
+
+#: First letters of Classic models that keep no map, for a robot that does not say: seen
+#: on a 980, a 600 and a Combo Essential; the Vac Essential and the e series from iRobot's
+#: descriptions. Any other counts as one with maps: without one it has just no rooms.
+_NO_MAPS = ("R", "Y", "Q", "E")
+
+
+def kind_of(entry: RobotLoginEntry) -> RobotKind:
+    """By what the robot can do, not by whether it has a map now: an object cannot change
+    its kind when the first map is learned."""
+    if is_prime_sku(entry.sku):
+        return RobotKind.PRIME
+    return classic_kind_of(entry) if is_classic_sku(entry.sku) else RobotKind.UNKNOWN
+
+
+def classic_kind_of(entry: RobotLoginEntry) -> RobotKind:
+    """The kind of a robot that is known to be a Classic one."""
+    if entry.cap is None or entry.cap == RobotCapabilities():
+        smart = not (entry.sku or "").upper().startswith(_NO_MAPS)
+    else:
+        smart = isinstance(entry.cap.room_maps, int) and entry.cap.room_maps > 0
+    return RobotKind.CLASSIC_SMART if smart else RobotKind.CLASSIC_EPHEMERAL

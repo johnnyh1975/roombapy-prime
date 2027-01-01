@@ -19,6 +19,7 @@ from roombapy_prime import (
     CloudErrorReason,
     CommandError,
     InvalidArgumentError,
+    Room,
     ShadowError,
     _commands,
 )
@@ -258,17 +259,15 @@ def _account_has(fake: _Robot, *maps: P2MapVersion) -> AsyncMock:
 async def test_clean_rooms_sends_names_entries_and_zones_as_regions_of_the_map(
     fake: _Robot,
 ) -> None:
-    home = _home()
-    listed = _account_has(fake, home)
+    _account_has(fake, _home())
     fake.reacts = [_CLEANING]
 
     state = await fake.robot.clean_rooms(
-        ["Sofa", home.rooms_metadata[1], home.rooms_metadata[4]], on_map=home,
+        ["Sofa", Room("12", None, False, "MAP1", None), Room("14", None, False, "MAP1", None)],
         ordered=True, params=CommandParams(operating_mode=2), wait=2,
     )
 
     assert state is not None and state.activity is RobotActivity.CLEANING
-    listed.assert_not_awaited()
     how = {"params": {"operatingMode": 2}}
     (sent,) = fake.commands
     del sent["time"]
@@ -330,10 +329,10 @@ async def test_a_room_that_two_names_fit_is_in_doubt(fake: _Robot) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("maps", "rooms", "says"), [
-    ([_home(), _upstairs()], ["Kitchen"], "'Home', 'Upstairs'. Pass the one you mean as on_map="),
+    ([_home(), _upstairs()], ["Kitchen"], "'Home', 'Upstairs'. Pass the entries of get_rooms\\("),
     ([_home(), _upstairs("Office")], ["Kitchen", "Office"], "on different maps.*'Office'"),
     ([_home(), _upstairs("Office")], ["Kitchen", "Attic"], "No map of this robot has 'Attic'\\."),
-    ([_home()], [RoomMetadataEntry(room_id="11", name="Attic")], "No map"),
+    ([_home()], [Room("11", "Attic", False, "MAP1", None)], "No map"),
     ([], ["Kitchen"], "names it knows: none"),
 ], ids=["on-two-maps", "on-different-maps", "one-unknown", "entry-of-another-robot", "no-maps"])
 async def test_clean_rooms_sends_nothing_without_one_map_for_all(
@@ -351,15 +350,20 @@ async def test_clean_rooms_sends_nothing_without_one_map_for_all(
 @pytest.mark.parametrize(("home", "rooms", "says"), [
     (_home(), [], "whole house"),
     (_home(), "Kitchen", "not one text"),
-    (_home(), ["Kitchen", "Attic"], "'Attic' is not on this map"),
-    (_home(), ["11"], "'11' is not on this map"),
-    (_home(), [RoomMetadataEntry(room_id="99")], "'99' is not on this map"),
-    (_home(), [RoomMetadataEntry(room_id="11", name="Attic")], "'11' is not on this map"),
+    (_home(), ["Kitchen", "Attic"], "No map of this robot has 'Attic'"),
+    (_home(), ["11"], "No map of this robot has '11'"),
+    (_home(), [Room("99", None, False, "MAP1", None)], "No map.* the id '99'"),
+    (_home(), [Room("11", "Attic", False, "MAP1", None)], "No map.* the id '11'"),
+    (_home(), [Room("11", "Kitchen", False, "MAP9", None)], "No map.* the id '11'"),
+    (_home(), [Room("11", None, False, "MAP1", None), Room("11", None, False, "MAP9", None)],
+     "different maps"),
+    (_home(), [RoomMetadataEntry(room_id="11")], "not a RoomMetadataEntry"),
     (_home(), ["Bath"], "2 times"),
     (_home(), ["Odd"], "'Odd' has no id, or"),
     (_home(), ["No id"], "'No id' has no id, or"),
-    (_home(p2map_id=""), ["Kitchen"], "map has no id"),
-], ids=["none", "text", "one-unknown", "an-id", "other-map", "same-id-on-other-map", "twice",
+    (_home(p2map_id=""), ["Kitchen"], "No map of this robot"),
+], ids=["none", "text", "one-unknown", "an-id", "unknown-id", "another-name",
+        "other-map", "two-maps", "no-room", "twice",
         "kind", "no-id", "no-map"])
 async def test_clean_rooms_sends_nothing_when_a_room_is_in_doubt(
     fake: _Robot, home: P2MapVersion, rooms: Any, says: str
@@ -367,7 +371,7 @@ async def test_clean_rooms_sends_nothing_when_a_room_is_in_doubt(
     _account_has(fake, home)
 
     with pytest.raises(InvalidArgumentError, match=says):
-        await fake.robot.clean_rooms(rooms, on_map=home)
+        await fake.robot.clean_rooms(rooms)
 
     assert fake.commands == []
 
@@ -394,7 +398,7 @@ async def test_clean_rooms_keeps_room_5_and_zone_5_apart(fake: _Robot) -> None:
                   if kind is not RegionType.TID)
     _account_has(fake, P2MapVersion(p2map_id="MAP1", rooms_metadata=[room, zone]))
 
-    await fake.robot.clean_rooms([zone])
+    await fake.robot.clean_rooms([Room("5", None, True, "MAP1", None)])
 
     assert fake.commands[0]["regions"] == [{"region_id": "5", "type": "zid"}]
 

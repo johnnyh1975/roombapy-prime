@@ -84,7 +84,7 @@ both keep the same version. What each tool does: [`tools/README.md`](https://git
 
 ```python
 import asyncio
-from roombapy_prime import ClassicHomeRobot, PrimeHomeRobot, open_home
+from roombapy_prime import ClassicRobot, PrimeRobot, open_home
 
 async def main():
     async with open_home("you@example.com", "hunter2", "US") as home:
@@ -95,12 +95,12 @@ async def main():
                     print(mission.started_at, mission.result)
 
         # A Classic robot is controlled on the local network, with roombapy-prime[local]:
-        # await home.robot("Otto", ClassicHomeRobot).use_local("192.0.2.20")
+        # await home.robot("Upstairs", ClassicRobot).use_local("192.0.2.20")
 
         # State and commands. These move your robot.
-        rosie = home.robot("Rosie", PrimeHomeRobot)
-        await rosie.clean_rooms(["Kitchen"], wait=60)  # until it starts, at most a minute
-        await rosie.dock(wait=30)
+        robot = home.robot("Downstairs", PrimeRobot)  # its name in the app
+        await robot.clean_rooms(["Kitchen"], wait=60)  # until it starts, at most a minute
+        await robot.dock(wait=30)
 
         async for report in home.watch_current_states():  # until cancelled
             if report.state:
@@ -109,23 +109,23 @@ async def main():
 asyncio.run(main())
 ```
 
-One login serves every robot of the account. The rest is one step away:
+One login serves every robot of the account. The same `robot` has settings and the live map; maps,
+favorites and schedules are one step away:
 
 ```python
-prime = await rosie.prime()  # the PrimeRobot: settings, live map
-await prime.change_settings(child_lock=True, wait=10)
+await robot.change_settings(child_lock=True, wait=10)
 
 rest = home.account.prime_rest()  # maps, favorites, schedules, quiet times
 favorites = await rest.get_favorites()
-await prime.run_favorite(favorites[0])
+await robot.run_favorite(favorites[0])
 ```
 
 A Classic robot works without an iRobot account, too:
 
 ```python
 async with open_home() as home:
-    dusty = await home.add_local("192.0.2.20", blid, password)
-    await dusty.start(wait=60)
+    robot = await home.add_local("192.0.2.20", blid, password)
+    await robot.start(wait=60)
 ```
 
 More: [All robots of a home](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md).
@@ -201,7 +201,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-4060+ tests for the library, and more for the tools. They compare what the
+4070+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. A few
 run the MQTT connection against a real broker; they are skipped unless

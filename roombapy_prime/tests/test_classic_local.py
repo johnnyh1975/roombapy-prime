@@ -19,18 +19,19 @@ import roombapy
 from roombapy import RoombaAuthError, RoombaClient, RoombaConnectionError
 
 from roombapy_prime import (
-    ClassicEphemeralHomeRobot,
-    ClassicSmartHomeRobot,
+    ClassicEphemeralRobot,
+    ClassicSmartRobot,
     CloudErrorReason,
     CommandError,
     Home,
-    HomeRoom,
+    Room,
     InvalidArgumentError,
     NotSupportedError,
     ShadowConnectionError,
     ShadowError,
     UnknownRobotError,
     _classic_local,
+    classic_robot as classic_robot_module,
     home as home_module,
     open_home,
 )
@@ -111,24 +112,24 @@ def robots(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[_Robot]]:
 
 
 @pytest.fixture
-def otto(home: Home) -> Any:  # noqa: F811 - the fixture
+def upstairs(home: Home) -> Any:  # noqa: F811 - the fixture
     home.account._login_result.robots[CLASSIC] = RobotLoginEntry(
-        name="Otto", sku="i355640", password="local")
-    return home.robot("Otto")
+        name="Upstairs", sku="i355640", password="local")
+    return home.robot("Upstairs")
 
 
 @pytest.mark.asyncio
 async def test_an_address_makes_a_classic_robot_controllable(
-    home: Home, otto: Any, robots: list[_Robot]  # noqa: F811
+    home: Home, upstairs: Any, robots: list[_Robot]  # noqa: F811
 ) -> None:
-    assert (otto.connection, home.robot("Rosie").connection) == (None, "cloud")
+    assert (upstairs.connection, home.robot("Downstairs").connection) == (None, "cloud")
     with pytest.raises(NotSupportedError, match="use_local"):
-        await otto.start()
+        await upstairs.start()
 
-    await otto.use_local(ADDRESS)
-    assert (otto.connection, otto.can_control, robots) == ("local", True, [])
+    await upstairs.use_local(ADDRESS)
+    assert (upstairs.connection, upstairs.can_control, robots) == ("local", True, [])
 
-    states = await asyncio.gather(otto.get_current_state(), otto.get_current_state())
+    states = await asyncio.gather(upstairs.get_current_state(), upstairs.get_current_state())
     assert [(one.bat_pct, one.activity) for one in states] == [(80, RobotActivity.DOCKED)] * 2
     (robot,) = robots
     assert (robot.address, robot.blid, robot.password) == (ADDRESS, CLASSIC, "local")
@@ -139,15 +140,15 @@ async def test_an_address_makes_a_classic_robot_controllable(
 
 @pytest.mark.asyncio
 async def test_each_command_goes_out_and_waits_for_the_robot(
-    otto: Any, robots: list[_Robot]
+    upstairs: Any, robots: list[_Robot]
 ) -> None:
-    await otto.use_local(ADDRESS)
+    await upstairs.use_local(ADDRESS)
 
     done = [
-        (await getattr(otto, name)(wait=1)).activity
+        (await getattr(upstairs, name)(wait=1)).activity
         for name in ("start", "pause", "resume", "stop", "dock")
     ]
-    await otto.find()
+    await upstairs.find()
 
     assert done == [
         RobotActivity.CLEANING, RobotActivity.PAUSED, RobotActivity.CLEANING,
@@ -161,45 +162,45 @@ async def test_each_command_goes_out_and_waits_for_the_robot(
     (True, ["pause", "dock"]), (False, ["pause", "stop", "dock"]),
 ])
 async def test_a_cleaning_robot_is_paused_before_it_is_sent_home(
-    otto: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch,
+    upstairs: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch,
     pauses: bool, verbs: list[str],
 ) -> None:
     """As Roomba+ does it, and stopped when it does not pause."""
-    monkeypatch.setattr(home_module, "_PAUSE_TIMEOUT", 0.02)
-    await otto.use_local(ADDRESS)
-    await otto.start(wait=1)
+    monkeypatch.setattr(classic_robot_module, "_PAUSE_TIMEOUT", 0.02)
+    await upstairs.use_local(ADDRESS)
+    await upstairs.start(wait=1)
     robots[0].sent.clear()
     if not pauses:
         del robots[0].answers["pause"]
 
-    await otto.dock()
+    await upstairs.dock()
 
     assert robots[0].verbs == verbs
 
 
 @pytest.mark.asyncio
-async def test_a_robot_that_does_nothing_is_an_error(otto: Any, robots: list[_Robot]) -> None:
-    await otto.use_local(ADDRESS)
-    await otto.get_current_state()
+async def test_a_robot_that_does_nothing_is_an_error(upstairs: Any, robots: list[_Robot]) -> None:
+    await upstairs.use_local(ADDRESS)
+    await upstairs.get_current_state()
     robots[0].answers["start"] = _mission("charge", notReady=15)
 
     with pytest.raises(CommandError, match=r"not ready: 15 \(Low battery\)") as caught:
-        await otto.start(wait=0.02)
+        await upstairs.start(wait=0.02)
 
     assert caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
 
 
 @pytest.mark.asyncio
 async def test_errors_are_named_as_for_a_classic_robot(
-    otto: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch,
+    upstairs: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """2 is the main brush on a Prime robot."""
     monkeypatch.setattr(_Robot, "first", {
         "dock": {"known": True, "state": 353}, "batPct": 80,
         **_mission("stuck", error=2, notReady=15)})
-    await otto.use_local(ADDRESS)
+    await upstairs.use_local(ADDRESS)
 
-    state = await otto.get_current_state()
+    state = await upstairs.get_current_state()
 
     status = state.clean_mission_status
     assert status.error_text["label"] == "Brushes need cleaning"
@@ -208,15 +209,15 @@ async def test_errors_are_named_as_for_a_classic_robot(
 
 
 @pytest.mark.asyncio
-async def test_rooms_go_out_as_the_app_sends_them(otto: Any, robots: list[_Robot]) -> None:
+async def test_rooms_go_out_as_the_app_sends_them(upstairs: Any, robots: list[_Robot]) -> None:
     """The keys are those of a j7 in a recording of Roomba+: map, version, type and passes."""
-    await otto.use_local(ADDRESS)
-    salon, *_ = await otto.get_rooms()
+    await upstairs.use_local(ADDRESS)
+    salon, *_ = await upstairs.get_rooms()
 
-    await otto.clean_rooms(["Kuchnia", salon], ordered=True, wait=1)
+    await upstairs.clean_rooms(["Kuchnia", salon], ordered=True, wait=1)
 
     (sent,) = robots[0].sent
-    one = (await otto._account.classic_rest().list_maps(CLASSIC))[0]
+    one = (await upstairs._cloud("").list_maps(CLASSIC))[0]
     passes = {"noAutoPasses": False, "twoPass": False}
     assert {key: sent[key] for key in sent if key != "time"} == {
         "command": "start", "initiator": "localApp", "ordered": 1,
@@ -226,21 +227,21 @@ async def test_rooms_go_out_as_the_app_sends_them(otto: Any, robots: list[_Robot
             {"region_id": "1", "type": "rid", "params": passes},
         ],
     }
-    for rooms in ([], "Salon", ["Garage"], [HomeRoom("1", "Salon", False, "other", None)]):
+    for rooms in ([], "Salon", ["Garage"], [Room("1", "Salon", False, "other", None)]):
         with pytest.raises(InvalidArgumentError):
-            await otto.clean_rooms(rooms)
+            await upstairs.clean_rooms(rooms)
     assert len(robots[0].sent) == 1
 
 
 @pytest.mark.asyncio
 async def test_a_robot_without_passes_gets_none(
-    otto: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch
+    upstairs: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(_classic_local, "_KEYS_TIMEOUT", 0.02)
     monkeypatch.setattr(_Robot, "first", {"batPct": 80, **_mission("charge"), "twoPass": True})
-    await otto.use_local(ADDRESS)
+    await upstairs.use_local(ADDRESS)
 
-    await otto.clean_rooms(["Salon"])
+    await upstairs.clean_rooms(["Salon"])
 
     assert robots[0].sent[0]["regions"] == [{"region_id": "1", "type": "rid"}]
 
@@ -264,10 +265,10 @@ def test_zones_alone_carry_no_version() -> None:
 
 @pytest.mark.asyncio
 async def test_the_state_is_followed_and_each_one_stays_as_it_was(
-    otto: Any, robots: list[_Robot]
+    upstairs: Any, robots: list[_Robot]
 ) -> None:
-    await otto.use_local(ADDRESS)
-    async with aclosing(otto.watch_current_state()) as states:
+    await upstairs.use_local(ADDRESS)
+    async with aclosing(upstairs.watch_current_state()) as states:
         first = await anext(states)
         while first.tz is None:  # The first state is not complete yet.
             first = await anext(states)
@@ -286,19 +287,19 @@ async def test_the_state_is_followed_and_each_one_stays_as_it_was(
 
 @pytest.mark.asyncio
 async def test_a_classic_robot_is_online_while_it_answers_here(
-    home: Home, otto: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+    home: Home, upstairs: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch,  # noqa: F811
 ) -> None:
-    await otto.use_local(ADDRESS)
+    await upstairs.use_local(ADDRESS)
     monkeypatch.setattr(_Robot, "refuse", RoombaConnectionError("no"))
-    assert await otto.is_online() is False
+    assert await upstairs.is_online() is False
     monkeypatch.setattr(_Robot, "refuse", RoombaAuthError("no"))
     with pytest.raises(ShadowError):
-        await otto.is_online()
+        await upstairs.is_online()
     monkeypatch.setattr(_Robot, "refuse", None)
-    assert await otto.is_online() is True
+    assert await upstairs.is_online() is True
 
     robot = robots[-1]
-    async with aclosing(otto.watch_online()) as changes:
+    async with aclosing(upstairs.watch_online()) as changes:
         seen = [await anext(changes)]
         for connected in (False, True):
             robot._connected = connected
@@ -309,11 +310,11 @@ async def test_a_classic_robot_is_online_while_it_answers_here(
 
 @pytest.mark.asyncio
 async def test_a_password_refused_later_ends_the_watch_and_is_tried_anew(
-    otto: Any, robots: list[_Robot]
+    upstairs: Any, robots: list[_Robot]
 ) -> None:
-    await otto.use_local(ADDRESS)
-    await otto.get_current_state()
-    async with aclosing(otto.watch_current_state()) as states:
+    await upstairs.use_local(ADDRESS)
+    await upstairs.get_current_state()
+    async with aclosing(upstairs.watch_current_state()) as states:
         await anext(states)
         robots[0].auth_error = RoombaAuthError("rejected")
         await robots[0]._notify_state(connected=False, error="rejected")
@@ -322,7 +323,7 @@ async def test_a_password_refused_later_ends_the_watch_and_is_tried_anew(
                 await asyncio.wait_for(anext(states), 1)
     assert caught.value.reason is CloudErrorReason.CREDENTIALS_REJECTED
 
-    await otto.get_current_state()
+    await upstairs.get_current_state()
     assert len(robots) == 2
 
 
@@ -332,34 +333,34 @@ async def test_a_password_refused_later_ends_the_watch_and_is_tried_anew(
     (RoombaConnectionError("no"), ShadowConnectionError, CloudErrorReason.CONNECTION_FAILED),
 ])
 async def test_a_robot_out_of_reach_is_an_error_of_this_library(
-    otto: Any, monkeypatch: pytest.MonkeyPatch,
+    upstairs: Any, monkeypatch: pytest.MonkeyPatch,
     refusal: Exception, error: type[Exception], reason: CloudErrorReason,
 ) -> None:
     monkeypatch.setattr(_Robot, "refuse", refusal)
-    await otto.use_local(ADDRESS)
+    await upstairs.use_local(ADDRESS)
 
     with pytest.raises(error) as caught:
-        await otto.start()
+        await upstairs.start()
     assert caught.value.reason is reason  # type: ignore[attr-defined]
 
     monkeypatch.setattr(_Robot, "refuse", None)
-    await otto.start()
+    await upstairs.start()
 
 
 @pytest.mark.asyncio
 async def test_a_silent_robot_and_a_lost_connection(
-    otto: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch
+    upstairs: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(_classic_local, "FIRST_STATE_TIMEOUT", 0.02)
     monkeypatch.setattr(_Robot, "first", {"batPct": 80})
-    await otto.use_local(ADDRESS)
+    await upstairs.use_local(ADDRESS)
     with pytest.raises(ShadowError, match="did not send its state") as caught:
-        await otto.get_current_state()
+        await upstairs.get_current_state()
     assert caught.value.reason is CloudErrorReason.TIMEOUT
 
     robots[0]._connected = False
     with pytest.raises(ShadowConnectionError, match="down"):
-        await otto.find()
+        await upstairs.find()
 
     async def gone(*_: Any) -> None:
         raise RoombaConnectionError("lost while sending")
@@ -367,22 +368,22 @@ async def test_a_silent_robot_and_a_lost_connection(
     robots[0]._connected = True
     monkeypatch.setattr(robots[0], "_publish", gone)
     with pytest.raises(CommandError) as not_sent:
-        await otto.find()
+        await upstairs.find()
     assert not_sent.value.reason is CloudErrorReason.PUBLISH_NOT_DELIVERED
 
 
 @pytest.mark.asyncio
 async def test_a_client_of_the_caller_is_used_and_left_alone(
-    home: Home, otto: Any  # noqa: F811
+    home: Home, upstairs: Any  # noqa: F811
 ) -> None:
     mine = _Robot(ADDRESS, CLASSIC, "local")
-    await otto.use_local(mine)
+    await upstairs.use_local(mine)
     with pytest.raises(ShadowConnectionError, match="call its connect") as caught:
-        await otto.find()
+        await upstairs.find()
     assert caught.value.reason is CloudErrorReason.NOT_CONNECTED
 
     await mine.connect()
-    await otto.find()
+    await upstairs.find()
     await home.close()
 
     assert mine.verbs == ["find"]
@@ -390,11 +391,11 @@ async def test_a_client_of_the_caller_is_used_and_left_alone(
 
 
 @pytest.mark.asyncio
-async def test_a_new_address_ends_the_old_connection(otto: Any, robots: list[_Robot]) -> None:
-    await otto.use_local(ADDRESS)
-    await otto.find()
-    await otto.use_local("192.0.2.21")
-    await otto.find()
+async def test_a_new_address_ends_the_old_connection(upstairs: Any, robots: list[_Robot]) -> None:
+    await upstairs.use_local(ADDRESS)
+    await upstairs.find()
+    await upstairs.use_local("192.0.2.21")
+    await upstairs.find()
 
     assert [(one.address, one.connected) for one in robots] == [
         (ADDRESS, False), ("192.0.2.21", True)]
@@ -410,27 +411,27 @@ async def test_a_home_without_an_account_has_the_robots_that_are_added(
     """A 980 from its recording."""
     async with open_home() as home:
         assert (home.has_account, home.robots) == (False, [])
-        dusty = await home.add_local(ADDRESS, CLASSIC, "local")
+        garage = await home.add_local(ADDRESS, CLASSIC, "local")
 
-        assert type(dusty) is ClassicEphemeralHomeRobot
-        assert home.robots == [dusty] == [home.robot("Roomba")]
-        assert (dusty.sku, dusty.generation, dusty.connection, dusty.on_account) == (
-            "R980040", "classic", "local", False)
+        assert type(garage) is ClassicEphemeralRobot
+        assert home.robots == [garage] == [home.robot("Roomba")]
+        assert (garage.sku, garage.kind, garage.connection, garage.on_account) == (
+            "R980040", "classic_ephemeral", "local", False)
         assert (robots[0].address, robots[0].blid, robots[0].password) == (
             ADDRESS, CLASSIC, "local")
         (report,) = await home.get_current_states()
         assert report.state is not None
-        assert (report.robot, report.state.bat_pct, report.online) == (dusty, 80, True)
-        await dusty.start(wait=1)
+        assert (report.robot, report.state.bat_pct, report.online) == (garage, 80, True)
+        await garage.start(wait=1)
 
         # Everything from the cloud says that there is none.
-        for call in (dusty.get_missions, dusty.get_parts):
+        for call in (garage.get_missions, garage.get_parts):
             with pytest.raises(NotSupportedError, match="is not on an account"):
                 await call()
         with pytest.raises(NotSupportedError, match="no iRobot account"):
             _ = home.account
         with pytest.raises(UnknownRobotError, match="It has: 'Roomba'"):
-            home.robot("Rosie")
+            home.robot("Downstairs")
     assert not robots[0].connected
 
 
@@ -442,7 +443,7 @@ async def test_an_added_robot_with_maps_knows_its_rooms_only_with_an_account(
     async with open_home() as home:
         seven = await home.add_local(ADDRESS, CLASSIC, "local")
 
-        assert type(seven) is ClassicSmartHomeRobot
+        assert type(seven) is ClassicSmartRobot
         with pytest.raises(NotSupportedError, match=r"get_rooms\(\) reads iRobot's cloud"):
             await seven.get_rooms()
         with pytest.raises(NotSupportedError, match=r"clean_rooms\(\) reads iRobot's cloud"):
@@ -451,20 +452,20 @@ async def test_an_added_robot_with_maps_knows_its_rooms_only_with_an_account(
 
 @pytest.mark.asyncio
 async def test_a_robot_of_the_account_that_is_added_stays_one_robot(
-    home: Home, otto: Any, robots: list[_Robot]  # noqa: F811
+    home: Home, upstairs: Any, robots: list[_Robot]  # noqa: F811
 ) -> None:
-    assert await home.add_local(ADDRESS, CLASSIC) is otto
-    assert (len(home.robots), otto.name, otto.connection) == (3, "Otto", "local")
+    assert await home.add_local(ADDRESS, CLASSIC) is upstairs
+    assert (len(home.robots), upstairs.name, upstairs.connection) == (3, "Upstairs", "local")
     assert robots[0].password == "local"
-    assert (otto.on_account, len(await otto.get_rooms())) == (True, 3)
+    assert (upstairs.on_account, len(await upstairs.get_rooms())) == (True, 3)
 
     other = await home.add_local("192.0.2.21", "0123456789ABCDEF", "pw")
     assert home.robots[-1] is other
     assert (other.on_account, len(home.robots)) == (False, 4)
     with pytest.raises(NotSupportedError, match="is not on an account"):
         await other.get_missions()
-    with pytest.raises(NotSupportedError, match="'Rosie'"):
-        await home.add_local(ADDRESS, home.robot("Rosie").blid, "pw")
+    with pytest.raises(NotSupportedError, match="'Downstairs'"):
+        await home.add_local(ADDRESS, home.robot("Downstairs").blid, "pw")
 
 
 @pytest.mark.asyncio
@@ -475,7 +476,7 @@ async def test_a_robot_of_an_unknown_model_that_is_added_is_a_classic_one(
     added = await home.add_local(ADDRESS, UNKNOWN, "pw")
 
     assert home.robot(UNKNOWN) is added
-    assert (len(home.robots), added.generation, added.on_account) == (3, "classic", True)
+    assert (len(home.robots), added.kind, added.on_account) == (3, "classic_ephemeral", True)
 
 
 @pytest.mark.asyncio
@@ -483,10 +484,10 @@ async def test_a_robot_added_again_has_the_new_address_and_password(
     robots: list[_Robot]
 ) -> None:
     async with open_home() as home:
-        dusty = await home.add_local(ADDRESS, CLASSIC, "old")
-        assert await home.add_local("192.0.2.21", CLASSIC, "new") is dusty
-        await dusty.use_local("192.0.2.22")
-        await dusty.find()
+        garage = await home.add_local(ADDRESS, CLASSIC, "old")
+        assert await home.add_local("192.0.2.21", CLASSIC, "new") is garage
+        await garage.use_local("192.0.2.22")
+        await garage.find()
 
         assert [(one.address, one.password, one.connected) for one in robots] == [
             (ADDRESS, "old", False), ("192.0.2.21", "new", False), ("192.0.2.22", "new", True)]
@@ -508,20 +509,20 @@ async def test_an_added_robot_is_known_only_when_it_has_said_all(
     async with open_home() as home:
         three = await home.add_local(ADDRESS, CLASSIC, "local")
 
-        assert (type(three), three.sku) == (ClassicEphemeralHomeRobot, "i355640")
+        assert (type(three), three.sku) == (ClassicEphemeralRobot, "i355640")
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("last", ["noAutoPasses", "twoPass"])
 async def test_the_first_room_command_waits_for_the_passes(
-    otto: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch, last: str
+    upstairs: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch, last: str
 ) -> None:
     passes = {"noAutoPasses": True, "twoPass": True}
     monkeypatch.setattr(_Robot, "first", {
         **{key: True for key in passes if key != last}, **_MORE, last: True})
-    await otto.use_local(ADDRESS)
+    await upstairs.use_local(ADDRESS)
 
-    await otto.clean_rooms(["Salon"])
+    await upstairs.clean_rooms(["Salon"])
 
     assert robots[0].sent[0]["regions"][0]["params"] == passes
 
@@ -534,8 +535,8 @@ async def test_a_client_of_the_caller_can_be_added() -> None:
             await home.add_local(mine)
         assert home.robots == []
         await mine.connect()
-        dusty = await home.add_local(mine)
-        assert (dusty.sku, dusty.blid) == ("R980040", CLASSIC)
+        garage = await home.add_local(mine)
+        assert (garage.sku, garage.blid) == ("R980040", CLASSIC)
     assert mine.connected
 
 
@@ -558,24 +559,24 @@ async def test_a_robot_that_cannot_be_added_leaves_nothing_behind(
 
         # Seen on a 600: it has no abilities to tell. The model is enough.
         monkeypatch.setattr(_Robot, "first", {"batPct": 80, "sku": "R694020", "name": "Six"})
-        assert type(await home.add_local(ADDRESS, CLASSIC, "pw")) is ClassicEphemeralHomeRobot
+        assert type(await home.add_local(ADDRESS, CLASSIC, "pw")) is ClassicEphemeralRobot
 
 
 @pytest.mark.asyncio
 async def test_what_use_local_refuses(
-    home: Home, otto: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    home: Home, upstairs: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
 ) -> None:
     with pytest.raises(InvalidArgumentError, match="not the one"):
-        await otto.use_local(_Robot(ADDRESS, "0123456789ABCDEF", "local"))
+        await upstairs.use_local(_Robot(ADDRESS, "0123456789ABCDEF", "local"))
     with pytest.raises(InvalidArgumentError, match="empty"):
-        await otto.use_local("")
-    home.account._login_result.robots[CLASSIC] = RobotLoginEntry(name="Otto", sku="i355640")
+        await upstairs.use_local("")
+    home.account._login_result.robots[CLASSIC] = RobotLoginEntry(name="Upstairs", sku="i355640")
     with pytest.raises(InvalidArgumentError, match="No local password"):
-        await otto.use_local(ADDRESS)
+        await upstairs.use_local(ADDRESS)
     monkeypatch.setitem(sys.modules, "roombapy", None)
     with pytest.raises(ImportError, match=r"roombapy-prime\[local\]"):
-        await otto.use_local(ADDRESS)
-    assert otto.connection is None
+        await upstairs.use_local(ADDRESS)
+    assert upstairs.connection is None
 
 
 # --- one connection, and none after the end -----------------------------------
@@ -597,15 +598,15 @@ def _slow_cloud(monkeypatch: pytest.MonkeyPatch) -> tuple[asyncio.Event, asyncio
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mine", [False, True], ids=["address", "client"])
 async def test_a_command_that_is_still_busy_does_not_connect_after_the_end(
-    home: Home, otto: Any, robots: list[_Robot],  # noqa: F811
+    home: Home, upstairs: Any, robots: list[_Robot],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch, mine: bool,
 ) -> None:
     client = _Robot(ADDRESS, CLASSIC, "local")
     await client.connect()
-    await otto.use_local(client if mine else ADDRESS)
-    await otto.get_current_state()
+    await upstairs.use_local(client if mine else ADDRESS)
+    await upstairs.get_current_state()
     asked, go = _slow_cloud(monkeypatch)
-    command = asyncio.ensure_future(otto.clean_rooms(["Salon"]))
+    command = asyncio.ensure_future(upstairs.clean_rooms(["Salon"]))
     await asked.wait()
 
     await home.close()
@@ -619,15 +620,15 @@ async def test_a_command_that_is_still_busy_does_not_connect_after_the_end(
 
 @pytest.mark.asyncio
 async def test_an_older_way_does_not_connect_again(
-    otto: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch
+    upstairs: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    await otto.use_local(ADDRESS)
+    await upstairs.use_local(ADDRESS)
     asked, go = _slow_cloud(monkeypatch)
-    command = asyncio.ensure_future(otto.clean_rooms(["Salon"]))
+    command = asyncio.ensure_future(upstairs.clean_rooms(["Salon"]))
     await asked.wait()
 
-    await otto.use_local("192.0.2.21")
-    await otto.get_current_state()
+    await upstairs.use_local("192.0.2.21")
+    await upstairs.get_current_state()
     go.set()
 
     with pytest.raises(ShadowConnectionError, match="was closed"):
@@ -637,16 +638,16 @@ async def test_an_older_way_does_not_connect_again(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("call", [
-    lambda home: home.robot("Otto").start(), lambda home: home.robot("Otto").get_current_state(),
+    lambda home: home.robot("Upstairs").start(), lambda home: home.robot("Upstairs").get_current_state(),
     lambda home: home.add_local(ADDRESS, CLASSIC, "pw"),
     lambda home: home.add_local(ADDRESS, "0123456789ABCDEF", "pw"),
 ], ids=["start", "state", "add-known", "add-new"])
 async def test_closing_does_not_wait_for_a_robot_that_does_not_answer(
-    home: Home, otto: Any, robots: list[_Robot],  # noqa: F811
+    home: Home, upstairs: Any, robots: list[_Robot],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch, call: Callable[[Home], Awaitable[Any]],
 ) -> None:
     monkeypatch.setattr(_Robot, "gate", asyncio.Event())
-    await otto.use_local(ADDRESS)
+    await upstairs.use_local(ADDRESS)
     calls = [asyncio.ensure_future(call(home)) for _ in range(3)]
     await asyncio.sleep(0.05)
     assert len(robots) == 1
@@ -657,21 +658,21 @@ async def test_closing_does_not_wait_for_a_robot_that_does_not_answer(
         assert isinstance(ended, ShadowConnectionError)
         assert ended.reason is CloudErrorReason.NOT_CONNECTED
     assert len(robots) == 1
-    for later in (otto.start(), otto.use_local(ADDRESS), call(home)):
+    for later in (upstairs.start(), upstairs.use_local(ADDRESS), call(home)):
         with pytest.raises(ShadowConnectionError, match="was closed"):
             await later
 
 
 @pytest.mark.asyncio
 async def test_a_caller_who_gives_up_is_not_told_that_the_home_was_closed(
-    otto: Any, monkeypatch: pytest.MonkeyPatch
+    upstairs: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(_Robot, "gate", asyncio.Event())
-    await otto.use_local(ADDRESS)
+    await upstairs.use_local(ADDRESS)
     with pytest.raises(TimeoutError):
-        await asyncio.wait_for(otto.start(), 0.01)
+        await asyncio.wait_for(upstairs.start(), 0.01)
     monkeypatch.setattr(_Robot, "gate", None)
-    await otto.start()
+    await upstairs.start()
 
 
 @pytest.mark.asyncio
@@ -694,11 +695,11 @@ async def test_a_robot_added_twice_at_once_has_one_connection(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("gives_up", [False, True])
 async def test_a_failed_add_leaves_the_robot_as_it_was(
-    home: Home, otto: Any, robots: list[_Robot],  # noqa: F811
+    home: Home, upstairs: Any, robots: list[_Robot],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch, gives_up: bool,
 ) -> None:
-    await otto.use_local(ADDRESS)
-    await otto.get_current_state()
+    await upstairs.use_local(ADDRESS)
+    await upstairs.get_current_state()
     if gives_up:
         monkeypatch.setattr(_Robot, "gate", asyncio.Event())
     else:
@@ -709,7 +710,7 @@ async def test_a_failed_add_leaves_the_robot_as_it_was(
 
     monkeypatch.setattr(_Robot, "gate", None)
     monkeypatch.setattr(_Robot, "refuse", None)
-    await otto.find()
+    await upstairs.find()
     assert (robots[-1].address, robots[-1].password, robots[-1].verbs) == (
         ADDRESS, "local", ["find"])
 
@@ -718,7 +719,7 @@ async def test_a_failed_add_leaves_the_robot_as_it_was(
 async def test_a_prime_robot_is_not_added(
     robots: list[_Robot], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(_Robot, "first", {"name": "Rosie", "sku": "G185020", "cap": {"pose": 1}})
+    monkeypatch.setattr(_Robot, "first", {"name": "Downstairs", "sku": "G185020", "cap": {"pose": 1}})
     async with open_home() as home:
         for known in ({}, {"sku": "G185020"}):
             with pytest.raises(NotSupportedError, match="is a Prime robot"):
@@ -729,15 +730,15 @@ async def test_a_prime_robot_is_not_added(
 
 @pytest.mark.asyncio
 async def test_a_robot_that_left_the_account_stays_while_it_is_controlled_here(
-    home: Home, otto: Any  # noqa: F811
+    home: Home, upstairs: Any  # noqa: F811
 ) -> None:
-    await otto.use_local(ADDRESS)
+    await upstairs.use_local(ADDRESS)
     del home.account._login_result.robots[CLASSIC]
 
-    assert home.robot("Otto") is otto
-    await otto.start(wait=1)
+    assert home.robot("Upstairs") is upstairs
+    await upstairs.start(wait=1)
     with pytest.raises(NotSupportedError, match="is not on an account"):
-        await otto.get_missions()
+        await upstairs.get_missions()
 
 
 # --- robots that are switched off or come later -------------------------------
@@ -754,7 +755,7 @@ async def test_a_robot_that_is_known_is_added_while_it_is_switched_off(
         seven = await home.add_local(ADDRESS, CLASSIC, "pw", sku="i755640", name="Seven")
 
         assert robots == []
-        assert (type(seven), seven.name, seven.sku) == (ClassicSmartHomeRobot, "Seven", "i755640")
+        assert (type(seven), seven.name, seven.sku) == (ClassicSmartRobot, "Seven", "i755640")
         (report,) = await home.get_current_states()
         assert (report.state, report.online) == (None, False)
         assert isinstance(report.error, ShadowConnectionError)
@@ -772,13 +773,13 @@ async def test_a_robot_that_is_known_is_added_while_it_is_switched_off(
 
 @pytest.mark.asyncio
 async def test_watching_online_survives_a_robot_that_is_switched_off(
-    home: Home, otto: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    home: Home, upstairs: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
 ) -> None:
     monkeypatch.setattr(_classic_local, "RETRY_FIRST", 0.01)
     monkeypatch.setattr(_Robot, "refuse", RoombaConnectionError("switched off"))
-    await otto.use_local(ADDRESS)
+    await upstairs.use_local(ADDRESS)
 
-    async with asyncio.timeout(2), aclosing(otto.watch_online()) as changes:
+    async with asyncio.timeout(2), aclosing(upstairs.watch_online()) as changes:
         assert await anext(changes) is False
         coming = asyncio.ensure_future(anext(changes))
         await asyncio.sleep(0.03)  # Still off is no news.
@@ -802,10 +803,10 @@ async def test_watching_all_robots_follows_a_new_address_and_a_new_robot(
             coming = asyncio.ensure_future(anext(reports))
             await asyncio.sleep(0.01)
             assert not coming.done()
-            dusty = await home.add_local(ADDRESS, CLASSIC, "pw")
-            assert (await coming).robot is dusty
+            garage = await home.add_local(ADDRESS, CLASSIC, "pw")
+            assert (await coming).robot is garage
 
-            await dusty.use_local("192.0.2.21")
+            await garage.use_local("192.0.2.21")
             seen = []
             while len(robots) < 2 or not robots[1].connected or seen[-1].state is None:
                 seen.append(await anext(reports))
@@ -817,12 +818,12 @@ async def test_watching_all_robots_follows_a_new_address_and_a_new_robot(
 
 @pytest.mark.asyncio
 async def test_closing_the_home_ends_a_watch_over_a_client_of_the_caller(
-    home: Home, otto: Any  # noqa: F811
+    home: Home, upstairs: Any  # noqa: F811
 ) -> None:
     mine = _Robot(ADDRESS, CLASSIC, "local")
     await mine.connect()
-    await otto.use_local(mine)
-    async with asyncio.timeout(1), aclosing(otto.watch_current_state()) as states:
+    await upstairs.use_local(mine)
+    async with asyncio.timeout(1), aclosing(upstairs.watch_current_state()) as states:
         await anext(states)
         await home.close()
         with pytest.raises(ShadowConnectionError, match="was closed"):
@@ -832,7 +833,7 @@ async def test_closing_the_home_ends_a_watch_over_a_client_of_the_caller(
 
 
 @pytest.mark.asyncio
-async def test_what_is_no_room_of_get_rooms_is_an_error(otto: Any) -> None:
-    await otto.use_local(ADDRESS)
+async def test_what_is_no_room_of_get_rooms_is_an_error(upstairs: Any) -> None:
+    await upstairs.use_local(ADDRESS)
     with pytest.raises(InvalidArgumentError, match="not a int"):
-        await otto.clean_rooms([5])
+        await upstairs.clean_rooms([5])

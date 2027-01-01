@@ -16,7 +16,7 @@ from .models import (
     RegionType,
     RoomMetadataEntry,
 )
-from .mqtt_client import ShadowConnectionError, ShadowError
+from .mqtt_client import ShadowConnectionError, ShadowError, closed_error
 
 if TYPE_CHECKING:
     from roombapy import RoombaClient
@@ -40,10 +40,6 @@ def need_roombapy() -> None:
         raise ImportError(
             'A Classic robot is controlled through roombapy: pip install "roombapy-prime[local]"'
         ) from exc
-
-
-def closed_error(what: str) -> ShadowConnectionError:
-    return ShadowConnectionError(f"{what} was closed", reason=CloudErrorReason.NOT_CONNECTED)
 
 
 class ClassicLocal:

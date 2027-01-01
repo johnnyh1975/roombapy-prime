@@ -18,17 +18,20 @@ import pytest
 
 from roombapy_prime import (
     AuthCredentialsError,
-    ClassicEphemeralHomeRobot,
-    ClassicHomeRobot,
-    ClassicSmartHomeRobot,
+    AuthError,
+    ClassicEphemeralRobot,
+    ClassicRobot,
+    ClassicSmartRobot,
     CloudAccount,
     CloudErrorReason,
     Home,
-    HomeRobot,
-    HomeRoom,
     InvalidArgumentError,
     NotSupportedError,
-    PrimeHomeRobot,
+    PrimeRobot,
+    Robot,
+    RobotKind,
+    RobotNotReadyError,
+    Room,
     RoomRobot,
     ShadowConnectionError,
     ShadowError,
@@ -39,10 +42,15 @@ from roombapy_prime import (
 )
 from roombapy_prime.auth import CloudCredentials, LoginResult, RobotLoginEntry
 from roombapy_prime.models import CurrentStateShadow, MissionResult, RobotActivity
-from roombapy_prime.prime_robot import PrimeRobot
 from roombapy_prime.rest import CloudRestClient
 
-from roombapy_prime.tests.test_watch_reconnect import BLID as PRIME, _Cloud, _setup
+from roombapy_prime.tests.test_watch_reconnect import (
+    BLID as PRIME,
+    _Broker,
+    _Cloud,
+    _token,
+    _until,
+)
 
 CLASSIC, UNKNOWN = "CLASSICCLASSIC01", "UNKNOWNUNKNOWN01"
 _FIXTURES = Path(__file__).parent / "fixtures"
@@ -65,15 +73,16 @@ _ANSWERS = {
 }
 
 
-def _login(**robots: RobotLoginEntry) -> LoginResult:
+def _login(prefix: str | None = "irbt", **robots: RobotLoginEntry) -> LoginResult:
     return LoginResult(
+        irbt_topic_prefix=prefix, deployment={"irbtTopics": prefix},
         raw={}, mqtt_endpoint="m.example.invalid", connection_tokens=[],
         credentials=CloudCredentials(
             access_key_id="A", secret_key="B", session_token="C", cognito_id="D"),
         http_base="https://example.invalid", http_base_auth="https://example.invalid",
         robots=robots or {
-            PRIME: RobotLoginEntry(name="Rosie", sku="G185020"),
-            CLASSIC: RobotLoginEntry(name="Otto", sku="i355640"),
+            PRIME: RobotLoginEntry(name="Downstairs", sku="G185020"),
+            CLASSIC: RobotLoginEntry(name="Upstairs", sku="i355640"),
             UNKNOWN: RobotLoginEntry(sku="ZZZ9999"),
         },
     )
@@ -85,8 +94,30 @@ def _home_of(*entries: RobotLoginEntry) -> Home:
         _login(**{f"ID{i}": one for i, one in enumerate(entries)})))
 
 
-def _prime_mock() -> MagicMock:
-    return MagicMock(spec=PrimeRobot, topic_prefix_changed=False)
+def _prime_mock(blid: str = PRIME, name: str = "Downstairs") -> MagicMock:
+    robot = MagicMock(
+        spec=PrimeRobot, blid=blid, connection="cloud", can_control=True, _own_entry=None)
+    robot.name = name
+    robot._source.return_value = robot
+    return robot
+
+
+def _put_in(home: Home, *robots: MagicMock) -> None:
+    """In the place of the robots that the home would make."""
+    listed = home.account._login_result.robots
+    for robot in robots:
+        listed.setdefault(robot.blid, RobotLoginEntry(name=robot.name, sku="G185020"))
+        home._keep(robot)
+
+
+def _broker_of(home: Home, **token: Any) -> _Broker:
+    """The cloud that the real Prime robot of this home connects to."""
+    broker = _Broker()
+    home.account._login_result.connection_tokens.append(_token(**token))
+    client = home.account._connection_for(PRIME)
+    client._build_client = broker.build  # type: ignore[method-assign,assignment]
+    client.SUBACK_TIMEOUT_SECONDS = 0.05
+    return broker
 
 
 @pytest.fixture
@@ -100,20 +131,20 @@ def home(monkeypatch: pytest.MonkeyPatch) -> Home:
 
 
 def test_a_home_has_robots_of_both_kinds(home: Home) -> None:
-    assert [(one.name, one.sku, one.generation, one.can_control) for one in home.robots] == [
-        ("Rosie", "G185020", "prime", True), ("Otto", "i355640", "classic", False),
-        (UNKNOWN, "ZZZ9999", None, False),
+    assert [(one.name, one.sku, one.kind, one.can_control) for one in home.robots] == [
+        ("Downstairs", "G185020", "prime", True), ("Upstairs", "i355640", "classic_smart", False),
+        (UNKNOWN, "ZZZ9999", "unknown", False),
     ]
-    assert home.robot("Otto") is home.robot(CLASSIC) is home.robots[1]
+    assert home.robot("Upstairs") is home.robot(CLASSIC) is home.robots[1]
     assert CLASSIC not in repr(home.robots)
-    assert home.robot("otto ") is home.robot("Otto")
+    assert home.robot("upstairs ") is home.robot("Upstairs")
 
 
 @pytest.mark.parametrize(("login", "kind"), [
-    ("login_response_smart_tier.json", ClassicSmartHomeRobot),
-    ("login_response_ephemeral.json", ClassicEphemeralHomeRobot),
+    ("login_response_smart_tier.json", ClassicSmartRobot),
+    ("login_response_ephemeral.json", ClassicEphemeralRobot),
 ])
-def test_a_recorded_login_makes_a_robot_of_its_kind(login: str, kind: type[HomeRobot]) -> None:
+def test_a_recorded_login_makes_a_robot_of_its_kind(login: str, kind: type[Robot]) -> None:
     """An i7 and a 980."""
     (answer,) = json.loads((_FIXTURES / login).read_text())["robots"].values()
     home = _home_of(RobotLoginEntry.from_json(answer))
@@ -122,43 +153,43 @@ def test_a_recorded_login_makes_a_robot_of_its_kind(login: str, kind: type[HomeR
 
     assert type(robot) is kind
     assert hasattr(robot, "clean_rooms") is isinstance(robot, RoomRobot)
-    assert robot.generation == "classic"
+    assert robot.kind in (RobotKind.CLASSIC_SMART, RobotKind.CLASSIC_EPHEMERAL)
 
 
 @pytest.mark.parametrize(("sku", "cap", "kind"), [
-    ("G185020", {}, PrimeHomeRobot),
-    ("ZZZ9999", {"pmaps": 5}, HomeRobot),
+    ("G185020", {}, PrimeRobot),
+    ("ZZZ9999", {"pmaps": 5}, Robot),
     # A Combo Essential in a recording of Roomba+: maps, but none of rooms.
-    ("y014020", {"maps": 4}, ClassicEphemeralHomeRobot),
-    ("i355640", {"pmaps": 0, "pose": 1}, ClassicEphemeralHomeRobot),
-    ("i355640", {"pmaps": "5", "pose": 1}, ClassicEphemeralHomeRobot),
+    ("y014020", {"maps": 4}, ClassicEphemeralRobot),
+    ("i355640", {"pmaps": 0, "pose": 1}, ClassicEphemeralRobot),
+    ("i355640", {"pmaps": "5", "pose": 1}, ClassicEphemeralRobot),
     # Nothing said, as by a 600: the model decides.
-    ("R694020", {}, ClassicEphemeralHomeRobot),
-    ("y014020", None, ClassicEphemeralHomeRobot),
-    ("i355640", {}, ClassicSmartHomeRobot),
-    ("m611020", None, ClassicSmartHomeRobot),
-    ("e515020", None, ClassicEphemeralHomeRobot),
+    ("R694020", {}, ClassicEphemeralRobot),
+    ("y014020", None, ClassicEphemeralRobot),
+    ("i355640", {}, ClassicSmartRobot),
+    ("m611020", None, ClassicSmartRobot),
+    ("e515020", None, ClassicEphemeralRobot),
 ])
 def test_the_kind_follows_what_the_robot_can(
-    sku: str, cap: dict[str, Any] | None, kind: type[HomeRobot]
+    sku: str, cap: dict[str, Any] | None, kind: type[Robot]
 ) -> None:
     """SYNTHETIC, but for what is said about each."""
     assert type(_home_of(RobotLoginEntry.from_json({"sku": sku, "cap": cap})).robot()) is kind
 
 
 def test_a_robot_can_be_asked_for_by_its_kind(home: Home) -> None:
-    rosie, otto, _ = home.robots
+    downstairs, upstairs, _ = home.robots
 
-    assert home.robot("Rosie", PrimeHomeRobot) is home.robot("Rosie", RoomRobot) is rosie
-    assert home.robot(of_type=ClassicHomeRobot) is otto
-    with pytest.raises(NotSupportedError, match="No PrimeHomeRobot here: 'Otto' is a ClassicSm"):
-        home.robot("Otto", PrimeHomeRobot)
+    assert home.robot("Downstairs", PrimeRobot) is home.robot("Downstairs", RoomRobot) is downstairs
+    assert home.robot(of_type=ClassicRobot) is upstairs
+    with pytest.raises(NotSupportedError, match="No PrimeRobot here: 'Upstairs' is a ClassicSm"):
+        home.robot("Upstairs", PrimeRobot)
     with pytest.raises(InvalidArgumentError, match="Several"):
         home.robot(of_type=RoomRobot)
 
 
 @pytest.mark.parametrize(("name", "error", "says"), [
-    ("Otti", UnknownRobotError, "No robot 'Otti'.*'Rosie', 'Otto'"),
+    ("Upstair", UnknownRobotError, "No robot 'Upstair'.*'Downstairs', 'Upstairs'"),
     (None, InvalidArgumentError, "say which"),
 ])
 def test_a_robot_in_doubt_is_an_error(
@@ -172,170 +203,186 @@ def test_the_only_robot_needs_no_name_and_two_of_one_name_an_id() -> None:
     def of(*names: str) -> Home:
         return _home_of(*(RobotLoginEntry(name=one, sku="G185020") for one in names))
 
-    assert of("Rosie").robot().blid == "ID0"
+    assert of("Downstairs").robot().blid == "ID0"
     with pytest.raises(InvalidArgumentError, match="Several"):
-        of("Rosie", "Rosie").robot("Rosie")
-    assert of("Rosie", "Rosie").robot("ID1").blid == "ID1"
-    assert of("ID1", "Rosie").robot("ID1").name == "Rosie"
-    assert of("rosie", "Rosie").robot("Rosie").blid == "ID1"
+        of("Downstairs", "Downstairs").robot("Downstairs")
+    assert of("Downstairs", "Downstairs").robot("ID1").blid == "ID1"
+    assert of("ID1", "Downstairs").robot("ID1").name == "Downstairs"
+    assert of("downstairs", "Downstairs").robot("Downstairs").blid == "ID1"
     with pytest.raises(InvalidArgumentError, match="Several"):
-        of("rosie", "Rosie").robot("ROSIE")
+        of("downstairs", "Downstairs").robot("DOWNSTAIRS")
 
 
 @pytest.mark.asyncio
 async def test_history_parts_and_rooms_read_the_same_for_both_kinds(home: Home) -> None:
-    rosie, otto = home.robot("Rosie"), home.robot("Otto")
+    downstairs, upstairs = home.robot("Downstairs"), home.robot("Upstairs")
 
-    assert [(await one.get_missions())[0].result for one in (rosie, otto)] == [
+    assert [(await one.get_missions())[0].result for one in (downstairs, upstairs)] == [
         MissionResult.COMPLETED, MissionResult.COMPLETED]
-    assert [len((await one.get_parts()).parts) for one in (rosie, otto)] == [0, 4]
-    assert await rosie.get_rooms() == [
-        HomeRoom("5", "Hall", False, "M1", "Home"), HomeRoom("5", "Rug", True, "M1", "Home")]
-    classic = await otto.get_rooms()
+    assert [len((await one.get_parts()).parts) for one in (downstairs, upstairs)] == [0, 4]
+    assert await downstairs.get_rooms() == [
+        Room("5", "Hall", False, "M1", "Home"), Room("5", "Rug", True, "M1", "Home")]
+    classic = await upstairs.get_rooms()
     assert [(one.room_id, one.name, one.is_zone, one.map_name) for one in classic] == [
         ("1", "Salon", False, "Dom"), ("4", "Kuchnia", False, "Dom"), ("5", "Hol", False, "Dom")]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("call", [
-    "start", "pause", "resume", "stop", "dock", "find", "get_current_state",
+    "start", "pause", "resume", "stop", "dock", "find", "get_current_state", "is_online",
 ])
 async def test_what_a_robot_cannot_do_says_so(home: Home, call: str) -> None:
-    with pytest.raises(NotSupportedError, match=rf"{call}\(\) (does not|needs).*'Otto'") as caught:
-        await getattr(home.robot("Otto"), call)()
+    with pytest.raises(NotSupportedError, match=rf"{call}\(\) (does not|needs).*'Upstairs'") as caught:
+        await getattr(home.robot("Upstairs"), call)()
 
     assert caught.value.reason is CloudErrorReason.NOT_SUPPORTED
     with pytest.raises(NotSupportedError):
-        await home.robot("Otto", RoomRobot).clean_rooms(["Salon"])
-    with pytest.raises(NotSupportedError):
-        await anext(home.robot("Otto").watch_current_state())
+        await home.robot("Upstairs", RoomRobot).clean_rooms(["Salon"])
+    with pytest.raises(NotSupportedError, match="unknown"):
+        await getattr(home.robot(UNKNOWN), call)()
+    for robot in (home.robot("Upstairs"), home.robot(UNKNOWN)):
+        for watch in (robot.watch_current_state, robot.watch_online):
+            with pytest.raises(NotSupportedError):
+                await anext(watch())
     for read in ("get_missions", "get_parts"):
         with pytest.raises(NotSupportedError, match="unknown"):
             await getattr(home.robot(UNKNOWN), read)()
 
 
 @pytest.mark.asyncio
-async def test_commands_go_to_one_prime_robot_connected_once(home: Home) -> None:
-    robot = _prime_mock()
-    state = CurrentStateShadow()
-    for name in ("start", "pause", "resume", "stop", "dock", "clean_rooms", "get_current_state"):
-        getattr(robot, name).return_value = state
+async def test_a_robot_connects_once_at_the_first_call(home: Home) -> None:
+    broker = _broker_of(home)
+    broker.connect_delay = 0.01
+    sent: list[str] = []
+    broker.on_publish = lambda _conn, _topic, payload: sent.append(json.loads(payload)["command"])
+    robot = home.robot("Downstairs", PrimeRobot)
+    assert broker.conns == []
 
-    async def connect() -> None:
-        await asyncio.sleep(0.01)
+    await asyncio.gather(robot.start(), robot.pause(), robot.find())
 
-    robot.connect.side_effect = connect
-    build = AsyncMock(return_value=robot)
-    home.account.prime_robot = build  # type: ignore[method-assign]
-    rosie = home.robot("Rosie")
-
-    got = await asyncio.gather(
-        rosie.start(wait=1), rosie.pause(wait=2), rosie.resume(wait=3), rosie.stop(wait=4),
-        rosie.dock(wait=5), rosie.get_current_state(),
-    )
-    await rosie.find()
-
-    assert got == [state] * 6
-    build.assert_awaited_once_with(PRIME, auto_refresh=True)
-    robot.connect.assert_awaited_once_with()
-    for wait, name in enumerate(("start", "pause", "resume", "stop", "dock"), start=1):
-        getattr(robot, name).assert_awaited_once_with(wait=wait)
-    robot.find.assert_awaited_once_with()
+    assert (sorted(sent), len(broker.conns)) == (["find", "pause", "start"], 1)
+    await home.close()
+    assert broker.open_connections() == []
+    with pytest.raises(ShadowConnectionError, match="This home was closed"):
+        await robot.find()
+    assert len(broker.conns) == 1
 
 
 @pytest.mark.asyncio
 async def test_rooms_are_cleaned_by_name_or_entry(home: Home) -> None:
-    robot, _, broker = await _setup()
     sent: list[dict[str, Any]] = []
-    broker.on_publish = lambda _conn, _topic, payload: sent.append(json.loads(payload))
-    robot._rest = home.account.prime_rest()
-    home.account.prime_robot = AsyncMock(return_value=robot)  # type: ignore[method-assign]
-    rosie = home.robot("Rosie")
-    _hall, rug = await rosie.get_rooms()
+    _broker_of(home).on_publish = (
+        lambda _conn, _topic, payload: sent.append(json.loads(payload)))
+    downstairs = home.robot("Downstairs", RoomRobot)
+    _hall, rug = await downstairs.get_rooms()
 
-    await rosie.clean_rooms([rug], ordered=True)
-    await rosie.clean_rooms(["Hall", rug])
+    await downstairs.clean_rooms([rug], ordered=True)
+    await downstairs.clean_rooms(["Hall", rug])
 
     assert [(one["p2map_id"], one["ordered"], one["regions"]) for one in sent] == [
         ("M1", 1, [{"region_id": "5", "type": "zid"}]),
         ("M1", 0, [{"region_id": "5", "type": "rid"}, {"region_id": "5", "type": "zid"}]),
     ]
-    elsewhere = HomeRoom("5", "Hall", False, "M2", "Upstairs")
-    for rooms in ([rug, elsewhere], "Hall", []):
+    elsewhere = Room("5", "Hall", False, "M2", "Upstairs")
+    for rooms in ([elsewhere], [rug, elsewhere], "Hall", [], [5]):
         with pytest.raises(InvalidArgumentError):
-            await rosie.clean_rooms(rooms)
+            await downstairs.clean_rooms(rooms)  # type: ignore[arg-type]
     assert len(sent) == 2
-    await robot.disconnect()
+    await home.close()
 
 
 @pytest.mark.asyncio
 async def test_a_robot_that_did_not_connect_is_tried_again(home: Home) -> None:
-    robot = _prime_mock()
-    robot.connect.side_effect = [ShadowError("no answer"), None]
-    build = AsyncMock(return_value=robot)
-    home.account.prime_robot = build  # type: ignore[method-assign]
+    broker = _broker_of(home)
+    broker.connect_fail = 1
 
     with pytest.raises(ShadowError):
-        await home.robot("Rosie").find()
-    await home.robot("Rosie").find()
+        await home.robot("Downstairs").find()
+    await home.robot("Downstairs").find()
 
-    robot.find.assert_awaited_once_with()
-    build.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_a_room_on_the_map_of_another_robot_is_not_sent(home: Home) -> None:
-    robot = _prime_mock()
-    home.account.prime_robot = AsyncMock(return_value=robot)  # type: ignore[method-assign]
-
-    with pytest.raises(InvalidArgumentError, match="a map that 'Rosie' does not have"):
-        await home.robot("Rosie").clean_rooms([HomeRoom("5", "Hall", False, "M2", "Upstairs")])
-
-    robot.clean_rooms.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_a_new_topic_prefix_means_a_new_robot_for_commands(home: Home) -> None:
-    """The older one stays connected for those who watch it, until the home is closed."""
-    old, new = _prime_mock(), _prime_mock()
-    home.account.prime_robot = AsyncMock(side_effect=[old, new])  # type: ignore[method-assign]
-    rosie = home.robot("Rosie")
-    await rosie.find()
-    old.topic_prefix_changed = True
-
-    await asyncio.gather(rosie.find(), rosie.start())
-
-    old.find.assert_awaited_once_with()
-    new.find.assert_awaited_once_with()
-    new.connect.assert_awaited_once_with()
-    old.disconnect.assert_not_awaited()
+    assert len(broker.open_connections()) == 1
     await home.close()
-    old.disconnect.assert_awaited_once_with()
-    new.disconnect.assert_awaited_once_with()
 
 
 @pytest.mark.asyncio
-async def test_a_closed_home_connects_to_no_prime_robot(home: Home) -> None:
-    robot, going, go = _prime_mock(), asyncio.Event(), asyncio.Event()
-
-    async def connect() -> None:
-        going.set()
-        await go.wait()
-
-    robot.connect.side_effect = connect
-    home.account.prime_robot = AsyncMock(return_value=robot)  # type: ignore[method-assign]
-    rosie = home.robot("Rosie")
-    command = asyncio.ensure_future(rosie.find())
-    await going.wait()
+async def test_a_login_without_a_token_leaves_the_other_robots_usable(home: Home) -> None:
+    assert await home.robot("Upstairs").get_missions()
+    with pytest.raises(AuthError, match="no connection_tokens"):
+        await home.robot("Downstairs").find()
     await home.close()
-    robot.disconnect.reset_mock()
-    go.set()
 
-    for call in (command, rosie.find()):
+
+async def _renewed(home: Home, monkeypatch: pytest.MonkeyPatch, prefix: str) -> None:
+    """A newer login of the account, with this topic prefix."""
+    result = _login(prefix)
+    result.connection_tokens.append(_token())
+    monkeypatch.setattr(account_module, "login", AsyncMock(return_value=result))
+    await home.account.relogin()
+
+
+@pytest.mark.asyncio
+async def test_a_topic_prefix_that_the_login_did_not_give_comes_with_the_next(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home.account._login_result = _login(None)
+    broker = _broker_of(home)
+    with pytest.raises(RobotNotReadyError):
+        await home.robot("Downstairs").find()
+
+    await _renewed(home, monkeypatch, "irbt")
+    await home.robot("Downstairs").find()
+
+    assert broker.live.published[-1][0].startswith("irbt/")
+    await home.close()
+
+
+@pytest.mark.asyncio
+async def test_a_new_topic_prefix_is_taken_by_the_robot_and_who_watches_it(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broker = _broker_of(home)
+    robot = home.robot("Downstairs", PrimeRobot)
+    robot._FIRST_RECONNECT_BACKOFF = 0.01
+    robot._SUBACK_RECHECK_SECONDS = 0.01
+    async with aclosing(robot.watch_mission()) as reports:
+        coming = asyncio.ensure_future(anext(reports))
+        await _until(lambda: bool(broker.conns) and any(
+            one.startswith("irbt/") for one in broker.live.subscribed))
+        await _renewed(home, monkeypatch, "new")
+        await home.account._connection_for(PRIME).reconnect(force=True)
+        await _until(lambda: any(one.startswith("new/") for one in broker.live.subscribed))
+        await robot.find()
+
+        assert broker.live.published[-1][0].startswith("new/")
+        assert (robot.irbt_topic_prefix, robot.topic_prefix_changed) == ("new", False)
+        coming.cancel()
+        await asyncio.wait({coming})
+    await home.close()
+
+
+@pytest.mark.asyncio
+async def test_a_home_closed_while_a_robot_connects_leaves_no_connection(home: Home) -> None:
+    broker = _broker_of(home)
+    broker.connect_delay = 0.05
+    command = asyncio.ensure_future(home.robot("Downstairs").find())
+    await _until(lambda: bool(broker.conns))
+
+    await home.close()
+
+    with pytest.raises(ShadowConnectionError):
+        await command
+    assert broker.open_connections() == []
+
+
+@pytest.mark.asyncio
+async def test_closing_the_home_ends_who_watches_one_robot(home: Home) -> None:
+    broker = _broker_of(home)
+    _Cloud(broker).reported = {"batPct": 80}
+    async with asyncio.timeout(2), aclosing(home.robot("Downstairs").watch_current_state()) as states:
+        await anext(states)
+        await home.close()
         with pytest.raises(ShadowConnectionError, match="This home was closed"):
-            await call
-    robot.disconnect.assert_awaited_once_with()
-    robot.find.assert_not_awaited()
+            await anext(states)
 
 
 @pytest.mark.asyncio
@@ -358,54 +405,46 @@ def test_a_robot_without_a_name_is_never_shown_with_its_whole_id(home: Home) -> 
 
 
 def test_a_robot_that_left_the_account_keeps_its_name(home: Home) -> None:
-    rosie = home.robot("Rosie")
+    downstairs = home.robot("Downstairs")
     del home.account._login_result.robots[PRIME]
 
-    assert (rosie.name, rosie.sku, rosie.generation, rosie.on_account) == (
-        "Rosie", "G185020", "prime", False)
-    assert "'Rosie'" in repr(rosie)
-    assert rosie not in home.robots
+    assert (downstairs.name, downstairs.sku, downstairs.kind, downstairs.on_account) == (
+        "Downstairs", "G185020", "prime", False)
+    assert "'Downstairs'" in repr(downstairs)
+    assert downstairs not in home.robots
 
 
 # --- all robots at once ---------------------------------------------------
 
 
-def _two_robots(home: Home, second: Any) -> None:
-    """A second Prime robot, `second`, beside Rosie."""
-    home.account._login_result.robots["P2"] = RobotLoginEntry(name="Max", sku="G185020")
-    home.robots[-1].prime = AsyncMock(return_value=second)  # type: ignore[method-assign]
-
-
 @pytest.mark.asyncio
 async def test_the_states_of_all_robots_with_the_one_that_does_not_answer(home: Home) -> None:
-    good, bad = _prime_mock(), _prime_mock()
+    good, bad = _prime_mock(), _prime_mock("P2", "Max")
     good.get_current_state.return_value = CurrentStateShadow(bat_pct=80)
     bad.get_current_state.side_effect = failure = ShadowError("no answer")
     good.is_online.return_value = False
-    home.account.prime_robot = AsyncMock(return_value=good)  # type: ignore[method-assign]
-    _two_robots(home, bad)
+    _put_in(home, good, bad)
 
-    rosie, other = await home.get_current_states()
+    downstairs, other = await home.get_current_states()
 
-    assert rosie.state is not None
-    assert (rosie.robot.name, rosie.state.bat_pct, rosie.error) == ("Rosie", 80, None)
+    assert downstairs.state is not None
+    assert (downstairs.robot.name, downstairs.state.bat_pct, downstairs.error) == ("Downstairs", 80, None)
     assert (other.robot.name, other.state, other.error) == ("Max", None, failure)
-    assert (rosie.online, other.online) == (False, None)
+    assert (downstairs.online, other.online) == (False, None)
 
     good.is_online.side_effect = ShadowError("no answer")
-    rosie, _ = await home.get_current_states()
-    assert (rosie.state is not None, rosie.online, rosie.error) == (True, None, None)
+    downstairs, _ = await home.get_current_states()
+    assert (downstairs.state is not None, downstairs.online, downstairs.error) == (True, None, None)
 
 
 @pytest.mark.asyncio
 async def test_watching_all_robots_outlives_one_that_cannot_be_watched(home: Home) -> None:
-    robot, _, broker = await _setup()
+    broker = _broker_of(home)
     cloud = _Cloud(broker)
     cloud.reported = {"batPct": 80, "cleanMissionStatus": {"phase": "run", "cycle": "clean"}}
-    home.account.prime_robot = AsyncMock(return_value=robot)  # type: ignore[method-assign]
-    bad = _prime_mock()
+    bad = _prime_mock("P2", "Max")
     bad.watch_current_state.side_effect = bad.watch_online.side_effect = ShadowError("refused")
-    _two_robots(home, bad)
+    _put_in(home, bad)
 
     async with aclosing(home.watch_current_states()) as reports:
         first = {(one := await anext(reports)).robot.name: one for _ in range(2)}
@@ -415,19 +454,18 @@ async def test_watching_all_robots_outlives_one_that_cannot_be_watched(home: Hom
         await asyncio.sleep(0.02)
         later = await anext(reports)
 
-    assert first["Rosie"].state is not None
-    assert first["Rosie"].state.activity is RobotActivity.CLEANING
+    assert first["Downstairs"].state is not None
+    assert first["Downstairs"].state.activity is RobotActivity.CLEANING
     assert isinstance(first["Max"].error, ShadowError)
     assert later.state is not None and later.state.bat_pct == 78
-    await robot.disconnect()
+    await home.close()
 
 
 @pytest.mark.asyncio
 async def test_a_robot_that_goes_offline_is_reported_again(home: Home) -> None:
-    robot, _, broker = await _setup()
+    broker = _broker_of(home)
     cloud = _Cloud(broker)
     cloud.reported = {"batPct": 80, "connected": True}
-    home.account.prime_robot = AsyncMock(return_value=robot)  # type: ignore[method-assign]
 
     async with asyncio.timeout(2), aclosing(home.watch_current_states()) as reports:
         first = await anext(reports)
@@ -438,7 +476,7 @@ async def test_a_robot_that_goes_offline_is_reported_again(home: Home) -> None:
 
     assert [(one.state and one.state.bat_pct, one.online) for one in (first, second, third)] == [
         (80, True), (80, False), (79, False)]
-    await robot.disconnect()
+    await home.close()
 
 
 @pytest.mark.asyncio
@@ -450,7 +488,7 @@ async def test_a_robot_that_does_not_say_whether_it_is_online_is_followed(home: 
     robot = _prime_mock()
     robot.watch_current_state = states
     robot.watch_online.side_effect = ShadowError("no such shadow")
-    home.account.prime_robot = AsyncMock(return_value=robot)  # type: ignore[method-assign]
+    _put_in(home, robot)
 
     async with asyncio.timeout(1), aclosing(home.watch_current_states()) as reports:
         report = await anext(reports)
@@ -471,7 +509,7 @@ async def test_leaving_the_loop_or_closing_the_home_ends_every_watch(home: Home)
 
     robot = _prime_mock()
     robot.watch_current_state = robot.watch_online = states
-    home.account.prime_robot = AsyncMock(return_value=robot)  # type: ignore[method-assign]
+    _put_in(home, robot)
     async with asyncio.timeout(1):
         async with aclosing(home.watch_current_states()) as reports:
             await anext(reports)
@@ -498,7 +536,7 @@ async def test_a_robot_that_cannot_be_watched_is_tried_again(
     robot.watch_online = online
     down, gone = ShadowConnectionError("down"), ShadowError("gone")
     robot.watch_current_state.side_effect = [down, down, gone, states()]
-    home.account.prime_robot = AsyncMock(return_value=robot)  # type: ignore[method-assign]
+    _put_in(home, robot)
 
     async with asyncio.timeout(2), aclosing(home.watch_current_states()) as reports:
         seen = [await anext(reports) for _ in range(3)]
@@ -516,7 +554,7 @@ async def test_a_refused_login_is_not_tried_again(
     robot = _prime_mock()
     robot.watch_current_state.side_effect = robot.watch_online.side_effect = (
         AuthCredentialsError("no"))
-    home.account.prime_robot = AsyncMock(return_value=robot)  # type: ignore[method-assign]
+    _put_in(home, robot)
 
     async with aclosing(home.watch_current_states()) as reports:
         assert isinstance((await anext(reports)).error, AuthCredentialsError)
@@ -537,7 +575,7 @@ async def test_an_unexpected_error_while_watching_reaches_the_caller(
     broken = _prime_mock()
     broken.watch_current_state = broken.watch_online = forever
     setattr(broken, call, MagicMock(side_effect=ZeroDivisionError))
-    home.account.prime_robot = AsyncMock(return_value=broken)  # type: ignore[method-assign]
+    _put_in(home, broken)
 
     with pytest.raises(ZeroDivisionError):
         await asyncio.wait_for(anext(home.watch_current_states()), 1)

@@ -24,7 +24,7 @@ connection to the robot:
 ```text
 async with open_home(username, password, "DE") as home:
     rest = home.account.prime_rest()
-    blid = home.robot("Rosie").blid
+    blid = home.robot("Downstairs").blid
 ```
 
 A complete program: [`favorites_and_history.py`](../../examples/favorites_and_history.py).
