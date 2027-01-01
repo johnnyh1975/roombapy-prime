@@ -49,10 +49,12 @@ class CloudErrorReason(StrEnum):
     NO_ROBOTS = "no_robots"
     """The account has no robots."""
     ROBOT_AMBIGUOUS = "robot_ambiguous"
-    """Several robots on the account and none was named."""
+    """Several robots fit and none was named."""
 
     ROBOT_UNKNOWN = "robot_unknown"
     """The account has no robot with this id."""
+    ROOM_UNKNOWN = "room_unknown"
+    """No map of this robot has a room with this name or id."""
     NOT_SUPPORTED = "not_supported"
     """This kind of robot does not have it, or not over this way."""
 

@@ -304,8 +304,8 @@ class Home:
         a name do not count. `of_type` is the class that it has to be, for the calls that only
         this one has: `home.robot("Downstairs", PrimeRobot)`.
 
-        Raises UnknownRobotError when there is none, InvalidArgumentError when several
-        fit, and NotSupportedError when it is of another kind."""
+        Raises UnknownRobotError when there is none, InvalidArgumentError
+        (ROBOT_AMBIGUOUS) when several fit, and NotSupportedError when it is of another kind."""
         robots = self.robots
         named = robots if name is None else (
             [one for one in robots if one.blid == name]
@@ -321,7 +321,9 @@ class Home:
         if not found:
             others = ", ".join(f"{one._label} is a {type(one).__name__}" for one in named)
             raise NotSupportedError(f"No {of_type.__name__} here: {others}")
-        raise InvalidArgumentError(f"Several robots fit; say which by its name or id: {known}.")
+        raise InvalidArgumentError(
+            f"Several robots fit; say which by its name or id: {known}.",
+            reason=CloudErrorReason.ROBOT_AMBIGUOUS)
 
     async def get_current_states(self) -> list[RobotReport]:
         """The state of every robot that `can_control`, asked for at the same time. A robot

@@ -192,6 +192,20 @@ async def test_a_robot_that_does_nothing_is_an_error(upstairs: Any, robots: list
 
 
 @pytest.mark.asyncio
+async def test_a_wait_that_is_no_time_does_not_even_pause_it(
+    upstairs: Any, robots: list[_Robot]
+) -> None:
+    await upstairs.use_local(ADDRESS)
+    await upstairs.get_current_state()
+    robots[0].report(_mission("run"))
+
+    with pytest.raises(InvalidArgumentError, match="wait takes seconds"):
+        await upstairs.dock(wait="30")
+
+    assert robots[0].verbs == []
+
+
+@pytest.mark.asyncio
 async def test_a_robot_with_an_error_is_an_error_that_names_it(
     upstairs: Any, robots: list[_Robot]
 ) -> None:
@@ -454,6 +468,7 @@ async def test_a_home_without_an_account_has_the_robots_that_are_added(
 
         assert type(garage) is ClassicEphemeralRobot
         assert home.robots == [garage] == [home.robot("Roomba")]
+        assert garage.has_history is False
         assert (garage.sku, garage.kind, garage.connection, garage.on_account) == (
             "R980040", "classic_ephemeral", "local", False)
         assert (robots[0].address, robots[0].blid, robots[0].password) == (

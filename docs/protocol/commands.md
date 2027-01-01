@@ -53,7 +53,7 @@ await robot.start(wait=60)
 answer of the robot. With `wait` it ends when the robot does it, and returns its
 state; see [Know whether it worked](#know-whether-it-worked).
 
-Quiet times would go through [`rest.set_quiet_times()`](settings.md#quiet-times); the one
+Quiet times would go through [`rest.set_quiet_times()`](settings.md#set-quiet-times); the one
 attempt so far was refused with HTTP 400.
 
 `MissionCommandType` has the others, for `send_simple_command()`. They are all

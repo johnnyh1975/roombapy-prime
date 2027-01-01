@@ -17,11 +17,16 @@ robot generations:
   adds what the robot itself does not have: maps and the names of rooms,
   mission history, part counters, favorites and automations.
 
-`open_home()` logs in once and has every robot of the account.
+`open_home()` logs in once and has every robot of the account. **Which one is yours?** Prime are
+the Roomba Mini, 100, 200, 400 and 500 series and the Max 705; Classic the 600, 900, e, i, j and s
+series, the Essentials and the Braava m6. `robot.kind` says it, see
+[Which kind of robot](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#which-kind-of-robot).
 
 > **Status: v1.3.0-beta.** Used by the Home Assistant integration
 > [Roomba+](https://github.com/johnnyh1975/ha_roomba_plus) and tried on the
-> robots of about a dozen owners.
+> robots of about a dozen owners. `open_home()` and the robots it gives are new in 1.3.0: they ran
+> on a Roomba 980 and against [simulated robots](https://github.com/johnnyh1975/roombapy-prime/blob/main/tools/SIMULATORS.md)
+> of twelve models. What they use below, the login, the connection and the commands, is the part that Roomba+ uses.
 
 **Applies to:** both kinds of robots. Which part is for which is said in each
 document and in [What it can do](#what-it-can-do).
@@ -82,37 +87,57 @@ both keep the same version. What each tool does: [`tools/README.md`](https://git
 
 ## Quick start
 
+This only reads. It needs the e-mail address and the password of the iRobot app, and the country
+of the account:
+
 ```python
 import asyncio
-from roombapy_prime import ClassicRobot, PrimeRobot, open_home
+from roombapy_prime import open_home
 
 async def main():
     async with open_home("you@example.com", "hunter2", "US") as home:
         for robot in home.robots:  # Prime and Classic
             print(robot.name, robot.kind)
-            if robot.kind != "unknown":
+            if robot.has_history:
                 for mission in await robot.get_missions(limit=3):
-                    print(mission.started_at, mission.result)
-
-        # A Classic robot is controlled on the local network, with roombapy-prime[local]:
-        # await home.robot("Upstairs", ClassicRobot).use_local("192.0.2.20")
-
-        # State and commands. These move your robot.
-        robot = home.robot("Downstairs", PrimeRobot)  # its name in the app
-        await robot.clean_rooms(["Kitchen"], wait=60)  # until it starts, at most a minute
-        await robot.dock(wait=30)
-
-        async for report in home.watch_current_states():  # until cancelled
-            if report.state:
-                print(report.robot.name, report.state.bat_pct, report.state.activity)
+                    print("  ", mission.started_at, mission.result)
+            if robot.can_control:
+                state = await robot.get_current_state()
+                print("  ", state.bat_pct, state.activity)
 
 asyncio.run(main())
 ```
 
-One login serves every robot of the account. The same `robot` has settings and the live map; maps,
-favorites and schedules are one step away:
+`can_control` is True for a Prime robot at once, and for a Classic one after `use_local()`,
+because it is controlled on the local network, with `roombapy-prime[local]`:
 
 ```python
+from roombapy_prime import ClassicRobot
+
+await home.robot("Upstairs", ClassicRobot).use_local("192.0.2.20")  # its name in the app, its address
+```
+
+Commands and changes are the same for both. **These move your robot:**
+
+```python
+from roombapy_prime import RoomRobot
+
+robot = home.robot("Downstairs", RoomRobot)  # one that knows rooms
+await robot.clean_rooms(["Kitchen"], wait=60)  # until it starts, at most a minute
+await robot.dock(wait=30)
+
+async for report in home.watch_current_states():  # all robots, until cancelled
+    if report.state:
+        print(report.robot.name, report.state.bat_pct, report.state.activity)
+```
+
+A Prime robot has its settings and the live map, too; maps, favorites and schedules are one step
+away:
+
+```python
+from roombapy_prime import PrimeRobot
+
+robot = home.robot("Downstairs", PrimeRobot)
 await robot.change_settings(child_lock=True, wait=10)
 
 rest = home.account.prime_rest()  # maps, favorites, schedules, quiet times
@@ -121,12 +146,13 @@ for favorite in await rest.list_favorites():
         await robot.run_favorite(favorite, wait=60)
 ```
 
-A Classic robot works without an iRobot account, too:
+A Classic robot works without an iRobot account, too. Where its id and its password come from:
+[A robot without an account](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#a-robot-without-an-account).
 
 ```python
 async with open_home() as home:
     robot = await home.add_local("192.0.2.20", blid, password)
-    await robot.start(wait=60)
+    print((await robot.get_current_state()).bat_pct)
 ```
 
 More: [All robots of a home](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md).

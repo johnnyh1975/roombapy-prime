@@ -111,7 +111,7 @@ learned one; `get_rooms()` is empty then. A robot of an unknown model is a plain
 from roombapy_prime import RoomRobot
 
 for robot in home.robots:
-    if robot.kind == "unknown":
+    if not robot.has_history:
         continue
     missions = await robot.get_missions(limit=3)
     for mission in missions:
@@ -124,8 +124,8 @@ for robot in home.robots:
 ```
 
 The answers are the same objects for every robot. They come from iRobot's cloud, so the
-robot may be switched off; one that is not [on the account](#a-robot-without-an-account) has
-none.
+robot may be switched off. One that is not [on the account](#a-robot-without-an-account), and one
+of an unknown model, has none: `has_history` is False and these calls raise `NotSupportedError`.
 
 ## Control a robot
 
@@ -202,10 +202,21 @@ async with open_home() as home:
     print(robot.name, robot.sku, state.bat_pct)
 ```
 
-After the address come the robot's id (BLID) and its local password. roombapy, which comes
-with the extra `[local]`, gets both: `RoombaDiscovery` finds the robots with their ids, and
-`RoombaPassword` asks one for its password while it is in the mode for that. Some
-models give the password only to the account.
+After the address come the robot's id (BLID) and its local password, which is not the one of the
+iRobot account. To get both once:
+
+1. Look up the robot's address in your router.
+2. Put the robot on its dock and hold its HOME button until it plays tones.
+3. At once, run this. It prints the id and the password:
+
+```bash
+pip install "roombapy[cli]"
+roombapy discover 192.0.2.20
+```
+
+Some models give the password only to the account; `home.robot(…).use_local()` in a home with that
+account then needs none. A program that asks the robot itself uses `RoombaDiscovery` and
+`RoombaPassword` of roombapy.
 
 `add_local()` connects, and the robot says itself what it is called and whether it keeps
 maps. It has to be switched on for that. A connected `RoombaClient` of yours does as well:
@@ -223,7 +234,7 @@ async with open_home() as home:
 ```
 
 **What comes from iRobot's cloud is missing**: `get_missions()`, `get_parts()`, `get_rooms()`
-and `clean_rooms()` raise `NotSupportedError`. `robot.on_account` says so before, and
+and `clean_rooms()` raise `NotSupportedError`. `robot.has_history` says so before, and
 `home.has_account` for the whole home.
 
 Both go together: in a home with an account, `add_local()` adds a robot that is not on it. One
@@ -282,12 +293,12 @@ time for them.
 | `ShadowConnectionError` with `NOT_CONNECTED`, "was closed" | the home was closed, or the robot got another address, while the call was busy | call it again on an open home |
 | a Classic robot takes the room command, and `error` is 224 | the map has changed since it was last saved in the app | save the map in the app once |
 | `kind` is `unknown`, and every call raises `NotSupportedError` | the model is not in the library's tables | [tell us the model](https://github.com/johnnyh1975/roombapy-prime/issues) |
-| `NotSupportedError` "reads iRobot's cloud" | the robot was added with `add_local()` and is not on the account | open the home with its account; `robot.on_account` says so before |
+| `NotSupportedError` "reads iRobot's cloud" | the robot was added with `add_local()` and is not on the account | open the home with its account; `robot.has_history` says so before |
 | `ShadowError` with `TIMEOUT` from `add_local()` | something answers at the address and does not say what it is | check the address and the id |
-| `InvalidArgumentError` "No map of this robot has the room with the id …" | the rooms come from `get_rooms()` of another robot | ask this robot for its rooms |
+| `InvalidArgumentError` with `ROOM_UNKNOWN` | no map of this robot has a room of this name; or the rooms come from `get_rooms()` of another robot | the message lists the names; ask this robot for its rooms |
 | `UnknownRobotError` | no robot has this name or id | the message lists the names |
 | `InvalidArgumentError` "No local password is known" from `use_local()` | the account did not give one for this robot | `home.add_local(address, blid, password)`, with the password from the robot |
-| `InvalidArgumentError` from `home.robot()` | several robots fit | use the id, `robot.blid` |
+| `InvalidArgumentError` with `ROBOT_AMBIGUOUS` from `home.robot()` | several robots fit | use the id, `robot.blid` |
 | a state that does not change, and commands without effect | the robot is offline; the cloud keeps its last state | look at `report.online`, or ask `robot.is_online()` |
 | `CommandError`, `ShadowError` | the robot or the cloud did not answer | [commands.md](commands.md#when-it-goes-wrong), [connection.md](connection.md#when-it-goes-wrong) |
 
