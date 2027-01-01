@@ -12,8 +12,8 @@ READ-ONLY BY DEFAULT. Without `--clean` it prints the regions on your
 active map and stops.
 
 A room belongs to a map: `15` on one floor plan and `15` on another are
-different rooms. `clean_rooms()` therefore takes the map as well, and sends
-nothing when a room is not on it.
+different rooms. This program goes by id, so it passes the map as well. By name
+`clean_rooms(["Kitchen"])` is enough.
 """
 
 import asyncio
@@ -22,7 +22,7 @@ import sys
 
 import aiohttp
 
-from roombapy_prime import CloudAccount, InvalidArgumentError
+from roombapy_prime import CloudAccount, CommandError, InvalidArgumentError
 from roombapy_prime.models import RegionType
 
 
@@ -62,11 +62,12 @@ async def main() -> None:
             home = versions[0]
             print(f"Map: {home.name or home.p2map_id}")
 
-            if not home.rooms_metadata:
+            rooms = await rest.get_rooms(home.p2map_id)
+            if not rooms:
                 print("No rooms on this map.")
                 return
 
-            for room in home.rooms_metadata:
+            for room in rooms:
                 kind = "zone" if room.region_type == RegionType.ZID else "room"
                 print(f"  {room.room_id:>5}  {kind:5s}  {room.name or '(unnamed)'}")
 
@@ -74,22 +75,21 @@ async def main() -> None:
                 print("\nRead-only. Pass --clean ID [ID ...] to send a command.")
                 return
 
-            by_id = {room.room_id: room for room in home.rooms_metadata}
+            by_id = {room.room_id: room for room in rooms}
             missing = [room_id for room_id in wanted if room_id not in by_id]
             if missing:
                 print(f"\nNot on this map: {missing}. Nothing sent.")
                 return
             try:
-                sent = await robot.clean_rooms(home, [by_id[room_id] for room_id in wanted])
+                print("\nSending, and waiting up to a minute for the robot ...")
+                await robot.clean_rooms(
+                    [by_id[room_id] for room_id in wanted], home=home, wait=60
+                )
+                print("The robot has started.")
             except InvalidArgumentError as err:
-                print(f"\nNothing sent: {err}")
-                return
-            print(f"\nSent: {sent}")
-
-            print(
-                "\nSent means the broker accepted it. Watch the robot, "
-                "or watch_mission_timeline(), to see what it actually does."
-            )
+                print(f"Nothing sent: {err}")
+            except CommandError as err:
+                print(err)
 
         finally:
             await robot.disconnect()

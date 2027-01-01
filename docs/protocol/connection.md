@@ -201,6 +201,7 @@ Everything the cloud can do wrong is a `CloudError` with a `reason`.
 | `RobotNotReadyError` | the login gave no topic prefix | after a new login |
 | `UnknownRobotError` | the account has no robot with this id | no |
 | `InvalidArgumentError` | an argument cannot be sent | no |
+| `CommandError` | a command was not confirmed, or the robot did not do it in time | look at the state first |
 
 `AuthError`, `RestError` and `ShadowError` are the bases of their groups. When
 you catch several, put the base last.

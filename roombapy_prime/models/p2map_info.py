@@ -4,7 +4,7 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md"""
 from __future__ import annotations
 
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from .enums_common import RoomCategory, _enum_or_none
@@ -260,6 +260,33 @@ def parse_map_version_region_ids(data: dict[str, Any] | None) -> list[str]:
             seen.add(key)
             ids.append(key)
     return ids
+
+
+def rooms_of_map(details: P2MapData, document: dict[str, Any] | None) -> list[RoomMetadataEntry]:
+    """The rooms and zones a map has now, from its two sources. `rest.get_rooms()` asks
+    for both.
+
+    The document of the version lists the rooms there are and no zones. So a room that
+    only `rooms_metadata` has is gone, merged with another one for example, and one that
+    only the document has is a room. Where both have a name, the document's counts."""
+    current = set(parse_map_version_region_ids(document))
+    if not current:
+        return list(details.rooms_metadata)
+    names = parse_map_version_regions(document)
+    result: list[RoomMetadataEntry] = []
+    for entry in details.rooms_metadata:
+        room_id = str(entry.room_id)
+        # Zones have their own numbers: zone 5 is not room 5.
+        if entry.region_type is not RegionType.RID:
+            result.append(entry)
+        elif room_id in current:
+            result.append(replace(entry, name=names.get(room_id) or entry.name))
+            current.discard(room_id)
+    result.extend(
+        RoomMetadataEntry(room_id=room_id, name=names.get(room_id), region_type=RegionType.RID)
+        for room_id in parse_map_version_region_ids(document) if room_id in current
+    )
+    return result
 
 
 def parse_active_map_versions(data: list[dict[str, Any]] | None) -> list[P2MapVersion]:

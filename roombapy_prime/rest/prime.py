@@ -40,6 +40,7 @@ from ..models import (
     parse_user_households,
 )
 from ..models.enums_common import _enum_or_none
+from ..models.p2map_info import RoomMetadataEntry, rooms_of_map
 from ._transport import _LOGGER, _path_segment
 from .errors import RestError
 from .._redact import mask_id
@@ -116,6 +117,26 @@ class PrimeRestClient(CloudRestClient):
         """The maps of a robot.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#list-maps-and-rooms"""
         return parse_active_map_versions(await self.get_active_map_versions(blid))
+
+    async def get_rooms(self, map_id: str) -> list[RoomMetadataEntry]:
+        """The rooms and zones a map has now, by the names of the app. Two requests: the
+        list on the map alone can miss rooms, and keep some that were merged.
+
+        When the second cannot be read, that list alone, with a warning in the log.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#list-maps-and-rooms"""
+        details = await self.get_map_metadata(map_id)
+        version = details.current_map_version
+        if not version:
+            return list(details.rooms_metadata)
+        try:
+            document = await self.get_map_version(map_id, version)
+        except RestError as err:
+            _LOGGER.warning(
+                "roombapy-prime: could not read the current version of map %s (%s); its rooms "
+                "may be out of date", mask_id(map_id), err,
+            )
+            return list(details.rooms_metadata)
+        return rooms_of_map(details, document)
 
     async def get_map_raw_link(
         self, map_id: str, map_version: str, response_type: str | None = "link"

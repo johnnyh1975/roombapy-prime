@@ -1,0 +1,404 @@
+"""The commands of PrimeRobot: what they send, and when they end.
+
+The real MQTT client runs against the fake broker of test_watch_reconnect.py. The
+states and maps are SYNTHETIC; their keys are those of recorded answers.
+"""
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator
+from dataclasses import replace
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+import pytest_asyncio
+
+from roombapy_prime import CloudErrorReason, CommandError, InvalidArgumentError, ShadowError
+from roombapy_prime._commands import _SETTING_KEYS
+from roombapy_prime.models import (
+    CommandParams,
+    FavoriteV1,
+    MissionCommandType,
+    P2MapVersion,
+    PadWetnessParam,
+    RegionType,
+    RobotActivity,
+    RobotSettings,
+    RoomMetadataEntry,
+    RoutineCommand,
+    SettingsChanges,
+)
+from roombapy_prime.prime_robot import PrimeRobot
+from roombapy_prime.rest import PrimeRestClient
+
+from roombapy_prime.tests.test_watch_reconnect import BLID, _Broker, _Conn, _setup
+
+_DOCKED = {"phase": "charge", "cycle": "none", "nMssn": 7}
+_CLEANING = {"phase": "run", "cycle": "clean", "nMssn": 8}
+
+
+class _Robot:
+    """A robot behind the broker: remembers what it was told and answers with states."""
+
+    def __init__(self, robot: PrimeRobot, broker: _Broker) -> None:
+        self.robot = robot
+        self.commands: list[dict[str, Any]] = []
+        self.written: list[dict[str, Any]] = []
+        self.status: dict[str, Any] = dict(_DOCKED)
+        self.settings: dict[str, Any] = {"childLock": False}
+        #: The states it reports after a command, and the settings after a write.
+        self.reacts: list[dict[str, Any]] = []
+        self.keeps_settings = True
+        self._version = 1
+        broker.on_publish = self._on_publish
+
+    def _document(self, reported: dict[str, Any]) -> bytes:
+        self._version += 1
+        return json.dumps({"state": {"reported": reported}, "version": self._version}).encode()
+
+    def _on_publish(self, conn: _Conn, topic: str, payload: Any) -> None:
+        settings = "rw-settings" in topic
+        if topic.endswith("/get"):
+            answer = self.settings if settings else {"cleanMissionStatus": self.status}
+            conn.deliver(f"{topic}/accepted", self._document(answer))
+        elif topic.endswith("/update"):
+            desired = json.loads(payload)["state"]["desired"]
+            self.written.append(desired)
+            conn.deliver(f"{topic}/accepted", json.dumps({"state": {"desired": desired}}).encode())
+            if self.keeps_settings:
+                for key, value in desired.items():
+                    conn.deliver(f"{topic}/accepted", self._document({key: value}))
+        else:
+            self.commands.append(json.loads(payload))
+            for status in self.reacts:
+                conn.deliver(
+                    f"$aws/things/{BLID}/shadow/name/ro-currentstate/update/accepted",
+                    self._document({"cleanMissionStatus": status}),
+                )
+
+
+@pytest_asyncio.fixture
+async def fake() -> AsyncIterator[_Robot]:
+    robot, _, broker = await _setup()
+    yield _Robot(robot, broker)
+    await robot.disconnect()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("command", ["start", "pause", "resume", "stop", "dock", "find"])
+async def test_a_command_is_sent_by_its_name(fake: _Robot, command: str) -> None:
+    assert await getattr(fake.robot, command)() is None
+    assert [sent["command"] for sent in fake.commands] == [command]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("command", "before", "reacts", "activity"), [
+    ("start", _DOCKED, [{"phase": "padWash"}, _CLEANING], RobotActivity.WASHING_PAD),
+    ("start", _DOCKED, [_CLEANING], RobotActivity.CLEANING),
+    ("start", _CLEANING, [{**_CLEANING, "nMssn": 9}], RobotActivity.CLEANING),
+    ("pause", _CLEANING, [{"phase": "stop"}], RobotActivity.PAUSED),
+    ("resume", {"phase": "stop", "cycle": "clean"}, [{"phase": "run"}], RobotActivity.CLEANING),
+    ("stop", _CLEANING, [{"phase": "stop"}, {"cycle": "none"}], RobotActivity.STOPPED),
+    ("dock", _CLEANING, [{"phase": "hmUsrDock"}, _DOCKED], RobotActivity.RETURNING),
+    ("dock", _DOCKED, [], RobotActivity.DOCKED),
+], ids=["prepares", "starts", "starts-again", "pauses", "resumes", "stops", "docks", "is-docked"])
+async def test_with_wait_a_command_ends_when_the_robot_does_it(
+    fake: _Robot, command: str, before: dict[str, Any], reacts: list[dict[str, Any]],
+    activity: RobotActivity,
+) -> None:
+    fake.status = before
+    # A robot that starts counts its mission first.
+    fake.reacts = [{**one, "nMssn": 8, "cycle": "clean"} if one == {"phase": "padWash"} else one
+                   for one in reacts]
+
+    state = await getattr(fake.robot, command)(wait=2)
+
+    assert state.activity is activity
+    assert len(fake.commands) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("command", "before"), [
+    ("start", _DOCKED), ("start", _CLEANING), ("pause", _CLEANING), ("stop", _CLEANING),
+    ("dock", _CLEANING), ("resume", _DOCKED),
+])
+async def test_a_robot_that_does_not_react_is_an_error(
+    fake: _Robot, command: str, before: dict[str, Any]
+) -> None:
+    fake.status = {**before, "notReady": 15, "error": 0}
+
+    with pytest.raises(CommandError, match="not ready: 15") as caught:
+        await getattr(fake.robot, command)(wait=0.05)
+
+    assert caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
+    assert len(fake.commands) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_new_number_without_an_open_mission_is_no_start(fake: _Robot) -> None:
+    """A robot that gives up at once has counted the mission and closed it."""
+    fake.reacts = [{**_DOCKED, "nMssn": 8}]
+
+    with pytest.raises(CommandError, match="docked"):
+        await fake.robot.start(wait=0.05)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wait", [None, 1])
+async def test_a_command_the_cloud_did_not_take_is_an_error(
+    fake: _Robot, wait: float | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fake.robot, "send_simple_command", AsyncMock(return_value=False))
+
+    with pytest.raises(CommandError, match="dock") as caught:
+        await fake.robot.dock(wait=wait)
+
+    assert caught.value.reason is CloudErrorReason.PUBLISH_NOT_DELIVERED
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_sent_when_the_state_to_wait_for_cannot_be_read(
+    fake: _Robot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        fake.robot, "get_named_shadow", AsyncMock(side_effect=ShadowError("no answer")))
+
+    with pytest.raises(ShadowError):
+        await fake.robot.start(wait=1)
+
+    assert fake.commands == []
+
+
+# --- rooms ----------------------------------------------------------------
+
+
+def _home(**changes: Any) -> P2MapVersion:
+    return P2MapVersion.from_json({"p2map_id": "MAP1", "name": "Home", "rooms_metadata": [
+        {"room_id": "11", "room_metadata": {"name": "Kitchen", "region_type": "rid"}},
+        {"room_id": "12", "room_metadata": {"region_type": "rid"}},
+        {"room_id": "100", "room_metadata": {"name": "Sofa", "region_type": "zid"}},
+        {"room_id": "13", "room_metadata": {"name": "Bath", "region_type": "rid"}},
+        {"room_id": "14", "room_metadata": {"name": "Bath", "region_type": "rid"}},
+        {"room_id": "15", "room_metadata": {"name": "Odd", "region_type": "xid"}},
+        {"room_id": "", "room_metadata": {"name": "No id", "region_type": "rid"}},
+    ], **changes})
+
+
+def _upstairs(room: str = "Kitchen") -> P2MapVersion:
+    return P2MapVersion.from_json({"p2map_id": "MAP2", "name": "Upstairs", "rooms_metadata": [
+        {"room_id": "11", "room_metadata": {"name": room, "region_type": "rid"}},
+    ]})
+
+
+def _account_has(fake: _Robot, *maps: P2MapVersion) -> AsyncMock:
+    """The maps in the cloud, each with the rooms it was made with."""
+    rooms = {one.p2map_id: one.rooms_metadata for one in maps}
+    listed = AsyncMock(return_value=[replace(one, rooms_metadata=[]) for one in maps])
+    fake.robot._rest = MagicMock(
+        spec=PrimeRestClient, list_maps=listed, get_rooms=AsyncMock(side_effect=rooms.get))
+    return listed
+
+
+@pytest.mark.asyncio
+async def test_clean_rooms_sends_names_entries_and_zones_as_regions_of_the_map(
+    fake: _Robot,
+) -> None:
+    home = _home()
+    listed = _account_has(fake, home)
+    fake.reacts = [_CLEANING]
+
+    state = await fake.robot.clean_rooms(
+        ["Sofa", home.rooms_metadata[1], home.rooms_metadata[4]], home=home,
+        ordered=True, params=CommandParams(operating_mode=2), wait=2,
+    )
+
+    assert state is not None and state.activity is RobotActivity.CLEANING
+    listed.assert_not_awaited()
+    how = {"params": {"operatingMode": 2}}
+    (sent,) = fake.commands
+    del sent["time"]
+    assert sent == {
+        "command": "start", "robot_id": BLID, "p2map_id": "MAP1", "ordered": 1,
+        "select_all": False, "initiator": "localApp",
+        "regions": [
+            {"region_id": "100", "type": "zid", **how},
+            {"region_id": "12", "type": "rid", **how},
+            {"region_id": "14", "type": "rid", **how},
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_clean_rooms_finds_the_map_that_has_the_room(fake: _Robot) -> None:
+    listed = _account_has(fake, _home(), _upstairs("Office"))
+
+    await fake.robot.clean_rooms(["Office"])
+
+    listed.assert_awaited_once_with(BLID)
+    (sent,) = fake.commands
+    assert (sent["p2map_id"], sent["ordered"]) == ("MAP2", 0)
+    assert sent["regions"] == [{"region_id": "11", "type": "rid"}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("maps", "rooms", "says"), [
+    ([_home(), _upstairs()], ["Kitchen"], "'Home', 'Upstairs'. Pass the one you mean as home="),
+    ([_home(), _upstairs("Office")], ["Kitchen", "Office"], "No map .* has all .*'Office'"),
+    ([_home()], [RoomMetadataEntry(room_id="11", name="Attic")], "No map"),
+    ([], ["Kitchen"], "names it knows: none"),
+], ids=["on-two-maps", "on-different-maps", "entry-of-another-robot", "no-maps"])
+async def test_clean_rooms_sends_nothing_without_one_map_for_all(
+    fake: _Robot, maps: list[P2MapVersion], rooms: Any, says: str
+) -> None:
+    _account_has(fake, *maps)
+
+    with pytest.raises(InvalidArgumentError, match=says):
+        await fake.robot.clean_rooms(rooms)
+
+    assert fake.commands == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("home", "rooms", "says"), [
+    (_home(), [], "whole house"),
+    (_home(), "Kitchen", "not one text"),
+    (_home(), ["Kitchen", "Attic"], "'Attic' is not on this map"),
+    (_home(), ["11"], "'11' is not on this map"),
+    (_home(), [RoomMetadataEntry(room_id="99")], "'99' is not on this map"),
+    (_home(), [RoomMetadataEntry(room_id="11", name="Attic")], "'11' is not on this map"),
+    (_home(), ["Bath"], "2 times"),
+    (_home(), ["Odd"], "'Odd' has no id, or"),
+    (_home(), ["No id"], "'No id' has no id, or"),
+    (_home(p2map_id=""), ["Kitchen"], "map has no id"),
+], ids=["none", "text", "one-unknown", "an-id", "other-map", "same-id-on-other-map", "twice",
+        "kind", "no-id", "no-map"])
+async def test_clean_rooms_sends_nothing_when_a_room_is_in_doubt(
+    fake: _Robot, home: P2MapVersion, rooms: Any, says: str
+) -> None:
+    _account_has(fake, home)
+
+    with pytest.raises(InvalidArgumentError, match=says):
+        await fake.robot.clean_rooms(rooms, home=home)
+
+    assert fake.commands == []
+
+
+@pytest.mark.asyncio
+async def test_clean_rooms_takes_parameters_for_each_room(fake: _Robot) -> None:
+    _account_has(fake, _home())
+
+    await fake.robot.clean_rooms(
+        ["Kitchen", "Sofa"], params=[CommandParams(operating_mode=2), None])
+
+    assert fake.commands[0]["regions"] == [
+        {"region_id": "11", "type": "rid", "params": {"operatingMode": 2}},
+        {"region_id": "100", "type": "zid"},
+    ]
+    with pytest.raises(InvalidArgumentError, match="1 entries for 2 rooms"):
+        await fake.robot.clean_rooms(["Kitchen", "Sofa"], params=[None])
+    assert len(fake.commands) == 1
+
+
+@pytest.mark.asyncio
+async def test_clean_rooms_keeps_room_5_and_zone_5_apart(fake: _Robot) -> None:
+    room, zone = (RoomMetadataEntry(room_id="5", region_type=kind) for kind in RegionType
+                  if kind is not RegionType.TID)
+    _account_has(fake, P2MapVersion(p2map_id="MAP1", rooms_metadata=[room, zone]))
+
+    await fake.robot.clean_rooms([zone])
+
+    assert fake.commands[0]["regions"] == [{"region_id": "5", "type": "zid"}]
+
+
+# --- favorites ------------------------------------------------------------
+
+_STORED = RoutineCommand(
+    command_type=MissionCommandType.START, asset_id=BLID, map_id="MAP1",
+    regions=[{"region_id": "11", "type": "rid"}],
+)
+_FAVORITE = FavoriteV1(name="Evening", favorite_id="FAV1", command_defs=[_STORED])
+
+
+@pytest.mark.asyncio
+async def test_run_favorite_sends_its_stored_command(fake: _Robot) -> None:
+    fake.reacts = [_CLEANING]
+
+    await fake.robot.run_favorite(_FAVORITE, wait=2)
+
+    (sent,) = fake.commands
+    assert (sent["favorite_id"], sent["p2map_id"], sent["robot_id"]) == ("FAV1", "MAP1", BLID)
+    assert sent["regions"] == [{"region_id": "11", "type": "rid"}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("commands", "says"), [
+    ([], "holds 0 commands"),
+    ([_STORED, _STORED], "holds 2 commands"),
+    ([replace(_STORED, asset_id="OTHER")], "another robot"),
+])
+async def test_run_favorite_sends_nothing_it_is_not_sure_of(
+    fake: _Robot, commands: list[RoutineCommand], says: str
+) -> None:
+    with pytest.raises(InvalidArgumentError, match=says):
+        await fake.robot.run_favorite(replace(_FAVORITE, command_defs=commands))
+
+    assert fake.commands == []
+
+
+# --- settings -------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_change_settings_sends_the_keys_of_the_wire_together(fake: _Robot) -> None:
+    answer = await fake.robot.change_settings(
+        child_lock=True, pad_dry_duration=3, pad_wetness=PadWetnessParam(pad_plate=2))
+
+    assert answer is None
+    assert fake.written == [{"childLock": True, "padDryDur": 3, "padWetness.padPlate": 2}]
+
+
+@pytest.mark.asyncio
+async def test_with_wait_change_settings_ends_when_the_robot_reports_all(fake: _Robot) -> None:
+    settings = await fake.robot.change_settings(child_lock=True, eco_charge=False, wait=2)
+
+    assert settings is not None
+    assert (settings.child_lock, settings.eco_charge) == (True, False)
+
+
+@pytest.mark.asyncio
+async def test_a_setting_the_robot_does_not_report_is_an_error(fake: _Robot) -> None:
+    fake.keeps_settings = False
+
+    with pytest.raises(CommandError, match="within 0.05 s: child_lock, pad_wetness") as caught:
+        await fake.robot.change_settings(
+            child_lock=True, pad_wetness=PadWetnessParam(pad_plate=2), wait=0.05)
+
+    assert caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("changes", "says"), [
+    ({}, "No setting"),
+    ({"childLock": True}, "'childLock' cannot be changed. These can: .*child_lock"),
+    ({"child_lock": None}, "would delete"),
+    ({"child_lock": True, "sched_hold": True}, "ignore it"),
+    ({"pad_wetness": 2}, "pad_plate"),
+    ({"pad_wetness": PadWetnessParam(disposable=1, pad_plate=1)}, "pad_plate"),
+])
+async def test_change_settings_sends_nothing_it_does_not_know(
+    fake: _Robot, changes: dict[str, Any], says: str
+) -> None:
+    with pytest.raises(InvalidArgumentError, match=says):
+        await fake.robot.change_settings(**changes)
+
+    assert fake.written == []
+
+
+def test_each_setting_is_written_to_the_key_it_is_read_from() -> None:
+    """One table writes, `RobotSettings.from_json` reads; they must agree."""
+    assert set(SettingsChanges.__annotations__) == {*_SETTING_KEYS, "pad_wetness"}
+    for name, key in _SETTING_KEYS.items():
+        outer, _, inner = key.partition(".")
+        answer = {outer: {inner: 1}} if inner else {key: 1}
+        assert getattr(RobotSettings.from_json(answer), name) == 1, name

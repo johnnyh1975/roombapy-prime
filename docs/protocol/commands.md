@@ -20,7 +20,7 @@ took commands over the cloud, with `account.prime_robot(blid, allow_classic=True
 | clean one or more rooms | [Clean rooms](#clean-rooms) |
 | vacuum only, or mop | [Choose how to clean](#choose-how-to-clean) |
 | run a favorite of the app | [Run a favorite](#run-a-favorite) |
-| know whether it worked | [See what the robot does](#see-what-the-robot-does) |
+| know whether it worked | [Know whether it worked](#know-whether-it-worked) |
 | find out why nothing happened | [When it goes wrong](#when-it-goes-wrong) |
 | look up a value | [Reference](#reference) |
 
@@ -38,49 +38,66 @@ A complete program is [`examples/clean_regions.py`](../../examples/clean_regions
 ## Simple commands
 
 ```python
-await robot.send_simple_command("start")
+await robot.start(wait=60)
 ```
 
-| Command | Does | Seen on a robot |
+| Call | Does | Seen on a robot |
 |---|---|---|
-| `start` | cleans the whole house, with the robot's own settings | yes |
-| `pause`, `resume`, `stop`, `dock` | what they say | yes |
-| `find` | chimes, does not move | yes |
-| `reset` | restarts the robot; offline for about a minute | no, from the app |
-| `start_dnd`, `stop_dnd` | Do Not Disturb on or off now; for times see below | no, from the app |
+| `start()` | cleans the whole house, with the robot's own settings | yes |
+| `pause()`, `resume()`, `stop()`, `dock()` | what they say | yes |
+| `find()` | chimes, does not move | yes |
+| `send_simple_command("reset")` | restarts the robot; offline for about a minute | no, from the app |
+| `send_simple_command("start_dnd")`, `"stop_dnd"` | Do Not Disturb on or off now; for times see below | no, from the app |
+
+**Without `wait` the call ends when the cloud took the command.** That is not an
+answer of the robot. With `wait` it ends when the robot does it, and returns its
+state; see [Know whether it worked](#know-whether-it-worked).
 
 Quiet times would go through `rest.set_dnd_settings()`; the one attempt so far
 was refused with HTTP 400.
 
-`MissionCommandType` has the others. They are all lowercase.
+`MissionCommandType` has the others, for `send_simple_command()`. They are all
+lowercase.
 
 ## Clean rooms
 
-A room is known by its map and its id. The same id on another map is another
-room.
+```python
+await robot.clean_rooms(["Kitchen", "Hall"], ordered=True)
+```
+
+The names are those of the app. Zones work the same way. With `ordered=True` the
+robot cleans in this order.
+
+The call looks up the maps of the robot and their rooms. Where several maps have the
+same names, or to save requests, pass the map:
 
 ```python
 maps = await rest.list_maps(robot.blid)
-home = maps[0]                       # several maps: choose by home.name
-await robot.clean_rooms(home, ["Kitchen", "Hall"], ordered=True)
+home = next(one for one in maps if one.name == "Home")
+await robot.clean_rooms(["Kitchen"], home=home)
 ```
 
-Zones work the same way. With `ordered=True` the robot cleans in this order.
-
-A room that was never named in the app has `name` None. Pass its entry from
-`home.rooms_metadata` instead of a name; names and entries can be mixed.
+A room is known by its map and its id; the same id on another map is another
+room. One that was never named in the app has `name` None. Pass its entry from
+[`rest.get_rooms()`](maps.md#list-maps-and-rooms) instead of a name; names and entries
+can be mixed.
 
 **Nothing is sent when a room is in doubt**: `clean_rooms()` raises
-`InvalidArgumentError` for an empty list, a name that is not on the map or is
-there twice, and an entry the map calls neither room nor zone.
+`InvalidArgumentError` for an empty list, for rooms that no map or several
+maps have, for a name that is on the map twice, and for an entry the map
+calls neither room nor zone.
 
 ## Choose how to clean
 
 ```python
 from roombapy_prime.models import CommandParams
 
-home = (await rest.list_maps(robot.blid))[0]
-await robot.clean_rooms(home, ["Kitchen"], params=CommandParams(operating_mode=2))
+# the same for all rooms
+await robot.clean_rooms(["Kitchen", "Hall"], params=CommandParams(operating_mode=2))
+# or one for each room
+await robot.clean_rooms(
+    ["Kitchen", "Hall"], params=[CommandParams(operating_mode=2), CommandParams(operating_mode=4)]
+)
 ```
 
 | `operating_mode` | |
@@ -92,61 +109,66 @@ await robot.clean_rooms(home, ["Kitchen"], params=CommandParams(operating_mode=2
 
 More parameters: [below](#cleaning-parameters).
 
-`params` counts for all rooms of the call. For other parameters in each room build
-the command yourself:
-
-```python
-from roombapy_prime.models import MissionCommandType, Region, RegionType, RoutineCommand
-
-command = RoutineCommand(
-    command_type=MissionCommandType.START,
-    asset_id=robot.blid,
-    map_id=home.p2map_id,
-    regions=[
-        Region("11", RegionType.RID, params=CommandParams(operating_mode=2)),
-        Region("12", RegionType.RID, params=CommandParams(operating_mode=4)),
-    ],
-)
-await robot.send_routine_command_via_cmd_topic(command)
-```
+`None` in the list leaves a room to the robot. What `clean_rooms()` cannot say goes into a
+`RoutineCommand` you build, with a `Region` for each room, for
+`robot.send_routine_command_via_cmd_topic()`; nothing is checked there.
 
 ## Run a favorite
 
 ```python
-from dataclasses import replace
-
 favorites = await rest.get_favorites()
 favorite = next(f for f in favorites if f.name == "Evening")
-command = replace(favorite.command_defs[0], favorite_id=favorite.favorite_id)
-await robot.send_routine_command_via_cmd_topic(command)
+await robot.run_favorite(favorite)
 ```
 
-Send the stored command, not only the `favorite_id`: the app does the same.
-A favorite can hold several commands. Whether the app sends them one after
-the other is not known.
+It sends the command stored in the favorite, as the app does. Nothing is sent, and
+`InvalidArgumentError` is raised, for a favorite of another robot of the account, and
+for one with several commands: whether the app sends those one after the other is not
+known.
 
-## See what the robot does
-
-These calls return True when the broker took the command. That is not an
-answer of the robot. Read its state for that:
+## Know whether it worked
 
 ```python
-state = await robot.get_current_state()
-status = state.clean_mission_status
-print(status.phase, status.operating_mode, status.error)
+from roombapy_prime import CloudErrorReason, CommandError
+
+try:
+    state = await robot.dock(wait=30)
+    print("the robot is", state.activity)
+except CommandError as err:
+    if err.reason is CloudErrorReason.PUBLISH_NOT_DELIVERED:
+        print("the cloud did not take it")
+    else:
+        print("the robot did not react:", err)
 ```
 
-`phase` is `run` while it cleans and `charge` on the dock.
+`wait` is the longest time in seconds. The call ends earlier, as soon as the state shows
+what was asked for:
+
+| Call | Ends when the robot |
+|---|---|
+| `start()`, `clean_rooms()`, `run_favorite()` | begins to clean, or its mission has a new number |
+| `pause()` | is paused or stands still |
+| `resume()` | cleans or drives home |
+| `stop()` | stands still or is on the dock |
+| `dock()` | drives home or is on the dock |
+
+If it already is, the call ends at once. A robot can take its time, for example to
+wash the pad before it starts, so wait for `start()` a minute rather than ten seconds.
+The message of the error says what the robot reports instead. To follow it longer see
+[Follow the state](status.md#follow-the-state).
+
+**These rules come from what the phases mean.** They have not been tried on a robot yet.
 
 ## When it goes wrong
 
 | What you see | Why | What to do |
 |---|---|---|
-| False from the call | the broker did not confirm; the robot may not have got it | check the connection, send again |
-| the whole house instead of a room | no `regions`, or no `map_id` | set both |
-| True, but nothing moves | the room's id may belong to another map | read the ids again |
-| True, but nothing moves, and you built the JSON yourself | `initiator` is missing, or the room's key is `id` instead of `region_id` | use the library's call, it sets both |
-| True, but nothing moves with `clean_all=True` | robots ignore it | `send_simple_command("start")` |
+| `CommandError` with `PUBLISH_NOT_DELIVERED`, or False from a `send_…` call | the broker did not confirm; the robot may not have got it | check the connection, send again |
+| `CommandError` with `ROBOT_DID_NOT_REACT` | the cloud took the command, the robot did not do it in time | the rows below; or give it more time |
+| the whole house instead of a room | a command built by hand without `regions` or `map_id` | `clean_rooms()`, or set both |
+| sent, but nothing moves | the room's id may belong to another map | read the ids again |
+| sent, but nothing moves, and you built the JSON yourself | `initiator` is missing, or the room's key is `id` instead of `region_id` | use the library's call, it sets both |
+| sent, but nothing moves with `clean_all=True` | robots ignore it | `start()` |
 | no command works, not even `find` | the robot is stuck in an old mission: `phase` stays `run` while the battery charges | switch the robot off and on |
 | the robot refuses to start | `not_ready` or `cond_not_ready` in its status | [reasons](#why-a-robot-refuses-to-start) |
 | a setting is ignored | a wrong key is dropped without an error | use `CommandParams`, not a dict |

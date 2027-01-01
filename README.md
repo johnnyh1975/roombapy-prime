@@ -116,8 +116,9 @@ missions = await rest.get_missions(robot.blid, limit=10)
 maps = await rest.list_maps(robot.blid)  # list[P2MapVersion]
 
 # These move your robot.
-await robot.clean_rooms(maps[0], ["Kitchen"])
-await robot.send_simple_command("start")  # or "stop"/"pause"/"resume"/"dock"
+await robot.clean_rooms(["Kitchen"])
+await robot.start()  # or stop(), pause(), resume()
+await robot.dock(wait=30)  # until it is on its way, at most 30 seconds
 ```
 
 Runnable programs are in [`examples/`](https://github.com/johnnyh1975/roombapy-prime/tree/main/examples/). They read the account from
@@ -154,8 +155,8 @@ login must not be repeated, each attempt counts towards locking the account.
 ## What to know before you use it
 
 - **A confirmed command is not an obeyed one.** The cloud confirms that it took
-  a message, not that the robot acts on it. Look at the state afterwards:
-  [See what the robot does](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#see-what-the-robot-does).
+  a message, not that the robot acts on it. `wait=` waits for the robot:
+  [Know whether it worked](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#know-whether-it-worked).
 - **Some writes replace a whole list.** Keep-out zones and virtual walls you
   leave out are deleted: [Change keep-out zones](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#change-keep-out-zones).
 - **Not every value was seen on a robot.** The tables say where each is known from:
@@ -186,7 +187,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-3830+ tests for the library, and more for the tools. They compare what the
+3880+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. A few
 run the MQTT connection against a real broker; they are skipped unless

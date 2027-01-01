@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import asyncio
 import io
 import json
 import re
@@ -22,6 +23,7 @@ from roombapy_prime import (
     CloudAccount,
     CloudCredentials,
     CloudErrorReason,
+    CommandError,
     ConnectionToken,
     LoginResult,
     RobotLoginEntry,
@@ -87,6 +89,7 @@ async def _run(
     )
     rest = MagicMock(spec=PrimeRestClient)
     rest.list_maps = AsyncMock(return_value=parse_active_map_versions(_MAPS))
+    rest.get_rooms = AsyncMock(return_value=rest.list_maps.return_value[0].rooms_metadata)
     rest.get_favorites = AsyncMock(return_value=[FavoriteV1(
         name="Evening", favorite_id="FAV1",
         command_defs=[RoutineCommand(
@@ -108,14 +111,16 @@ async def _run(
 
 @pytest.mark.asyncio
 async def test_simple_commands() -> None:
-    _, mqtt = await _run("Simple commands")
-    assert mqtt.publish_cmd.await_args.args[1] == "start"
+    robot = MagicMock(spec=PrimeRobot)
+    await _run("Simple commands", robot=robot)
+    robot.start.assert_awaited_once_with(wait=60)
 
 
 @pytest.mark.asyncio
 async def test_clean_rooms_names_the_map_and_both_rooms() -> None:
     _, mqtt = await _run("Clean rooms")
-    payload = mqtt.publish_cmd_payload.await_args.args[1]
+    payload, second = [call.args[1] for call in mqtt.publish_cmd_payload.await_args_list]
+    assert (second["p2map_id"], second["regions"]) == ("MAP1", [{"region_id": "11", "type": "rid"}])
     assert payload["command"] == "start"
     assert payload["p2map_id"] == "MAP1"
     assert payload["ordered"] == 1
@@ -129,7 +134,7 @@ async def test_clean_rooms_names_the_map_and_both_rooms() -> None:
 async def test_choose_how_to_clean_sets_the_mode_on_each_region() -> None:
     _, mqtt = await _run("Choose how to clean")
     one, two = [call.args[1]["regions"] for call in mqtt.publish_cmd_payload.await_args_list]
-    assert one == [{"region_id": "11", "type": "rid", "params": {"operatingMode": 2}}]
+    assert [region["params"]["operatingMode"] for region in one] == [2, 2]
     assert [region["params"]["operatingMode"] for region in two] == [2, 4]
 
 
@@ -141,10 +146,18 @@ async def test_run_a_favorite_sends_the_stored_command_with_its_id() -> None:
 
 
 @pytest.mark.asyncio
-async def test_see_what_the_robot_does_reads_the_status(capsys: pytest.CaptureFixture[str]) -> None:
-    _, mqtt = await _run("See what the robot does")
-    assert mqtt.get_shadow.await_args.args[0] == "ro-currentstate"
-    assert capsys.readouterr().out == "run 6 0\n"
+async def test_know_whether_it_worked(capsys: pytest.CaptureFixture[str]) -> None:
+    robot = MagicMock(spec=PrimeRobot)
+    docked = CurrentStateShadow.from_json({"cleanMissionStatus": {"phase": "charge"}})
+    robot.dock = AsyncMock(side_effect=[
+        docked, CommandError("busy"),
+        CommandError("no", reason=CloudErrorReason.PUBLISH_NOT_DELIVERED),
+    ])
+    for _ in range(3):
+        await _run("Know whether it worked", robot=robot)
+    assert capsys.readouterr().out.splitlines() == [
+        "the robot is docked", "the robot did not react: busy", "the cloud did not take it",
+    ]
 
 
 # SYNTHETIC: a mission of two rooms, with the keys and the order of events of
@@ -364,9 +377,9 @@ async def test_list_maps_and_rooms_takes_the_names_of_the_version(
             {"id": "12", "name": "Corridor"}, {"id": "20", "name": "Rug"},
         ]}},
     })
-    await _run("List maps and rooms", "maps.md", rest=rest, blid=_BLID)
-    rooms = {"11": "Kitchen", "12": "Corridor", "20": "Rug"}
-    assert capsys.readouterr().out == f"Home {_VERSION} {rooms}\n"
+    scope, _ = await _run("List maps and rooms", "maps.md", rest=rest, blid=_BLID)
+    assert capsys.readouterr().out == "Home rid 12 Corridor\nHome rid 20 Rug\n"
+    assert scope["version"] == _VERSION
 
 
 @pytest.mark.asyncio
@@ -464,13 +477,29 @@ def _settings_robot(reported: dict[str, Any]) -> tuple[PrimeRobot, AsyncMock]:
     reported = dict(reported)
     mqtt = MagicMock(spec=PrimeMqttClient)
 
+    callbacks: list[Any] = []
+
+    async def subscribe(_topic: str, callback: Any) -> None:
+        callbacks.append(callback)
+
+    async def never(_generation: int) -> None:
+        await asyncio.Event().wait()
+
     async def read(*args: Any) -> ShadowResponse:
-        return ShadowResponse(topic="t", payload={"state": {"reported": reported}})
+        return ShadowResponse(topic="t", payload={"state": {"reported": dict(reported)}})
 
     async def write(desired: dict[str, Any], *args: Any) -> ShadowResponse:
         reported.update(desired)
+        for callback in callbacks:
+            callback(ShadowResponse(
+                topic=f"$aws/things/{_BLID}/shadow/name/rw-settings/update/accepted",
+                payload={"state": {"reported": desired}},
+            ))
         return ShadowResponse(topic="t", payload={"state": {"desired": desired}})
 
+    mqtt.generation = 1
+    mqtt.subscribe = AsyncMock(side_effect=subscribe)
+    mqtt.wait_for_disconnect = AsyncMock(side_effect=never)
     mqtt.get_shadow = AsyncMock(side_effect=read)
     mqtt.update_shadow = AsyncMock(side_effect=write)
     robot = PrimeRobot(blid=_BLID, mqtt_client=mqtt, rest_client=MagicMock(spec=PrimeRestClient))
@@ -486,7 +515,7 @@ async def test_read_the_settings(capsys: pytest.CaptureFixture[str]) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("reported", "written", "printed"), [
-    ({"childLock": False}, True, "stored\n"), ({}, None, ""),
+    ({"childLock": False}, True, "child lock: True\n"), ({}, None, ""),
 ])
 async def test_change_a_setting_only_where_the_robot_has_it(
     reported: dict[str, Any], written: bool | None, printed: str,

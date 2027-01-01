@@ -21,6 +21,8 @@ import traceback
 from unittest.mock import MagicMock
 
 import aiohttp
+from typing import Any
+
 import pytest
 
 from roombapy_prime.auth import CloudCredentials
@@ -2812,6 +2814,51 @@ async def test_region_names_and_ids_come_from_the_map_version() -> None:
     assert await client.get_map_region_names("MAP-1", "V1") == {"7": "Kitchen", "12": "Hall"}
     assert await client.get_map_region_ids("MAP-1", "V1") == ["7", "12"]
     client.get_map_version.assert_awaited_with("MAP-1", "V1")  # type: ignore[attr-defined]
+
+
+def _room(room_id: str, name: str | None, kind: str) -> dict[str, Any]:
+    return {"room_id": room_id, "room_metadata": {"name": name, "region_type": kind}}
+
+
+@pytest.mark.asyncio
+async def test_the_rooms_of_a_map_come_from_its_list_and_its_version(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """SYNTHETIC, after what Roomba+ saw: a robot whose named rooms were in the version
+    only, and rooms merged in the app that stayed in the list."""
+    from unittest.mock import AsyncMock
+
+    from roombapy_prime.models import P2MapData
+
+    details = P2MapData.from_json({"user_p2mapv_id": "V2", "rooms_metadata": [
+        _room("4", "Old name", "rid"), _room("5", "Merged", "rid"), _room("6", "Bath", "rid"),
+        _room("7", "Rug", "zid"),
+    ]})
+    document = {"geojson_details": {"regions": [
+        {"id": "4", "name": "Hall"}, {"id": "6"}, {"id": "7", "name": "Kitchen"}, {"id": "8"},
+    ]}}
+    client = _prime_with(
+        get_map_metadata=AsyncMock(return_value=details),
+        get_map_version=AsyncMock(side_effect=[document, {}, RestError("gone")]),
+    )
+
+    async def rooms() -> list[tuple[str, str | None, str | None]]:
+        return [(r.room_id, r.name, r.region_type) for r in await client.get_rooms("MAP-1")]
+
+    assert await rooms() == [
+        ("4", "Hall", "rid"), ("6", "Bath", "rid"), ("7", "Rug", "zid"),
+        ("7", "Kitchen", "rid"), ("8", None, "rid"),
+    ]
+    client.get_map_version.assert_awaited_with("MAP-1", "V2")  # type: ignore[attr-defined]
+    listed = [(r.room_id, r.name, r.region_type) for r in details.rooms_metadata]
+    assert await rooms() == listed
+    assert "out of date" not in caplog.text
+    assert await rooms() == listed
+    assert "out of date" in caplog.text
+
+    client.get_map_metadata = AsyncMock(  # type: ignore[method-assign]
+        return_value=P2MapData(rooms_metadata=details.rooms_metadata))
+    assert await rooms() == listed
 
 
 @pytest.mark.asyncio

@@ -71,6 +71,9 @@ class CloudErrorReason(StrEnum):
     """The broker's policy denied a subscription."""
     SHADOW_REJECTED = "shadow_rejected"
     """The device shadow refused a read or a write."""
+    ROBOT_DID_NOT_REACT = "robot_did_not_react"
+    """The cloud took a command or a setting, and the robot did not do it in the
+    time the caller gave it."""
 
     UNKNOWN = "unknown"
     """Not raised by this library. For an error built elsewhere without a
@@ -124,3 +127,10 @@ class InvalidArgumentError(CloudError, ValueError):
     """An argument cannot be sent. Also a ValueError."""
 
     reason = CloudErrorReason.REQUEST_REFUSED
+
+
+class CommandError(CloudError):
+    """A command was not confirmed (PUBLISH_NOT_DELIVERED), or the robot did not do in
+    time what it was told (ROBOT_DID_NOT_REACT)."""
+
+    reason = CloudErrorReason.ROBOT_DID_NOT_REACT

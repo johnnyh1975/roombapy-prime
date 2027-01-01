@@ -11,39 +11,19 @@ one with the most ways to go quietly wrong.
 READ-ONLY BY DEFAULT. It prints your current settings and stops. Pass
 `--write` to change one, and it changes it back afterwards.
 
-TWO THINGS WORTH KNOWING
-------------------------
-
-**Dotted keys are real keys, not paths.** `childLock` is a top-level
-setting; `padWetness.padPlate` is a single key whose name contains a
-dot. Splitting on the dot and walking a nested structure does not
-work — the wire format has no nesting here. Fourteen keys including
-dotted ones were confirmed writable in the field.
-
-**The response is an echo, not a confirmation.** `set_setting` returns
-the shadow's reply, which is the value the robot *accepted*. Reading
-back afterwards is the only way to know it *stored*, and those are two
-different things — the same distinction that took three rounds to
-establish for virtual walls.
+`change_settings()` takes the names you read. With `wait` it ends when the robot
+reports the new value, not when the cloud took it.
 """
 
 import asyncio
+import dataclasses
 import os
 import sys
-from typing import Any
 
 import aiohttp
 
-from roombapy_prime import CloudAccount
+from roombapy_prime import CloudAccount, CommandError
 
-
-
-def _reported(payload: dict[str, Any] | str) -> dict[str, Any]:
-    """The shadow's reported state; a payload that is not JSON has none."""
-    if not isinstance(payload, dict):
-        return {}
-    reported = payload.get("state", {}).get("reported", {})
-    return reported if isinstance(reported, dict) else {}
 
 async def main() -> None:
     username = os.environ.get("ROOMBAPY_PRIME_USERNAME")
@@ -62,53 +42,32 @@ async def main() -> None:
         account = await CloudAccount.login(session, username, password, country_code)
         # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
         blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
-        robot = await account.prime_robot(blid)
-        await robot.connect()
-
-        try:
-            settings = await robot.get_settings()
-            reported = _reported(settings.payload)
-
-            print(f"Robot {robot.blid} reports {len(reported)} setting(s):\n")
-            for key in sorted(reported):
-                print(f"  {key:28s} {reported[key]!r}")
+        async with await account.prime_robot(blid) as robot:
+            settings = await robot.get_current_settings()
+            for field in dataclasses.fields(settings):
+                value = getattr(settings, field.name)
+                if value is not None:
+                    print(f"  {field.name:28s} {value!r}")
 
             if not write:
-                print("\nRead-only. Pass --write to change one and revert it.")
+                print("\nRead-only. Pass --write to change one and change it back.")
                 return
 
-            # `childLock` because it is harmless, boolean, and present on
-            # every robot anyone here has seen. A setting that changes
-            # cleaning behaviour would be a poor thing to toggle in an
-            # example somebody runs to see what happens.
-            key = "childLock"
-            if key not in reported:
-                print(f"\n{key} not present on this robot -- nothing to demonstrate.")
+            # The child lock: harmless, and on every robot seen so far.
+            before = settings.child_lock
+            if before is None:
+                print("\nThis robot has no child lock, so there is nothing to show.")
                 return
 
-            original = reported[key]
-            target = not original
-
-            print(f"\nSetting {key}: {original!r} -> {target!r}")
-            await robot.set_setting(key, target)
-
-            # The read-back, which is the point of this example.
-            after = await robot.get_settings()
-            stored = _reported(after.payload).get(key)
-
-            if stored == target:
-                print(f"  stored: {stored!r} -- write confirmed")
-            else:
-                print(
-                    f"  stored: {stored!r} -- the robot accepted the command "
-                    f"and kept its old value. Accepted is not stored."
-                )
-
-            print(f"Reverting {key} -> {original!r}")
-            await robot.set_setting(key, original)
-
-        finally:
-            await robot.disconnect()
+            print(f"\nChild lock: {before} -> {not before}")
+            try:
+                await robot.change_settings(child_lock=not before, wait=15)
+                print("  the robot reports the new value")
+            except CommandError as err:
+                print(f"  {err}")
+            finally:
+                print(f"Back to {before}")
+                await robot.change_settings(child_lock=before)
 
 
 if __name__ == "__main__":

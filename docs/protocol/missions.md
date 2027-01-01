@@ -100,7 +100,7 @@ took the request and sent nothing within 35 seconds; during a mission it has
 not been tried.
 
 For the state at one moment read `ro-currentstate`, as in
-[commands.md](commands.md#see-what-the-robot-does).
+[status.md](status.md#read-battery-and-state).
 
 ## When it goes wrong
 
