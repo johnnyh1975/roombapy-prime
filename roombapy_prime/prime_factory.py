@@ -25,6 +25,7 @@ async def build_prime_robot(
     mqtt_client: PrimeMqttClient | RobotChannel | None = None,
     app_id: str = _APP_ID,
     request_timeout: float | None = DEFAULT_REQUEST_TIMEOUT,
+    from_classic: bool = False,
 ) -> PrimeRobot:
     """A robot, not connected yet. `CloudAccount.prime_robot()` calls this.
 
@@ -32,7 +33,8 @@ async def build_prime_robot(
     the login; whether it is still fresh is the caller's business. `relogin` renews
     the login, for MQTT and for REST on HTTP 403. Without it, `auto_refresh=True`
     logs in with the given credentials, which stay in memory. `mqtt_client` is a
-    connection to share.
+    connection to share. `from_classic` is for a Classic robot, whose error numbers
+    mean something else.
 
     Raises AuthError."""
     if login_result is None:
@@ -79,6 +81,7 @@ async def build_prime_robot(
         svc_deployment_id=getattr(
             login_result.robots.get(target_blid), "svc_deployment_id", None
         ),
+        from_classic=from_classic,
     )
     # Renewals by REST alone notice a new topic prefix too.
     rest_client._relogin = robot._relogin

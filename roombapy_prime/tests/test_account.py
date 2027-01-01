@@ -156,6 +156,7 @@ async def test_a_classic_robot_is_built_when_the_caller_allows_it() -> None:
         assert await account.prime_robot(_CLASSIC_BLID, allow_classic=True) is built
 
     assert create.await_args.kwargs["blid"] == _CLASSIC_BLID
+    assert create.await_args.kwargs["from_classic"] is True
 
 
 @pytest.mark.asyncio

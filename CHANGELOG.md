@@ -37,6 +37,10 @@ What changed for a user of the library. What robots and the cloud send is in
 - **`state.activity`** says what the robot is doing, as one of the new
   `RobotActivity`: cleaning, paused, returning, docked and so on. A robot that charges
   in the middle of its mission is `recharging`, not `docked`.
+- **The state of a Classic robot has Classic error texts.** `error_text` of the mission
+  and the dock used the table for Prime robots, where many numbers mean something else.
+  New beside it: `not_ready_text` says why the robot does not start. The message of a
+  `CommandError` names both.
 - **`async with` connects and disconnects a robot.**
 - **`rest.list_schedules()`** has the schedules of all groups as objects, the new
   `Schedule`, with Python's weekdays and times. **`rest.set_schedule_enabled()`** turns

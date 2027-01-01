@@ -222,6 +222,7 @@ class CloudAccount:
             relogin=functools.partial(self._prime_relogin, blid) if auto_refresh else None,
             app_id=self.app_id,
             request_timeout=self.request_timeout,
+            from_classic=self.generation(blid) == CLASSIC,
         )
         if auto_refresh:
             self._attach(robot._rest)  # noqa: SLF001 - the account owns its clients' relogin

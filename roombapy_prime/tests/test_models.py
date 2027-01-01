@@ -4988,6 +4988,34 @@ class TestTheModelsNameTheirOwnErrors:
 
         assert CleanMissionStatus.from_json({}).error_text is None
         assert DockStatus.from_json({"error": 0}).error_text is None
+        # Classic has a text for the error 0: "is stuck and needs help".
+        classic = CleanMissionStatus.from_json({"error": 0, "notReady": 0}, from_classic=True)
+        assert (classic.error_text, classic.not_ready_text) == (None, None)
+        assert CleanMissionStatus.from_json({"notReady": 15}).not_ready_text is None
+
+    def test_a_classic_dock_has_its_faults_in_its_state(self):
+        """Recordings of Classic docks have `state` and no `error`."""
+        from roombapy_prime.models import DockStatus
+
+        for sent, label in (
+            ({"state": 301}, None), ({"state": 302}, None), ({"state": 510}, None), ({}, None),
+            ({"state": "353"}, None),
+            ({"state": 353}, "Bag full"), ({"state": 502}, "Charging issue"),
+            ({"state": 301, "error": 351}, "Clog"),
+        ):
+            text = DockStatus.from_json(sent, from_classic=True).error_text
+            assert (text and text["label"]) == label, sent
+
+    def test_the_model_decides_what_a_classic_error_is_called(self):
+        from roombapy_prime.models import CurrentStateShadow
+
+        sent = {"cleanMissionStatus": {"error": 2}}
+        names = [
+            CurrentStateShadow.from_json({**sent, "sku": sku}, from_classic=True)
+            .clean_mission_status.error_text["label"]
+            for sku in ("R694020", "i355640", 7)
+        ]
+        assert names == ["Main Brushes stuck", "Brushes need cleaning", "Brushes need cleaning"]
 
 
 class TestEachCommandHasExactlyOneSpelling:

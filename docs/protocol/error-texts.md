@@ -43,7 +43,11 @@ error. Show the number then. 0 means that there is none.
 
 `CleanMissionStatus.error_text` and `DockStatus.error_text` give the English
 text beside the number they hold, and so does `error_text` of a mission from
-`get_missions()`, for both kinds of robots.
+`get_missions()`.
+
+They know which kind of robot sent the number, so a state from `home.robot()` has
+the right text for a Classic robot too. Take `label` there. Its dock has no number of
+its own for a fault: `DockStatus.error_text` reads `state` then.
 
 ## Name an error of a Classic robot
 
@@ -73,6 +77,9 @@ from roombapy_prime.vendor_errors_classic import classic_not_ready_text
 text = classic_not_ready_text(15, "en")
 print(text["label"])
 ```
+
+`state.clean_mission_status.not_ready_text` is the same text for a state from
+`home.robot()`.
 
 These numbers are no error codes: 15 is a low battery here, and a robot that
 restarted among the errors. Pass the number as the robot sent it.
