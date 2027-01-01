@@ -429,7 +429,9 @@ class ClassicLocal:
         """How to clean each room, as its command carries it. Where it is not said, the passes
         of the robot; nothing for a robot that does not report them. Raises
         InvalidArgumentError, NotSupportedError and ShadowError."""
-        reported = await self._reported("noAutoPasses", "twoPass")
+        # What it can do decides whether a mode is refused.
+        modes = any(how is not None and how.operating_mode is not None for how in params)
+        reported = await self._reported("noAutoPasses", "twoPass", *(["cap"] if modes else []))
         found = {key: reported.get(key) for key in ("noAutoPasses", "twoPass")}
         passes = {key: value for key, value in found.items() if isinstance(value, bool)}
         cap = reported.get("cap")
