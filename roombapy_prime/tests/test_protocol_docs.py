@@ -181,7 +181,8 @@ async def test_read_the_history(capsys: pytest.CaptureFixture[str]) -> None:
     rest = MagicMock(spec=PrimeRestClient)
     rest.get_missions = AsyncMock(return_value=parse_mission_history([_MISSION]))
     await _run("Read the history", "missions.md", rest=rest, blid="0123456789ABCDEF")
-    assert capsys.readouterr().out == "1000 cncl 20 min 90 sq ft\n"
+    assert capsys.readouterr().out == (
+        "1970-01-01 00:16:40+00:00 cancelled_by_user 20 min 90 sq ft\n")
 
 
 @pytest.mark.asyncio
@@ -567,20 +568,26 @@ def _household_robot(
 
 
 @pytest.mark.asyncio
-async def test_read_the_schedule_counts_from_sunday(
+async def test_read_the_schedule(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     names, _ = _household_robot(monkeypatch)
     await _run("Read the schedule", "settings.md", **names)
-    assert capsys.readouterr().out == "Hall True ['Sun'] 9 0\nKitchen True ['Mon'] 9 0\n"
+    assert capsys.readouterr().out == "Hall True ['Sun'] 09:00:00\nKitchen True ['Mon'] 09:00:00\n"
 
 
 @pytest.mark.asyncio
-async def test_change_a_schedule_sends_the_whole_group(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("heading", "change"), [
+    ("Turn a schedule on or off", {"enabled": False}),
+    ("Change a schedule", {"start": {"day": [0], "hour": 10, "min": 30}}),
+])
+async def test_changing_a_schedule_sends_the_whole_group(
+    monkeypatch: pytest.MonkeyPatch, heading: str, change: dict[str, Any]
+) -> None:
     names, request = _household_robot(monkeypatch)
-    await _run("Change a schedule", "settings.md", **names)
+    await _run(heading, "settings.md", **names)
     changed = _schedule("Hall", 0, "K1")
-    changed["options"]["enabled"] = False
+    changed["options"].update(change)
     assert request.await_args.args[0] == "PUT"
     assert request.await_args.kwargs["body"] == {
         "schedules": [changed, _schedule("Kitchen", 1, "K2")]
@@ -590,7 +597,6 @@ async def test_change_a_schedule_sends_the_whole_group(monkeypatch: pytest.Monke
 @pytest.mark.asyncio
 async def test_an_account_without_a_schedule_is_told_so(monkeypatch: pytest.MonkeyPatch) -> None:
     names, request = _household_robot(monkeypatch, schedules=[])
-    await _run("Change a schedule", "settings.md", **names)
     with pytest.raises(SystemExit, match="first schedule"):
         await _run("Add or delete a schedule", "settings.md", **names)
     assert {call.args[0] for call in request.await_args_list} == {"GET"}
@@ -613,8 +619,8 @@ async def test_add_a_schedule_and_delete_it_by_the_id_of_the_group(
 async def test_set_quiet_times_sends_minutes(monkeypatch: pytest.MonkeyPatch) -> None:
     names, request = _household_robot(monkeypatch)
     await _run("Set quiet times", "settings.md", **names)
-    assert request.await_args.args[0] == "PUT"
-    assert request.await_args.kwargs["body"] == {"dailyStart": 1320, "dailyEnd": 450}
+    (sent,) = [call for call in request.await_args_list if call.args[0] == "PUT"]
+    assert sent.kwargs["body"] == {"dailyStart": 1320, "dailyEnd": 450}
 
 
 @pytest.mark.asyncio

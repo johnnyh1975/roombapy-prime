@@ -67,6 +67,8 @@ class CloudAccount:
         self._country_code = country_code
         self._login_result = login_result
         self._relogin_lock = asyncio.Lock()
+        #: Robots of one household share groups of schedules, see PrimeRestClient.
+        self._schedule_lock = asyncio.Lock()
         #: The last failed login and when, on the monotonic clock.
         self._failure: tuple[float, Exception] | None = None
         self._login_at = time.monotonic()
@@ -156,12 +158,14 @@ class CloudAccount:
 
     def prime_rest(self) -> PrimeRestClient:
         """A REST client for the account's Prime robots."""
-        return self._attach(PrimeRestClient(
+        client = self._attach(PrimeRestClient(
             self._session,
             self._login_result.http_base_auth,
             self._login_result.credentials,
             request_timeout=self.request_timeout,
         ))
+        client._schedule_lock = self._schedule_lock
+        return client
 
     async def get_associated_robots_raw(self) -> Any:
         """The robots of the account as the Prime app lists them, unparsed.

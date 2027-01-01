@@ -3525,6 +3525,7 @@ async def test_get_missions_is_the_same_call_for_both_kinds(client_class) -> Non
     client = client_class(session, HTTP_BASE_AUTH, _dummy_credentials())
 
     missions = await client.get_missions("BLID1", limit=3, before=1780000000)
+    assert {one.from_classic for one in missions} == {client_class is ClassicRestClient}
 
     assert [mission.square_feet_covered for mission in missions] == [78, 112, 228]
     call = session.calls[0]

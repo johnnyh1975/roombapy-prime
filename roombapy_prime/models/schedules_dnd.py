@@ -4,6 +4,7 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.m
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import time
 from enum import StrEnum
 from typing import Any, overload
 
@@ -18,6 +19,7 @@ __all__ = [
     "DNDStatusResponse",
     "HouseholdSchedule",
     "HouseholdScheduleUpdate",
+    "Schedule",
     "ScheduleDateEntry",
     "ScheduleFrequency",
     "ScheduleOptions",
@@ -295,15 +297,94 @@ class SchedulesResponse:
         ])
 
 
+def _clock(hour: Any, minute: Any) -> time | None:
+    """A time of day, None when it is not one."""
+    try:
+        return time(hour, 0 if minute is None else minute)
+    except (TypeError, ValueError):
+        return None
+
+
+def _clock_of(minutes: Any) -> time | None:
+    """A time of day from minutes since midnight."""
+    return _clock(*divmod(minutes, 60)) if type(minutes) is int else None
+
+
+@dataclass(frozen=True)
+class Schedule:
+    """A schedule of a household, as `rest.list_schedules()` gives it.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#read-the-schedule"""
+
+    schedule_id: str
+    #: The group it is in, for `delete_schedule()` and `update_schedules()`.
+    household_schedule_id: str
+    household_id: str
+    robot_id: str | None = None
+    name: str | None = None
+    enabled: bool | None = None
+    frequency: ScheduleFrequency | str | None = None
+    #: As in Python, 0 is MONDAY.
+    weekdays: list[int] = field(default_factory=list)
+    #: On the robot's clock.
+    start: time | None = None
+    #: Everything, as it was sent; here 0 is Sunday.
+    options: ScheduleOptions = field(default_factory=ScheduleOptions)
+
+    @classmethod
+    def from_entry(
+        cls, household_id: str, household_schedule_id: str, entry: HouseholdSchedule
+    ) -> Schedule:
+        """One entry of a group."""
+        options = entry.options
+        days = options.start.day if options.start else []
+        return cls(
+            schedule_id=entry.schedule_id,
+            household_schedule_id=household_schedule_id,
+            household_id=household_id,
+            robot_id=options.asset_id,
+            name=options.name,
+            enabled=options.enabled,
+            frequency=options.frequency,
+            weekdays=sorted((day - 1) % 7 for day in days if type(day) is int and 0 <= day < 7),
+            start=_clock(options.start.hour, options.start.min) if options.start else None,
+            options=options,
+        )
+
+
+def read_schedules(household_id: str, response: SchedulesResponse) -> list[Schedule]:
+    """The schedules of all groups. One without ids is left out: nothing can be done
+    with it."""
+    return [
+        Schedule.from_entry(household_id, group.household_schedule_id, entry)
+        for group in response.household_schedules if group.household_schedule_id
+        for entry in map(HouseholdSchedule.from_json, filter(_is_object, group.schedules))
+        if entry.schedule_id
+    ]
+
+
+def _is_object(value: object) -> bool:
+    return isinstance(value, dict)
+
+
 @dataclass(frozen=True)
 class DNDStatusResponse:
-    """The quiet times of a household.
+    """The quiet times of a household; `start` and `end` have them as clock times.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#fields-of-quiet-times"""
 
     daily_start: int | None = None
     daily_end: int | None = None
     ends_at: int | None = None
     status: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def start(self) -> time | None:
+        """When it gets quiet every day; None when no time is set."""
+        return _clock_of(self.daily_start)
+
+    @property
+    def end(self) -> time | None:
+        """When the quiet ends every day; None when no time is set."""
+        return _clock_of(self.daily_end)
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> DNDStatusResponse:

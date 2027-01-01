@@ -28,11 +28,11 @@ robot. A complete program is
 ```python
 missions = await rest.get_missions(blid, limit=10)
 for mission in missions:
-    print(mission.start_time, mission.done_code, mission.duration_m, "min",
+    print(mission.started_at, mission.result, mission.duration_m, "min",
           mission.square_feet_covered, "sq ft")
 ```
 
-Times are seconds since 1970, in UTC. With `before=missions[-1].start_time` you
+`started_at` and `ended_at` are times in UTC; `.astimezone()` makes them local. With `before=missions[-1].start_time`, the same in seconds since 1970, you
 get older ones. Missions cancelled right after the start are left out, as in
 the app, unless a schedule started them; `include_canceled=True` asks for them
 too. The list as iRobot sends it is `get_mission_history()`;
@@ -62,7 +62,7 @@ errors = [event.error.value for event in mission.timeline if event.error]
 ```
 
 `result` says how it ended, None for an ending the library does not know.
-`done_code` and `done_raw` have what was sent. The errors are in the timeline. `end_error_code` is the error that ended the mission; it is 0 when there was
+`done_code` and `done_raw` have what was sent. The errors are in the timeline. `end_error_code` is the error that ended the mission, and `error_text` iRobot's text for it; it is 0 when there was
 none, and was 0 on some missions that got stuck too. Do not read `error_code`: the
 robots leave it out, and it goes with 2.0. All values:
 [below](#how-a-mission-ended).
@@ -129,7 +129,7 @@ from iRobot's app and not seen on a robot.
 |---|---|---|---|
 | `mission_id` | `missionId` | id; its first 10 characters hold the start time (ULID) | seen |
 | `mission_number` | `nMssn` | the robot's own counter | seen |
-| `start_time`, `timestamp` | `startTime`, `timestamp` | start and end, seconds since 1970 | seen |
+| `start_time`, `timestamp` | `startTime`, `timestamp` | start and end, seconds since 1970; `started_at` and `ended_at` are the same as a `datetime` in UTC | seen |
 | `duration_m` | `durationM` | minutes from start to end | seen |
 | `minutes_running`, `minutes_paused`, `minutes_charging` | `runM`, `pauseM`, `chrgM` | minutes cleaning, paused, charging | seen |
 | `minutes_done` | `doneM` | always 0 so far | seen |

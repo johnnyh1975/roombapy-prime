@@ -31,7 +31,7 @@ _BASE = {"errors", "_redact", "_deprecation", "ids", "aws_sigv4",
 #: `__init__` and `rest_client` only pass names on.
 LAYERS: dict[str, set[str]] = {
     **{name: set() for name in _BASE}, "diagnostics": set(),
-    "models": {"_redact", "vendor_errors"},
+    "models": {"_redact", "vendor_errors", "vendor_errors_classic"},
     "auth": _BASE,
     "mqtt_client": _BASE | {"auth"},
     "rest": _BASE | {"auth", "models"},

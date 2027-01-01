@@ -5,9 +5,12 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.m
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from enum import IntEnum, StrEnum
 from typing import Any
 
+from ..vendor_errors import vendor_error
+from ..vendor_errors_classic import classic_vendor_error
 from .enums_common import _enum_or_none
 from .obstacle_review import OdoaFeatures
 
@@ -355,6 +358,16 @@ class MissionCommandRecord:
         )
 
 
+def _moment(seconds: Any) -> datetime | None:
+    """Seconds since 1970 as a time in UTC, None for what is none."""
+    if type(seconds) is not int or seconds <= 0:
+        return None
+    try:
+        return datetime.fromtimestamp(seconds, UTC)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
 @dataclass(frozen=True)
 class MissionHistoryEntry:
     """One mission of the history, from a Prime or a Classic robot.
@@ -419,6 +432,29 @@ class MissionHistoryEntry:
     wifi_channel: int | None = None
     #: The maps the mission ran on. Room ids only count within one map.
     maps: list[MissionMap] = field(default_factory=list)
+    #: Whether a Classic robot sent it: the same error number can mean something else
+    #: there. None when it was not said, see `parse_mission_history()`.
+    from_classic: bool | None = None
+
+    @property
+    def started_at(self) -> datetime | None:
+        """`start_time` as a time in UTC; `.astimezone()` makes it local."""
+        return _moment(self.start_time)
+
+    @property
+    def ended_at(self) -> datetime | None:
+        """`timestamp` as a time in UTC."""
+        return _moment(self.timestamp)
+
+    @property
+    def error_text(self) -> dict[str, str] | None:
+        """iRobot's English text for `end_error_code`, or None without an error, for a
+        number without a text, and when `from_classic` is None.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/error-texts.md"""
+        if not self.end_error_code or self.from_classic is None:
+            return None
+        look_up = classic_vendor_error if self.from_classic else vendor_error
+        return look_up(self.end_error_code)
 
     @property
     def result(self) -> MissionResult | None:
@@ -435,7 +471,9 @@ class MissionHistoryEntry:
             return None
 
     @classmethod
-    def from_json(cls, data: dict[str, Any]) -> MissionHistoryEntry:
+    def from_json(
+        cls, data: dict[str, Any], *, from_classic: bool | None = None
+    ) -> MissionHistoryEntry:
         """Reads one entry of the answer. A field of an unexpected shape reads as
         missing."""
         if not isinstance(data, dict):
@@ -498,21 +536,27 @@ class MissionHistoryEntry:
             wifi_bars_percent=_wifi_bars(data.get("wlBars")),
             wifi_channel=_int(data.get("wifiChannel")) or None,
             maps=_mission_maps(data),
+            from_classic=from_classic,
         )
 
 
-def parse_mission_history(data: dict[str, Any] | list[dict[str, Any]]) -> list[MissionHistoryEntry]:
+def parse_mission_history(
+    data: dict[str, Any] | list[dict[str, Any]], *, from_classic: bool | None = None
+) -> list[MissionHistoryEntry]:
     """The missions of a `get_mission_history()` answer as objects, in the
     order of the answer. Works for Prime and Classic robots.
 
     Accepts the plain list iRobot sends, and an object that holds the list
-    under `missions` or `history`.
+    under `missions` or `history`. `from_classic` says which kind of robot it is from;
+    `error_text` needs it.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md"""
     if isinstance(data, dict):
         entries = data.get("missions") or data.get("history")
     else:
         entries = data
-    return [MissionHistoryEntry.from_json(e) for e in _as_list(entries)]
+    return [
+        MissionHistoryEntry.from_json(e, from_classic=from_classic) for e in _as_list(entries)
+    ]
 
 
 class PlanType(StrEnum):
