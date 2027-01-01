@@ -413,7 +413,7 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
 
     async def get_floor_plan(self, one: RobotMap) -> FloorPlan:
         rest = self._cloud("get_floor_plan()")
-        return await rest.get_floor_plan(*self._plan_of(one))
+        return self._named(await rest.get_floor_plan(*self._plan_of(one)), one)
 
     async def _maps(self, name: str) -> list[RobotMap]:
         return await maps_of(self._cloud(name), self.blid)

@@ -1,7 +1,8 @@
 """The outlines of the rooms, in one form for both kinds of robots.
 
 The shapes of a Classic robot are a recording of an i3+ (`classic_umf_i3plus.json`). Those of a
-Prime robot are SYNTHETIC, with the keys of the layers in docs/protocol/maps.md."""
+Prime robot are SYNTHETIC, with the keys of the layers in docs/protocol/maps.md; that the borders
+are one feature without a list was seen on a Max 705."""
 from __future__ import annotations
 
 import copy
@@ -36,7 +37,7 @@ _LAYERS = {
                  properties={"name": "Hall"}),
         _feature("Polygon", [_SQUARE], id="6", properties={"name": ""}),
     ]},
-    "borders": {"features": [_feature("MultiPolygon", [[_SQUARE], [_SQUARE]])]},
+    "borders": _feature("MultiPolygon", [[_SQUARE], [_SQUARE]]),
 }
 
 
@@ -70,17 +71,26 @@ def test_the_layers_of_a_prime_robot_read_as_the_same_form() -> None:
     assert plan.borders == [_CORNERS, _CORNERS]
 
 
+def test_each_layer_is_read_with_and_without_the_list_around_it() -> None:
+    hall = _LAYERS["rooms"]["features"][0]
+    plan = FloorPlan.from_layers({"rooms": hall, "borders": {"features": [_LAYERS["borders"]]}})
+
+    assert [one.room_id for one in plan.rooms] == ["5"]
+    assert plan.borders == [_CORNERS, _CORNERS]
+
+
 @pytest.mark.parametrize("geometry", [
     None, 7, {"type": "Point", "coordinates": [1, 1]}, {"type": "Polygon"},
     {"type": "Polygon", "coordinates": [[[0, 0], [1, 1]]]},
     {"type": "Polygon", "coordinates": [[[0, 0], [1, "x"], [1, 1], [0, 1]]]},
     {"type": "Polygon", "coordinates": [[[0, 0], [1, float("nan")], [1, 1], [0, 1]]]},
     {"type": "Polygon", "coordinates": [[[0, 0], [1], [1, 1], [0, 1]]]},
+    {"type": "Polygon", "coordinates": [[[0, 0], [1, 10**400], [1, 1], [0, 1]]]},
 ])
 def test_a_shape_that_cannot_be_read_is_left_out(geometry: Any) -> None:
     layers = copy.deepcopy(_LAYERS)
     layers["rooms"]["features"][0]["geometry"] = geometry
-    layers["borders"]["features"][0]["geometry"] = geometry
+    layers["borders"]["geometry"] = geometry
 
     plan = FloorPlan.from_layers(layers)
 
@@ -127,7 +137,9 @@ async def test_every_robot_with_maps_gives_its_floor_plan(
     (prime,), (classic,) = await downstairs.get_maps(), await upstairs.get_maps()
 
     assert (await downstairs.get_floor_plan(prime)).rooms[0] == RoomOutline("5", "Hall", _CORNERS)
-    assert len((await upstairs.get_floor_plan(classic)).rooms) == 1
+    # The recorded plan has no name for its room, and the recorded map has.
+    (room,) = (await upstairs.get_floor_plan(classic)).rooms
+    assert (room.room_id, room.name) == ("1", "Salon")
 
     with pytest.raises(InvalidArgumentError, match=r"entry of get_maps\(\), not a str"):
         await downstairs.get_floor_plan("Home")  # type: ignore[arg-type]

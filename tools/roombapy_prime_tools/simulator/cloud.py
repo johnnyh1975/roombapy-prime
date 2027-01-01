@@ -129,21 +129,48 @@ def _bundle(layers: dict[str, Any]) -> bytes:
     return data.getvalue()
 
 
+def _walls(at: int, count: int = 1) -> list[list[int]]:
+    """Rooms side by side, four metres by five each: the corners from the room `at` on."""
+    return [[4 * at, 0], [4 * (at + count), 0], [4 * (at + count), 5], [4 * at, 5]]
+
+
 def _floor_plan(robot: SimulatedRobot) -> dict[str, Any]:
-    """Rooms side by side, four metres by five each."""
     rooms = [{
         "type": "Feature", "id": room.id,
-        "properties": {"name": room.name, "room_type": room.type, "adjacent_room_ids": []},
-        "geometry": {"type": "Polygon", "coordinates": [[
-            [4 * i, 0], [4 * i + 4, 0], [4 * i + 4, 5], [4 * i, 5], [4 * i, 0]]]},
+        "properties": {"name": room.name, "type": room.type, "adjacentRoomIDs": []},
+        "geometry": {"type": "Polygon", "coordinates": [[*_walls(i), _walls(i)[0]]]},
     } for i, room in enumerate(robot.rooms)]
     dock = {"type": "Feature", "id": "dock", "properties": {"orientation": 0.0},
             "geometry": {"type": "Point", "coordinates": [0, 0]}}
+    around = _walls(0, len(rooms))
     return {
         "rooms": {"type": "FeatureCollection", "features": rooms},
+        # Seen: one feature, without the list that the others have.
+        "borders": {"type": "Feature", "id": "0", "properties": {}, "geometry": {
+            "type": "MultiPolygon", "coordinates": [[[*around, around[0]]]]}},
         "dockPose": {"type": "FeatureCollection", "features": [dock]},
         "policyZones": {"type": "FeatureCollection", "features": []},
     }
+
+
+def _umf(robot: SimulatedRobot) -> dict[str, Any]:
+    """The floor plan of a Classic robot. The shape is that recorded on an i3+: a room names
+    its corners, and has no name."""
+    points: dict[tuple[int, ...], str] = {}
+
+    def shape(corners: list[list[int]]) -> dict[str, Any]:
+        return {"type": "polygon", "ids": [[
+            points.setdefault(tuple(one), str(100000 + len(points))) for one in corners]]}
+
+    regions = [{"id": one.id, "name": "", "region_type": "unspecified", "features": [],
+                "geometry": shape(_walls(i))} for i, one in enumerate(robot.rooms)]
+    borders = [{"id": "0", "free_type": "free", "geometry": shape(_walls(0, len(robot.rooms)))}]
+    return {"maps": [{
+        "map_header": {"learning_percentage": 100, "user_orientation_rad": 0.0,
+                       "area": 20 * len(robot.rooms)},
+        "regions": regions, "borders": borders, "doors": [], "zones": [],
+        "points2d": [{"id": name, "coordinates": list(at)} for at, name in points.items()],
+    }]}
 
 
 class IRobotCloud:
@@ -386,6 +413,10 @@ class IRobotCloud:
                 return self._history(self.robots[blid], request)
             case [blid, "pmaps"] if blid in self.robots:
                 return self._pmaps(self.robots[blid])
+            case [blid, "pmaps", map_id, "versions", _version, "umf"] if blid in self.robots:
+                robot = self.robots[blid]
+                known = isinstance(robot, SimulatedClassicRobot) and robot.map_id == map_id
+                return _umf(robot) if known and robot.rooms else None
         return None
 
     @staticmethod

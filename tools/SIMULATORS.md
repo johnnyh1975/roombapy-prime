@@ -197,11 +197,12 @@ in [`docs/protocol/`](../docs/protocol/README.md) that names its source. *Assume
 | a login lasts about an hour; five robots for a token | seen; asked for by the app |
 | a locked account, and each further attempt extends the lock | seen; after how many attempts and for how long is made up |
 | login, maps, history, parts, schedules, favorites | recorded or documented |
+| floor plans: the form of both kinds, and that the rooms of a Classic one have no names | recorded; the rooms are made up, side by side |
 | a new schedule: of several at once the cloud keeps the last | seen |
 | how many sessions and requests an account may have | not known; off until a test sets it |
 
 Not simulated: asking a robot for its password, pictures of
-obstacles, map edits other than a new name for a room, quiet times, and firmware updates.
+obstacles, map edits other than a new name for a room, setting quiet times, and firmware updates.
 
 ## Add a robot
 

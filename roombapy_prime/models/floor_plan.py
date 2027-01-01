@@ -21,14 +21,16 @@ class RoomOutline:
     """A room with the corners of its outer wall, each once and in order."""
 
     room_id: str
-    #: None when it was never named in the app.
+    #: None when the floor plan does not say it. `robot.get_floor_plan()` then takes the one of
+    #: the map.
     name: str | None
     corners: list[Point2D]
 
 
 @dataclass(frozen=True)
 class FloorPlan:
-    """The rooms of a map to draw. A shape that cannot be read is left out.
+    """The rooms of a map to draw. A shape that cannot be read, or of which one corner is
+    missing, is left out. Zones, furniture and doors are in `raw` only.
 
     `raw` is everything that came: the layers of `parse_map_bundle()` for a Prime robot, the
     answer of `get_pmap_umf()` for a Classic one.
@@ -80,9 +82,13 @@ def _place(value: object) -> Point2D | None:
     if not isinstance(value, (list, tuple)) or len(value) < 2:
         return None
     x, y = value[:2]
-    if any(type(one) not in (int, float) or not math.isfinite(one) for one in (x, y)):
+    if any(type(one) not in (int, float) for one in (x, y)):
         return None
-    return float(x), float(y)
+    try:
+        place = float(x), float(y)
+    except OverflowError:
+        return None
+    return place if all(map(math.isfinite, place)) else None
 
 
 def _corners(places: list[Point2D | None]) -> list[Point2D]:
@@ -99,7 +105,9 @@ def _named(shape: dict[str, Any], places: Mapping[str, Point2D]) -> list[Point2D
 
 
 def _features(layers: object, name: str) -> list[dict[str, Any]]:
-    return [_as_dict(one) for one in _as_list(_as_dict(_as_dict(layers).get(name)).get("features"))]
+    layer = _as_dict(_as_dict(layers).get(name))
+    # A Max 705 sends its borders as one feature, without the list around it.
+    return [layer] if "geometry" in layer else list(map(_as_dict, _as_list(layer.get("features"))))
 
 
 def _ring(geometry: dict[str, Any]) -> list[Point2D]:

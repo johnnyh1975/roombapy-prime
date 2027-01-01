@@ -357,7 +357,7 @@ class ClassicSmartRobot(ClassicRobot, RoomRobot):
 
     async def get_floor_plan(self, one: RobotMap) -> FloorPlan:
         rest = self._cloud("get_floor_plan()")
-        return await rest.get_floor_plan(self.blid, *self._plan_of(one))
+        return self._named(await rest.get_floor_plan(self.blid, *self._plan_of(one)), one)
 
     async def _maps(self, name: str) -> list[RobotMap]:
         return [

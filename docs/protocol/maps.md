@@ -99,6 +99,10 @@ and y upwards, while images count downwards, so turn y around when you draw. `ro
 [the room](#list-maps-and-rooms). `plan.borders` has the border of the whole map, and `plan.raw`
 everything that came.
 
+A room of which a corner is missing is left out, for it would have another shape; compare the ids
+with `one.rooms`. Zones have no outline in `rooms`: on Prime they are the layer `cleanZones` in
+`raw`.
+
 **Tried:** the form for Classic is a recording of an i3+. The one for Prime is that of
 [the layers](#layers-of-the-floor-plan), which were read on robots.
 
@@ -219,6 +223,8 @@ server gives none. An empty list was never tried.
 | a doorway drawn as a wall | the layer `floorPlan` may hold inner walls, outer walls and doors | look at `floor_type` |
 | `floor_type` finds nothing in the file | the key is `type` | use `FloorTypeFeature` |
 | the live map stays empty | the robot is parked, or the server refuses the requests (log: "keep-alive ping failed") | wait; with HTTP 429, watch fewer robots of this account at once |
+| `InvalidArgumentError`, "has no version yet" from `get_floor_plan()` | the cloud names no version of this map | skip it, or wait until the robot has learned it |
+| `RestError` from `get_floor_plan()` | the cloud has no floor plan for this version, or it cannot be read | read `get_maps()` again; go on with the other maps |
 | an update without `livemap_url` | some robots send them about every ten seconds | skip it |
 | the picture is upside down | y grows upwards | turn it around; `decode_rawmap_to_png()` does it already |
 | an edit is refused with "not found" | the map changed in the meantime | read it again and repeat |

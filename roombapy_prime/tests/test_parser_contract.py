@@ -107,6 +107,8 @@ def test_every_exception_still_exists() -> None:
 from hypothesis import given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
+from roombapy_prime.models import FloorPlan  # noqa: E402
+
 def _json(keys: list[str]) -> st.SearchStrategy:
     """Any JSON value; objects use `keys` beside made-up ones."""
     names = st.sampled_from(keys) | st.text(max_size=6)
@@ -167,7 +169,11 @@ def test_keys_read_in_a_helper_are_found() -> None:
     assert {"p2mapId", "pmapId", "mapId", "polyid"} <= set(_keys(PolygonEvent)[0])
 
 
-_ALL = [(name, cls) for name, cls in _parsers()]
+#: A floor plan is read from two forms, so its readers have names of their own.
+_FLOOR_PLANS = [
+    (read.__name__, type(read.__name__, (), {"from_json": staticmethod(read)}))
+    for read in (FloorPlan.from_umf, FloorPlan.from_layers)]
+_ALL = [*((name, cls) for name, cls in _parsers()), *_FLOOR_PLANS]
 
 
 @pytest.mark.parametrize(("name", "cls"), _ALL, ids=[name for name, _cls in _ALL])

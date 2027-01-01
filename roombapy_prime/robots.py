@@ -5,7 +5,7 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import time
 from enum import StrEnum
 from typing import Literal, Unpack, overload
@@ -441,9 +441,17 @@ class RoomRobot(Robot):
 
     async def get_floor_plan(self, one: RobotMap) -> FloorPlan:
         """The outlines of the rooms of one of `get_maps()`, in metres: x to the right, y
-        upwards. Raises RestError, and InvalidArgumentError for a map without a version.
+        upwards. Raises RestError, also when the cloud has none for this map, and
+        InvalidArgumentError for a map without a version.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#read-the-floor-plan"""
         raise self._not_supported("get_floor_plan()")
+
+    @staticmethod
+    def _named(plan: FloorPlan, one: RobotMap) -> FloorPlan:
+        """A plan can come without names that the list of the rooms has."""
+        names = {room.room_id: room.name for room in one.rooms}
+        return replace(plan, rooms=[
+            replace(room, name=room.name or names.get(room.room_id)) for room in plan.rooms])
 
     def _plan_of(self, one: object) -> tuple[str, str]:
         if not isinstance(one, RobotMap):
