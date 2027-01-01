@@ -80,7 +80,8 @@ taken out `pw_state` became 671, while `state` and `error` stayed as they were.
 list, 671 among them; the attribute is then a plain number. `vendor_error()`
 knows iRobot's text for some of them.
 
-`dock.error` is a second place for a fault; `dock.error_text` is its text.
+`dock.error` is a second place for a fault; `dock.error_text` is its text. On a Classic
+robot `error_text` covers the faults in `state` too, which is where its dock has them.
 
 ## Ask what a dock can do
 

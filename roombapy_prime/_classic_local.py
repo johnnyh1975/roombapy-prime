@@ -93,8 +93,7 @@ class ClassicLocal:
             yield state
             while True:
                 news.clear()
-                # A copy: roombapy changes the one it keeps.
-                now = CurrentStateShadow.from_json(copy.deepcopy(dict(client.reported)))
+                now = _state_of(client)
                 if now != state:
                     state = now
                     yield state
@@ -118,7 +117,7 @@ class ClassicLocal:
             async with asyncio.timeout(FIRST_STATE_TIMEOUT):
                 while True:
                     news.clear()
-                    state = CurrentStateShadow.from_json(copy.deepcopy(dict(client.reported)))
+                    state = _state_of(client)
                     if state.bat_pct is not None and state.clean_mission_status is not None:
                         return state
                     await news.wait()
@@ -166,6 +165,11 @@ class ClassicLocal:
             client, self._client = self._client, None
             if client is not None and self._owned:
                 await client.disconnect()
+
+
+def _state_of(client: RoombaClient) -> CurrentStateShadow:
+    # A copy: roombapy changes the one it keeps.
+    return CurrentStateShadow.from_json(copy.deepcopy(dict(client.reported)), from_classic=True)
 
 
 def _refused(err: Exception) -> ShadowError:

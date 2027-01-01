@@ -223,14 +223,17 @@ class PrimeRobot(DeprecatedRestCalls):
         irbt_topic_prefix: str | None = None,
         deployment: dict[str, Any] | None = None,
         svc_deployment_id: str | None = None,
+        from_classic: bool = False,
     ) -> None:
         """`relogin` returns a new login; without it the token is not renewed.
         `robot_id` is the id the login gives, which can differ from the BLID.
-        `deployment` is kept for diagnostics only."""
+        `deployment` is kept for diagnostics only. `from_classic` is for a Classic robot,
+        whose error numbers mean something else."""
         self.blid = blid
         # The part of iRobot's cloud this robot lives in; decides its prefix.
         self.svc_deployment_id = svc_deployment_id
         self.robot_id = robot_id or blid
+        self._from_classic = from_classic
         self._mqtt = mqtt_client
         # For a client without a share, such as a stand-in in a test.
         self._own_share = ConnectionShare()
@@ -442,7 +445,8 @@ class PrimeRobot(DeprecatedRestCalls):
         answer came.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#read-battery-and-state"""
         return CurrentStateShadow.from_json(
-            reported_of((await self.get_named_shadow(NamedShadow.CURRENT_STATE, timeout)).payload)
+            reported_of((await self.get_named_shadow(NamedShadow.CURRENT_STATE, timeout)).payload),
+            from_classic=self._from_classic,
         )
 
     async def get_current_settings(self, timeout: float = 8.0) -> RobotSettings:
@@ -711,7 +715,7 @@ class PrimeRobot(DeprecatedRestCalls):
         last: CurrentStateShadow | None = None
         async with contextlib.aclosing(self.watch_shadow(NamedShadow.CURRENT_STATE)) as inner:
             async for reported in inner:
-                state = CurrentStateShadow.from_json(reported)
+                state = CurrentStateShadow.from_json(reported, from_classic=self._from_classic)
                 if state != last:
                     last = state
                     yield state

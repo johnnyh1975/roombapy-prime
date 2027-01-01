@@ -173,10 +173,28 @@ async def test_a_robot_that_does_nothing_is_an_error(otto: Any, robots: list[_Ro
     await otto.get_current_state()
     robots[0].answers["start"] = _mission("charge", notReady=15)
 
-    with pytest.raises(CommandError, match="not ready: 15") as caught:
+    with pytest.raises(CommandError, match=r"not ready: 15 \(Low battery\)") as caught:
         await otto.start(wait=0.02)
 
     assert caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
+
+
+@pytest.mark.asyncio
+async def test_errors_are_named_as_for_a_classic_robot(
+    otto: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """2 is the main brush on a Prime robot."""
+    monkeypatch.setattr(_Robot, "first", {
+        "dock": {"known": True, "state": 353}, "batPct": 80,
+        **_mission("stuck", error=2, notReady=15)})
+    await otto.use_local(ADDRESS)
+
+    state = await otto.get_current_state()
+
+    status = state.clean_mission_status
+    assert status.error_text["label"] == "Brushes need cleaning"
+    assert status.not_ready_text["label"] == "Low battery"
+    assert state.dock.error_text["label"] == "Bag full"
 
 
 @pytest.mark.asyncio

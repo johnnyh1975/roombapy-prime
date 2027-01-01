@@ -4,6 +4,7 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md"
 from __future__ import annotations
 
 from ..vendor_errors import vendor_error
+from ..vendor_errors_classic import classic_dock_text, classic_not_ready_text, classic_vendor_error
 
 from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
@@ -361,6 +362,9 @@ class CleanMissionStatus:
     phase: str | None = None
     #: Cleaned so far, in square feet.
     sqft: int | None = None
+    #: Whose numbers these are, for `error_text`.
+    from_classic: bool = False
+    sku: str | None = None
 
     @property
     def activity(self) -> RobotActivity | None:
@@ -381,11 +385,24 @@ class CleanMissionStatus:
     @property
     def error_text(self) -> dict[str, str] | None:
         """iRobot's title and explanation for `error`, or None for a number
-        it does not document. `@val` in the text stands for the robot's name."""
-        return vendor_error(self.error)
+        it does not document. `@val` in the text stands for the robot's name. For a
+        Classic robot take `label`; its `title` is often only "Error"."""
+        if not self.from_classic:
+            return vendor_error(self.error)
+        return classic_vendor_error(self.error, sku=self.sku) if self.error else None
+
+    @property
+    def not_ready_text(self) -> dict[str, str] | None:
+        """Why a Classic robot does not start, from `not_ready`; take `label`. None
+        for a Prime robot: what its numbers mean is not known."""
+        if not self.from_classic or not self.not_ready:
+            return None
+        return classic_not_ready_text(self.not_ready, sku=self.sku)
 
     @classmethod
-    def from_json(cls, data: dict[str, Any]) -> CleanMissionStatus:
+    def from_json(
+        cls, data: dict[str, Any], *, from_classic: bool = False, sku: str | None = None
+    ) -> CleanMissionStatus:
         if not isinstance(data, dict):
             return cls()
         return cls(
@@ -409,7 +426,17 @@ class CleanMissionStatus:
             operating_mode=data.get("operatingMode"),
             phase=data.get("phase"),
             sqft=data.get("sqft"),
+            from_classic=from_classic,
+            sku=sku,
         )
+
+
+def _is_dock_fault(state: Any) -> bool:
+    """Whether a state is a fault and not something the dock does. From 500 to 520 all
+    are, except the running update."""
+    if not isinstance(state, int):
+        return False
+    return (500 <= state <= 520 and state != 510) or state % 100 >= 49
 
 
 class DockState(IntEnum):
@@ -663,15 +690,22 @@ class DockStatus:
     #: Level of the clean water. Not every dock sends it, and no capability says
     #: so: show it only when it is there.
     tank_lvl: int | None = None
+    #: Whose numbers these are, for `error_text`.
+    from_classic: bool = False
 
     @property
     def error_text(self) -> dict[str, str] | None:
         """iRobot's title and explanation for `error`, or None for a number it does
-        not document. `@val` in the text stands for the robot's name."""
-        return vendor_error(self.error)
+        not document. `@val` in the text stands for the robot's name. The dock of a
+        Classic robot has its faults in `state`; take `label` there, it has no title."""
+        if not self.from_classic:
+            return vendor_error(self.error)
+        if self.error:
+            return classic_dock_text(self.error)
+        return classic_dock_text(self.state) if _is_dock_fault(self.state) else None
 
     @classmethod
-    def from_json(cls, data: dict[str, Any]) -> DockStatus:
+    def from_json(cls, data: dict[str, Any], *, from_classic: bool = False) -> DockStatus:
         if not isinstance(data, dict):
             return cls()
         cap_data = data.get("cap")
@@ -691,6 +725,7 @@ class DockStatus:
             pd_state=_enum_or_none(DockState, data.get("pdState")),
             pw_state=_enum_or_none(DockState, data.get("pwState")),
             state=_enum_or_none(DockState, data.get("state")),
+            from_classic=from_classic,
         )
 
 
@@ -867,9 +902,14 @@ class CurrentStateShadow:
         return status.activity if status is not None else None
 
     @classmethod
-    def from_json(cls, data: dict[str, Any]) -> CurrentStateShadow:
+    def from_json(
+        cls, data: dict[str, Any], *, from_classic: bool = False
+    ) -> CurrentStateShadow:
+        """`from_classic` says that a Classic robot reported it: its error numbers mean
+        something else."""
         if not isinstance(data, dict):
             return cls()
+        sku = data.get("sku")
         bin_data = data.get("bin")
         mission_data = data.get("cleanMissionStatus")
         dock_data = data.get("dock")
@@ -877,14 +917,23 @@ class CurrentStateShadow:
         return cls(
             bat_pct=data.get("batPct"),
             bin=BinStatus.from_json(bin_data) if isinstance(bin_data, dict) else None,
-            clean_mission_status=CleanMissionStatus.from_json(mission_data) if isinstance(mission_data, dict) else None,
+            clean_mission_status=(
+                CleanMissionStatus.from_json(
+                    mission_data, from_classic=from_classic,
+                    sku=sku if isinstance(sku, str) else None,
+                )
+                if isinstance(mission_data, dict) else None
+            ),
             detected_pad=data.get("detectedPad"),
             raas=RaasStatus.from_json(data["raas"]) if isinstance(data.get("raas"), dict) else None,
             odoa_lite=(
                 OdoaLiteStatus.from_json(data["odoaLite"])
                 if isinstance(data.get("odoaLite"), dict) else None
             ),
-            dock=DockStatus.from_json(dock_data) if isinstance(dock_data, dict) else None,
+            dock=(
+                DockStatus.from_json(dock_data, from_classic=from_classic)
+                if isinstance(dock_data, dict) else None
+            ),
             last_disconnect=data.get("lastDisconnect"),
             p2maps=[P2MapRef.from_json(m) for m in _as_list(data.get("p2maps"))],
             reg_date=data.get("regDate"),

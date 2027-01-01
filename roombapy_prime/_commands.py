@@ -86,11 +86,17 @@ async def send_and_wait(
             raise CommandError(
                 f"{name}() was sent, and the robot did not do it within {wait:g} s. It "
                 f"reports: {now.activity or 'unknown'}, not ready: "
-                f"{status.not_ready if status else None}, error: "
-                f"{status.error if status else None}.",
+                f"{_named(status.not_ready, status.not_ready_text) if status else None}, error: "
+                f"{_named(status.error, status.error_text) if status else None}.",
                 reason=CloudErrorReason.ROBOT_DID_NOT_REACT,
             ) from None
         return now
+
+
+def _named(number: int | None, text: dict[str, str] | None) -> str:
+    """A number with iRobot's short name for it, where there is one."""
+    name = text and (text.get("label") or text.get("title"))
+    return f"{number} ({name})" if name else str(number)
 
 
 def loosely(name: str | None) -> str | None:
