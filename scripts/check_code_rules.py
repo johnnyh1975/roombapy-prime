@@ -8,6 +8,12 @@
 - A text that is not the docstring is a comment, not a loose string.
 - Imports follow the layers of docs/ARCHITECTURE.md.
 - `PrimeRobot` gets no new method that only calls the REST client.
+- Each module of `models/` names what it exports in `__all__`.
+- A `ShadowError` names its `reason`, `CloudErrorReason.UNKNOWN` stays in errors.py,
+  and nothing outside the parsers raises a plain RuntimeError or ValueError.
+- The tools read wire data with `field()`, not `getattr()`: on a dict that gives the
+  default without a word. A tool that talks over MQTT asks for the connection, and
+  neither tools nor examples use the deprecated `PrimeFactory`.
 - Tests build objects through their constructors and do not read source code
   or docstrings.
 
@@ -23,6 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LIBRARY = "roombapy_prime"
+TOOLS = "roombapy_prime_tools"
 MAX_LINES = 100
 #: Without docstrings, comments and blank lines: a class with many small calls is
 #: mostly documentation.
@@ -79,7 +86,23 @@ _REST_IN_ROBOT = {"get_household_id"}
 
 _FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
 _BYPASS = re.compile(r"\b(?:object|[A-Z]\w*)\.__new__\(")
-_READS_SOURCE = re.compile(r"\bget(?:source(?:lines)?|doc|comments)\b|\.__doc__\b")
+_READS_SOURCE = re.compile(
+    r"\bget(?:source(?:lines)?|doc|comments)\b|\.__doc__\b|\bast\.(?:parse|walk)\(|\*\.py\b")
+#: Parsers and the diagnostics tool may raise a plain error.
+_PLAIN_ERRORS = {"diagnostics", "errors", "models"}
+#: Names in the tools whose values come from the cloud or the robot, and fields that only
+#: such values have.
+_WIRE_LOCALS = {"m", "v", "region", "entry", "fav", "favorite", "cmd", "event"}
+_WIRE_FIELDS = {
+    "p2map_id", "active_p2mapv_id", "user_p2mapv_id", "region_id", "operatingMode", "params",
+    "regions", "detectedPad",
+}
+#: Calls of a robot that go over MQTT.
+_MQTT_METHODS = {
+    "get_state", "get_settings", "get_named_shadow", "set_setting", "watch_state",
+    "watch_mission_timeline", "watch_rejected_commands", "send_simple_command",
+    "send_mission_command", "send_routine_command_via_cmd_topic",
+}
 #: Its examples break the rules on purpose.
 _OWN_TEST = "roombapy_prime/tests/test_check_code_rules.py"
 
@@ -163,9 +186,12 @@ def wrong_imports(tree: ast.Module, module: str) -> Iterator[Finding]:
                            else [".".join([*package, alias.name]) for alias in node.names])
             elif (node.module or "").split(".")[0] == LIBRARY:
                 targets = [(node.module or "").partition(".")[2]]
+            elif (node.module or "").split(".")[0] == TOOLS:
+                targets = [TOOLS]
         elif isinstance(node, ast.Import):
             targets = [a.name.partition(".")[2] for a in node.names
                        if a.name.split(".")[0] == LIBRARY]
+            targets += [TOOLS for a in node.names if a.name.split(".")[0] == TOOLS]
         for target in targets:
             first = target.split(".")[0]
             if first != part and first not in LAYERS[part]:
@@ -182,6 +208,53 @@ def new_passthroughs(tree: ast.Module) -> Iterator[Finding]:
             source = ast.unparse(method)
             if "self._rest." in source and method.name not in _REST_IN_ROBOT:
                 yield method.lineno, "passthrough", f"{method.name}() belongs on the REST client"
+
+
+def _name_of(func: ast.expr) -> str:
+    return func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+
+
+def unnamed_exports(tree: ast.Module) -> Iterator[Finding]:
+    names = [target.id for node in tree.body if isinstance(node, ast.Assign)
+             for target in node.targets if isinstance(target, ast.Name)]
+    if "__all__" not in names:
+        yield 1, "exports", "name what the module exports in __all__"
+
+
+def unclear_errors(tree: ast.Module, part: str) -> Iterator[Finding]:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and ast.unparse(node).endswith("CloudErrorReason.UNKNOWN"):
+            yield node.lineno, "error without a reason", "CloudErrorReason.UNKNOWN"
+        if (isinstance(node, ast.Call) and _name_of(node.func) == "ShadowError"
+                and not any(one.arg == "reason" for one in node.keywords)):
+            yield node.lineno, "error without a reason", "ShadowError(...) without reason="
+        if (part not in _PLAIN_ERRORS and isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call)
+                and _name_of(node.exc.func) in ("RuntimeError", "ValueError")):
+            yield node.lineno, "plain error", "raise a CloudError, such as InvalidArgumentError"
+
+
+def tool_habits(tree: ast.Module) -> Iterator[Finding]:
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+    over_mqtt = {node.func.attr for node in calls if isinstance(node.func, ast.Attribute)} & _MQTT_METHODS
+    for node in calls:
+        name = _name_of(node.func)
+        if name == "getattr" and len(node.args) > 1:
+            of, field = node.args[0], node.args[1]
+            attribute = field.value if isinstance(field, ast.Constant) else None
+            if attribute != "__dict__" and (
+                    attribute in _WIRE_FIELDS
+                    or (isinstance(attribute, str) and isinstance(of, ast.Name) and of.id in _WIRE_LOCALS)):
+                yield node.lineno, "getattr on wire data", "use field() from _cli"
+        if (name == "connected_robot" and over_mqtt
+                and not any(one.arg == "connect_mqtt" for one in node.keywords)):
+            yield node.lineno, "no MQTT connection", f"{', '.join(sorted(over_mqtt))} need connect_mqtt=True"
+
+
+def old_factory(tree: ast.Module) -> Iterator[Finding]:
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.ImportFrom) and any(a.name == "PrimeFactory" for a in node.names)) or (
+                isinstance(node, ast.Attribute) and node.attr == "PrimeFactory"):
+            yield node.lineno, "deprecated", "start with open_home() or CloudAccount, not PrimeFactory"
 
 
 def test_habits(text: str, path: str) -> Iterator[Finding]:
@@ -203,8 +276,14 @@ def check_text(path: str, text: str) -> list[Finding]:
     if path.startswith(f"{LIBRARY}/"):
         module = path.removeprefix(f"{LIBRARY}/").removesuffix(".py").replace("/", ".")
         found += wrong_imports(tree, module)
+        if module != "errors":
+            found += unclear_errors(tree, module.split(".")[0])
+        if module.startswith("models.") and module != "models.__init__":
+            found += unnamed_exports(tree)
         if module == "prime_robot":
             found += new_passthroughs(tree)
+    else:
+        found += [*tool_habits(tree), *old_factory(tree)]
     return found
 
 

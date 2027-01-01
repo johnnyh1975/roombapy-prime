@@ -1,8 +1,8 @@
 # Working on roombapy-prime
 
 For people and coding agents alike. roombapy-prime is an async Python
-library for iRobot's cloud: Prime robots over MQTT and REST, and the
-cloud side of Classic robots. Its largest user is the Home Assistant
+library for iRobot robots: Prime over iRobot's cloud, Classic over the
+local network, with the cloud for what only it has. Its largest user is the Home Assistant
 integration [Roomba+](https://github.com/johnnyh1975/ha_roomba_plus),
 which follows the same rules where they fit.
 
@@ -19,7 +19,7 @@ as the rules here. The full text is there; change it only there.
 | Typed answers, one module per topic | `roombapy_prime/models/` |
 | REST clients | `roombapy_prime/rest/` |
 | Library tests, `test_<module>.py` | `roombapy_prime/tests/` |
-| Recorded answers of real robots | `roombapy_prime/tests/fixtures/` |
+| Recorded answers of real robots, [which ones](roombapy_prime/tests/fixtures/README.md) | `roombapy_prime/tests/fixtures/` |
 | Command-line tools (own package; some move a robot) and their tests | `tools/` |
 | Simulated robots, iRobot's cloud and AWS IoT | `tools/roombapy_prime_tools/simulator/`, [guide](tools/SIMULATORS.md) |
 | Runnable examples | `examples/` |
@@ -64,7 +64,8 @@ skipped without it; in the CI it always runs.
    and their exceptions are in
    [API_REFERENCE.md](docs/API_REFERENCE.md#two-rules-the-parsers-follow).
 7. **A new wire key names its evidence**: a recording, the app's
-   serializer (`vendor_reference.json`) or a tester's report. A name
+   serializer (`vendor_reference.json`, compared by
+   `scripts/check_wire_names.py`) or a tester's report. A name
    guessed from a similar one is marked as unverified.
 8. **Real recordings first.** A parser is tested with a recorded answer
    where one exists; a made-up one is marked `SYNTHETIC`. Recordings are

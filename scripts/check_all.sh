@@ -19,6 +19,7 @@ step "Repository checks"
 "$PY" scripts/check_history_markers.py
 "$PY" scripts/check_code_rules.py
 "$PY" scripts/check_vendor_value_sets.py
+"$PY" scripts/check_wire_names.py
 "$PY" scripts/check_vendor_schema_enums.py
 "$PY" scripts/check_private_data.py --all
 "$PY" scripts/check_version_badge.py

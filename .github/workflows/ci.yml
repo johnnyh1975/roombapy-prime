@@ -64,6 +64,7 @@ jobs:
         run: |
           python scripts/check_vendor_value_sets.py
           python scripts/check_vendor_schema_enums.py
+          python scripts/check_wire_names.py
 
       - name: Run test suite with coverage
         env:

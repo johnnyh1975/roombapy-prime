@@ -1,37 +1,25 @@
-# Fixtures
+# Recorded answers
 
-Anonymisierte, aber strukturell echte Rohantworten aus Classic-Protokoll-
-Tests (EPHEMERAL 980, SMART-Tier i7 x2). Herkunft je Datei:
+Answers of real robots and of iRobot's cloud, cleaned of private data: ids, tokens, names and
+addresses are replaced, in the form of the real ones. Field names and values are as sent.
 
-- `login_response_ephemeral.json` / `login_response_smart_tier.json` —
-  /v2/login-Antworten, BLID/Tokens ersetzt, echte Feldnamen und
-  Capability-Werte erhalten (insb. cap.pose: 1 vs. 2)
-- `shadow_get_classic_ephemeral.json` — vollständiger klassischer Shadow
-  (980)
-- `shadow_get_classic_smart_tier.json` — klassischer Shadow (i7),
-  Feldtester-Capture war bei "digiCap" abgeschnitten
-- `shadow_get_rw_settings_smart_tier.json` — benannter Shadow (i7),
-  Feldtester-Capture war bei "langs2" abgeschnitten
-- `shadow_update_accepted.json` — echte No-op-Schreib-Antwort (980)
+| File | What it is | Robot |
+|---|---|---|
+| `login_response_ephemeral.json` | answer of `/v2/login` | Classic, 980 |
+| `login_response_smart_tier.json` | answer of `/v2/login` | Classic, i7 |
+| `shadow_get_classic_ephemeral.json` | the whole state | Classic, 980 |
+| `shadow_get_classic_smart_tier.json` | the state, cut off at `digiCap` | Classic, i7 |
+| `shadow_get_rw_settings_smart_tier.json` | the named state `rw-settings`, cut off at `langs2` | Classic, i7 |
+| `shadow_update_accepted.json` | answer to a change that changes nothing | Classic, 980 |
+| `classic_pmaps_i3plus.json` | `GET /v1/{blid}/pmaps` with `visible=true`, `activeDetails=2` | Classic, i3+ |
+| `classic_missionhistory_i3plus.json` | `GET /v1/{blid}/missionhistory`: a list of three missions | Classic, i3+ |
+| `classic_parts_i3plus.json` | `GET /v1/robots/{blid}/parts` | Classic, i3+ |
+| `prime_mission_775.json` | every report of `ro-currentstate` in one mission, stuck and resumed | Prime, Max 775 Combo |
 
-Karten- und Missionskennungen sind erfunden, in der Form der echten.
+More recorded values of both kinds, one state for each of 13 models, are in the
+[profiles of the simulated robots](../../../tools/roombapy_prime_tools/simulator/profiles/);
+what there is recorded and what is assumed says
+[SIMULATORS.md](../../../tools/SIMULATORS.md#what-it-rests-on).
 
-Classic-Cloud-REST (0.4.0), übernommen aus `ha_roomba_plus/tests/fixtures/`,
-dort als echte Aufzeichnungen eines i3+ geführt (sku i355640, daredevil+2.6.0):
-
-- `classic_pmaps_i3plus.json` — Antwort von `GET /v1/{blid}/pmaps`
-  (`visible=true`, `activeDetails=2`), eine Karte
-- `classic_missionhistory_i3plus.json` — Antwort von
-  `GET /v1/{blid}/missionhistory` mit den Classic-Parametern: eine **Liste**
-  von drei Missionen, kein Objekt
-- `classic_parts_i3plus.json` — Antwort von `GET /v1/robots/{blid}/parts`,
-  vier Teile
-
-Das UMF-Fixture der Integration (`irobot_mission_umf_i3plus.json`) ist
-bewusst nicht übernommen: Es stammt aus einer Missionskarte, und dass es die
-Antwort von `…/pmaps/{id}/versions/{v}/umf` ist, ist nicht belegt.
-
-Kein V4/Prime-Fixture vorhanden — bewusst, da keines existiert. Siehe
-`tests/test_auth.py`/`tests/test_mqtt_client.py` für die Verwendung;
-synthetische (nicht aus echten Captures stammende) Testfälle sind dort
-explizit als SYNTHETIC markiert.
+**To add one:** ask the owner for permission, replace everything private, name the robot and the
+source, and add a row here. A value in a test that no recording shows is marked `SYNTHETIC`.
