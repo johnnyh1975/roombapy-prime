@@ -11,14 +11,29 @@ import asyncio
 import contextlib
 from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal
 
 import aiohttp
 
+from ._classic_local import ClassicLocal, as_prime_map, classic_room_start, need_roombapy
+from ._commands import (
+    DOCKING,
+    PAUSED,
+    RESUMED,
+    STOPPED,
+    Done,
+    has_begun,
+    map_with,
+    params_by_room,
+    send_and_wait,
+)
 from ._redact import mask_id
 from .account import CLASSIC, DEFAULT_APP_ID, PRIME, CloudAccount
 from .auth import DEFAULT_REQUEST_TIMEOUT, RobotLoginEntry
 from .errors import (
     CloudError,
+    CloudErrorReason,
+    CommandError,
     InvalidArgumentError,
     NotSupportedError,
     UnknownRobotError,
@@ -28,11 +43,18 @@ from .models import (
     MissionHistoryEntry,
     P2MapVersion,
     RegionType,
+    RobotActivity,
     RobotPartsInfo,
     RoomMetadataEntry,
 )
 from .prime_robot import PrimeRobot
 from .rest import ClassicRestClient, PrimeRestClient
+
+if TYPE_CHECKING:
+    from roombapy import RoombaClient
+
+#: How long a Classic robot may take to pause before it is stopped and sent home.
+_PAUSE_TIMEOUT = 10.0
 
 
 @dataclass(frozen=True)
@@ -61,9 +83,10 @@ class HomeRobot:
     """One robot of a home, of either kind. Get it from `home.robot()` or `home.robots`.
 
     History, rooms and parts work for both kinds, and raise NotSupportedError for a model
-    that is not known. State and commands work where
-    `can_control` is True, and raise NotSupportedError elsewhere. The connection for
-    them is made at the first such call and kept until the home is closed."""
+    that is not known. State and commands work where `can_control` is True, and raise
+    NotSupportedError elsewhere: for a Prime robot at once, for a Classic robot after
+    `use_local()`. The connection for them is made at the first such call and kept until
+    the home is closed."""
 
     def __init__(self, account: CloudAccount, blid: str) -> None:
         self._account = account
@@ -94,7 +117,12 @@ class HomeRobot:
     @property
     def can_control(self) -> bool:
         """Whether this robot's state and commands work here."""
-        return False
+        return self.connection is not None
+
+    @property
+    def connection(self) -> Literal["local", "cloud"] | None:
+        """The way state and commands take, None where there is none."""
+        return None
 
     def _not_supported(self, what: str) -> NotSupportedError:
         return NotSupportedError(
@@ -128,6 +156,20 @@ class HomeRobot:
         raise self._not_supported("get_rooms()")
 
     # --- the robot itself -------------------------------------------------
+
+    async def use_local(self, robot: str | RoombaClient) -> None:
+        """Control a Classic robot on the local network, without the cloud. `robot` is
+        its address, or a RoombaClient that you connect and disconnect yourself: a robot
+        takes only one local connection at a time. Sends nothing yet. Call it again for
+        a new address.
+
+        Raises NotSupportedError for a robot that is not Classic, and ImportError without
+        the extra `roombapy-prime[local]`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#control-a-classic-robot"""
+        raise self._not_supported("use_local()")
+
+    async def _close(self) -> None:
+        """End a connection that the account does not know."""
 
     async def prime(self) -> PrimeRobot:
         """The connected `PrimeRobot` behind this one, for all that only Prime robots
@@ -190,8 +232,8 @@ class _PrimeHomeRobot(HomeRobot):
         self._connecting = asyncio.Lock()
 
     @property
-    def can_control(self) -> bool:
-        return True
+    def connection(self) -> Literal["local", "cloud"] | None:
+        return "cloud"
 
     async def get_rooms(self) -> list[HomeRoom]:
         rest = self._account.prime_rest()
@@ -247,17 +289,50 @@ class _PrimeHomeRobot(HomeRobot):
     ) -> CurrentStateShadow | None:
         map_id = one_map_of(rooms)
         return await (await self.prime()).clean_rooms(
-            [room if isinstance(room, str) else RoomMetadataEntry(
-                room_id=room.room_id, name=room.name,
-                region_type=RegionType.ZID if room.is_zone else RegionType.RID,
-            ) for room in rooms],
+            _as_entries(rooms),
             home=P2MapVersion(p2map_id=map_id) if map_id is not None else None,
             ordered=ordered, wait=wait,
         )
 
 
 class _ClassicHomeRobot(HomeRobot):
-    """What the cloud has about a Classic robot."""
+    """History, rooms and parts from the cloud, state and commands on the local network."""
+
+    def __init__(self, account: CloudAccount, blid: str) -> None:
+        super().__init__(account, blid)
+        self._local: ClassicLocal | None = None
+
+    @property
+    def connection(self) -> Literal["local", "cloud"] | None:
+        return "local" if self._local is not None else None
+
+    def _way(self, what: str) -> ClassicLocal:
+        if self._local is None:
+            raise NotSupportedError(
+                f"{what} needs the address of {self.name!r}, a Classic robot: call use_local() "
+                "first")
+        return self._local
+
+    async def use_local(self, robot: str | RoombaClient) -> None:
+        if isinstance(robot, str):
+            need_roombapy()
+            password = self._entry.password
+            if not robot or not password:
+                raise InvalidArgumentError(
+                    "The address is empty" if not robot else
+                    f"The account has no local password for {self.name!r}; pass a RoombaClient")
+            local = ClassicLocal(address=robot, blid=self.blid, password=password)
+        elif robot.blid != self.blid:
+            raise InvalidArgumentError(f"This RoombaClient is not the one of {self.name!r}")
+        else:
+            local = ClassicLocal(client=robot)
+        await self._close()
+        self._local = local
+
+    async def _close(self) -> None:
+        local, self._local = self._local, None
+        if local is not None:
+            await local.close()
 
     async def get_rooms(self) -> list[HomeRoom]:
         return [
@@ -269,6 +344,78 @@ class _ClassicHomeRobot(HomeRobot):
             for is_zone, listed in ((False, one.rooms), (True, one.zones))
             for room in listed if room.region_id is not None
         ]
+
+    async def get_current_state(self) -> CurrentStateShadow:
+        async with contextlib.aclosing(self._way("get_current_state()").watch()) as states:
+            return await anext(states)
+
+    async def watch_current_state(self) -> AsyncGenerator[CurrentStateShadow, None]:
+        async with contextlib.aclosing(self._way("watch_current_state()").watch()) as states:
+            async for state in states:
+                yield state
+
+    async def _command(
+        self, name: str, wait: float | None, done: Done, params: dict[str, Any] | None = None,
+        *, verb: str | None = None,
+    ) -> CurrentStateShadow | None:
+        way = self._way(f"{name}()")
+        return await send_and_wait(
+            name, lambda: way.send(verb or name, params), way.watch, wait, done)
+
+    async def start(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+        return await self._command("start", wait, has_begun)
+
+    async def pause(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+        return await self._command("pause", wait, PAUSED)
+
+    async def resume(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+        return await self._command("resume", wait, RESUMED)
+
+    async def stop(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+        return await self._command("stop", wait, STOPPED)
+
+    async def dock(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+        self._way("dock()")
+        # A Classic robot that cleans is paused first, as Roomba+ does it.
+        if (await self.get_current_state()).activity is RobotActivity.CLEANING:
+            try:
+                await self._command("pause", _PAUSE_TIMEOUT, PAUSED)
+            except CommandError as err:
+                if err.reason is not CloudErrorReason.ROBOT_DID_NOT_REACT:
+                    raise
+                await self._command("stop", None, STOPPED)
+        return await self._command("dock", wait, DOCKING)
+
+    async def find(self) -> None:
+        await self._command("find", None, has_begun)
+
+    async def clean_rooms(
+        self, rooms: Sequence[str | HomeRoom], *, ordered: bool = False,
+        wait: float | None = None,
+    ) -> CurrentStateShadow | None:
+        way = self._way("clean_rooms()")
+        map_id = one_map_of(rooms)
+        entries = _as_entries(rooms)
+        params_by_room(entries, None)  # Raises for no room at all.
+        maps = {
+            one.map_id: one for one in await self._account.classic_rest().list_maps(self.blid)
+            if one.map_id and map_id in (None, one.map_id)
+        }
+        chosen = map_with([as_prime_map(one) for one in maps.values()], entries)
+        params = classic_room_start(
+            maps[chosen.p2map_id], entries,
+            ordered=ordered, passes=await way.passes())
+        return await self._command("clean_rooms", wait, has_begun, params, verb="start")
+
+
+def _as_entries(rooms: Sequence[str | HomeRoom]) -> list[str | RoomMetadataEntry]:
+    return [
+        room if isinstance(room, str) else RoomMetadataEntry(
+            room_id=room.room_id, name=room.name,
+            region_type=RegionType.ZID if room.is_zone else RegionType.RID,
+        )
+        for room in rooms
+    ]
 
 
 def one_map_of(rooms: Sequence[str | HomeRoom]) -> str | None:
@@ -374,8 +521,12 @@ class Home:
 
     async def close(self) -> None:
         """End the connections of all robots."""
+        robots = list(self._robots.values())
         self._robots.clear()
-        await self.account.close()
+        try:
+            await asyncio.gather(*(one._close() for one in robots))
+        finally:
+            await self.account.close()
 
     async def __aenter__(self) -> Home:
         return self

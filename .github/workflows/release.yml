@@ -109,7 +109,7 @@ jobs:
 
       - name: Install package + test dependencies
         run: |
-          pip install -e ".[test,map,images]"
+          pip install -e ".[test,map,images,local]"
           # --no-deps: the tools distribution pins the core by git tag, and
           # that tag does not exist until this very workflow creates it.
           # Without this, pip would fetch a second, unrelated core from

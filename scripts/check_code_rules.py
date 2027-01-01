@@ -45,7 +45,10 @@ LAYERS: dict[str, set[str]] = {
     },
     "prime_factory": _BASE | {"auth", "models", "rest", "mqtt_client", "prime_robot"},
     "account": _BASE | {"auth", "models", "rest", "mqtt_client", "prime_robot", "prime_factory"},
-    "home": _BASE | {"auth", "models", "rest", "prime_robot", "account"},
+    "_classic_local": _BASE | {"models", "mqtt_client", "_commands"},
+    "home": _BASE | {
+        "auth", "models", "rest", "prime_robot", "account", "_commands", "_classic_local",
+    },
 }
 #: These do more than pass a call on.
 _REST_IN_ROBOT = {"clean_rooms", "get_household_id"}

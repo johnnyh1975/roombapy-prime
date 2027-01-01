@@ -30,7 +30,7 @@ flowchart TB
 
     prime(["Prime robot"])
     classic(["Classic robot"])
-    local["roombapy<br/>a different library"]
+    local["roombapy<br/>extra local"]
 
     app --> account
     account --> login
@@ -43,18 +43,21 @@ flowchart TB
     prest --> api
     crest --> api
     iot <--> prime
-    app -.-> local
+    app --> home["Home<br/>open_home()"]
+    home --> account
+    home --> local
     local <-. "local network" .-> classic
 ```
 
 | | Prime | Classic |
 |---|---|---|
-| Live state and commands | `PrimeRobot`, over MQTT | not here: roombapy, on the local network |
+| Live state and commands | `PrimeRobot`, over MQTT | `_classic_local.py`, through roombapy on the local network |
 | Maps, missions, favorites, schedules | `PrimeRestClient` | `ClassicRestClient` |
 | Built by | `await account.prime_robot(blid)`, `account.prime_rest()` | `account.classic_rest()` |
 
-There is no common robot class for both generations, on purpose: it would
-carry methods that fail at runtime for one of them. `account.generation()`
+`open_home()` puts both behind `HomeRobot`, which has only the calls that both kinds
+can do. Where one cannot be reached it says so (`can_control`, `NotSupportedError`).
+What only one kind has stays on `PrimeRobot` and the REST clients. `account.generation()`
 says which one a robot is, from its SKU, and `None` when the SKU is not
 known. `account.rest()` does not guess then.
 

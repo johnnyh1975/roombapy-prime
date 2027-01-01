@@ -34,7 +34,7 @@ jobs:
 
       - name: Install package + test dependencies
         run: |
-          pip install -e ".[test,map,images]"
+          pip install -e ".[test,map,images,local]"
           pip install -e ./tools --no-deps
 
       # For test_mqtt_broker.py, which runs the connection against a real broker.
@@ -97,7 +97,7 @@ jobs:
       - name: Install the oldest versions
         run: |
           pip install "uv==0.11.32"
-          uv pip install --system --resolution lowest-direct -e ".[test,map,images]"
+          uv pip install --system --resolution lowest-direct -e ".[test,map,images,local]"
 
       # For test_mqtt_broker.py, which runs the connection against a real broker.
       - name: Install the MQTT broker
@@ -162,7 +162,7 @@ jobs:
       # mypy is pinned for the same reason as ruff.
       - name: Install package + typing dependencies
         run: |
-          pip install -e ".[test,map,images]"
+          pip install -e ".[test,map,images,local]"
           pip install -e ./tools --no-deps
           pip install "mypy==2.4.1"
 
@@ -191,7 +191,7 @@ jobs:
 
       - name: Install package + test dependencies
         run: |
-          pip install -e ".[test,map,images]"
+          pip install -e ".[test,map,images,local]"
           pip install -e ./tools --no-deps
 
       - name: Check README version badge + test count against actual state

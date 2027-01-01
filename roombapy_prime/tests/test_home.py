@@ -133,7 +133,7 @@ async def test_history_parts_and_rooms_read_the_same_for_both_kinds(home: Home) 
     "start", "pause", "resume", "stop", "dock", "find", "get_current_state", "prime",
 ])
 async def test_what_a_robot_cannot_do_says_so(home: Home, call: str) -> None:
-    with pytest.raises(NotSupportedError, match=rf"{call}\(\) does not work for 'Otto'") as caught:
+    with pytest.raises(NotSupportedError, match=rf"{call}\(\) (does not|needs).*'Otto'") as caught:
         await getattr(home.robot("Otto"), call)()
 
     assert caught.value.reason is CloudErrorReason.NOT_SUPPORTED

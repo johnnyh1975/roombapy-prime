@@ -33,8 +33,8 @@ rest = account.prime_rest()         # for Prime robots, needs no connection
 classic = account.classic_rest()    # for Classic robots
 ```
 
-A Classic robot is controlled on the local network with
-[roombapy](https://github.com/pschmitt/roombapy); only its cloud side is here.
+A Classic robot is controlled on the local network: in a [home](#home) after
+`robot.use_local(address)`, or with [roombapy](https://github.com/pschmitt/roombapy) itself.
 
 **Tried** in the tables: *yes* means that somebody ran the call against a real robot
 or account and it did what it says. *no* means that it is built as iRobot's app
@@ -51,6 +51,7 @@ For both kinds of robots; the place to start. Examples: [home.md](protocol/home.
 | `await robot.get_missions()`, `get_rooms()`, `get_parts()` | history, rooms and parts of either kind | the reads behind them, yes |
 | `await robot.start()` and the other [commands](#commands) | as on a `PrimeRobot`, where `robot.can_control` | the commands they send, yes |
 | `await home.get_current_states()`, `home.watch_current_states()` | the state of all robots at once | no |
+| `await robot.use_local("192.0.2.20")` | controls a Classic robot on the local network; needs the extra `[local]` | no |
 | `await robot.prime()`, `home.account` | the `PrimeRobot` and the account behind it | no |
 
 ## Account

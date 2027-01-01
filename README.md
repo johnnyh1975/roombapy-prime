@@ -12,10 +12,10 @@ robot generations:
 - **Prime/V4 robots** — the successor line to the Classic devices — are
   reached entirely through it: login, cloud MQTT (state, commands, live
   map) and the REST API (maps, favorites, schedules, mission history).
-- **Classic robots** (900 series, i/s/j series) are controlled locally by
-  [roombapy](https://github.com/pschmitt/roombapy). This library carries
-  their **cloud side**: maps (`pmaps`), mission history, part counters,
-  favorites and automations.
+- **Classic robots** (900 series, i/s/j series) are controlled on the local
+  network, through [roombapy](https://github.com/pschmitt/roombapy). The cloud
+  adds what the robot itself does not have: maps and the names of rooms,
+  mission history, part counters, favorites and automations.
 
 One login per account serves every robot on it (`CloudAccount`).
 
@@ -46,9 +46,9 @@ document and in [What it can do](#what-it-can-do).
 | | Prime | Classic | Read more |
 |---|---|---|---|
 | log in once for all robots of an account, and use them with the same calls | yes | yes | [All robots of a home](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md) |
-| battery, dock, state; be told of changes | yes | with roombapy | [Status](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md) |
-| start, stop, pause, dock, find | yes | with roombapy | [Commands](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md) |
-| clean single rooms and zones | yes | with roombapy | [Commands](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#clean-rooms) |
+| battery, dock, state; be told of changes | yes | locally, with `[local]` | [Status](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md) |
+| start, stop, pause, dock, find | yes | locally, with `[local]` | [Commands](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md) |
+| clean single rooms and zones | yes | locally, with `[local]` | [Commands](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#clean-rooms) |
 | past missions | yes | yes | [Missions](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md) |
 | follow a mission and the position live | yes | no | [Missions](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#follow-it-live), [Maps](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#follow-the-robot) |
 | read maps, rooms and floor plans | yes | yes | [Maps](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md) |
@@ -65,8 +65,9 @@ document and in [What it can do](#what-it-can-do).
 pip install roombapy-prime
 ```
 
-Python 3.11 or newer. Two extras: `[map]` for pictures of the floor plan
-(Pillow), `[images]` to decrypt obstacle photos (`cryptography`).
+Python 3.11 or newer. Three extras: `[local]` to control Classic robots on the
+local network (roombapy), `[map]` for pictures of the floor plan (Pillow),
+`[images]` to decrypt obstacle photos (`cryptography`).
 
 This is the library only, without any command. The command-line tools are a
 package of their own, because some of them move a robot:
@@ -92,7 +93,10 @@ async def main():
             for mission in await robot.get_missions(limit=3):
                 print(mission.started_at, mission.result)
 
-        # State and commands: Prime robots. These move your robot.
+        # A Classic robot is controlled on the local network, with roombapy-prime[local]:
+        # await home.robot("Otto").use_local("192.0.2.20")
+
+        # State and commands. These move your robot.
         rosie = home.robot("Rosie")
         await rosie.clean_rooms(["Kitchen"], wait=60)  # until it starts, at most a minute
         await rosie.dock(wait=30)
@@ -186,7 +190,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-3930+ tests for the library, and more for the tools. They compare what the
+3950+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. A few
 run the MQTT connection against a real broker; they are skipped unless

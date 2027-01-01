@@ -9,7 +9,7 @@ It is not part of CI. Run it before a release on the modules that
 changed, one module at a time:
 
 ```bash
-pip install -e ".[test,map,images]" "mutmut==3.10.*"
+pip install -e ".[test,map,images,local]" "mutmut==3.10.*"
 mutmut run --max-children 2
 mutmut results          # what survived
 mutmut show <name>      # the change itself
