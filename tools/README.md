@@ -24,6 +24,7 @@ unless the [list](#all-tools) says otherwise.
 | See everything the robot reports about itself | `roombapy-prime-validate --dump-config answers.json` | no |
 | Watch what is reported while the robot cleans | `roombapy-prime-verify-mission-timeline` | no |
 | [Clean one room, or run a favorite](#clean-one-room) | `roombapy-prime-check --advanced` | moves the robot |
+| [Try a program without a robot](SIMULATORS.md) | `roombapy-prime-simulate` | no |
 | Try one call nobody has tried on your model | `roombapy-prime-verify-writes --list` | each check says so |
 
 ## Install
@@ -160,6 +161,12 @@ give `--yes`.
 | `roombapy-prime-verify-mission-timeline` | Prints what is reported about a mission. With `--start-mission` it starts one and **moves the robot**; at the end, or after Ctrl+C, it sends it home. |
 | `roombapy-prime-verify-local-channel` | Checks whether the robot answers on the local network. Needs no account. |
 | `roombapy-prime-capture-obstacle-review` | For robots with a camera: records the form of the answer about obstacle photos, without photos, names or addresses. |
+
+### No robot and no account
+
+| Command | What it does |
+|---|---|
+| `roombapy-prime-simulate` | Runs your program, or one of these tools, [against simulated robots](SIMULATORS.md). |
 
 ### Move the robot
 

@@ -1,0 +1,269 @@
+{
+ "model": "mini",
+ "title": "Roomba Mini",
+ "sku": "F114020",
+ "firmware": null,
+ "kind": "prime",
+ "recording": "prime_mini_ha_whole_home_evac",
+ "rooms": [],
+ "initial": {
+  "shadows": {
+   "ro-currentstate": {
+    "batPct": 100,
+    "cleanMissionStatus": {
+     "initiator": "localApp",
+     "missionId": "",
+     "mssnStrtTm": 0,
+     "nMssn": 100,
+     "sqft": 0,
+     "condNotReady": [
+      290
+     ],
+     "cycle": "none",
+     "error": 0,
+     "notReady": 0,
+     "operatingMode": 2,
+     "phase": "charge"
+    },
+    "dock": {
+     "cap": {
+      "evac": 1
+     },
+     "fwVer": "",
+     "known": true,
+     "state": 301
+    },
+    "runtimeStats": {
+     "hr": 0,
+     "min": 0
+    },
+    "detectedPad": "noPad"
+   },
+   "ro-stats": {
+    "bbchg": {
+     "nChgErr": 0,
+     "nChgOk": 145
+    },
+    "bbchg3": {
+     "hOnDock": 0,
+     "nAvail": 320
+    },
+    "bbmssn": {
+     "nMssn": 171,
+     "nMssnC": 39,
+     "nMssnF": 7,
+     "nMssnOk": 0
+    },
+    "bbpause": {
+     "pauses": [
+      6,
+      5,
+      5,
+      2,
+      2,
+      46,
+      46,
+      46,
+      46,
+      46
+     ]
+    },
+    "bbrstinfo": {
+     "nNavRst": 38
+    }
+   }
+  }
+ },
+ "course": [
+  [
+   0.0,
+   {
+    "cleanMissionStatus": {
+     "condNotReady": [
+      290
+     ],
+     "cycle": "clean",
+     "error": 0,
+     "notReady": 0,
+     "operatingMode": 2,
+     "phase": "run"
+    }
+   }
+  ],
+  [
+   5.3,
+   {
+    "dock": {
+     "cap": {
+      "evac": 1
+     },
+     "fwVer": "",
+     "known": true,
+     "state": 300
+    }
+   }
+  ],
+  [
+   699.9,
+   {
+    "batPct": 87
+   }
+  ],
+  [
+   1399.9,
+   {
+    "batPct": 80
+   }
+  ],
+  [
+   2099.9,
+   {
+    "batPct": 73
+   }
+  ],
+  [
+   2799.9,
+   {
+    "batPct": 65
+   }
+  ],
+  [
+   3499.9,
+   {
+    "batPct": 58
+   }
+  ],
+  [
+   4199.9,
+   {
+    "batPct": 51
+   }
+  ],
+  [
+   4899.9,
+   {
+    "batPct": 37
+   }
+  ],
+  [
+   5600.4,
+   {
+    "batPct": 24
+   }
+  ],
+  [
+   5668.4,
+   {
+    "cleanMissionStatus": {
+     "condNotReady": [
+      290
+     ],
+     "cycle": "dock",
+     "error": 0,
+     "notReady": 0,
+     "operatingMode": 2,
+     "phase": "hmUsrDock"
+    }
+   }
+  ],
+  [
+   5767.9,
+   {
+    "cleanMissionStatus": {
+     "condNotReady": [
+      290
+     ],
+     "cycle": "none",
+     "error": 0,
+     "notReady": 0,
+     "operatingMode": 2,
+     "phase": "stop"
+    }
+   }
+  ],
+  [
+   5768.4,
+   {
+    "dock": {
+     "cap": {
+      "evac": 1
+     },
+     "fwVer": "",
+     "known": true,
+     "state": 301
+    }
+   }
+  ],
+  [
+   5768.5,
+   {
+    "cleanMissionStatus": {
+     "condNotReady": [
+      290
+     ],
+     "cycle": "none",
+     "error": 0,
+     "notReady": 0,
+     "operatingMode": 2,
+     "phase": "charge"
+    }
+   }
+  ],
+  [
+   5775.0,
+   {
+    "dock": {
+     "cap": {
+      "evac": 1
+     },
+     "fwVer": "",
+     "known": true,
+     "state": 302
+    }
+   }
+  ],
+  [
+   5775.1,
+   {
+    "cleanMissionStatus": {
+     "condNotReady": [
+      290
+     ],
+     "cycle": "evac",
+     "error": 0,
+     "notReady": 0,
+     "operatingMode": 2,
+     "phase": "evac"
+    }
+   }
+  ],
+  [
+   5791.1,
+   {
+    "dock": {
+     "cap": {
+      "evac": 1
+     },
+     "fwVer": "",
+     "known": true,
+     "state": 301
+    }
+   }
+  ],
+  [
+   5791.3,
+   {
+    "cleanMissionStatus": {
+     "condNotReady": [
+      290
+     ],
+     "cycle": "none",
+     "error": 0,
+     "notReady": 0,
+     "operatingMode": 2,
+     "phase": "charge"
+    }
+   }
+  ]
+ ]
+}

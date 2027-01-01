@@ -1,0 +1,463 @@
+{
+ "model": "m6",
+ "title": "Braava jet m6",
+ "sku": "m611240",
+ "firmware": "sanmarino+22.29.6+2022-12-01-82f3372a65c+Firmware-Build+2321",
+ "kind": "classic",
+ "recording": "classic_braava_m6_rooms_one_by_one",
+ "rooms": [
+  {
+   "id": "1",
+   "type": "hallway"
+  },
+  {
+   "id": "10",
+   "type": "kitchen"
+  },
+  {
+   "id": "7",
+   "type": "living_room"
+  },
+  {
+   "id": "12",
+   "type": "dining_room"
+  },
+  {
+   "id": "13",
+   "type": "living_room"
+  }
+ ],
+ "initial": {
+  "batPct": 100,
+  "batteryType": "F12432784",
+  "batInfo": {
+   "mDate": "2022-6-10",
+   "mDaySerial": 1345,
+   "cCount": 44,
+   "afCount": 0
+  },
+  "bbchg": {
+   "nChatters": 0,
+   "nKnockoffs": 21,
+   "nLithF": 0,
+   "nChgOk": 104,
+   "aborts": [
+    0,
+    0,
+    0
+   ],
+   "chgErr": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "smberr": 0,
+   "nChgErr": 0
+  },
+  "bbchg3": {
+   "estCap": 1801,
+   "nAvail": 272,
+   "hOnDock": 5052,
+   "avgMin": 169
+  },
+  "bbmssn": {
+   "aCycleM": 81,
+   "nMssnF": 19,
+   "nMssnC": 16,
+   "nMssnOk": 154,
+   "aMssnM": 101,
+   "nMssn": 189
+  },
+  "bbnav": {
+   "aMtrack": 0,
+   "nGoodLmrks": 56,
+   "aGain": 7,
+   "aExpo": 37
+  },
+  "bbpause": {
+   "pauses": [
+    6,
+    21,
+    21,
+    21,
+    21,
+    21,
+    21,
+    21,
+    21,
+    21
+   ]
+  },
+  "bbrstinfo": {
+   "nNavRst": 30,
+   "nMapLoadRst": 0,
+   "nMobRst": 27,
+   "nSafRst": 2,
+   "safCauses": [
+    21,
+    21,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  "bbrun": {
+   "nOvertemps": 4,
+   "nCBump": 4,
+   "nWStll": 4,
+   "nPicks": 125,
+   "nPanics": 1177,
+   "nStuck": 195,
+   "nCliffsF": 4283,
+   "nCliffsR": 0
+  },
+  "cap": {
+   "oMode": 4,
+   "edge": 0,
+   "maps": 3,
+   "pmaps": 10,
+   "mc": 2,
+   "tHold": 1,
+   "tLine": 2,
+   "area": 1,
+   "eco": 1,
+   "multiPass": 2,
+   "team": 1,
+   "pp": 0,
+   "pose": 2,
+   "lang": 2,
+   "5ghz": 1,
+   "prov": 3,
+   "sched": 2,
+   "svcConf": 1,
+   "ota": 2,
+   "log": 2,
+   "langOta": 0,
+   "ns": 1,
+   "tileScan": 1
+  },
+  "cleanMissionStatus": {
+   "initiator": "localApp",
+   "missionId": "",
+   "mssnStrtTm": 0,
+   "nMssn": 100,
+   "sqft": 0,
+   "cycle": "none",
+   "phase": "charge",
+   "expireM": 0,
+   "rechrgM": 0,
+   "error": 0,
+   "notReady": 0,
+   "condNotReady": [],
+   "mssnM": 0,
+   "operatingMode": 0
+  },
+  "detectedPad": "reusableWet",
+  "dock": {
+   "known": true
+  },
+  "ecoCharge": false,
+  "lidOpen": false,
+  "mapUploadAllowed": true,
+  "missionTelemetry": {
+   "aux_comms": 1,
+   "bat_stats": 1,
+   "behaviors_report": 1,
+   "camera_settings": 1,
+   "coverage_report": 1,
+   "map_hypotheses": 1,
+   "map_load": 1,
+   "map_save": 1,
+   "pmap_navigability": 1,
+   "roomseg_report": 1,
+   "sensor_stats": 1,
+   "tumor_classifier_report": 1,
+   "visual_stasis_report": 1,
+   "vital_stats": 1,
+   "vslam_report": 1
+  },
+  "noAutoPasses": false,
+  "openOnly": false,
+  "padWetness": {
+   "disposable": 2,
+   "reusable": 2
+  },
+  "pmapLearningAllowed": true,
+  "rankOverlap": 85,
+  "runtimeStats": {
+   "min": 34,
+   "sqft": 0,
+   "hr": 148
+  },
+  "schedHold": false,
+  "tankLvl": 100,
+  "tankPresent": true,
+  "twoPass": false,
+  "wifistat": {
+   "cloud": 14,
+   "wifi": 1,
+   "uap": false
+  }
+ },
+ "course": [
+  [
+   0.0,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   0.2,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 4
+    }
+   }
+  ],
+  [
+   790.2,
+   {
+    "batPct": 89
+   }
+  ],
+  [
+   1550.4,
+   {
+    "batPct": 83
+   }
+  ],
+  [
+   2294.2,
+   {
+    "batPct": 77
+   }
+  ],
+  [
+   2469.2,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "hmPostMsn",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   2528.9,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   2529.2,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 39,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   2567.7,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   2567.9,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 68,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   2577.0,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   3071.8,
+   {
+    "batPct": 82
+   }
+  ],
+  [
+   3790.8,
+   {
+    "batPct": 91
+   }
+  ],
+  [
+   4514.2,
+   {
+    "batPct": 99
+   }
+  ],
+  [
+   5327.8,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 32,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   5330.6,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 31,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   5335.0,
+   {
+    "tankPresent": false
+   }
+  ],
+  [
+   5335.1,
+   {
+    "tankLvl": 0
+   }
+  ],
+  [
+   5396.6,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 32,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   5397.6,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 0
+    }
+   }
+  ],
+  [
+   5400.2,
+   {
+    "tankPresent": true
+   }
+  ],
+  [
+   5400.4,
+   {
+    "tankLvl": 100
+   }
+  ]
+ ]
+}

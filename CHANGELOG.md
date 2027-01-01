@@ -6,6 +6,13 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ## [Unreleased]
 
+### Added
+
+- Tools: `roombapy-prime-simulate` runs a program without a robot and without an account, against
+  twelve simulated robots, iRobot's cloud and AWS IoT with its limits.
+  `roombapy_prime_tools.simulator` does the same in a test. What is recorded and what is a guess is
+  in [`tools/SIMULATORS.md`](tools/SIMULATORS.md).
+
 ## [1.3.0b2] - 2027-01-01
 
 ### Added

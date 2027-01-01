@@ -1,0 +1,426 @@
+"""The library against simulated robots, iRobot's cloud and AWS IoT.
+
+Here the real client talks TLS, MQTT and signed HTTP. What the robots and the cloud do comes
+from recordings and from AWS's documentation: tools/SIMULATORS.md."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+import random
+import subprocess
+import sys
+import time
+from collections.abc import AsyncIterator
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from roombapy_prime import (
+    AuthCredentialsError,
+    CloudError,
+    CloudErrorReason,
+    CommandError,
+    Home,
+    PrimeRobot,
+    Robot,
+    RobotActivity,
+    ShadowError,
+    open_home,
+)
+from roombapy_prime.models import (
+    FavoriteV1,
+    MissionCommandType,
+    PositionUpdateMessage,
+    Region,
+    RegionType,
+    RoutineCommand,
+    SetRoomMetadataV1,
+    parse_map_bundle,
+)
+from roombapy_prime.rest_client import RestClientError
+
+from roombapy_prime_tools.simulator import AwsLimits, SimulatedHome, SimulatedRobot, models
+
+#: The CI sets it at night.
+NIGHT = float(os.environ.get("SIMULATOR_SECONDS") or 0)
+
+
+@contextlib.asynccontextmanager
+async def at_home(sim: SimulatedHome) -> AsyncIterator[Home]:
+    """The library in a simulated home, every Classic robot connected locally."""
+    async with sim, open_home(sim.username, sim.password, "DE") as home:
+        for robot in home.robots:
+            if robot.blid in sim.addresses:
+                await robot.use_local(sim.addresses[robot.blid])  # type: ignore[attr-defined]
+        yield home
+
+
+def phases(robot: SimulatedRobot) -> list[str]:
+    """Fills with what it reports from now on, each phase once."""
+    seen: list[str] = []
+    report = robot.on_change
+
+    def note(change: dict[str, Any]) -> None:
+        if status := change.get("cleanMissionStatus"):
+            now = f"{status['phase']}/{status['cycle']}"
+            if not seen or seen[-1] != now:
+                seen.append(now)
+        report(change)
+
+    robot.on_change = note
+    return seen
+
+
+# -- the robots ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_every_robot_does_what_it_is_told() -> None:
+    sim = SimulatedHome(models(), speed=300)
+    async with at_home(sim) as home:
+
+        async def drive(robot: Robot) -> list[RobotActivity | None]:
+            states = [await robot.start(wait=10), await robot.pause(wait=10),
+                      await robot.resume(wait=10), await robot.stop(wait=10),
+                      await robot.dock(wait=10)]
+            return [state.activity for state in states]
+
+        for robot, seen in zip(
+                home.robots, await asyncio.gather(*map(drive, home.robots)), strict=True):
+            assert seen[0] in (RobotActivity.CLEANING, RobotActivity.RECHARGING), robot.sku
+            assert seen[1:] == [RobotActivity.PAUSED, RobotActivity.CLEANING,
+                                RobotActivity.STOPPED, RobotActivity.RETURNING], robot.sku
+    assert sim.cloud.unanswered == []
+
+
+@pytest.mark.asyncio
+async def test_a_mini_sent_home_reports_what_the_recorded_one_did() -> None:
+    """The order of prime_mini_ha_room_stopped_sent_home, a recording of Roomba+."""
+    sim = SimulatedHome(["mini"], speed=600)
+    async with at_home(sim) as home:
+        robot, seen = home.robots[0], phases(sim.robots[0])
+        await robot.start(wait=10)
+        await robot.pause(wait=10)
+        await robot.stop(wait=10)
+        await robot.dock(wait=10)
+        async with asyncio.timeout(10):
+            while seen[-1] != "charge/none":
+                await asyncio.sleep(0.02)
+    assert seen == ["run/clean", "stop/clean", "stop/none", "hmUsrDock/dock", "stop/none", "charge/none"]
+
+
+@pytest.mark.asyncio
+async def test_a_whole_mission_ends_in_the_history_with_its_rooms() -> None:
+    sim = SimulatedHome(["max", "j7"], speed=3000)
+    async with at_home(sim) as home:
+
+        async def clean(robot: Robot) -> Any:
+            rooms = (await robot.get_rooms())[:2]  # type: ignore[attr-defined]
+            await robot.clean_rooms(rooms, wait=10)  # type: ignore[attr-defined]
+            while not (missions := await robot.get_missions()):
+                await asyncio.sleep(0.05)
+            return rooms, missions[0]
+
+        async with asyncio.timeout(20):
+            for rooms, mission in await asyncio.gather(*map(clean, home.robots)):
+                assert mission.result == "completed"
+                visited = {event.room.region_id for event in mission.timeline if event.room}
+                assert visited == {room.room_id for room in rooms}
+
+
+@pytest.mark.asyncio
+async def test_a_classic_robot_with_an_old_map_version_stays_on_its_dock() -> None:
+    sim = SimulatedHome(["i7"], speed=300)
+    async with at_home(sim) as home:
+        simulated, robot = sim.robots[0], home.robots[0]
+        rooms = await robot.get_rooms()  # type: ignore[attr-defined]
+        listed = sim.cloud._pmaps(simulated)
+        sim.cloud._pmaps = lambda _robot: listed  # type: ignore[method-assign]
+        simulated.map_version = "270101T000000"
+        with pytest.raises(CommandError) as caught:
+            await robot.clean_rooms(rooms[:1], wait=1)  # type: ignore[attr-defined]
+    assert caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
+    assert caught.value.state is not None and caught.value.state.clean_mission_status.error == 224
+
+
+@pytest.mark.asyncio
+async def test_a_robot_that_hangs_ignores_everything() -> None:
+    sim = SimulatedHome(["max"], speed=300)
+    async with at_home(sim) as home:
+        await home.robots[0].start(wait=10)
+        sim.robots[0].hangs = True
+        with pytest.raises(CommandError) as caught:
+            await home.robots[0].stop(wait=1)
+    assert caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
+
+
+@pytest.mark.asyncio
+async def test_a_classic_robot_takes_one_local_connection() -> None:
+    sim = SimulatedHome(["i7"])
+    simulated = sim.robots[0]
+    async with at_home(sim) as first:
+        await first.robots[0].get_current_state()
+        async with open_home() as second:
+            other = await second.add_local(sim.address(simulated), simulated.blid, simulated.password)
+            await other.get_current_state()
+        assert simulated.evicted >= 1  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_a_wrong_local_password_is_refused() -> None:
+    sim = SimulatedHome(["600"])
+    async with sim, open_home() as home:
+        with pytest.raises(ShadowError) as caught:
+            robot = await home.add_local(sim.address(sim.robots[0]), sim.robots[0].blid, "wrong")
+            await robot.get_current_state()
+    assert caught.value.reason is CloudErrorReason.LOCAL_PASSWORD_REJECTED
+
+
+@pytest.mark.asyncio
+async def test_settings_rooms_and_the_live_map_of_a_prime_robot() -> None:
+    sim = SimulatedHome(["max"], speed=300)
+    async with at_home(sim) as home:
+        robot = home.robots[0]
+        assert isinstance(robot, PrimeRobot)
+        assert (await robot.change_settings(child_lock=True, wait=5)).child_lock is True
+        rest = home.account.prime_rest()
+        (plan,) = await rest.list_maps(robot.blid)
+        room = (await robot.get_rooms())[0]
+        await rest.edit_map_checked(plan.p2map_id, SetRoomMetadataV1(room_id=room.room_id, name="Den"))
+        assert (await robot.get_rooms())[0].name == "Den"
+        link = await rest.get_map_link(plan.p2map_id, plan.active_p2mapv_id)
+        layers = parse_map_bundle(await rest.download_map_bundle(link.url))
+        assert layers["rooms"]["features"][0]["properties"]["name"] == "Den"
+        await robot.start(wait=10)
+        async with asyncio.timeout(10), contextlib.aclosing(robot.watch_live_map()) as live:
+            async for message in live:
+                assert isinstance(message, PositionUpdateMessage)
+                break
+
+
+@pytest.mark.asyncio
+async def test_a_stuck_robot_can_be_sent_home() -> None:
+    """The example of tools/SIMULATORS.md."""
+    async with SimulatedHome(["max"], speed=300) as sim:
+        async with open_home(sim.username, sim.password, "DE") as home:
+            await home.robots[0].start(wait=10)
+            sim.robots[0].get_stuck(error=9)
+            assert (await home.robots[0].dock(wait=10)).activity is RobotActivity.RETURNING
+
+
+# -- the cloud and AWS IoT ----------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_wrong_password_five_times_locks_the_account() -> None:
+    sim = SimulatedHome(["max"])
+    reasons = []
+    async with sim:
+        for _attempt in range(6):
+            with pytest.raises(AuthCredentialsError) as caught:
+                async with open_home(sim.username, "wrong", "DE"):
+                    pass
+            reasons.append(caught.value.reason)
+    assert reasons == [CloudErrorReason.CREDENTIALS_REJECTED] * 5 + [CloudErrorReason.ACCOUNT_LOCKED]
+
+
+@pytest.mark.asyncio
+async def test_a_request_after_the_login_expired_logs_in_again() -> None:
+    sim = SimulatedHome(["max"])
+    async with at_home(sim) as home:
+        sim.cloud.expire_logins()
+        assert len((await home.robots[0].get_parts()).parts) == 1
+    assert sim.cloud.logins == 2
+
+
+@pytest.mark.asyncio
+async def test_a_wrong_signature_is_refused() -> None:
+    sim = SimulatedHome(["max"])
+    async with at_home(sim) as home:
+        rest = home.account.prime_rest()
+        rest._credentials = replace(rest._credentials, secret_key="wrong")
+        rest._relogin = None
+        with pytest.raises(RestClientError) as caught:
+            await rest.get_households()
+    assert caught.value.status == 403
+
+
+@pytest.mark.asyncio
+async def test_the_cloud_allows_fifty_subscriptions() -> None:
+    sim = SimulatedHome(["max"])
+    async with at_home(sim) as home:
+        mqtt = home.robots[0]._session.mqtt  # type: ignore[attr-defined]
+        await home.robots[0].get_current_state()
+        for number in range(60):
+            with contextlib.suppress(CloudError):
+                await mqtt.subscribe(mqtt.shadow_topic(f"test{number}"), lambda _message: None)
+    assert sim.cloud.aws.counts.most_subscriptions == 50
+    assert sim.cloud.aws.counts.refused_subscriptions > 0
+
+
+@pytest.mark.asyncio
+async def test_schedules_and_favorites_are_kept() -> None:
+    sim = SimulatedHome(["max"])
+    async with at_home(sim) as home:
+        robot, rest = home.robots[0], home.account.prime_rest()
+        command = RoutineCommand(
+            command_type=MissionCommandType.START, asset_id=robot.blid,
+            map_id=sim.robots[0].map_id, regions=[Region("2", RegionType.RID)])
+        await rest.create_favorite(FavoriteV1(name="Kitchen", command_defs=[command]))
+        (favorite,) = await rest.list_favorites()
+        await robot.run_favorite(favorite, wait=10)  # type: ignore[attr-defined]
+        assert sim.robots[0].commands[-1]["regions"][0]["region_id"] == "2"
+        sim.cloud.schedules = [{"household_schedule_id": "1", "schedules": [{
+            "schedule_id": "2", "options": {
+                "name": "Hall", "enabled": True, "robot_id": robot.blid, "frequency": "WEEKLY",
+                "start": {"day": [1], "hour": 9, "min": 0}, "commands": []}}]}]
+        (schedule,) = await rest.list_schedules()
+        await rest.set_schedule_enabled(schedule, False)
+        (schedule,) = await rest.list_schedules()
+        assert (schedule.name, schedule.enabled, list(schedule.weekdays)) == ("Hall", False, [0])
+
+
+@pytest.mark.asyncio
+async def test_seven_robots_need_two_connections() -> None:
+    sim = SimulatedHome(["max", "mini"] * 3 + ["combo"])
+    async with at_home(sim) as home:
+        await asyncio.gather(*(robot.get_current_state() for robot in home.robots))
+        assert sorted(len(one.prefixes) for one in sim.cloud.aws._grants.values()) == [2, 5]
+
+
+@pytest.mark.asyncio
+async def test_a_second_program_with_the_same_client_id_ends_the_first_connection() -> None:
+    sim = SimulatedHome(["max"])
+    async with at_home(sim) as first, open_home(sim.username, sim.password, "DE") as second:
+        await first.robots[0].get_current_state()
+        await asyncio.sleep(1.05)  # AWS takes one connection per second for a client id.
+        await second.robots[0].get_current_state()
+        assert sim.cloud.aws.counts.evicted == 1
+
+
+@pytest.mark.asyncio
+async def test_reading_still_works_when_no_subscription_is_confirmed() -> None:
+    sim = SimulatedHome(["max"])
+    sim.cloud.aws.faults.silent_subacks = True
+    async with at_home(sim) as home:
+        async with asyncio.timeout(20):
+            state = await home.robots[0].get_current_state()
+    assert state.activity is RobotActivity.DOCKED
+
+
+@pytest.mark.asyncio
+async def test_releasing_the_topics_of_another_robot_never_blocks_a_new_token() -> None:
+    """The three requests of the deadlock in 1.3.0b2, at different distances. With the code
+    before the fix they hang at a distance of a hundredth to a fifth of a second."""
+    sim = SimulatedHome(["mini", "max"], aws=AwsLimits(connects_per_second=100))
+    names = ["ro-currentstate", "ro-stats", "ro-services", "ro-configinfo", "rw-settings",
+             "rw-constatus", "rw-software"]
+    async with at_home(sim) as home:
+        sim.cloud.aws.faults.latency = 0.05
+        one, other = home.robots
+        assert isinstance(one, PrimeRobot) and isinstance(other, PrimeRobot)
+        for step in range(5):
+            await asyncio.gather(*map(other.get_named_shadow, names), other.get_state())
+            reading = asyncio.ensure_future(one.get_named_shadow(names[step]))
+            await asyncio.sleep(0.1 + 0.02 * step)
+            mqtt = one._session.mqtt
+            _done, hanging = await asyncio.wait({
+                reading, asyncio.ensure_future(other.get_named_shadow("rw-software")),
+                asyncio.ensure_future(mqtt.replace_token(mqtt.connection._token)),
+            }, timeout=5)
+            assert not hanging, f"at step {step}"
+
+
+@pytest.mark.asyncio
+async def test_nothing_hangs_while_connections_break_and_logins_expire() -> None:
+    """Two seconds in every run, and as long as SIMULATOR_SECONDS says at night. Sessions in
+    which no subscription is confirmed come at night only, for they are slow."""
+    seconds, seed = NIGHT or 2.0, random.randrange(10**6)
+    chance = random.Random(seed)
+    sim = SimulatedHome(["mini", "max", "combo", "combo-plus", "max", "mini"], speed=300,
+                        aws=AwsLimits(connects_per_second=100))
+    sim.cloud.limits.login_seconds = 303
+    end, read = time.monotonic() + seconds, 0
+    async with at_home(sim) as home:
+        sim.cloud.aws.faults.latency = 0.01
+
+        async def ask(robot: Robot) -> None:
+            nonlocal read
+            assert isinstance(robot, PrimeRobot)
+            while time.monotonic() < end:
+                call = chance.choice([
+                    robot.get_current_state, robot.get_current_settings, robot.get_state,
+                    robot.start, robot.stop, robot.get_rooms, robot.get_missions,
+                    lambda: robot.get_named_shadow(chance.choice(["ro-stats", "rw-software"])),
+                ])
+                async with asyncio.timeout(60):  # Longer than the library may take for anything.
+                    with contextlib.suppress(CloudError):  # What was broken may fail.
+                        await call()
+                        read += 1
+                await asyncio.sleep(chance.random() / 50)
+
+        async def disturb() -> None:
+            expired = False
+            while time.monotonic() < end:
+                await asyncio.sleep(chance.uniform(0.3, 3))
+                match chance.randrange(5 if NIGHT else 4):
+                    case 0:
+                        sim.cloud.aws.drop_all()
+                    case 1:
+                        sim.cloud.aws.faults.lost_answers += 1
+                    case 2:
+                        sim.cloud.aws.faults.latency = chance.choice([0, 0.01, 0.05, 0.1])
+                    case 3 if not expired:
+                        # Once: within 15 minutes the library logs in for one 403 only.
+                        expired = True
+                        sim.cloud.expire_logins()
+                    case 4:
+                        sim.cloud.aws.faults.silent_subacks ^= True
+
+        try:
+            await asyncio.gather(disturb(), *map(ask, home.robots), *map(ask, home.robots))
+            sim.cloud.aws.faults.lost_answers = 0
+            async with asyncio.timeout(60):
+                for robot in home.robots:
+                    await robot.get_current_state()
+        except TimeoutError:
+            pytest.fail(f"something hangs, with the seed {seed}")
+    assert read > seconds * 5, f"seed {seed}"
+    assert sim.cloud.aws.counts.refused_subscriptions == 0
+    assert sim.cloud.unanswered == []
+
+
+# -- the command -----------------------------------------------------------------------------------
+
+
+def _simulate(*arguments: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "roombapy_prime_tools.simulator", *arguments],
+        capture_output=True, text=True, timeout=60, check=False, encoding="utf-8")
+
+
+def test_the_command_runs_a_program_unchanged(tmp_path: Path) -> None:
+    program = tmp_path / "program.py"
+    program.write_text(
+        "import asyncio, json, sys\n"
+        "from roombapy_prime import open_home\n"
+        "async def main():\n"
+        "    async with open_home('user@example.com', 'password', 'DE') as home:\n"
+        "        state = await home.robots[0].start(wait=10)\n"
+        "        print(json.dumps([sys.argv[1:], str(state.activity)]))\n"
+        "asyncio.run(main())\n", encoding="utf-8")
+    done = _simulate("max", "--", str(program), "--its-option")
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout.splitlines()[-1]) == [["--its-option"], "cleaning"]
+
+
+@pytest.mark.parametrize("arguments", [["--list"], ["nothing", "--", "x.py"], ["max"]])
+def test_the_command_says_which_robots_there_are(arguments: list[str]) -> None:
+    done = _simulate(*arguments)
+    assert ("Roomba 980" in done.stdout) is (arguments == ["--list"])
+    assert done.returncode == (0 if arguments == ["--list"] else 2)

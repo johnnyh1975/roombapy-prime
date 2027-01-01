@@ -1,0 +1,390 @@
+{
+ "model": "combo",
+ "title": "Roomba Plus 505 Combo",
+ "sku": "N185240",
+ "firmware": null,
+ "kind": "prime",
+ "recording": "prime_combo_ha_padwash_evac",
+ "rooms": [],
+ "initial": {
+  "shadows": {
+   "ro-currentstate": {
+    "batPct": 100,
+    "bin": {
+     "present": true,
+     "full": true
+    },
+    "cleanMissionStatus": {
+     "initiator": "localApp",
+     "missionId": "",
+     "mssnStrtTm": 0,
+     "nMssn": 100,
+     "sqft": 0,
+     "condNotReady": [],
+     "cycle": "none",
+     "error": 0,
+     "notReady": 0,
+     "operatingMode": 6,
+     "phase": "charge"
+    },
+    "detectedPad": "padPlate",
+    "dock": {
+     "cap": {
+      "evac": 1,
+      "fr": 2,
+      "pd": 3,
+      "pw": 2,
+      "pwo": 1
+     },
+     "error": 0,
+     "frState": 401,
+     "fwVer": "56",
+     "known": true,
+     "pdState": 702,
+     "pwState": 601,
+     "state": 301
+    },
+    "runtimeStats": {
+     "hr": 28,
+     "min": 59
+    },
+    "tankPresent": true
+   },
+   "ro-stats": {
+    "bbchg": {
+     "nChgErr": 0,
+     "nChgOk": 126
+    },
+    "bbchg3": {
+     "hOnDock": 1704,
+     "nAvail": 173
+    },
+    "bbmssn": {
+     "nMssn": 170,
+     "nMssnC": 24,
+     "nMssnF": 9,
+     "nMssnOk": 136
+    },
+    "bbpause": {
+     "pauses": [
+      1,
+      9,
+      9,
+      14,
+      2,
+      5,
+      1001,
+      1001,
+      29,
+      29
+     ]
+    },
+    "bbrstinfo": {
+     "nNavRst": 7
+    }
+   }
+  }
+ },
+ "course": [
+  [
+   0.0,
+   {
+    "cleanMissionStatus": {
+     "condNotReady": [],
+     "cycle": "clean",
+     "error": 0,
+     "notReady": 0,
+     "operatingMode": 6,
+     "phase": "run"
+    }
+   }
+  ],
+  [
+   241.6,
+   {
+    "batPct": 99
+   }
+  ],
+  [
+   942.3,
+   {
+    "batPct": 96
+   }
+  ],
+  [
+   1283.5,
+   {
+    "dock": {
+     "cap": {
+      "evac": 1,
+      "fr": 2,
+      "pd": 3,
+      "pw": 2,
+      "pwo": 1
+     },
+     "error": 0,
+     "frState": 401,
+     "fwVer": "56",
+     "known": true,
+     "pdState": 701,
+     "pwState": 602,
+     "state": 301
+    }
+   }
+  ],
+  [
+   1283.6,
+   {
+    "cleanMissionStatus": {
+     "condNotReady": [],
+     "cycle": "clean",
+     "error": 0,
+     "notReady": 0,
+     "operatingMode": 6,
+     "phase": "padWash"
+    }
+   }
+  ],
+  [
+   1384.6,
+   {
+    "dock": {
+     "cap": {
+      "evac": 1,
+      "fr": 2,
+      "pd": 3,
+      "pw": 2,
+      "pwo": 1
+     },
+     "error": 0,
+     "frState": 401,
+     "fwVer": "56",
+     "known": true,
+     "pdState": 701,
+     "pwState": 601,
+     "state": 301
+    }
+   }
+  ],
+  [
+   1384.6,
+   {
+    "cleanMissionStatus": {
+     "condNotReady": [],
+     "cycle": "clean",
+     "error": 0,
+     "notReady": 0,
+     "operatingMode": 6,
+     "phase": "run"
+    }
+   }
+  ],
+  [
+   1643.3,
+   {
+    "batPct": 94
+   }
+  ],
+  [
+   1787.7,
+   {
+    "cleanMissionStatus": {
+     "condNotReady": [],
+     "cycle": "clean",
+     "error": 0,
+     "notReady": 0,
+     "operatingMode": 6,
+     "phase": "hmPostMsn"
+    }
+   }
+  ],
+  [
+   1896.4,
+   {
+    "cleanMissionStatus": {
+     "condNotReady": [],
+     "cycle": "evac",
+     "error": 0,
+     "notReady": 0,
+     "operatingMode": 6,
+     "phase": "evac"
+    }
+   }
+  ],
+  [
+   1896.5,
+   {
+    "dock": {
+     "cap": {
+      "evac": 1,
+      "fr": 2,
+      "pd": 3,
+      "pw": 2,
+      "pwo": 1
+     },
+     "error": 0,
+     "frState": 401,
+     "fwVer": "56",
+     "known": true,
+     "pdState": 701,
+     "pwState": 601,
+     "state": 302
+    }
+   }
+  ],
+  [
+   1897.5,
+   {
+    "dock": {
+     "cap": {
+      "evac": 1,
+      "fr": 2,
+      "pd": 3,
+      "pw": 2,
+      "pwo": 1
+     },
+     "error": 0,
+     "frState": 401,
+     "fwVer": "56",
+     "known": true,
+     "pdState": 701,
+     "pwState": 601,
+     "state": 301
+    }
+   }
+  ],
+  [
+   1897.6,
+   {
+    "cleanMissionStatus": {
+     "condNotReady": [],
+     "cycle": "clean",
+     "error": 0,
+     "notReady": 0,
+     "operatingMode": 6,
+     "phase": "hmPostMsn"
+    }
+   }
+  ],
+  [
+   1904.3,
+   {
+    "dock": {
+     "cap": {
+      "evac": 1,
+      "fr": 2,
+      "pd": 3,
+      "pw": 2,
+      "pwo": 1
+     },
+     "error": 0,
+     "frState": 401,
+     "fwVer": "56",
+     "known": true,
+     "pdState": 701,
+     "pwState": 602,
+     "state": 301
+    }
+   }
+  ],
+  [
+   1904.4,
+   {
+    "cleanMissionStatus": {
+     "condNotReady": [],
+     "cycle": "clean",
+     "error": 0,
+     "notReady": 0,
+     "operatingMode": 6,
+     "phase": "padWash"
+    }
+   }
+  ],
+  [
+   2113.0,
+   {
+    "cleanMissionStatus": {
+     "condNotReady": [],
+     "cycle": "none",
+     "error": 0,
+     "notReady": 0,
+     "operatingMode": 6,
+     "phase": "padWash"
+    }
+   }
+  ],
+  [
+   2115.5,
+   {
+    "dock": {
+     "cap": {
+      "evac": 1,
+      "fr": 2,
+      "pd": 3,
+      "pw": 2,
+      "pwo": 1
+     },
+     "error": 0,
+     "frState": 401,
+     "fwVer": "56",
+     "known": true,
+     "pdState": 701,
+     "pwState": 601,
+     "state": 301
+    }
+   }
+  ],
+  [
+   2115.5,
+   {
+    "cleanMissionStatus": {
+     "condNotReady": [],
+     "cycle": "none",
+     "error": 0,
+     "notReady": 0,
+     "operatingMode": 6,
+     "phase": "charge"
+    }
+   }
+  ],
+  [
+   2120.7,
+   {
+    "dock": {
+     "cap": {
+      "evac": 1,
+      "fr": 2,
+      "pd": 3,
+      "pw": 2,
+      "pwo": 1
+     },
+     "error": 0,
+     "frState": 401,
+     "fwVer": "56",
+     "known": true,
+     "pdState": 702,
+     "pwState": 601,
+     "state": 301
+    }
+   }
+  ],
+  [
+   2343.3,
+   {
+    "batPct": 95
+   }
+  ],
+  [
+   3043.3,
+   {
+    "batPct": 99
+   }
+  ],
+  [
+   3743.2,
+   {
+    "batPct": 100
+   }
+  ]
+ ]
+}

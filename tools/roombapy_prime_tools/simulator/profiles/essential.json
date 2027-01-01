@@ -1,0 +1,788 @@
+{
+ "model": "essential",
+ "title": "Combo Essential",
+ "sku": "y014020",
+ "firmware": "congo+1.1.22+40",
+ "kind": "classic",
+ "recording": "classic_combo_essential_ha_start_ends_low_battery",
+ "rooms": [],
+ "initial": {
+  "wifistat": {
+   "wifi": 1,
+   "uap": false,
+   "cloud": 1
+  },
+  "padWetness": {
+   "padPlate": 2
+  },
+  "binPause": false,
+  "carpetBoost": false,
+  "noAutoPasses": false,
+  "openOnly": false,
+  "schedHold": false,
+  "twoPass": false,
+  "vacHigh": false,
+  "ecoCharge": false,
+  "dock": {
+   "known": true
+  },
+  "cap": {
+   "ota": 1,
+   "eco": 1,
+   "sched": 2,
+   "svcConf": 1,
+   "ns": 1,
+   "prov": 3,
+   "maps": 4,
+   "ppWetLvl": 3,
+   "suctionLvl": 3,
+   "oMode": 32,
+   "expectingUserConf": 1,
+   "lang": 2,
+   "langOta": 2
+  },
+  "mapUploadAllowed": true,
+  "batPct": 36,
+  "bin": {
+   "present": true,
+   "type": "combo"
+  },
+  "cleanMissionStatus": {
+   "initiator": "localApp",
+   "missionId": "",
+   "mssnStrtTm": 0,
+   "nMssn": 100,
+   "sqft": 0,
+   "cycle": "none",
+   "phase": "charge",
+   "expireM": 0,
+   "rechrgM": 0,
+   "error": 0,
+   "notReady": 0,
+   "condNotReady": [],
+   "mssnM": 0,
+   "operatingMode": 32
+  },
+  "bbmssn": {
+   "nMssn": 449,
+   "nMssnC": 12,
+   "nMssnF": 92
+  },
+  "bbrun": {
+   "hr": 599,
+   "min": 55,
+   "sqft": 1774
+  },
+  "runtimeStats": {
+   "hr": 599,
+   "min": 55,
+   "sqft": 1774
+  }
+ },
+ "course": [
+  [
+   0.0,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "run",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 32
+    }
+   }
+  ],
+  [
+   20.8,
+   {
+    "dock": {
+     "known": true
+    }
+   }
+  ],
+  [
+   20.8,
+   {
+    "batPct": 38,
+    "bin": {
+     "present": true,
+     "type": "combo"
+    }
+   }
+  ],
+  [
+   260.8,
+   {
+    "batPct": 37
+   }
+  ],
+  [
+   481.9,
+   {
+    "batPct": 36
+   }
+  ],
+  [
+   636.2,
+   {
+    "batPct": 35
+   }
+  ],
+  [
+   759.6,
+   {
+    "batPct": 34
+   }
+  ],
+  [
+   893.2,
+   {
+    "batPct": 33
+   }
+  ],
+  [
+   1026.9,
+   {
+    "batPct": 32
+   }
+  ],
+  [
+   1150.2,
+   {
+    "batPct": 31
+   }
+  ],
+  [
+   1273.8,
+   {
+    "batPct": 30
+   }
+  ],
+  [
+   1386.9,
+   {
+    "batPct": 29
+   }
+  ],
+  [
+   1500.2,
+   {
+    "batPct": 28
+   }
+  ],
+  [
+   1613.2,
+   {
+    "batPct": 27
+   }
+  ],
+  [
+   1721.2,
+   {
+    "batPct": 26
+   }
+  ],
+  [
+   1829.3,
+   {
+    "batPct": 25
+   }
+  ],
+  [
+   1932.1,
+   {
+    "batPct": 24
+   }
+  ],
+  [
+   2034.8,
+   {
+    "batPct": 23
+   }
+  ],
+  [
+   2137.8,
+   {
+    "batPct": 22
+   }
+  ],
+  [
+   2245.8,
+   {
+    "batPct": 21
+   }
+  ],
+  [
+   2353.9,
+   {
+    "batPct": 20
+   }
+  ],
+  [
+   2460.4,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "hmMidMsn",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 32
+    }
+   }
+  ],
+  [
+   2462.3,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "hmMidMsn",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 15,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 32
+    },
+    "batPct": 19
+   }
+  ],
+  [
+   2595.7,
+   {
+    "batPct": 18
+   }
+  ],
+  [
+   2744.9,
+   {
+    "batPct": 17
+   }
+  ],
+  [
+   2893.9,
+   {
+    "batPct": 16
+   }
+  ],
+  [
+   3042.9,
+   {
+    "batPct": 15
+   }
+  ],
+  [
+   3202.4,
+   {
+    "batPct": 14
+   }
+  ],
+  [
+   3361.9,
+   {
+    "batPct": 13
+   }
+  ],
+  [
+   3533.2,
+   {
+    "cleanMissionStatus": {
+     "cycle": "clean",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 15,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 32
+    }
+   }
+  ],
+  [
+   3534.1,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 15,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 32
+    }
+   }
+  ],
+  [
+   3722.1,
+   {
+    "batPct": 14
+   }
+  ],
+  [
+   3907.0,
+   {
+    "batPct": 15
+   }
+  ],
+  [
+   4097.4,
+   {
+    "batPct": 16
+   }
+  ],
+  [
+   4282.3,
+   {
+    "batPct": 17
+   }
+  ],
+  [
+   4472.8,
+   {
+    "batPct": 18
+   }
+  ],
+  [
+   4657.9,
+   {
+    "batPct": 19
+   }
+  ],
+  [
+   4843.3,
+   {
+    "cleanMissionStatus": {
+     "cycle": "none",
+     "phase": "charge",
+     "expireM": 0,
+     "rechrgM": 0,
+     "error": 0,
+     "notReady": 0,
+     "condNotReady": [],
+     "mssnM": 0,
+     "operatingMode": 32
+    },
+    "batPct": 20
+   }
+  ],
+  [
+   5033.4,
+   {
+    "batPct": 21
+   }
+  ],
+  [
+   5218.5,
+   {
+    "batPct": 22
+   }
+  ],
+  [
+   5408.7,
+   {
+    "batPct": 23
+   }
+  ],
+  [
+   5593.8,
+   {
+    "batPct": 24
+   }
+  ],
+  [
+   5779.0,
+   {
+    "batPct": 25
+   }
+  ],
+  [
+   5969.4,
+   {
+    "batPct": 26
+   }
+  ],
+  [
+   6154.4,
+   {
+    "batPct": 27
+   }
+  ],
+  [
+   6339.5,
+   {
+    "batPct": 28
+   }
+  ],
+  [
+   6529.9,
+   {
+    "batPct": 29
+   }
+  ],
+  [
+   6715.1,
+   {
+    "batPct": 30
+   }
+  ],
+  [
+   6905.3,
+   {
+    "batPct": 31
+   }
+  ],
+  [
+   7090.4,
+   {
+    "batPct": 32
+   }
+  ],
+  [
+   7275.6,
+   {
+    "batPct": 33
+   }
+  ],
+  [
+   7465.8,
+   {
+    "batPct": 34
+   }
+  ],
+  [
+   7651.0,
+   {
+    "batPct": 35
+   }
+  ],
+  [
+   7836.2,
+   {
+    "batPct": 36
+   }
+  ],
+  [
+   8026.5,
+   {
+    "batPct": 37
+   }
+  ],
+  [
+   8211.7,
+   {
+    "batPct": 38
+   }
+  ],
+  [
+   8401.9,
+   {
+    "batPct": 39
+   }
+  ],
+  [
+   8587.1,
+   {
+    "batPct": 40
+   }
+  ],
+  [
+   8772.2,
+   {
+    "batPct": 41
+   }
+  ],
+  [
+   8962.4,
+   {
+    "batPct": 42
+   }
+  ],
+  [
+   9147.6,
+   {
+    "batPct": 43
+   }
+  ],
+  [
+   9332.8,
+   {
+    "batPct": 44
+   }
+  ],
+  [
+   9522.9,
+   {
+    "batPct": 45
+   }
+  ],
+  [
+   9708.2,
+   {
+    "batPct": 46
+   }
+  ],
+  [
+   9898.5,
+   {
+    "batPct": 47
+   }
+  ],
+  [
+   10083.7,
+   {
+    "batPct": 48
+   }
+  ],
+  [
+   10268.8,
+   {
+    "batPct": 49
+   }
+  ],
+  [
+   10459.1,
+   {
+    "batPct": 50
+   }
+  ],
+  [
+   10644.2,
+   {
+    "batPct": 51
+   }
+  ],
+  [
+   10829.6,
+   {
+    "batPct": 52
+   }
+  ],
+  [
+   11019.6,
+   {
+    "batPct": 53
+   }
+  ],
+  [
+   11204.8,
+   {
+    "batPct": 54
+   }
+  ],
+  [
+   11395.1,
+   {
+    "batPct": 55
+   }
+  ],
+  [
+   11580.3,
+   {
+    "batPct": 56
+   }
+  ],
+  [
+   11765.4,
+   {
+    "batPct": 57
+   }
+  ],
+  [
+   11955.7,
+   {
+    "batPct": 58
+   }
+  ],
+  [
+   12140.8,
+   {
+    "batPct": 59
+   }
+  ],
+  [
+   12326.0,
+   {
+    "batPct": 60
+   }
+  ],
+  [
+   12516.1,
+   {
+    "batPct": 61
+   }
+  ],
+  [
+   12701.3,
+   {
+    "batPct": 62
+   }
+  ],
+  [
+   12891.7,
+   {
+    "batPct": 63
+   }
+  ],
+  [
+   13076.9,
+   {
+    "batPct": 64
+   }
+  ],
+  [
+   13262.0,
+   {
+    "batPct": 65
+   }
+  ],
+  [
+   13452.2,
+   {
+    "batPct": 66
+   }
+  ],
+  [
+   13637.3,
+   {
+    "batPct": 67
+   }
+  ],
+  [
+   13822.5,
+   {
+    "batPct": 68
+   }
+  ],
+  [
+   14013.0,
+   {
+    "batPct": 69
+   }
+  ],
+  [
+   14198.1,
+   {
+    "batPct": 70
+   }
+  ],
+  [
+   14388.3,
+   {
+    "batPct": 71
+   }
+  ],
+  [
+   14573.4,
+   {
+    "batPct": 72
+   }
+  ],
+  [
+   14758.6,
+   {
+    "batPct": 73
+   }
+  ],
+  [
+   14948.8,
+   {
+    "batPct": 74
+   }
+  ],
+  [
+   15134.0,
+   {
+    "batPct": 75
+   }
+  ],
+  [
+   15324.4,
+   {
+    "batPct": 76
+   }
+  ],
+  [
+   15509.4,
+   {
+    "batPct": 77
+   }
+  ],
+  [
+   15694.5,
+   {
+    "batPct": 78
+   }
+  ],
+  [
+   15884.8,
+   {
+    "batPct": 79
+   }
+  ],
+  [
+   16070.1,
+   {
+    "batPct": 80
+   }
+  ],
+  [
+   16255.0,
+   {
+    "batPct": 81
+   }
+  ],
+  [
+   16445.4,
+   {
+    "batPct": 82
+   }
+  ],
+  [
+   16630.6,
+   {
+    "batPct": 83
+   }
+  ],
+  [
+   16820.9,
+   {
+    "batPct": 84
+   }
+  ],
+  [
+   17006.0,
+   {
+    "batPct": 85
+   }
+  ],
+  [
+   17191.1,
+   {
+    "batPct": 86
+   }
+  ],
+  [
+   17381.5,
+   {
+    "batPct": 87
+   }
+  ],
+  [
+   17566.4,
+   {
+    "batPct": 88
+   }
+  ]
+ ]
+}
