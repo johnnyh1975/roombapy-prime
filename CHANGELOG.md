@@ -23,6 +23,12 @@ What changed for a user of the library. What robots and the cloud send is in
   (before 0.0 and an empty text), `is_default`, `is_deleted` and `is_hidden` of a favorite that
   was read (before False). A type checker may now ask you to handle None.
 
+### Changed
+
+- The errors of the connection to the cloud say in plain words what happened and what to do next.
+  Topics and codes follow in brackets. `reason` is what to check in a program: it is unchanged,
+  only the texts are new.
+
 ## [1.3.0b2] - 2027-01-01
 
 ### Added

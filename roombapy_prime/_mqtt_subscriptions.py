@@ -148,7 +148,8 @@ class MqttSubscriptions:
         client = self._connection.client
         if client is None or not self._connection.connected:
             raise ShadowError(
-                "SUBSCRIBE has no connection to go out on.",
+                "The connection to iRobot's cloud is down, so nothing can be listened to. Try "
+                "again in a few minutes.",
                 reason=CloudErrorReason.CONNECTION_FAILED,
             )
         tasks: dict[str, asyncio.Task[Any]] = {}
@@ -202,19 +203,16 @@ class MqttSubscriptions:
             )
         if not_sent:
             raise SubscriptionRejectedError(
-                f"SUBSCRIBE was never sent for "
-                f"{ {redact_topic(t): c for t, c in not_sent.items()} } (paho error codes) -- the "
-                "client reported a failure before anything reached the broker. "
-                "Distinct from a rejection: the broker never saw this.",
+                "Could not listen to the robot: the connection to iRobot's cloud had just "
+                "dropped. Try again. (SUBSCRIBE not sent, paho rc by topic: "
+                f"{ {redact_topic(t): c for t, c in not_sent.items()} })",
                 reason=CloudErrorReason.SUBSCRIPTION_NOT_SENT,
             )
         if rejected:
             raise SubscriptionRejectedError(
-                f"Broker REJECTED subscription (SUBACK failure code) for: "
-                f"{ {redact_topic(t): c for t, c in rejected.items()} }. "
-                "This is a different, more specific finding than 'nothing arrived' -- "
-                "the broker's own IoT policy denied this topic outright, not a silent "
-                "absence of traffic on it."
+                "iRobot's cloud does not let this account listen to this. Trying again does not "
+                "help; do without this watch. (SUBSCRIBE rejected, code by topic: "
+                f"{ {redact_topic(t): c for t, c in rejected.items()} })"
             )
 
     def accepted(self, topic: str) -> bool:

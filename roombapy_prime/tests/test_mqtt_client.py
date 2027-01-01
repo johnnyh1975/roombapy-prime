@@ -267,7 +267,7 @@ async def test_get_shadow_named_times_out_on_ephemeral() -> None:
     hanging or raising the wrong error."""
     client, _fake = _connected_client()
 
-    with pytest.raises(ShadowError, match="No response to GET") as excinfo:
+    with pytest.raises(ShadowError, match="Ask once more, then go on without it. .GET on") as excinfo:
         await client.get_shadow(named="rw-settings", timeout=0.1)
 
     assert excinfo.value.reason is CloudErrorReason.TIMEOUT
@@ -338,7 +338,7 @@ async def test_update_shadow_rejected_and_unanswered() -> None:
         await client.update_shadow({"binPause": False}, timeout=1.0)
 
     client, fake = _connected_client()
-    with pytest.raises(ShadowError, match="No response to UPDATE") as unanswered:
+    with pytest.raises(ShadowError, match="did not answer within 0.1 s: .*UPDATE on") as unanswered:
         await client.update_shadow({"binPause": False}, timeout=0.1)
 
     assert rejected.value.reason is CloudErrorReason.SHADOW_REJECTED
@@ -356,7 +356,7 @@ async def test_get_shadow_before_connect_raises_a_readable_error() -> None:
         await client.get_shadow(timeout=0.1)
 
     assert excinfo.value.reason is CloudErrorReason.NOT_CONNECTED
-    assert "MQTT, not REST" in str(excinfo.value)
+    assert "Call connect() first" in str(excinfo.value)
 
 
 class TestAShadowGetIsActuallySent:
@@ -370,7 +370,7 @@ class TestAShadowGetIsActuallySent:
         client, fake = _connected_client()
         fake.publish_error = MqttCodeError(4, "Could not publish message")
 
-        with pytest.raises(ShadowError, match="never left") as excinfo:
+        with pytest.raises(ShadowError, match="Not sent: .* Try again") as excinfo:
             await client.get_shadow(timeout=1.0)
 
         assert "rc=4" in str(excinfo.value)
@@ -383,7 +383,7 @@ class TestAShadowGetIsActuallySent:
         client, fake = _connected_client()
         fake.publish_confirmed = False
 
-        with pytest.raises(ShadowError, match="not acknowledged") as excinfo:
+        with pytest.raises(ShadowError, match="did not confirm the message within .* before you send it again") as excinfo:
             await client.get_shadow(timeout=1.0)
 
         assert excinfo.value.reason is CloudErrorReason.PUBLISH_NOT_DELIVERED
@@ -879,7 +879,7 @@ class TestSubscribeAndWaitOutcomes:
             fake=_FakeAioClient(suback=lambda _t: MqttCodeError(4, "Could not subscribe to topic"))
         )
 
-        with pytest.raises(SubscriptionRejectedError, match="never sent") as excinfo:
+        with pytest.raises(SubscriptionRejectedError, match="had just dropped. Try again") as excinfo:
             await client._subscriptions.request(["p/things/0123456789ABCDEF/cmd"], timeout=0.2)
 
         assert excinfo.value.reason is CloudErrorReason.SUBSCRIPTION_NOT_SENT
@@ -1189,7 +1189,7 @@ async def test_a_publish_on_a_dead_connection_says_so() -> None:
     client, fake = _connected_client()
     client._connection.connected = False
 
-    with pytest.raises(ShadowError, match="no connection") as excinfo:
+    with pytest.raises(ShadowError, match="Not sent: .* is down. Try again") as excinfo:
         await client.request_mission_timeline("irbt-prefix", 1)
 
     assert excinfo.value.reason is CloudErrorReason.PUBLISH_NOT_DELIVERED
@@ -1371,7 +1371,9 @@ class TestSeveralRobotsOnOneConnection:
         answer = asyncio.Event()
         _client, fake, read = self._reading(answer)
         reads = [read("A", "x"), read("A", "x")]
-        await asyncio.sleep(0.01)
+        # Turns of the loop, not a time: a pause of the computer must not look like a wait.
+        for _ in range(50):
+            await asyncio.sleep(0)
         assert len(fake.published) == 1
         answer.set()
         await asyncio.gather(*reads)
@@ -1727,7 +1729,7 @@ async def test_a_refused_connack_is_connect_refused(monkeypatch: pytest.MonkeyPa
 
     fake = _LiveFake(enter_error=MqttConnectError(ReasonCode(PacketTypes.CONNACK, "Not authorized")))
 
-    with pytest.raises(ShadowError, match="Connect failed") as excinfo:
+    with pytest.raises(ShadowError, match="Log in again and reconnect") as excinfo:
         await _live_client(monkeypatch, fake)
 
     assert "Not authorized" in str(excinfo.value)
@@ -1738,7 +1740,7 @@ async def test_a_refused_connack_is_connect_refused(monkeypatch: pytest.MonkeyPa
 async def test_no_connack_in_time_is_a_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = _LiveFake(enter_error=MqttError("Operation timed out"))
 
-    with pytest.raises(ShadowError, match="timed out after 1.0s") as excinfo:
+    with pytest.raises(ShadowError, match="did not answer the connection within 1 s. Try again") as excinfo:
         await _live_client(monkeypatch, fake)
 
     assert excinfo.value.reason is CloudErrorReason.TIMEOUT
@@ -1851,14 +1853,14 @@ def _aiomqtt_connack_timeout() -> MqttError:
 async def test_a_connack_timeout_as_aiomqtt_raises_it_is_a_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     """Was CONNECTION_FAILED: the context is a TimeoutError, which the
     OSError branch took first. The refresh loop recognises a timeout by
-    "timed out" in the message, and logged a full traceback otherwise."""
+    the reason, and logs a full traceback otherwise."""
     fake = _LiveFake(enter_error=_aiomqtt_connack_timeout())
 
     with pytest.raises(ShadowError) as excinfo:
         await _live_client(monkeypatch, fake)
 
     assert excinfo.value.reason is CloudErrorReason.TIMEOUT
-    assert "timed out" in str(excinfo.value)
+    assert "did not answer the connection" in str(excinfo.value)
     assert not isinstance(excinfo.value, ShadowConnectionError)
 
 
@@ -3063,7 +3065,7 @@ class TestSubscribeExactly:
         with pytest.raises(SubscriptionRejectedError) as excinfo:
             await client._subscriptions.request(list(answers), timeout=0.02)
 
-        assert "{'a/topic': 4, 'b/topic': 'boom'} (paho error codes)" in str(excinfo.value)
+        assert "{'a/topic': 4, 'b/topic': 'boom'}" in str(excinfo.value)
         assert client.last_subscribe_unconfirmed == ["n1/topic", "n2/topic"]
 
     @pytest.mark.asyncio
@@ -3727,7 +3729,7 @@ class TestMessagesAndEndsExactly:
             await client._connection.publish(_SUB_TOPIC, b"{}")
 
         for excinfo in (refused, down):
-            assert f"PUBLISH to {_SUB_SHOWN} " in str(excinfo.value)
+            assert f"PUBLISH to {_SUB_SHOWN}" in str(excinfo.value)
             assert "0123456789ABCDEF" not in str(excinfo.value)
 
 

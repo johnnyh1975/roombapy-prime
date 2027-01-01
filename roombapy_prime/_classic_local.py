@@ -50,7 +50,8 @@ async def _in_time(connecting: Awaitable[None]) -> None:
             await connecting
     except TimeoutError:
         raise ShadowConnectionError(
-            f"No local connection to the robot within {CONNECT_TIMEOUT:g} s",
+            f"No local connection to the robot within {CONNECT_TIMEOUT:g} s. Check its address, "
+            "that it has power, and that no other program is connected to it.",
             reason=CloudErrorReason.TIMEOUT) from None
 
 
@@ -116,7 +117,7 @@ class ClassicLocal:
                 self._client = await self._new_client()
             if not self._client.connected:
                 raise ShadowConnectionError(
-                    "The local connection to the robot is down at the moment"
+                    "The local connection to the robot is down at the moment. Try again shortly."
                     if self._given is None else "The RoombaClient is not connected; call its connect()",
                     reason=(CloudErrorReason.CONNECTION_FAILED if self._given is None
                             else CloudErrorReason.NOT_CONNECTED),
@@ -222,7 +223,7 @@ class ClassicLocal:
         except TimeoutError:
             raise ShadowError(
                 f"The robot is connected and did not send its state within "
-                f"{FIRST_STATE_TIMEOUT:g} s",
+                f"{FIRST_STATE_TIMEOUT:g} s. Try again.",
                 reason=CloudErrorReason.TIMEOUT,
             ) from None
 
@@ -252,7 +253,8 @@ class ClassicLocal:
         reported = await self._reported("name", "sku", "cap")
         if not reported.get("sku") and not reported.get("cap"):
             raise ShadowError(
-                f"The robot is connected and did not say within {_KEYS_TIMEOUT:g} s what it is",
+                f"The robot is connected and did not say within {_KEYS_TIMEOUT:g} s what it is. "
+                "Try again.",
                 reason=CloudErrorReason.TIMEOUT,
             )
         _address, blid, password = self._access

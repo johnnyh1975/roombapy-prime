@@ -317,8 +317,7 @@ class PrimeMqttClient:
         payload = json.dumps({"timelineRequestId": request_id}).encode()
         if self._connection.client is None:
             raise ShadowError(
-                "Not connected. connect() must have been called before requesting a "
-                "mission timeline -- the request goes over MQTT.",
+                "Not connected. Call connect() first; a robot of open_home() connects by itself.",
                 reason=CloudErrorReason.NOT_CONNECTED,
             )
         await self._connection.publish(topic, payload)
@@ -349,7 +348,7 @@ class PrimeMqttClient:
         Raises ShadowError when connect() was never called."""
         if self._connection.client is None:
             raise ShadowError(
-                "Not connected. Call connect() first: commands go over MQTT.",
+                "Not connected. Call connect() first; a robot of open_home() connects by itself.",
                 reason=CloudErrorReason.NOT_CONNECTED,
             )
         # Without a turn: a stop() must not wait for the answer to a read.

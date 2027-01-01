@@ -164,7 +164,8 @@ def copy_of(error: _ErrorT) -> _ErrorT:
 
 
 def closed_error(what: str) -> ShadowConnectionError:
-    return ShadowConnectionError(f"{what} was closed", reason=CloudErrorReason.NOT_CONNECTED)
+    return ShadowConnectionError(
+        f"{what} was closed; call again on an open home", reason=CloudErrorReason.NOT_CONNECTED)
 
 
 class RobotNotReadyError(CloudError, RuntimeError, ValueError):

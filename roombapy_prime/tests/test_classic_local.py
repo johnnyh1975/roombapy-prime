@@ -187,7 +187,7 @@ async def test_a_connect_that_never_ends_is_an_error(
     monkeypatch.setattr(_Robot, "gate", asyncio.Event())
     await upstairs.use_local(ADDRESS)
 
-    with pytest.raises(ShadowConnectionError, match="No local connection") as caught:
+    with pytest.raises(ShadowConnectionError, match="No local connection .* Check its address") as caught:
         await asyncio.wait_for(upstairs.get_current_state(), 2)
 
     assert caught.value.reason is CloudErrorReason.TIMEOUT
@@ -421,7 +421,7 @@ async def test_a_silent_robot_and_a_lost_connection(
     monkeypatch.setattr(_classic_local, "FIRST_STATE_TIMEOUT", 0.02)
     monkeypatch.setattr(_Robot, "first", {"batPct": 80})
     await upstairs.use_local(ADDRESS)
-    with pytest.raises(ShadowError, match="did not send its state") as caught:
+    with pytest.raises(ShadowError, match="did not send its state .* Try again") as caught:
         await upstairs.get_current_state()
     assert caught.value.reason is CloudErrorReason.TIMEOUT
 
