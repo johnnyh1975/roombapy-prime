@@ -80,3 +80,10 @@ def test_the_list_has_gaps_and_no_changed_texts(night, tmp_path):
                      "raise ValueError('no such room', data['RID'])")]
     assert counted == {"only a text": 1, "survived": 1, "noticed": 1}
     assert "| 7 | `Room.find` |" in night.report(tmp_path)
+
+
+def test_a_row_shows_the_place_that_differs(night):
+    old = f"return {{{', '.join(f'key{n}: {n}' for n in range(60))}}}"
+    before, after = night._around(old, old.replace("key50: 50", "key50: None"))
+    assert "key50: 50" in before and "key50: None" in after
+    assert len(before) < 150

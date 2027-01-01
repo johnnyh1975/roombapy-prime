@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
 import subprocess
 import sys
@@ -96,6 +97,13 @@ def survivors(mutants: Path) -> tuple[list[tuple[str, int, str, str, str]], Coun
     return sorted(rows), counted
 
 
+def _around(old: str, new: str) -> tuple[str, str]:
+    """Both, cut to what is near the place where they differ: a statement can be long."""
+    start = max(0, len(os.path.commonprefix([old, new])) - 60)
+    more = "… " if start else ""
+    return more + old[start:start + 140], more + new[start:start + 140]
+
+
 def report(mutants: Path) -> str:
     rows, counted = survivors(mutants)
     if not counted:
@@ -113,7 +121,7 @@ def report(mutants: Path) -> str:
         if name != module:
             module = name
             said += ["", f"## {name}", "", "| Line | In | Was | Nobody noticed |", "|---|---|---|---|"]
-        cells = (text.replace("|", "\\|").replace("`", "'")[:160] for text in (old, new))
+        cells = (text.replace("|", "\\|").replace("`", "'") for text in _around(old, new))
         said.append(f"| {line} | `{function}` | " + " | ".join(f"`{one}`" for one in cells) + " |")
     if len(rows) > MOST_ROWS:
         said += ["", f"{len(rows) - MOST_ROWS} more are not listed."]
