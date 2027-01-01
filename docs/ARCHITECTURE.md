@@ -56,9 +56,26 @@ flowchart TB
 | Maps, missions, favorites, schedules | `PrimeRestClient` | `ClassicRestClient` |
 | Built by | `await account.prime_robot(blid)`, `account.prime_rest()` | `account.classic_rest()` |
 
-`open_home()` puts both behind `HomeRobot`, which has only the calls that both kinds
-can do. Where one cannot be reached it says so (`can_control`, `NotSupportedError`).
-What only one kind has stays on `PrimeRobot` and the REST clients. `account.generation()`
+`open_home()` makes an object of its kind for each robot, and a kind has only the calls it
+can do:
+
+```mermaid
+classDiagram
+    HomeRobot <|-- RoomRobot
+    HomeRobot <|-- ClassicHomeRobot
+    RoomRobot <|-- PrimeHomeRobot
+    RoomRobot <|-- ClassicSmartHomeRobot
+    ClassicHomeRobot <|-- ClassicSmartHomeRobot
+    ClassicHomeRobot <|-- ClassicEphemeralHomeRobot
+    HomeRobot : state, commands, history, parts
+    RoomRobot : get_rooms(), clean_rooms()
+    PrimeHomeRobot : prime()
+    ClassicHomeRobot : use_local()
+```
+
+Whether a Classic robot keeps maps comes from `cap` in the login, so it is known before the
+first map is learned and never changes. Where a robot cannot be reached it says so
+(`can_control`, `NotSupportedError`). `account.generation()`
 says which one a robot is, from its SKU, and `None` when the SKU is not
 known. `account.rest()` does not guess then.
 

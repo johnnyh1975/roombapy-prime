@@ -19,6 +19,7 @@ from roombapy_prime import (
     AuthConnectionError,
     AuthCredentialsError,
     AuthError,
+    ClassicSmartHomeRobot,
     AuthRateLimitedError,
     CloudAccount,
     CloudCredentials,
@@ -26,7 +27,7 @@ from roombapy_prime import (
     CommandError,
     ConnectionToken,
     Home,
-    HomeRobot,
+    PrimeHomeRobot,
     LoginResult,
     RobotLoginEntry,
     ShadowError,
@@ -587,6 +588,14 @@ async def test_open_a_home(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 @pytest.mark.asyncio
+async def test_which_kind_of_robot(capsys: pytest.CaptureFixture[str]) -> None:
+    scope, _ = await _run(
+        "Which kind of robot", "home.md", home=_home_with(MagicMock(spec=PrimeRobot)))
+    assert capsys.readouterr().out == "Rosie can be sent to a room\n"
+    assert type(scope["rosie"]) is PrimeHomeRobot
+
+
+@pytest.mark.asyncio
 async def test_read_any_robot(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -615,7 +624,7 @@ async def test_control_a_robot_of_a_home(capsys: pytest.CaptureFixture[str]) -> 
 
 @pytest.mark.asyncio
 async def test_control_a_classic_robot() -> None:
-    otto = MagicMock(spec=HomeRobot)
+    otto = MagicMock(spec=ClassicSmartHomeRobot)
     home = MagicMock(spec=Home)
     home.robot.return_value = otto
     await _run("Control a Classic robot", "home.md", home=home)

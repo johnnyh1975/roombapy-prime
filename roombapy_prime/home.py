@@ -1,8 +1,8 @@
 """All robots of one account, Prime and Classic, with the same calls.
 
-`open_home()` logs in and hands out a `Home`. What a robot can do beyond the calls that
-both kinds have is on `PrimeRobot` and the REST clients; the way there is
-`robot.prime()` and `home.account`.
+`open_home()` logs in and hands out a `Home`. Each robot is an object of its kind:
+`PrimeHomeRobot`, `ClassicSmartHomeRobot` or `ClassicEphemeralHomeRobot`. What they all can
+is on `HomeRobot`, and what needs a map of rooms on `RoomRobot`.
 https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md
 """
 from __future__ import annotations
@@ -12,7 +12,7 @@ import contextlib
 import logging
 from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, overload
 
 import aiohttp
 
@@ -31,7 +31,7 @@ from ._commands import (
 )
 from ._redact import mask_id
 from .account import CLASSIC, DEFAULT_APP_ID, PRIME, CloudAccount
-from .auth import DEFAULT_REQUEST_TIMEOUT, RobotLoginEntry
+from .auth import DEFAULT_REQUEST_TIMEOUT, RobotCapabilities, RobotLoginEntry
 from .errors import (
     CloudError,
     CloudErrorReason,
@@ -137,13 +137,13 @@ class _Newest:
 
 
 class HomeRobot:
-    """One robot of a home, of either kind. Get it from `home.robot()` or `home.robots`.
+    """One robot of a home. Get it from `home.robot()` or `home.robots`.
 
-    History, rooms and parts work for both kinds, and raise NotSupportedError for a model
-    that is not known. State and commands work where `can_control` is True, and raise
-    NotSupportedError elsewhere: for a Prime robot at once, for a Classic robot after
-    `use_local()`. The connection for them is made at the first such call and kept until
-    the home is closed."""
+    Every robot is of one of the kinds below; only one of an unknown model is a plain
+    `HomeRobot`, and cannot be read or controlled. State and commands work where
+    `can_control` is True, and raise NotSupportedError elsewhere: for a Prime robot at
+    once, for a Classic robot after `use_local()`. The connection for them is made at the
+    first such call and kept until the home is closed."""
 
     def __init__(self, account: CloudAccount, blid: str) -> None:
         self._account = account
@@ -192,7 +192,7 @@ class HomeRobot:
             raise self._not_supported(what)
         return self._account.rest(self.blid)
 
-    # --- what both kinds have in the cloud --------------------------------
+    # --- from the cloud ---------------------------------------------------
 
     async def get_missions(
         self, *, limit: int | None = None, before: int | None = None,
@@ -207,31 +207,10 @@ class HomeRobot:
         """How worn the parts are. Raises RestError."""
         return await self._rest("get_parts()").get_robot_parts(self.blid)
 
-    async def get_rooms(self) -> list[HomeRoom]:
-        """The rooms and zones of all its maps; empty for a robot without maps. Raises
-        RestError."""
-        raise self._not_supported("get_rooms()")
-
     # --- the robot itself -------------------------------------------------
-
-    async def use_local(self, robot: str | RoombaClient) -> None:
-        """Control a Classic robot on the local network, without the cloud. `robot` is
-        its address, or a RoombaClient that you connect and disconnect yourself: a robot
-        takes only one local connection at a time. Sends nothing yet. Call it again for
-        a new address.
-
-        Raises NotSupportedError for a robot that is not Classic, and ImportError without
-        the extra `roombapy-prime[local]`.
-        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#control-a-classic-robot"""
-        raise self._not_supported("use_local()")
 
     async def _close(self) -> None:
         """End a connection that the account does not know."""
-
-    async def prime(self) -> PrimeRobot:
-        """The connected `PrimeRobot` behind this one, for all that only Prime robots
-        have. Raises NotSupportedError for any other."""
-        raise self._not_supported("prime()")
 
     async def get_current_state(self) -> CurrentStateShadow:
         """Battery, dock and what the robot is doing. Raises ShadowError."""
@@ -280,6 +259,16 @@ class HomeRobot:
         """Makes the robot chime."""
         raise self._not_supported("find()")
 
+
+class RoomRobot(HomeRobot):
+    """A robot that keeps maps and can be sent to a room: every Prime robot, and a Classic
+    robot with Smart Maps."""
+
+    async def get_rooms(self) -> list[HomeRoom]:
+        """The rooms and zones of all its maps; empty while it has no map. Raises
+        RestError."""
+        raise self._not_supported("get_rooms()")
+
     async def clean_rooms(
         self, rooms: Sequence[str | HomeRoom], *, ordered: bool = False,
         wait: float | None = None,
@@ -291,8 +280,8 @@ class HomeRobot:
         raise self._not_supported("clean_rooms()")
 
 
-class _PrimeHomeRobot(HomeRobot):
-    """Over the cloud, through a PrimeRobot that is connected when it is needed."""
+class PrimeHomeRobot(RoomRobot):
+    """A Prime robot, over the cloud."""
 
     def __init__(self, account: CloudAccount, blid: str) -> None:
         super().__init__(account, blid)
@@ -317,6 +306,8 @@ class _PrimeHomeRobot(HomeRobot):
         ]
 
     async def prime(self) -> PrimeRobot:
+        """The connected `PrimeRobot` behind this one, for all that only Prime robots
+        have. Raises ShadowError when it cannot be connected."""
         async with self._connecting:
             if self._robot is None:
                 robot = await self._account.prime_robot(self.blid, auto_refresh=True)
@@ -372,8 +363,9 @@ class _PrimeHomeRobot(HomeRobot):
         )
 
 
-class _ClassicHomeRobot(HomeRobot):
-    """History, rooms and parts from the cloud, state and commands on the local network."""
+class ClassicHomeRobot(HomeRobot):
+    """A Classic robot: history and parts from the cloud, state and commands on the local
+    network. It is always a `ClassicSmartHomeRobot` or a `ClassicEphemeralHomeRobot`."""
 
     def __init__(self, account: CloudAccount, blid: str) -> None:
         super().__init__(account, blid)
@@ -391,6 +383,12 @@ class _ClassicHomeRobot(HomeRobot):
         return self._local
 
     async def use_local(self, robot: str | RoombaClient) -> None:
+        """Control it on the local network, without the cloud. `robot` is its address, or
+        a RoombaClient that you connect and disconnect yourself: a robot takes only one
+        local connection at a time. Sends nothing yet. Call it again for a new address.
+
+        Raises ImportError without the extra `roombapy-prime[local]`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#control-a-classic-robot"""
         if isinstance(robot, str):
             need_roombapy()
             password = self._entry.password
@@ -410,17 +408,6 @@ class _ClassicHomeRobot(HomeRobot):
         local, self._local = self._local, None
         if local is not None:
             await local.close()
-
-    async def get_rooms(self) -> list[HomeRoom]:
-        return [
-            HomeRoom(
-                room_id=room.region_id, name=room.name, is_zone=is_zone,
-                map_id=one.map_id, map_name=one.name,
-            )
-            for one in await self._account.classic_rest().list_maps(self.blid) if one.map_id
-            for is_zone, listed in ((False, one.rooms), (True, one.zones))
-            for room in listed if room.region_id is not None
-        ]
 
     async def get_current_state(self) -> CurrentStateShadow:
         async with contextlib.aclosing(self._way("get_current_state()").watch()) as states:
@@ -474,6 +461,22 @@ class _ClassicHomeRobot(HomeRobot):
     async def find(self) -> None:
         await self._command("find", None, has_begun)
 
+
+class ClassicSmartHomeRobot(ClassicHomeRobot, RoomRobot):
+    """A Classic robot that keeps maps of rooms: the i, j and s series, the Braava m6 and
+    the Combos of the j series. It is one before it has learned its first map, too."""
+
+    async def get_rooms(self) -> list[HomeRoom]:
+        return [
+            HomeRoom(
+                room_id=room.region_id, name=room.name, is_zone=is_zone,
+                map_id=one.map_id, map_name=one.name,
+            )
+            for one in await self._account.classic_rest().list_maps(self.blid) if one.map_id
+            for is_zone, listed in ((False, one.rooms), (True, one.zones))
+            for room in listed if room.region_id is not None
+        ]
+
     async def clean_rooms(
         self, rooms: Sequence[str | HomeRoom], *, ordered: bool = False,
         wait: float | None = None,
@@ -491,6 +494,11 @@ class _ClassicHomeRobot(HomeRobot):
             maps[chosen.p2map_id], entries,
             ordered=ordered, passes=await way.passes())
         return await self._command("clean_rooms", wait, has_begun, params, verb="start")
+
+
+class ClassicEphemeralHomeRobot(ClassicHomeRobot):
+    """A Classic robot that keeps no map, so it cannot be sent to a room: the 600 and 900
+    series and the Essentials."""
 
 
 def _as_entries(rooms: Sequence[str | HomeRoom]) -> list[str | RoomMetadataEntry]:
@@ -514,7 +522,25 @@ def one_map_of(rooms: Sequence[str | HomeRoom]) -> str | None:
     return next(iter(maps), None)
 
 
-_KINDS: dict[str | None, type[HomeRobot]] = {PRIME: _PrimeHomeRobot, CLASSIC: _ClassicHomeRobot}
+#: First letters of Classic models that keep no map, for a robot that does not say: seen
+#: on a 980, a 600 and a Combo Essential; the Vac Essential from iRobot's description.
+_NO_MAPS = ("R", "Y", "Q")
+
+_KindT = TypeVar("_KindT", bound=HomeRobot)
+
+
+def _kind(generation: str | None, entry: RobotLoginEntry) -> type[HomeRobot]:
+    """By what the robot can do, not by whether it has a map now: an object cannot change
+    its kind when the first map is learned."""
+    if generation == PRIME:
+        return PrimeHomeRobot
+    if generation != CLASSIC:
+        return HomeRobot
+    if entry.cap is None or entry.cap == RobotCapabilities():
+        smart = not (entry.sku or "").upper().startswith(_NO_MAPS)
+    else:
+        smart = isinstance(entry.cap.room_maps, int) and entry.cap.room_maps > 0
+    return ClassicSmartHomeRobot if smart else ClassicEphemeralHomeRobot
 
 
 class Home:
@@ -532,27 +558,43 @@ class Home:
         """All robots of the account, Prime and Classic."""
         for blid in self.account.robots:
             if blid not in self._robots:
-                kind = _KINDS.get(self.account.generation(blid), HomeRobot)
+                kind = _kind(self.account.generation(blid), self.account.robots[blid])
                 self._robots[blid] = kind(self.account, blid)
         return [self._robots[blid] for blid in self.account.robots]
 
-    def robot(self, name: str | None = None) -> HomeRobot:
-        """The robot with this name or id; without one the only robot there is. Capitals in
-        a name do not count.
+    @overload
+    def robot(self, name: str | None = None) -> HomeRobot: ...
 
-        Raises UnknownRobotError when there is none, and InvalidArgumentError when
-        several fit."""
+    @overload
+    def robot(self, name: str | None, kind: type[_KindT]) -> _KindT: ...
+
+    @overload
+    def robot(self, *, kind: type[_KindT]) -> _KindT: ...
+
+    def robot(
+        self, name: str | None = None, kind: type[HomeRobot] = HomeRobot
+    ) -> HomeRobot:
+        """The robot with this name or id; without one the only robot there is. Capitals in
+        a name do not count. `kind` is the class that it has to be, for the calls that only
+        this one has: `home.robot("Rosie", PrimeHomeRobot)`.
+
+        Raises UnknownRobotError when there is none, InvalidArgumentError when several
+        fit, and NotSupportedError when it is of another kind."""
         robots = self.robots
-        found = robots if name is None else (
+        named = robots if name is None else (
             [one for one in robots if one.blid == name]
             or [one for one in robots if one.name == name]
             or [one for one in robots if loosely(one.name) == loosely(name)]
         )
+        found = [one for one in named if isinstance(one, kind)]
         if len(found) == 1:
             return found[0]
         known = ", ".join(repr(one.name) for one in robots) or "none"
-        if not found:
+        if not named:
             raise UnknownRobotError(f"No robot {name!r} on this account. It has: {known}.")
+        if not found:
+            others = ", ".join(f"{one.name!r} is a {type(one).__name__}" for one in named)
+            raise NotSupportedError(f"No {kind.__name__} here: {others}")
         raise InvalidArgumentError(f"Several robots fit; say which by its name or id: {known}.")
 
     async def get_current_states(self) -> list[RobotReport]:

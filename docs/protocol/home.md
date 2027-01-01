@@ -10,6 +10,7 @@ robot, as soon as you give its address.
 | I want to … | |
 |---|---|
 | log in and see which robots there are | [Open a home](#open-a-home) |
+| know what a robot can do | [Which kind of robot](#which-kind-of-robot) |
 | read history, rooms and parts | [Read any robot](#read-any-robot) |
 | start, stop or send one to a room | [Control a robot](#control-a-robot) |
 | do the same with a Classic robot | [Control a Classic robot](#control-a-classic-robot) |
@@ -42,26 +43,58 @@ to tell the user is in [Log in](connection.md#log-in).
 A program that has an `aiohttp.ClientSession` passes it as `session=`. One that has a
 `CloudAccount` uses `Home(account)`.
 
+## Which kind of robot
+
+Each robot is an object of its kind, and has only the calls that this kind can do:
+
+| Class | Robots | Over | More than the others |
+|---|---|---|---|
+| `PrimeHomeRobot` | Prime | the cloud | `get_rooms()`, `clean_rooms()`, `prime()` |
+| `ClassicSmartHomeRobot` | Classic with maps: i, j and s series, Braava m6 | the local network | `get_rooms()`, `clean_rooms()`, `use_local()` |
+| `ClassicEphemeralHomeRobot` | Classic without a lasting map: 600 and 900 series, Essentials | the local network | `use_local()` |
+
+Two more classes stand for several of them: `RoomRobot` for every robot that knows rooms,
+`ClassicHomeRobot` for both Classic ones. Ask for the one you need, and your editor and the
+type checker know its calls:
+
+```python
+from roombapy_prime import RoomRobot
+
+rosie = home.robot("Rosie", RoomRobot)
+for robot in home.robots:
+    if isinstance(robot, RoomRobot):
+        print(robot.name, "can be sent to a room")
+```
+
+A robot that keeps maps is a `ClassicSmartHomeRobot` from the start, also before it has
+learned one; `get_rooms()` is empty then. A robot of an unknown model is a plain
+`HomeRobot` with `generation` None, and every call raises `NotSupportedError`.
+
 ## Read any robot
 
 ```python
+from roombapy_prime import RoomRobot
+
 for robot in home.robots:
     missions = await robot.get_missions(limit=3)
     for mission in missions:
         print(robot.name, mission.started_at, mission.result)
-    for room in await robot.get_rooms():
-        print(robot.name, room.map_name, room.name)
+    if isinstance(robot, RoomRobot):
+        for room in await robot.get_rooms():
+            print(robot.name, room.map_name, room.name)
     parts = await robot.get_parts()
     print(robot.name, len(parts.parts), "parts")
 ```
 
-The answers are the same objects for both kinds. They come from iRobot's cloud, so the
+The answers are the same objects for every robot. They come from iRobot's cloud, so the
 robot may be switched off.
 
 ## Control a robot
 
 ```python
-rosie = home.robot("Rosie")
+from roombapy_prime import RoomRobot
+
+rosie = home.robot("Rosie", RoomRobot)
 state = await rosie.get_current_state()
 print(state.bat_pct, state.activity)
 
@@ -70,7 +103,8 @@ await rosie.dock(wait=30)
 ```
 
 The connection is made at the first such call and kept until the home is closed. There
-are `start()`, `pause()`, `resume()`, `stop()`, `dock()`, `find()` and `clean_rooms()`;
+are `start()`, `pause()`, `resume()`, `stop()`, `dock()` and `find()`, and `clean_rooms()`
+for a `RoomRobot`;
 `wait` and the errors are explained in [commands.md](commands.md#know-whether-it-worked).
 
 Ask `robot.can_control` first. Where it is False these calls raise `NotSupportedError`.
@@ -87,7 +121,9 @@ pip install "roombapy-prime[local]"
 Tell the robot of the home where it is. From then on it takes the same calls:
 
 ```python
-otto = home.robot("Otto")
+from roombapy_prime import ClassicSmartHomeRobot
+
+otto = home.robot("Otto", ClassicSmartHomeRobot)
 await otto.use_local("192.0.2.20")
 
 await otto.clean_rooms(["Kitchen"], wait=60)
@@ -132,7 +168,9 @@ the same time.
 ## Go deeper
 
 ```python
-prime = await home.robot("Rosie").prime()
+from roombapy_prime import PrimeHomeRobot
+
+prime = await home.robot("Rosie", PrimeHomeRobot).prime()
 settings = await prime.change_settings(child_lock=True, wait=10)
 
 schedules = await home.account.prime_rest().list_schedules()
@@ -148,7 +186,8 @@ time for them.
 | What you see | Why | What to do |
 |---|---|---|
 | `AuthError` from `open_home()` | the login was refused or did not arrive | look at `reason`, see [Log in](connection.md#log-in) |
-| `NotSupportedError` | this kind of robot does not have it, or a Classic robot has no address yet | ask `can_control`; [`use_local()`](#control-a-classic-robot) |
+| `NotSupportedError` | a Classic robot has no address yet, or `home.robot()` was asked for [another kind](#which-kind-of-robot) | ask `can_control`; [`use_local()`](#control-a-classic-robot) |
+| `AttributeError` for `clean_rooms` or `use_local` | this [kind of robot](#which-kind-of-robot) cannot do it | `isinstance(robot, RoomRobot)` before the call |
 | `ShadowConnectionError` from a Classic robot | it does not answer at this address, or another program took the connection | check the address; close the other program |
 | `ShadowError` with `CREDENTIALS_REJECTED` from a Classic robot | its local password is another one, for example after a factory reset | log in again, the account has the new one |
 | a Classic robot takes the room command, and `error` is 224 | the map has changed since it was last saved in the app | save the map in the app once |
@@ -167,3 +206,7 @@ What goes to a Classic robot is what Roomba+ sends, which many Classic robots ta
 keys of a room command are those of the iRobot app in a recording of a j7, the version of
 the map is left out for zones, and a robot that cleans is paused before it is sent home.
 That the calls of this library arrive has been checked against roombapy, not on a robot.
+
+Whether a Classic robot keeps maps is `pmaps` in its `cap`. *Seen* on an i7, i8, j7, j9 and
+Braava m6, and in the *app* for every platform with maps; a 980, a 600 and a Combo Essential do
+not have it. Where the login says nothing, the model decides.

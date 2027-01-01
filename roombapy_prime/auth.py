@@ -337,6 +337,10 @@ class RobotCapabilities:
     pose: Any | None = None
     ota: Any | None = None
     multi_pass: Any | None = None
+    #: Wire key `pmaps`: a Classic robot that keeps maps of rooms says a number here, also
+    #: before it has one. Seen on the i, j and s series and the Braava m6; a 980, a 600
+    #: and a Combo Essential do not have it.
+    room_maps: Any | None = None
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> RobotCapabilities:
@@ -347,6 +351,7 @@ class RobotCapabilities:
             pose=data.get("pose"),
             ota=data.get("ota"),
             multi_pass=data.get("multiPass"),
+            room_maps=data.get("pmaps"),
         )
 
 

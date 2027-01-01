@@ -394,8 +394,6 @@ async def test_a_new_address_ends_the_old_connection(otto: Any, robots: list[_Ro
 async def test_what_use_local_refuses(
     home: Home, otto: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
 ) -> None:
-    with pytest.raises(NotSupportedError):
-        await home.robot("Rosie").use_local(ADDRESS)
     with pytest.raises(InvalidArgumentError, match="not the one"):
         await otto.use_local(_Robot(ADDRESS, "0123456789ABCDEF", "local"))
     with pytest.raises(InvalidArgumentError, match="empty"):
