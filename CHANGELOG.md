@@ -19,6 +19,11 @@ What changed for a user of the library. What robots and the cloud send is in
 - **`MissionHistoryEntry.result`** says how a mission ended, as one of the new
   `MissionResult`.
 
+### Fixed
+
+- **Rooms of a Classic map had no id on some accounts.** They send it as `region_id`
+  instead of `id`; only the second was read.
+
 ## [1.2.0] - 2026-12-29
 
 ### Added
