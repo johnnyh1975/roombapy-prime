@@ -79,9 +79,12 @@ iRobot app.
 | 3. Drive | start, pause, resume, stop, home | a room that you choose |
 | 4. Hold | | 70 minutes of watching, in which a Prime robot needs a new token |
 
-Parts 2 to 4 ask before they begin, each for itself. Press Enter to leave one out, or give
-`--only-read` to be asked nothing. When a step fails or you press Ctrl+C, a changed setting is
-put back and the robot is sent home.
+Parts 2 to 4 name your robot and ask before they begin, each for itself. Press Enter to leave
+one out, or give `--only-read` to read only. With several robots the program asks which one.
+
+Ctrl+C ends the run at any time. A changed setting is put back first, the robot is sent home,
+and the report is saved, which can take a few minutes: leave the window open until then. In
+part 4 Ctrl+C only ends the watching.
 
 What the result means:
 
@@ -90,11 +93,19 @@ What the result means:
 | `confirmed` | The robot took the setting and reported it. |
 | `precondition missing` | The robot does not have the setting, is not on its dock, or has too little battery. |
 | `did not report it` | The robot ignored the setting. |
-| `put back` with an error | Set this one back in the iRobot app. The last lines name it. |
+| `put back` with an error, `Not as before` | Set this one back in the iRobot app, or look after the robot. The last lines say which setting, and what it was. |
+| `connection lost`, `connected again` | The connection broke during part 4. |
 
-The report is saved as `robot-check-MODEL.md`. It has the model and the firmware, and no
-names, addresses, ids or passwords. The link at the end opens an issue with it; nothing is sent
-before you send it.
+| When it goes wrong | What to do |
+|---|---|
+| `connection_failed` | Is the address right, and is the robot switched on? It takes one local connection: turn its entry in Home Assistant off and close the iRobot app. |
+| `local_password_rejected` | The robot has another local password than the one given, for example after a factory reset. |
+| `credentials_rejected` | The name or the password of your iRobot account is wrong, or `--country-code` names another country. |
+
+The report is saved as `robot-check-MODEL.md`, and an earlier one is kept. It has the model and
+the firmware, and no names, addresses, ids or passwords. The questions on the screen do name
+your robot and its rooms, so share the report and not the screen. The link at the end opens an
+issue with it; nothing is sent before you send it.
 
 Nobody has shared a report yet. The tested models will be listed here.
 

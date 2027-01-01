@@ -20,6 +20,9 @@ a Prime robot needs a new token.
 A Classic robot takes one local connection: turn its entry in Home Assistant off for the
 run, and close the iRobot app.
 
+Ctrl+C ends the check: what was changed is put back first, the robot is sent home, and the
+report is saved.
+
 The FINAL REPORT at the end is meant to be shared, so that your model is listed as tested.
 It has the model and the firmware of the robot, and no names, addresses, ids or passwords.
 """
@@ -29,13 +32,18 @@ from __future__ import annotations
 import argparse
 import asyncio
 import getpass
+import io
+import logging
 import os
 import platform
 import re
+import sys
+import tempfile
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import aclosing, asynccontextmanager
-from typing import Any, TypeVar
+from pathlib import Path
+from typing import Any
 
 from roombapy_prime import (
     ClassicRobot,
@@ -51,19 +59,10 @@ from roombapy_prime.models import CurrentStateShadow
 
 from ._check_advanced import check_connection, check_more_reads, choose_room, noted_states
 from ._check_settings import check_settings
-from ._checks import Checks, shown
-from ._cli import (
-    add_account_arguments,
-    confirm,
-    finish,
-    pick_robot_interactively,
-    resolve_credentials,
-    run_script,
-    save_and_share,
-)
+from ._checks import CheckError, Checks, shown
+from ._cli import add_account_arguments, resolve_credentials, run_and_keep, save_and_share
+from ._stop import ask, leave, yes
 from .diagnostics import Report
-
-_T = TypeVar("_T")
 
 #: How long a command may take until the robot does it.
 WAIT = 60.0
@@ -72,6 +71,8 @@ BETWEEN = 15.0
 #: How long the way home may take.
 WAY_HOME = 600.0
 LOWEST_BATTERY = 30
+#: The pause before something is tried again, when the connection was lost.
+RETRY = 5.0
 
 
 async def _first(states: Any) -> Any:
@@ -86,12 +87,16 @@ async def check_reads(checks: Checks, home: Home, robot: Robot) -> CurrentStateS
     state = None
     if robot.can_control:
         state = await checks.run("State", robot.get_current_state, shown)
-        await checks.run("State, second time", robot.get_current_state, shown)
-        await checks.run(
-            "State, watched", lambda: _first(robot.watch_current_state()), shown)
-        await checks.run("Online", robot.is_online, str)
+        if state is not None:
+            checks.reached = True
+            if isinstance(robot, PrimeRobot):  # That of a Classic robot is always at hand.
+                await checks.run("State, second time", robot.get_current_state, shown)
+            await checks.run(
+                "State, watched", lambda: _first(robot.watch_current_state()), shown)
+            await checks.run("Online", robot.is_online, str)
     else:
-        checks.add("State", "SKIPPED", "a Classic robot needs --address")
+        checks.add("State", "SKIPPED", "a Classic robot needs --address"
+                   if isinstance(robot, ClassicRobot) else "the library does not know this model")
     if isinstance(robot, PrimeRobot):
         await checks.run(
             "Settings", robot.get_current_settings,
@@ -110,7 +115,8 @@ async def check_reads(checks: Checks, home: Home, robot: Robot) -> CurrentStateS
             lambda found: f"{sum(not one.is_zone for one in found)} rooms, "
             f"{sum(one.is_zone for one in found)} zones, "
             f"{len({one.map_id for one in found})} maps")
-        checks.hide(*(one.name for one in rooms or []))
+        checks.hide(*(
+            text for one in rooms or () for text in (one.name, one.map_name, one.map_id)))
 
     def favorites() -> Awaitable[Sequence[object]]:
         if isinstance(robot, ClassicRobot):
@@ -121,24 +127,19 @@ async def check_reads(checks: Checks, home: Home, robot: Robot) -> CurrentStateS
     return state
 
 
-def _ask(question: str) -> bool:
-    """A yes at the keyboard; without one nothing is changed."""
-    try:
-        return confirm(question)
-    except EOFError:
-        return False
-
-
-def why_not(
-    robot: Robot, state: CurrentStateShadow | None, lowest_battery: int = 0
-) -> str | None:
+async def why_not(checks: Checks, robot: Robot, lowest_battery: int = 0) -> str | None:
     """Why this robot is not to be changed or started now, None if it can be."""
-    if not robot.can_control or state is None:
-        return "precondition missing: its state could not be read"
+    if not robot.can_control:
+        return "precondition missing: the library cannot control it here"
+    try:
+        state = await robot.get_current_state()
+    except Exception as err:  # noqa: BLE001 - without its state nothing is started
+        return f"precondition missing: its state could not be read: {checks.told(err)}"
     if state.activity is not RobotActivity.DOCKED:
         return ("precondition missing: it has to be on its dock without a mission, and is "
                 f"{state.activity or 'unknown'}")
-    if (state.bat_pct or 0) < lowest_battery:
+    if lowest_battery and not (
+            isinstance(state.bat_pct, int) and state.bat_pct >= lowest_battery):
         return (f"precondition missing: its battery is at {state.bat_pct} %, it needs "
                 f"{lowest_battery} %")
     return None
@@ -146,11 +147,20 @@ def why_not(
 
 async def check_chime(checks: Checks, robot: Robot) -> None:
     """Whether `find()` can be heard."""
-    async def chime() -> bool:
-        await robot.find()
-        return _ask("Did the robot chime?")
+    if await checks.run("Find", lambda: _done(robot.find()), lambda _: "sent") is None:
+        return
+    heard = await ask("Did the robot chime? [y/n] ")
+    if not heard:
+        checks.add("Chime heard", "SKIPPED", "no answer")
+    elif heard.lower() in ("j", "ja", "y", "yes"):
+        checks.add("Chime heard", "OK")
+    else:
+        checks.add("Chime heard", "FAILED", "the command was sent, and nothing was heard")
 
-    await checks.run("Find", chime, lambda heard: "heard" if heard else "sent, and not heard")
+
+async def _done(work: Awaitable[object]) -> bool:
+    await work
+    return True
 
 
 _Steps = list[tuple[str, Callable[[], Awaitable[CurrentStateShadow]]]]
@@ -168,18 +178,20 @@ async def check_commands(checks: Checks, robot: Robot) -> None:
 
 async def check_room(checks: Checks, robot: Robot) -> None:
     """One room, and home from the middle of it."""
-    state = await checks.run("State before the room", robot.get_current_state, shown)
-    if (why := why_not(robot, state, LOWEST_BATTERY)) is not None:
+    why = await why_not(checks, robot, LOWEST_BATTERY)
+    room = await choose_room(checks, robot) if why is None else None
+    if room is not None:
+        why = await why_not(checks, robot, LOWEST_BATTERY)
+    if why is not None:
         checks.add("Clean one room", "SKIPPED", why)
-        return
-    room = await choose_room(checks, robot)
-    if room is not None and isinstance(robot, RoomRobot):
+    elif room is not None and isinstance(robot, RoomRobot):
         await _drive(checks, robot, [
             ("Clean one room", lambda: robot.clean_rooms([room], wait=WAIT))])
 
 
 async def _drive(checks: Checks, robot: Robot, steps: _Steps) -> None:
     """These steps until one fails, and home again, whatever happens."""
+    checks.left["home"] = "the robot may not be on its dock, please look after it"
     async with noted_states(checks, robot):
         try:
             for name, step in steps:
@@ -187,98 +199,204 @@ async def _drive(checks: Checks, robot: Robot, steps: _Steps) -> None:
                     break  # What comes after it would say nothing.
                 await asyncio.sleep(BETWEEN)
         finally:
-            await finish(_go_home(checks, robot), "The robot is still being sent home.")
+            await checks.stopper.finish(
+                _go_home(checks, robot), "The robot is being sent home.")
 
 
 async def _go_home(checks: Checks, robot: Robot) -> None:
+    """Through a lost connection too: nobody else sends the robot home."""
+    until = time.monotonic() + WAY_HOME
+
+    async def again(work: Callable[[], Awaitable[CurrentStateShadow]]) -> CurrentStateShadow:
+        while True:
+            try:
+                async with asyncio.timeout(max(until - time.monotonic(), RETRY)):
+                    return await work()
+            except Exception:  # noqa: BLE001 - whatever it was, the robot still has to go home
+                if time.monotonic() + RETRY >= until:
+                    raise
+            await asyncio.sleep(RETRY)
+
     async def arrive() -> CurrentStateShadow:
-        async with asyncio.timeout(WAY_HOME), aclosing(robot.watch_current_state()) as states:
+        async with aclosing(robot.watch_current_state()) as states:
             async for state in states:
                 if state.activity is RobotActivity.DOCKED:
                     return state
-        raise RuntimeError("the robot's state ended before it was home")
+        raise CheckError("the robot's state ended before it was home")
 
-    await checks.run("Dock", lambda: robot.dock(wait=WAIT), shown)
-    if await checks.run("Home again", arrive, shown) is None:
-        print("\nThe robot may not be on its dock. Please look after it.")
+    if await checks.run("Dock", lambda: again(lambda: robot.dock(wait=WAIT)), shown) is None:
+        until = time.monotonic() + RETRY  # It may have obeyed all the same.
+    if await checks.run("Home again", lambda: again(arrive), shown) is not None:
+        del checks.left["home"]
+
+
+async def _choose(home: Home, args: argparse.Namespace) -> Robot:
+    """The robot of the account to check. It is never guessed: it will be moved."""
+    fitting = [one for one in home.robots if not args.address or isinstance(one, ClassicRobot)]
+    if args.blid:
+        chosen = next((one for one in home.robots if one.blid == args.blid), None)
+        if chosen is None:
+            raise CheckError("the account has no robot with this id, from --blid or "
+                             "ROOMBAPY_PRIME_BLID")
+        if chosen not in fitting:
+            raise CheckError("--address is for a Classic robot, and --blid names another one")
+        return chosen
+    if not fitting:
+        raise CheckError("the account has no Classic robot, and --address is for one"
+                         if args.address else "the account has no robot")
+    if len(fitting) == 1:
+        return fitting[0]
+    print("\nYour robots:")
+    for number, one in enumerate(fitting, 1):
+        print(f"  [{number}] {one.name}, {one.sku}, {one.kind}")
+    picked = await ask(f"Which one is to be checked? [1-{len(fitting)}] ")
+    if picked and picked.isdecimal() and 1 <= int(picked) <= len(fitting):
+        return fitting[int(picked) - 1]
+    raise CheckError("no robot chosen")
 
 
 @asynccontextmanager
 async def _home_with_robot(
-    args: argparse.Namespace, secrets: tuple[str, str]
+    checks: Checks, args: argparse.Namespace, secrets: tuple[str, str]
 ) -> AsyncIterator[tuple[Home, Robot]]:
     """The home, and the robot to check."""
     username, password = secrets
     if args.no_account:
         async with open_home() as home:
-            yield home, await home.add_local(args.address, args.blid, password)
+            robot: Robot = await home.add_local(args.address, args.blid, password)
+            checks.hide(robot.name)
+            yield home, robot
         return
     async with open_home(username, password, args.country_code) as home:
-        chosen = pick_robot_interactively(home.account.login_result, args.blid)
-        if chosen is None:
-            raise RuntimeError("No robot chosen. Name one with --blid.")
-        robot = home.robot(chosen)
-        if args.address and isinstance(robot, ClassicRobot):
+        # Before anything else: an error can name them.
+        for one in home.robots:
+            checks.hide(one.name, one.blid)
+        robot = await _choose(home, args)
+        if isinstance(robot, ClassicRobot) and args.address:
+            if not robot._entry.password:  # noqa: SLF001 - see above
+                raise CheckError("the account does not say the local password of this robot; "
+                                 "use --no-account")
             await robot.use_local(args.address)
         yield home, robot
 
 
-def _may(
-    checks: Checks, part: str, args: argparse.Namespace, why: str | None, question: str
+async def _may(
+    checks: Checks, part: str, args: argparse.Namespace, robot: Robot,
+    lowest_battery: int | None, question: str,
 ) -> bool:
-    """Whether a part that changes something is to run. If not, the report says why."""
-    if args.only_read:
-        why = "--only-read"
-    elif why is None and not _ask(question):
-        why = "not wanted"
+    """Whether a part that changes something is to run. If not, the report says why.
+    `lowest_battery` None is for a part that the robot need not be ready for."""
+    async def not_ready() -> str | None:
+        return None if lowest_battery is None else await why_not(checks, robot, lowest_battery)
+
+    why = "--only-read" if args.only_read else await not_ready()
+    if why is None:
+        if await yes(f"\n{robot.name} ({robot.sku}): {question}"):
+            # Once more: somebody may have started it while the question was open.
+            why = await not_ready()
+        else:
+            why = "not wanted"
     if why is not None:
         checks.add(part, "SKIPPED", why)
     return why is None
 
 
+async def _parts(checks: Checks, args: argparse.Namespace, home: Home, robot: Robot) -> None:
+    print("\nPart 1 of 3: read")
+    await check_reads(checks, home, robot)
+    if args.advanced:
+        await check_more_reads(checks, home, robot)
+    print("\nPart 2 of 3: settings, on the dock")
+    if await _may(checks, "Settings and chime", args, robot, 0,
+                  "Change the settings for a moment, put them back, and let the robot chime?"):
+        await check_settings(checks, robot, advanced=args.advanced)
+        await check_chime(checks, robot)
+    print("\nPart 3 of 3: drive")
+    if await _may(checks, "Commands", args, robot, LOWEST_BATTERY,
+                  "Let the robot start, pause, go on, stop and drive home, in about two "
+                  "minutes? The floor has to be free."):
+        await check_commands(checks, robot)
+        if args.advanced:
+            await check_room(checks, robot)
+    if args.advanced and robot.can_control and await _may(
+            checks, "Long connection", args, robot, None,
+            "Watch the robot for 70 more minutes, to see whether the connection holds?"):
+        await check_connection(checks, home, robot)
+
+
 async def check(args: argparse.Namespace, secrets: tuple[str, str]) -> Checks:
-    """One run."""
+    """One run. It ends with a report, whatever happens."""
     checks = Checks(Report())
     checks.hide(*secrets, args.address, args.blid)
     begun = time.monotonic()
     try:
-        async with _home_with_robot(args, secrets) as (home, robot):
-            for one in home.robots:
-                checks.hide(one.name, one.blid)
-            checks.sku = robot.sku or checks.sku
-            checks.add(
-                "Opened", "OK",
-                f"{time.monotonic() - begun:.2f} s, {robot.kind}, {robot.sku}, firmware "
-                f"{robot._entry.software_version}, connection "  # noqa: SLF001 - see above
-                f"{robot.connection}, {len(home.robots)} robots; roombapy-prime {__version__}, "
-                f"Python {platform.python_version()}, {platform.system()}")
-            print("\nPart 1 of 3: read")
-            state = await check_reads(checks, home, robot)
-            if args.advanced:
-                await check_more_reads(checks, home, robot)
-            print("\nPart 2 of 3: settings, on the dock")
-            if _may(checks, "Settings and chime", args, why_not(robot, state),
-                    "Change the settings for a moment, put them back, and let the robot chime?"):
-                await check_settings(checks, robot, advanced=args.advanced)
-                await check_chime(checks, robot)
-            print("\nPart 3 of 3: drive")
-            if _may(checks, "Commands", args, why_not(robot, state, LOWEST_BATTERY),
-                    "Let the robot start, pause, go on, stop and drive home, in about two "
-                    "minutes? The floor has to be free."):
-                await check_commands(checks, robot)
-                if args.advanced:
-                    await check_room(checks, robot)
-            if args.advanced and robot.can_control and _may(
-                    checks, "Long connection", args, None,
-                    "Watch the robot for 70 more minutes, to see whether the connection holds?"):
-                await check_connection(checks, home, robot)
+        with checks.stopper.listening():
+            async with _home_with_robot(checks, args, secrets) as (home, robot):
+                checks.sku = robot.sku or checks.sku
+                checks.opened = True
+                checks.add(
+                    "Opened", "OK",
+                    f"{time.monotonic() - begun:.2f} s, {robot.kind}, {robot.sku}, firmware "
+                    f"{robot._entry.software_version}, connection "  # noqa: SLF001 - see above
+                    f"{robot.connection}, {len(home.robots)} robots; roombapy-prime "
+                    f"{__version__}, Python {platform.python_version()}, {platform.system()}")
+                await _parts(checks, args, home, robot)
+    except asyncio.CancelledError:
+        checks.stopped = True
+        if (this := asyncio.current_task()) is not None:
+            this.uncancel()
+        checks.add("Run", "SKIPPED", "stopped before its end")
     except Exception as err:  # noqa: BLE001 - that the run ended is the result
-        checks.add("Run" if checks.report.results else "Opened", "FAILED", f"{type(err).__name__}: {err}")
-    finally:
-        checks.report.print_final_summary()
-        if checks.left:
-            print("\nPlease put back by hand, in the iRobot app: " + "; ".join(checks.left))
+        checks.add("Run" if checks.opened else "Opened", "FAILED", checks.told(err))
+    for text in checks.left.values():
+        checks.add("Not as before", "FAILED", text)
+    checks.report.print_final_summary()
     return checks
+
+
+def _save(args: argparse.Namespace, checks: Checks) -> None:
+    """The report as a file that was not there before, and the link to share it."""
+    wanted = Path(
+        args.output or f"robot-check-{re.sub(r'[^A-Za-z0-9]', '', checks.sku)}.md")
+    free, number = wanted, 1
+    while free.exists():
+        number += 1
+        free = wanted.with_stem(f"{wanted.stem}-{number}")
+    args.output = str(free)
+    args.no_issue_link |= not checks.opened
+    try:
+        save_and_share(args, checks.report, {})
+    except OSError as err:
+        print(f"The report could not be saved ({type(err).__name__}); please copy it from above.")
+
+
+def _last_words(args: argparse.Namespace, checks: Checks) -> None:
+    """What the person has to do, as the last thing on the screen."""
+    if args.address and checks.unreachable and not checks.reached:
+        print(
+            "\nThe robot could not be reached. Is the address right, and is the robot switched "
+            "on? It takes one\nlocal connection: turn its entry in Home Assistant off, close the "
+            "iRobot app, and try again.")
+    if checks.opened and not checks.stopped:
+        print(
+            "\nRooms, charging on the way and maps only show in a real cleaning. Roomba+ 4.9.4 "
+            "and later\nrecords the last one: Configure > Share the last cleaning.")
+    settings = [text for about, text in checks.left.items() if about != "home"]
+    if settings:
+        print("\nPLEASE PUT BACK BY HAND, in the iRobot app. It was before:")
+        for text in settings:
+            print(f"  {text}")
+    if "home" in checks.left:
+        print(f"\nATTENTION: {checks.left['home']}.")
+
+
+async def _run(args: argparse.Namespace, secrets: tuple[str, str]) -> int:
+    print("The iRobot app has to be closed, and the robot's entry in Home Assistant turned off.")
+    checks = await check(args, secrets)
+    _save(args, checks)
+    _last_words(args, checks)
+    _ok, failed, _skipped = checks.report.summary()
+    return 130 if checks.stopped else 1 if failed or checks.left else 0
 
 
 def main() -> None:
@@ -293,32 +411,39 @@ def main() -> None:
         help="Only the local network. Needs --address and --blid, and asks for the local "
         "password of the robot, or takes it from ROOMBA_PASSWORD.")
     parser.add_argument(
-        "--only-read", action="store_true", help="Change and move nothing, and ask nothing.")
+        "--only-read", action="store_true", help="Change and move nothing.")
     parser.add_argument("--advanced", action="store_true", help="More of each part, see above.")
     parser.add_argument(
         "--output", metavar="PATH",
-        help="Save the report to this file, in place of robot-check-MODEL.md.")
+        help="Save the report to this file, in place of robot-check-MODEL.md. A file that "
+        "exists is kept, and the report gets a number.")
     parser.add_argument(
         "--no-issue-link", action="store_true", help="Print no link to open an issue.")
     parser.set_defaults(dump_config=None, open_browser=False)
     args = parser.parse_args()
     if args.no_account and not (args.address and args.blid):
         parser.error("--no-account needs --address and --blid")
-    if args.no_account:
-        secrets = "", os.environ.get("ROOMBA_PASSWORD") or getpass.getpass(
-            "Local password of the robot: ")
-    else:
-        secrets = resolve_credentials(args)
+    try:  # Before the run, which takes minutes.
+        with tempfile.TemporaryFile(dir=Path(args.output or ".").parent):
+            pass
+    except OSError:
+        parser.error("the report cannot be saved here; name another place with --output")
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="replace")  # A console that has no check mark.
+    # What the libraries log has addresses in it, and the report says what went wrong.
+    logging.getLogger().addHandler(logging.NullHandler())
+    try:
+        secrets = ("", os.environ.get("ROOMBA_PASSWORD") or getpass.getpass(
+            "Local password of the robot: ")) if args.no_account else resolve_credentials(args)
+    except EOFError:
+        parser.error("no keyboard to ask for the password at; set ROOMBA_PASSWORD, or "
+                     "ROOMBAPY_PRIME_USERNAME and ROOMBAPY_PRIME_PASSWORD")
+    except KeyboardInterrupt:
+        raise SystemExit(130) from None
 
-    async def run() -> None:
-        checks = await check(args, secrets)
-        args.output = args.output or f"robot-check-{re.sub(r'[^A-Za-z0-9]', '', checks.sku)}.md"
-        save_and_share(args, checks.report, {})
-        print(
-            "\nRooms, charging on the way and maps only show in a real cleaning. Roomba+ 4.9.4 "
-            "and later\nrecords the last one: Configure > Share the last cleaning.")
-
-    raise SystemExit(run_script(run()))
+    code, result = run_and_keep(_run(args, secrets))
+    leave(code if result is None else result)
 
 
 if __name__ == "__main__":
