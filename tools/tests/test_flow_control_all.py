@@ -28,7 +28,7 @@ async def _connection(robot, report):
 def _run(module, func_name, robot, *args, confirm_answer=True, **kwargs):
     report = Report()
     with patch.object(module, "connected_robot", lambda *a, **k: _connection(robot, report)), \
-         patch.object(module, "confirm", return_value=confirm_answer):
+         patch.object(module, "yes", AsyncMock(return_value=confirm_answer)):
         asyncio.run(getattr(module, func_name)("u", "p", "US", "BLID", *args, **kwargs))
     return report
 

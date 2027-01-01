@@ -32,6 +32,9 @@ What changed for a user of the library. What robots and the cloud send is in
 
 - Tools: `roombapy-prime-check` waited five seconds at each reading of the settings for those
   that a Classic robot does not have.
+- Tools: `verify-map-edit`, `verify-virtual-wall-write` and `verify-mission-timeline` put the map
+  back, or send the robot home, also after a second Ctrl+C and when the terminal is closed.
+  Until now that left the map changed or the robot driving.
 
 ## [1.3.0b1] - 2027-01-01
 

@@ -13,13 +13,13 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#re
 from __future__ import annotations
 
 import argparse
+import asyncio
 import sys
 from dataclasses import dataclass
 from typing import Any, Literal
 
 
 from ._cli import (
-    INTERRUPTS,
     add_account_arguments,
     add_report_arguments,
     confirm,
@@ -32,6 +32,7 @@ from ._cli import (
 )
 from roombapy_prime._redact import mask_id
 from roombapy_prime_tools._map_edit import send_edit
+from roombapy_prime_tools._stop import leave, let_go, stoppable, yes
 from roombapy_prime_tools.diagnostics import Report, _report_topic_prefix_status
 from roombapy_prime.models import (
     P2MapVersion,
@@ -186,7 +187,7 @@ async def _send_and_ask(
     ask_before: bool = True,
 ) -> _Sent:
     """Send one value and ask whether the app shows it."""
-    if ask_before and not confirm(f"Set the {edit.what} of room {edit.room_id} to {value!r} now?"):
+    if ask_before and not await yes(f"Set the {edit.what} of room {edit.room_id} to {value!r} now?"):
         report.add(check, "SKIPPED", "not confirmed by user")
         return "unchanged"
     outcome = await send_edit(robot, edit.p2map_id, edit.command(value))
@@ -196,8 +197,8 @@ async def _send_and_ask(
     capture[f"edit_map response ({check})"] = outcome.answer
     print(f"  Server response: {outcome.answer}")
     try:
-        seen = confirm(f"Please look at the app: is the {edit.what} of the room {value!r} now?")
-    except INTERRUPTS:
+        seen = await yes(f"Please look at the app: is the {edit.what} of the room {value!r} now?")
+    except asyncio.CancelledError:
         report.add(check, "SKIPPED", "the server accepted it; interrupted before you looked")
         return "interrupted"
     if seen:
@@ -224,8 +225,11 @@ async def _change_and_revert(
             robot, report, capture, edit, edit.original, f"Revert room {edit.what}",
             ask_before=sent == "changed",
         )
-    except INTERRUPTS:
-        reverted = "unchanged"
+    except asyncio.CancelledError:  # Stopped at the question before it: put back unasked.
+        reverted = await _send_and_ask(
+            robot, report, capture, edit, edit.original, f"Revert room {edit.what}",
+            ask_before=False,
+        )
     if reverted in ("unchanged", "unknown"):
         report.add(
             f"Room {edit.what} left changed", "FAILED",
@@ -234,6 +238,7 @@ async def _change_and_revert(
         )
 
 
+@stoppable
 async def run(
     username: str, password: str, country_code: str, blid: str, category: bool = False
 ) -> tuple[Report, dict[str, Any]]:
@@ -291,9 +296,10 @@ def main() -> None:
         run(username, password, args.country_code, args.blid, category=args.test_category)
     )
     if result is None:
-        sys.exit(code)
+        return leave(code)
     report, raw_capture = result
     save_and_share(args, report, raw_capture, username, password)
+    let_go()
 
 
 if __name__ == "__main__":

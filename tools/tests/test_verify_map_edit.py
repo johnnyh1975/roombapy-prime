@@ -14,6 +14,7 @@ directly."""
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
@@ -188,13 +189,13 @@ async def _edit(monkeypatch, answers: list[bool], responses=None, category: bool
     robot.edit_map.side_effect = responses or [{"status": "success"}] * 2
     given = iter(answers)
 
-    def confirm(_prompt):
+    async def yes(_prompt):
         answer = next(given)
         if isinstance(answer, BaseException):
             raise answer
         return answer
 
-    monkeypatch.setattr(tool, "confirm", confirm)
+    monkeypatch.setattr(tool, "yes", yes)
     await tool._change_and_revert(robot, report, {}, edit)
     sent = [call.args[1] for call in robot.edit_map.await_args_list]
     return sent, {r.name: r.status for r in report.results}
@@ -237,9 +238,17 @@ async def test_without_an_answer_the_name_is_set_back(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_ctrl_c_while_looking_sets_the_name_back_first(monkeypatch) -> None:
-    sent, report = await _edit(monkeypatch, [True, KeyboardInterrupt(), True])
+    sent, report = await _edit(monkeypatch, [True, asyncio.CancelledError(), True])
     assert [command.name for command in sent] == [f"Kitchen{_TEST_SUFFIX}", "Kitchen"]
     assert report["Revert room name"] == "OK"
+
+
+@pytest.mark.asyncio
+async def test_ctrl_c_before_the_way_back_sets_the_name_back_unasked(monkeypatch) -> None:
+    sent, report = await _edit(
+        monkeypatch, [True, True, asyncio.CancelledError(), asyncio.CancelledError()])
+    assert [command.name for command in sent] == [f"Kitchen{_TEST_SUFFIX}", "Kitchen"]
+    assert "Room name left changed" not in report
 
 
 @pytest.mark.asyncio

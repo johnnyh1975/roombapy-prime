@@ -6,12 +6,15 @@ import asyncio
 
 import io
 import json
+import os
+import signal
 import tarfile
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from roombapy_prime.rest_client import RestClientError, RestServerError
+from roombapy_prime_tools import _stop
 from roombapy_prime_tools.verify_virtual_wall_write import _fetch_current_walls
 
 
@@ -191,7 +194,7 @@ def _walls_and_robot(count: int, shrink_after_first_read: bool = False):
     return robot
 
 
-def _run(step, robot, *arguments, answer=True, confirm=None):
+def _run(step, robot, *arguments, answer=True, yes=None):
     """Runs one step and gives the report. The robot and the user are the only fakes."""
     from unittest.mock import patch
 
@@ -208,7 +211,7 @@ def _run(step, robot, *arguments, answer=True, confirm=None):
             return False
 
     with patch.object(mod, "connected_robot", lambda *a, **k: _Ctx()), \
-         patch.object(mod, "confirm", confirm or (lambda *a, **k: answer)):
+         patch.object(mod, "yes", yes or AsyncMock(return_value=answer)):
         asyncio.run(getattr(mod, step)("u", "p", "DE", "BLID", "MAP1", "V1", *arguments))
     return {r.name: r.status for r in report.results}
 
@@ -320,16 +323,40 @@ def test_what_could_delete_a_zone_is_not_sent(step, arguments, change):
 
 def test_ctrl_c_while_looking_moves_the_zone_back_first():
     robot = _walls_and_robot(2)
-    answers = iter([True, KeyboardInterrupt()])
+    yes = AsyncMock(side_effect=[True, asyncio.CancelledError()])
 
-    def confirm(*_args):
-        answer = next(answers)
-        if isinstance(answer, BaseException):
-            raise answer
-        return answer
-
-    assert _run("send_move_one_wall", robot, 0, None, confirm=confirm)["Restore"] == "OK"
+    assert _run("send_move_one_wall", robot, 0, None, yes=yes)["Restore"] == "OK"
     assert len(_sent(robot)) == 2
+
+
+@pytest.fixture
+def _ctrl_c():
+    # A run in the background of a shell starts with Ctrl+C ignored, and so it stays then.
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield
+    signal.signal(signal.SIGINT, before)
+
+
+@pytest.mark.usefixtures("_ctrl_c")
+@pytest.mark.parametrize(("number", "times"), [(signal.SIGINT, 3), (signal.SIGTERM, 1)])
+def test_signals_do_not_leave_a_zone_moved(number, times):
+    """Real ones, while the first change is on its way and while it is put back."""
+    robot = _walls_and_robot(2)
+
+    async def edit_map(*_args, **_options):
+        if robot.edit_map.call_count == 1:
+            for nth in range(1, times + 1):
+                asyncio.get_running_loop().call_later(0.1 * nth, os.kill, os.getpid(), number)
+        await asyncio.sleep(0.2)
+        return {"status": "success", "p2mapv_id": "V2"}
+
+    robot.edit_map.side_effect = edit_map
+    with patch("builtins.input", return_value="y"):
+        report = _run("send_move_one_wall", robot, 0, None, yes=_stop.yes)
+
+    assert report["Restore"] == "OK"
+    moved, back = _sent(robot)
+    assert moved[0] != back[0] and moved[1] == back[1]
 
 
 @pytest.mark.asyncio

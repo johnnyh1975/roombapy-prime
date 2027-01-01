@@ -7,12 +7,17 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import os
 import signal
 import sys
 import threading
-from collections.abc import Callable, Coroutine, Iterator
-from typing import Any
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
+from contextvars import ContextVar
+from typing import Any, ParamSpec, TypeVar
+
+_P = ParamSpec("_P")
+_T = TypeVar("_T")
 
 #: So often Ctrl+C has to come again to end the run without what is still to be done.
 GIVE_UP = 3
@@ -59,6 +64,10 @@ class Stopper:
         self._note = ""
         self._giving_up = False
 
+    @property
+    def stopping(self) -> bool:
+        return self._asked > 0
+
     @contextlib.contextmanager
     def listening(self) -> Iterator[None]:
         """Takes the signals over, for the task that calls this in the main thread."""
@@ -74,9 +83,11 @@ class Stopper:
             if signal.getsignal(number) is not signal.SIG_IGN:
                 before[number] = signal.signal(number, told)
         awake = asyncio.ensure_future(_stay_awake()) if sys.platform == "win32" else None
+        token = _current.set(self)
         try:
             yield
         finally:
+            _current.reset(token)
             if awake is not None:
                 awake.cancel()
             for number, handler in before.items():
@@ -121,6 +132,47 @@ class Stopper:
         task.result()
 
 
+#: The one that listens to the signals of this run.
+_current: ContextVar[Stopper | None] = ContextVar("stopper", default=None)
+
+
+def stoppable(run: Callable[_P, Awaitable[_T]]) -> Callable[_P, Coroutine[Any, Any, _T]]:
+    """For the run of a tool that puts something right at its end, with `finish()`: no
+    signal ends it before that, and no output that is gone."""
+    @functools.wraps(run)
+    async def wrapped(*args: _P.args, **kwargs: _P.kwargs) -> _T:
+        for name in ("stdout", "stderr"):
+            if not isinstance(getattr(sys, name), Screen):
+                setattr(sys, name, Screen(getattr(sys, name)))
+        with Stopper().listening():
+            return await run(*args, **kwargs)
+    return wrapped
+
+
+async def finish(work: Awaitable[_T], note: str) -> _T:
+    """The result of `work`, waited for also while the run is being stopped. The caller then
+    goes on with what has to be put right; questions are not asked any more."""
+    done: list[_T] = []
+    failed: list[Exception] = []
+
+    async def kept() -> None:
+        try:
+            done.append(await work)
+        except Exception as err:  # noqa: BLE001 - raised below, where a stop would hide it
+            failed.append(err)
+
+    try:
+        await (_current.get() or Stopper()).finish(kept(), note)
+    except asyncio.CancelledError:
+        if not done and not failed:
+            raise
+        if (this := asyncio.current_task()) is not None:
+            this.uncancel()
+    if failed:
+        raise failed[0]
+    return done[0]
+
+
 async def _stay_awake() -> None:
     """On Windows a signal does not wake the loop."""
     while True:
@@ -133,7 +185,10 @@ _waiting: set[asyncio.Future[str | None]] = set()
 
 async def ask(question: str) -> str | None:
     """What the person types, None without a keyboard. In a thread: a robot drops a
-    connection that is silent while somebody thinks."""
+    connection that is silent while somebody thinks. A run that is being stopped asks
+    nothing."""
+    if (stopper := _current.get()) is not None and stopper.stopping:
+        raise asyncio.CancelledError
     loop = asyncio.get_running_loop()
     answer: asyncio.Future[str | None] = loop.create_future()
     _waiting.add(answer)
@@ -160,10 +215,15 @@ async def yes(question: str) -> bool:
     return (await ask(f"{question} [y/N] ") or "").lower() in ("j", "ja", "y", "yes")
 
 
-def leave(code: int) -> None:
-    """Ends the program. A thread that still waits for the keyboard would keep it."""
+def let_go(code: int = 0) -> None:
+    """At the end of a program: a thread that still waits for the keyboard would keep it."""
     sys.stdout.flush()
     sys.stderr.flush()
     if _waiting:
         os._exit(code)
+
+
+def leave(code: int) -> None:
+    """Ends the program."""
+    let_go(code)
     raise SystemExit(code)

@@ -21,18 +21,16 @@ from typing import Any
 
 
 from ._cli import (
-    INTERRUPTS,
     add_account_arguments,
     add_report_arguments,
-    confirm,
     connected_robot,
-    finish,
     require_blid,
     resolve_credentials,
     run_and_keep,
     save_and_share,
 )
 from roombapy_prime._redact import mask_id
+from roombapy_prime_tools._stop import finish, leave, let_go, stoppable, yes
 from roombapy_prime_tools.diagnostics import Report, _report_topic_prefix_status, redact_aws_url_secrets
 
 
@@ -97,18 +95,18 @@ def _build_watch_specs(
     return watch_specs
 
 
-def _ready(start_mission: bool) -> bool:
+async def _ready(start_mission: bool) -> bool:
     if start_mission:
         print(
             "\n--start-mission: this run SENDS 'start' once it listens, and 'stop' and 'dock' "
             "at the end."
         )
-        return confirm("Send 'start' and begin watching now?")
+        return await yes("Send 'start' and begin watching now?")
     print(
         "Start a cleaning now, with the button on the robot or in the app. "
         "This run sends nothing."
     )
-    return confirm("Ready to start watching?")
+    return await yes("Ready to start watching?")
 
 
 async def _send(robot: Any, report: Report, command: str, check: str, hint: str = "") -> None:
@@ -130,7 +128,7 @@ async def _request_pose(robot: Any, report: Report, watch_wildcard: bool) -> Non
         '\n--try-pose-request sends {"do": "get", "args": ["pose"], "id": 1}, a request of the '
         "local protocol. Nothing is known to answer it over the cloud."
     )
-    if not confirm("Send this experimental pose request now?"):
+    if not await yes("Send this experimental pose request now?"):
         report.add(check, "SKIPPED", "not confirmed by user")
         return
     try:
@@ -160,6 +158,7 @@ async def _end_watches(tasks: list[asyncio.Task[None]], labels: list[str], repor
             report.add(f"Watch {label}", "FAILED", f"{type(result).__name__}: {result}")
 
 
+@stoppable
 async def run(
     username: str, password: str, country_code: str, blid: str,
     duration: float, watch_wildcard: bool, start_mission: bool, try_pose_request: bool,
@@ -187,7 +186,7 @@ async def run(
         for label in labels:
             print(f"  Subscribing to: {label}")
 
-        if not _ready(start_mission):
+        if not await _ready(start_mission):
             for label in labels:
                 report.add(f"Watch {label}", "SKIPPED", "not confirmed by user")
             await robot.disconnect()
@@ -205,7 +204,7 @@ async def run(
             if try_pose_request:
                 await _request_pose(robot, report, watch_wildcard)
             await asyncio.sleep(duration)
-        except INTERRUPTS:
+        except asyncio.CancelledError:
             if not start_mission:
                 raise
             print("\nInterrupted. The robot is stopped and sent home first.")
@@ -317,10 +316,11 @@ def main() -> None:
         )
     )
     if result is None:
-        sys.exit(code)
+        return leave(code)
     report, raw_capture = result
     _add_topic_grouped_views(raw_capture)
     save_and_share(args, report, raw_capture, username, password)
+    let_go()
 
 
 if __name__ == "__main__":
