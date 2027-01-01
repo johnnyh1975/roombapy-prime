@@ -278,6 +278,11 @@ def local_way(
             "into client=")
     if not address:
         raise InvalidArgumentError("The address of the robot is missing")
+    try:
+        # As the name lookup does it, whose error would only end roombapy's task.
+        address.encode("idna")
+    except UnicodeError:
+        raise InvalidArgumentError(f"{address!r} is not an address") from None
     need_roombapy()
     return ClassicLocal(address=address, blid=blid, password=password)
 

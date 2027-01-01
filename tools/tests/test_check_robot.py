@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import io
 import json
 import os
 import signal
@@ -868,6 +869,23 @@ def test_a_closed_screen_does_not_end_what_is_still_to_be_done() -> None:
 
     for _ in range(2):
         print("The setting is being put back.", file=cast(TextIO, screen), flush=True)
+
+
+def test_a_letter_the_console_does_not_have_silences_nothing() -> None:
+    console = io.BytesIO()
+    screen = Screen(io.TextIOWrapper(console, encoding="cp1252"))
+
+    print("Łazienka", file=cast(TextIO, screen))
+    print("is put back", file=cast(TextIO, screen), flush=True)
+
+    assert console.getvalue().split() == [b"?azienka", b"is", b"put", b"back"]
+
+
+@pytest.mark.asyncio
+async def test_without_a_standard_input_a_question_is_a_no(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.stdin", None)
+
+    assert await asyncio.wait_for(_stop.yes("Drive?"), 2) is False
 
 
 @pytest.mark.asyncio

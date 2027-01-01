@@ -237,6 +237,14 @@ def _add_topic_grouped_views(redacted: dict[str, Any]) -> None:
         redacted[f"{key} (grouped by topic)"] = grouped
 
 
+def seconds(text: str) -> float:
+    """For argparse. "nan" would end no wait in time, with a robot that drives."""
+    value = float(text)
+    if not 0 <= value < float("inf"):
+        raise ValueError(text)
+    return value
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=(
@@ -246,7 +254,7 @@ def main() -> None:
     )
     add_account_arguments(parser)
     parser.add_argument(
-        "--duration", type=float, default=90.0,
+        "--duration", type=seconds, default=90.0,
         help="Seconds to watch (default: 90), counted from your confirmation.",
     )
     parser.add_argument(
@@ -276,7 +284,7 @@ def main() -> None:
         "to answer it. Asks before it sends; use it with --watch-wildcard.",
     )
     parser.add_argument(
-        "--post-dock-watch-seconds", type=float, default=30.0,
+        "--post-dock-watch-seconds", type=seconds, default=30.0,
         help="With --start-mission: how long to listen after stop and dock (default: 30, 0 for "
         "not at all). The mission ends at once; the way to the dock takes longer.",
     )

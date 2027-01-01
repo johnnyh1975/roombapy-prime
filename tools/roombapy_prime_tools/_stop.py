@@ -34,6 +34,9 @@ class Screen:
 
     def __init__(self, stream: Any) -> None:
         self._stream = stream
+        # A Windows console in cp1252 has not every letter, and that is no stream that is gone.
+        with contextlib.suppress(AttributeError, OSError, ValueError):
+            stream.reconfigure(errors="replace")
 
     def _safely(self, work: Callable[[], Any]) -> Any:
         try:
@@ -149,6 +152,12 @@ def stoppable(run: Callable[_P, Awaitable[_T]]) -> Callable[_P, Coroutine[Any, A
     return wrapped
 
 
+def is_stopping() -> bool:
+    """Whether the run is being stopped. What has to be put right is still done then, and
+    nothing new is begun."""
+    return (stopper := _current.get()) is not None and stopper.stopping
+
+
 async def finish(work: Awaitable[_T], note: str) -> _T:
     """The result of `work`, waited for also while the run is being stopped. The caller then
     goes on with what has to be put right; questions are not asked any more."""
@@ -201,7 +210,7 @@ async def ask(question: str) -> str | None:
     def read() -> None:
         try:
             text: str | None = input(question).strip()
-        except (EOFError, OSError, ValueError):
+        except (EOFError, OSError, ValueError, RuntimeError):  # The last one without a stdin.
             text = None
         with contextlib.suppress(RuntimeError):  # The run has ended meanwhile.
             loop.call_soon_threadsafe(arrived, text)

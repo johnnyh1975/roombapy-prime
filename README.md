@@ -18,8 +18,8 @@ robot generations:
   mission history, part counters, favorites and automations.
 
 `open_home()` logs in once and has every robot of the account. **Which one is yours?** Prime are
-the Roomba Mini, 100, 200, 400 and 500 series and the Max 705; Classic the 600, 900, e, i, j and s
-series, the Essentials and the Braava m6. `robot.kind` says it, see
+the models sold since 2025, such as the Roomba Mini, 105, 205, 405, 505 and Max 705; Classic the
+older 600, 900, e, i, j and s series, the Essentials and the Braava m6. `robot.kind` says it, see
 [Which kind of robot](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#which-kind-of-robot).
 
 > **Status: v1.3.0-beta.** Used by the Home Assistant integration

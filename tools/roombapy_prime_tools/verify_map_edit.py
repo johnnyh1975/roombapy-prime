@@ -184,12 +184,8 @@ _Sent = Literal["unchanged", "changed", "unknown", "interrupted"]
 
 async def _send_and_ask(
     robot: Any, report: Report, capture: dict[str, Any], edit: _RoomEdit, value: str, check: str,
-    ask_before: bool = True,
 ) -> _Sent:
     """Send one value and ask whether the app shows it."""
-    if ask_before and not await yes(f"Set the {edit.what} of room {edit.room_id} to {value!r} now?"):
-        report.add(check, "SKIPPED", "not confirmed by user")
-        return "unchanged"
     outcome = await send_edit(robot, edit.p2map_id, edit.command(value))
     if outcome.error:
         report.add(check, "FAILED", outcome.error)
@@ -214,22 +210,20 @@ async def _change_and_revert(
     print(f"\n{'=' * 60}")
     print(f"The {edit.what} of room {edit.room_id} is {edit.original!r}.")
     print(f"The test sets it to {edit.test!r} and then back.")
-    sent = await _send_and_ask(robot, report, capture, edit, edit.test, f"Change room {edit.what} (test)")
+    check = f"Change room {edit.what} (test)"
+    if not await yes(f"Set the {edit.what} of room {edit.room_id} to {edit.test!r} now?"):
+        report.add(check, "SKIPPED", "not confirmed by user")
+        return
+    sent = await _send_and_ask(robot, report, capture, edit, edit.test, check)
     if sent == "unchanged":
         return
     print(f"\n{'=' * 60}")
     if sent == "unknown":
         print("The room may have been changed all the same, so it is set back.")
-    try:
-        reverted = await _send_and_ask(
-            robot, report, capture, edit, edit.original, f"Revert room {edit.what}",
-            ask_before=sent == "changed",
-        )
-    except asyncio.CancelledError:  # Stopped at the question before it: put back unasked.
-        reverted = await _send_and_ask(
-            robot, report, capture, edit, edit.original, f"Revert room {edit.what}",
-            ask_before=False,
-        )
+    # Nobody is asked: the way back belongs to what was agreed to, and the keyboard can be gone.
+    print(f"Setting it back to {edit.original!r}.")
+    reverted = await _send_and_ask(
+        robot, report, capture, edit, edit.original, f"Revert room {edit.what}")
     if reverted in ("unchanged", "unknown"):
         report.add(
             f"Room {edit.what} left changed", "FAILED",

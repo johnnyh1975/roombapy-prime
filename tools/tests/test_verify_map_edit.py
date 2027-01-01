@@ -203,14 +203,14 @@ async def _edit(monkeypatch, answers: list[bool], responses=None, category: bool
 
 @pytest.mark.asyncio
 async def test_the_name_is_changed_and_set_back(monkeypatch) -> None:
-    sent, report = await _edit(monkeypatch, [True] * 4)
+    sent, report = await _edit(monkeypatch, [True] * 3)
     assert [command.name for command in sent] == [f"Kitchen{_TEST_SUFFIX}", "Kitchen"]
     assert report == {"Change room name (test)": "OK", "Revert room name": "OK"}
 
 
 @pytest.mark.asyncio
 async def test_the_category_is_changed_and_set_back(monkeypatch) -> None:
-    sent, _ = await _edit(monkeypatch, [True] * 4, category=True)
+    sent, _ = await _edit(monkeypatch, [True] * 3, category=True)
     assert sent[0].room_type not in (None, RoomCategory.KITCHEN)
     assert sent[1].room_type is RoomCategory.KITCHEN
     assert [command.name for command in sent] == [None, None]
@@ -244,18 +244,14 @@ async def test_ctrl_c_while_looking_sets_the_name_back_first(monkeypatch) -> Non
 
 
 @pytest.mark.asyncio
-async def test_ctrl_c_before_the_way_back_sets_the_name_back_unasked(monkeypatch) -> None:
-    sent, report = await _edit(
-        monkeypatch, [True, True, asyncio.CancelledError(), asyncio.CancelledError()])
+async def test_without_a_keyboard_the_name_is_set_back_all_the_same(monkeypatch) -> None:
+    """The keyboard is gone after the first question, and each later one is a no."""
+    sent, report = await _edit(monkeypatch, [True, False, False])
     assert [command.name for command in sent] == [f"Kitchen{_TEST_SUFFIX}", "Kitchen"]
     assert "Room name left changed" not in report
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("answers", "responses"), [
-    ([True, True, False], None),
-    ([True, True, True], [{}, RuntimeError("HTTP 500")]),
-], ids=["declined", "failed"])
-async def test_a_room_that_stays_changed_is_named(monkeypatch, answers, responses) -> None:
-    _, report = await _edit(monkeypatch, answers, responses)
+async def test_a_room_that_stays_changed_is_named(monkeypatch) -> None:
+    _, report = await _edit(monkeypatch, [True, True, True], [{}, RuntimeError("HTTP 500")])
     assert report["Room name left changed"] == "FAILED"

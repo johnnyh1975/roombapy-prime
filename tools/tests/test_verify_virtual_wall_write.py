@@ -359,6 +359,21 @@ def test_signals_do_not_leave_a_zone_moved(number, times):
     assert moved[0] != back[0] and moved[1] == back[1]
 
 
+@pytest.mark.usefixtures("_ctrl_c")
+def test_after_ctrl_c_no_other_form_is_sent():
+    robot = _walls_and_robot(1)
+
+    async def edit_map(*_args, **_options):
+        os.kill(os.getpid(), signal.SIGINT)
+        await asyncio.sleep(0.1)
+        raise RuntimeError("HTTP 500")
+
+    robot.edit_map.side_effect = edit_map
+    _run("send_update_unchanged", robot)
+
+    assert len(_sent(robot)) == 1
+
+
 @pytest.mark.asyncio
 async def test_ctrl_c_while_sending_waits_for_the_answer():
     from roombapy_prime_tools._map_edit import send_edit

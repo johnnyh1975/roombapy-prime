@@ -25,6 +25,8 @@ _T = TypeVar("_T")
 
 #: How long a robot may take to send its state after the connection, in several messages.
 FIRST_STATE_TIMEOUT = 20.0
+#: How long to connect; roombapy gives up after about 18 seconds itself.
+CONNECT_TIMEOUT = 45.0
 #: How long to wait for single things that not every robot reports.
 _KEYS_TIMEOUT = 5.0
 #: The pauses between two attempts to reach a robot that somebody watches.
@@ -40,6 +42,16 @@ def need_roombapy() -> None:
         raise ImportError(
             'A Classic robot is controlled through roombapy: pip install "roombapy-prime[local]"'
         ) from exc
+
+
+async def _in_time(connecting: Awaitable[None]) -> None:
+    try:
+        async with asyncio.timeout(CONNECT_TIMEOUT):
+            await connecting
+    except TimeoutError:
+        raise ShadowConnectionError(
+            f"No local connection to the robot within {CONNECT_TIMEOUT:g} s",
+            reason=CloudErrorReason.TIMEOUT) from None
 
 
 class ClassicLocal:
@@ -72,7 +84,7 @@ class ClassicLocal:
         client = await asyncio.to_thread(RoombaClient, *self._access)
         if self._closed.is_set():
             raise closed_error("The connection to the robot")
-        self._attempt = asyncio.ensure_future(client.connect())
+        self._attempt = asyncio.ensure_future(_in_time(client.connect()))
         try:
             await self._attempt
         except asyncio.CancelledError:
