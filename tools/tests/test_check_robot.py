@@ -374,17 +374,20 @@ class _Answering(asyncio.DatagramProtocol):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("who", "password", "found_it", "why"), [
-    (CLASSIC.lower(), "local", True, "the robot answered"),
-    ("FEDCBA9876543210", "local", False, "--address"),
-    (CLASSIC, None, False, "--no-account"),
+@pytest.mark.parametrize(("who", "password", "typed", "status", "why", "state"), [
+    (CLASSIC.lower(), "local", "", "OK", "the robot answered", "OK"),
+    # Another robot answers; this one is in another network.
+    ("FEDCBA9876543210", "local", ADDRESS, "SKIPPED", "its address was typed", "OK"),
+    ("FEDCBA9876543210", "local", "", "SKIPPED", "its address is needed", "SKIPPED"),
+    (CLASSIC, None, ADDRESS, "SKIPPED", "--no-account", "SKIPPED"),
 ])
 async def test_it_finds_a_classic_robot_of_the_account_by_itself(
     home: Home, robots: list[_Robot], questions: dict[str, str],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-    who: str, password: str | None, found_it: bool, why: str,
+    who: str, password: str | None, typed: str, status: str, why: str, state: str,
 ) -> None:
     """Through roombapy's real search, with this computer in place of the whole network."""
+    questions["Address of the robot"] = typed
     robot = home.robot("Upstairs", ClassicSmartRobot)
     home.account._login_result.robots[CLASSIC] = replace(robot._entry, password=password)
     transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(
@@ -398,17 +401,18 @@ async def test_it_finds_a_classic_robot_of_the_account_by_itself(
     finally:
         transport.close()
 
-    status, detail = found["Search on the network"]
-    assert status == ("OK" if found_it else "SKIPPED") and why in detail
-    assert found["State"][0] == ("OK" if found_it else "SKIPPED")
+    assert found["Search on the network"][0] == status
+    assert why in found["Search on the network"][1]
+    assert found["State"][0] == state
     assert found["History"][0] == "OK"
     assert ADDRESS not in capsys.readouterr().out
 
 
 @pytest.mark.asyncio
 async def test_a_search_that_cannot_start_leaves_the_rest(
-    home: Home, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    home: Home, questions: dict[str, str], monkeypatch: pytest.MonkeyPatch  # noqa: F811
 ) -> None:
+    questions["Address of the robot"] = ""
     robot = home.robot("Upstairs", ClassicSmartRobot)
     home.account._login_result.robots[CLASSIC] = replace(robot._entry, password="local")
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as taken:

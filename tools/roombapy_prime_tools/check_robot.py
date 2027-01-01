@@ -294,7 +294,8 @@ async def _choose(home: Home, args: argparse.Namespace) -> Robot:
 
 
 async def _search(checks: Checks, robot: ClassicRobot) -> str | None:
-    """The address of this robot, as it answers on the local network; None without one."""
+    """The address of this robot, as it answers on the local network or as somebody types
+    it; None without one."""
     if not robot._entry.password:  # noqa: SLF001 - the tools pin this exact core version
         checks.add("Search on the network", "SKIPPED",
                    "the account does not say the local password of this robot; use --no-account")
@@ -305,18 +306,21 @@ async def _search(checks: Checks, robot: ClassicRobot) -> str | None:
     try:
         async with RoombaDiscovery() as search:
             answers = await search.get_all(SEARCH)
+        why = "the robot did not answer"
     except OSError as err:  # Another program searches, or there is no network.
-        checks.add("Search on the network", "SKIPPED",
-                   f"{checks.told(err)}; give the address of the robot with --address")
-        return None
+        answers, why = set(), checks.told(err)
     for one in answers:
         if one.blid.casefold() == robot.blid.casefold():
             checks.hide(one.ip)
             checks.add("Search on the network", "OK", "the robot answered")
             return one.ip
+    print("It was not found. The search does not reach a robot in another network, such as a "
+          "VLAN of its own.\nYour router shows its address.")
+    typed = await ask("Address of the robot, or Enter to read from the account only: ")
+    checks.hide(typed)
     checks.add("Search on the network", "SKIPPED",
-               "the robot did not answer; give its address with --address")
-    return None
+               f"{why}; " + ("its address was typed" if typed else "its address is needed"))
+    return typed or None
 
 
 @asynccontextmanager
@@ -340,8 +344,9 @@ async def _home_with_robot(
             if args.address and not robot._entry.password:  # noqa: SLF001 - see above
                 raise CheckError("the account does not say the local password of this robot; "
                                  "use --no-account")
-            if address := args.address or await _search(checks, robot):
-                await robot.use_local(address)
+            args.address = args.address or await _search(checks, robot)
+            if args.address:
+                await robot.use_local(args.address)
         yield home, robot
 
 
