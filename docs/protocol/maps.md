@@ -37,20 +37,28 @@ iRobot's cloud. A complete program is
 
 ```python
 for entry in await rest.list_maps(blid):
-    details = await rest.get_map_metadata(entry.p2map_id)
-    rooms = {room.room_id: room.name for room in details.rooms_metadata if room.name}
-    version = details.current_map_version
-    if version:
-        rooms |= await rest.get_map_region_names(entry.p2map_id, version)
-    print(details.name, version, rooms)
+    for room in await rest.get_rooms(entry.p2map_id):
+        print(entry.name, room.region_type, room.room_id, room.name)
 ```
 
-A map has an id that stays and a version that changes with every edit and
-often while the robot cleans. Read the version from `current_map_version`:
-robots differ in which of three fields they fill.
+`region_type` is `rid` for a room and `zid` for a zone. They have separate numbers:
+room 5 and zone 5 can be on one map.
 
-Room names are in two places, and neither is always complete. `rooms_metadata`
-can be behind after an edit, so the names of the current version win here.
+**Use `get_rooms()`, not `rooms_metadata` of the map.** The list on the map can miss
+rooms, and keep rooms that were merged in the app. The document of the map's version has
+the rooms there are, but no zones. `get_rooms()` reads both.
+
+A map has an id that stays and a version that changes with every edit and often while
+the robot cleans. Other calls need it:
+
+```python
+map_id = entry.p2map_id
+details = await rest.get_map_metadata(map_id)
+version = details.current_map_version
+```
+
+Robots differ in which of three fields they fill; `current_map_version` takes the right
+one.
 
 ## Read the maps of a Classic robot
 
@@ -185,7 +193,7 @@ server gives none. An empty list was never tried.
 
 | What you see | Why | What to do |
 |---|---|---|
-| a room or zone has no name | it was never named, or `rooms_metadata` is behind | ask `get_map_region_names()` too; for zones also the layer `cleanZones` |
+| a room or zone has no name | it was never named, or `rooms_metadata` is behind | ask `get_rooms()`; for zones also the layer `cleanZones` |
 | a keep-out or no-mop zone has no name | they have none, in the app neither | show its kind, `zone.category` |
 | a new zone is missing in the floor plan | the address was asked for an old version | use `current_map_version`, or `map_version_id` of your edit |
 | `KeyError: 'policyZones'` | this map has no such layer | `layers.get("policyZones")` |
@@ -423,6 +431,9 @@ tried.
   merge**: a Combo 105 (G284020) accepted three splits and one merge and
   returned a new map. Nobody measured whether the new border is where it was
   drawn. Firmware 3.8.126 knows `service.arrange_room` too.
+- **Two lists of rooms**: Roomba+ saw a Combo Y351020 with five named rooms, none of them
+  in `rooms_metadata`, and rooms there that had been merged in the app. The version
+  document listed none of ten zones of another account.
 - **Names in the version document**: first described by
   [irobot-explore](https://github.com/samm-git/irobot-explore) and read from
   firmware p25-705 9.3.6: rooms 10 to 16. The app does not show this call, so

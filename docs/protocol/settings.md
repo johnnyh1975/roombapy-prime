@@ -50,18 +50,21 @@ is False or 0.
 before = (await robot.get_current_settings()).child_lock
 
 if before is not None:
-    await robot.set_setting("childLock", not before)
-
-    after = (await robot.get_current_settings()).child_lock
-    print("stored" if after != before else "not stored")
+    settings = await robot.change_settings(child_lock=not before, wait=10)
+    print("child lock:", settings.child_lock)
 ```
 
-Change one key at a time, by its key on the wire. Some keys have a dot, such
-as `padWetness.padPlate`: send it as it is, it is one key.
+The names are those you read. Several settings can go into one call. A name that
+cannot be changed raises `InvalidArgumentError`, and nothing is sent.
 
-**Read it back.** The answer of `set_setting()` only says that the cloud took
-the change. And a stored value need not have an effect: `schedHold` is stored
-and ignored. [The table](#settings) says what was seen to work.
+**With `wait` the call ends when the robot reports the new value**, and raises
+`CommandError` when it did not within that many seconds. Without it the call ends when
+the cloud took the change. A value the robot reports need not have an effect;
+[the table](#settings) says what was seen to work.
+
+For a key that has no name here there is `robot.set_setting(key, value)`, with the key
+on the wire. Some keys have a dot, such as `padWetness.padPlate`: send it as it is, it
+is one key. Nothing is checked there.
 
 ## Ask what a robot can do
 
@@ -200,6 +203,7 @@ from iRobot's app and not seen on a robot.
 The attributes of `RobotSettings`. *Writing* says how far a write was
 followed: *works* means the effect was seen, *stored* that the value came back,
 *app* that the app writes this key and nobody has tried it here.
+`change_settings()` takes the attributes with one of these, except `sched_hold`.
 
 | Attribute | Key | Is | Known from | Writing |
 |---|---|---|---|---|

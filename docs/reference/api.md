@@ -27,6 +27,7 @@ docstring and the README; the guide with examples is
 | `CloudError` | exception | Base of every error raised for iRobot's cloud -- login, REST, MQTT. |
 | `CloudErrorReason` | enum | Why a CloudError was raised. |
 | `CloudRestClient` | class | What the clients of both kinds of robots share. |
+| `CommandError` | exception | A command was not confirmed (PUBLISH_NOT_DELIVERED), or the robot did not do in time what it was told (ROBOT_DID_NOT_REACT). |
 | `ConnectionToken` | dataclass | What opens an MQTT connection, for the robots in `devices`. |
 | `count_associated_robots` | function | How many robots an answer of `get_associated_robots_raw()` lists. |
 | `id_problem` | function | What is wrong with an id of a mission or deployment, None if nothing is. |
@@ -98,11 +99,19 @@ A Prime robot over the cloud.
 | `await .get_state(timeout: float=8.0) -> ShadowResponse` | Read the unnamed shadow: identity and capabilities of the robot. |
 | `await .get_settings(timeout: float=8.0) -> ShadowResponse` | Read the shadow `rw-settings` as it was sent. |
 | `await .get_named_shadow(name: str, timeout: float=8.0) -> ShadowResponse` | Read a shadow by name, see `NamedShadow`. |
-| `await .set_setting(key: str, value: object, timeout: float=8.0) -> ShadowResponse` | Changes one setting, by its key on the wire: `set_setting("childLock", True)`. |
+| `await .change_settings(*, wait: float \| None=None, **changes: Unpack[SettingsChanges]) -> RobotSettings \| None` | Changes settings, by their names in RobotSettings: `change_settings(child_lock=True)`. |
+| `await .set_setting(key: str, value: object, timeout: float=8.0) -> ShadowResponse` | Changes one setting by its key on the wire, for what `change_settings()` does not know. |
 | `await .trigger_echo_via_shadow(value: object=True, timeout: float=8.0) -> ShadowResponse` | Writes `echo` to the shadow `rw-constatus`. |
-| `await .send_simple_command(command: str, initiator: str='localApp') -> bool` | Moves or stops the robot: `start` cleans the whole house, and there are `stop`, `pause`, `resume`, `dock`, `find` and the other `MissionCommandType` values. |
-| `await .clean_rooms(home: P2MapVersion, rooms: Sequence[str \| RoomMetadataEntry], *, ordered: bool=False, params: CommandParams \| None=None) -> bool` | Makes the robot clean these rooms or zones of one map, and no others. |
-| `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Sends a command you built, such as that of a favorite or one with other parameters for each room. |
+| `await .send_simple_command(command: str, initiator: str='localApp') -> bool` | Sends any command by its name, see `MissionCommandType`; it can move the robot. |
+| `await .start(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Makes the robot clean the whole house, with its own settings. |
+| `await .pause(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Pauses the robot where it is. |
+| `await .resume(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Makes a paused robot go on. |
+| `await .stop(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Ends the mission; the robot stays where it is. |
+| `await .dock(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Sends the robot to its dock. |
+| `await .find() -> None` | Makes the robot chime; it does not move. |
+| `await .clean_rooms(rooms: Sequence[str \| RoomMetadataEntry], *, home: P2MapVersion \| None=None, ordered: bool=False, params: CommandParams \| Sequence[CommandParams \| None] \| None=None, wait: float \| None=None) -> CurrentStateShadow \| None` | Makes the robot clean these rooms or zones, and no others. |
+| `await .run_favorite(favorite: FavoriteV1, *, wait: float \| None=None) -> CurrentStateShadow \| None` | Runs a favorite, one of `rest.get_favorites()`: the robot starts to clean. |
+| `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Sends a command you built, such as one with other parameters for each room. |
 | `await .send_umi_get_request(args: list[str], request_id: int=1) -> None` | EXPERIMENTAL. |
 | `await .get_household_id() -> str \| None` | The id of the household this robot belongs to, for schedules and quiet times. |
 | `await .watch_current_state() -> AsyncGenerator[CurrentStateShadow, None]` | Battery, dock and what the robot is doing: as it is now, and again whenever something in it changes. |
@@ -170,6 +179,7 @@ Inherits: `CloudRestClient`.
 | `await .get_map_geojson_link(map_id: str, map_version: str) -> dict[str, Any]` | The link to the floor plan as it was sent, under `map_url`; `get_map_link()` has it as an object. |
 | `await .get_map_link(map_id: str, map_version: str) -> MapLink` | The link to the floor plan, for `download_map_bundle()`. |
 | `await .list_maps(blid: str) -> list[P2MapVersion]` | The maps of a robot. |
+| `await .get_rooms(map_id: str) -> list[RoomMetadataEntry]` | The rooms and zones a map has now, by the names of the app. |
 | `await .get_map_raw_link(map_id: str, map_version: str, response_type: str \| None='link') -> dict[str, Any]` | The link to a map version in iRobot's own format. |
 | `await .download_map_bundle(url: str \| SignedUrl) -> bytes` | The floor plan behind a link, as bytes for `parse_map_bundle()`. |
 | `await .set_map_name(p2map_id: str, name: str) -> dict[str, Any]` | Renames a map. |
@@ -414,6 +424,8 @@ Dataclasses: `CatalogPart`, `PartsCatalog`, `RobotPart`, `RobotPartsInfo`,
 `RobotSerialInfo`.
 
 ### `robot_settings`
+
+Classes: `SettingsChanges`.
 
 Dataclasses: `CapabilityFlags`, `CutHeightStatus`, `DigiCap`,
 `FilterPackStatus`, `Langs2Status`, `PrecheckStatus`, `RobotSettings`.

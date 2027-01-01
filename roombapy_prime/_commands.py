@@ -1,0 +1,237 @@
+"""What the commands and settings of PrimeRobot send, and when the robot has done it."""
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
+from typing import Any
+
+from .errors import InvalidArgumentError
+from .models import (
+    CommandParams,
+    CurrentStateShadow,
+    FavoriteV1,
+    MissionCommandType,
+    PadWetnessParam,
+    P2MapVersion,
+    Region,
+    RegionType,
+    RobotActivity,
+    RobotSettings,
+    RoomMetadataEntry,
+    RoutineCommand,
+)
+
+#: Whether the robot has done it, from the state before the command and the one now.
+Done = Callable[[CurrentStateShadow, CurrentStateShadow], bool]
+
+_AT_THE_DOCK = frozenset({
+    RobotActivity.DOCKED, RobotActivity.EMPTYING_BIN, RobotActivity.WASHING_PAD,
+    RobotActivity.DRYING_PAD, RobotActivity.REFILLING_TANK,
+})
+
+
+def _one_of(*activities: RobotActivity) -> Done:
+    return lambda _before, now: now.activity in activities
+
+
+PAUSED = _one_of(RobotActivity.PAUSED, RobotActivity.STOPPED)
+RESUMED = _one_of(RobotActivity.CLEANING, RobotActivity.RETURNING)
+STOPPED = _one_of(RobotActivity.STOPPED, *_AT_THE_DOCK)
+DOCKING = _one_of(RobotActivity.RETURNING, RobotActivity.RECHARGING, *_AT_THE_DOCK)
+
+
+def has_begun(before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
+    """Whether a new mission runs. A robot that was cleaning already proves nothing,
+    so there the number or the id of the mission has to change. It can also begin at
+    the dock, for example by washing the pad."""
+    old, new = before.clean_mission_status, now.clean_mission_status
+    if old is not None and new is not None and new.cycle == "clean":
+        for was, now_is in ((old.mission_id, new.mission_id), (old.n_missions, new.n_missions)):
+            if was is not None and now_is is not None and was != now_is:
+                return True
+    return now.activity is RobotActivity.CLEANING and before.activity is not RobotActivity.CLEANING
+
+
+def _meant(room: RoomMetadataEntry, wanted: str | RoomMetadataEntry) -> bool:
+    if isinstance(wanted, str):
+        return room.name == wanted
+    # The name too: the same id on another map is another room. And the kind: room 5
+    # and zone 5 can be on one map.
+    return (
+        room.room_id == wanted.room_id
+        and wanted.name in (None, room.name)
+        and wanted.region_type in (None, room.region_type)
+    )
+
+
+def _room_on(home: P2MapVersion, wanted: str | RoomMetadataEntry) -> RoomMetadataEntry:
+    """The one room or zone of the map that is meant. Raises InvalidArgumentError:
+    a guess would clean another room, or the whole house."""
+    found = [room for room in home.rooms_metadata if _meant(room, wanted)]
+    shown = (
+        repr(wanted) if isinstance(wanted, str) else f"the room with the id {wanted.room_id!r}"
+    )
+    if not found:
+        raise InvalidArgumentError(
+            f"{shown} is not on this map. Take the name or the entry from rest.get_rooms()."
+        )
+    if len(found) > 1:
+        raise InvalidArgumentError(
+            f"{shown} is on this map {len(found)} times. Pass the entry "
+            "from rest.get_rooms() that you mean instead of the name."
+        )
+    return found[0]
+
+
+def map_with(
+    maps: Sequence[P2MapVersion], rooms: Sequence[str | RoomMetadataEntry]
+) -> P2MapVersion:
+    """The one map that has all these rooms. Raises InvalidArgumentError."""
+    found = [home for home in maps if all(
+        any(_meant(room, wanted) for room in home.rooms_metadata) for wanted in rooms
+    )]
+    if len(found) == 1:
+        return found[0]
+    if found:
+        names = ", ".join(repr(home.name or home.p2map_id) for home in found)
+        raise InvalidArgumentError(
+            f"Several maps have these rooms: {names}. Pass the one you mean as home=."
+        )
+    known = sorted({room.name for home in maps for room in home.rooms_metadata if room.name})
+    raise InvalidArgumentError(
+        "No map of this robot has all these rooms. The names it knows: "
+        f"{', '.join(map(repr, known)) or 'none'}."
+    )
+
+
+def params_by_room(
+    rooms: Sequence[str | RoomMetadataEntry],
+    params: CommandParams | Sequence[CommandParams | None] | None,
+) -> Sequence[CommandParams | None]:
+    """The parameters for each room. Raises InvalidArgumentError for what is no list of
+    rooms, and when the two lists do not fit."""
+    if isinstance(rooms, str):
+        raise InvalidArgumentError("rooms is a list of rooms, not one text")
+    if not rooms:
+        raise InvalidArgumentError(
+            "No room was given, and the robot would clean the whole house. For "
+            "that use start()."
+        )
+    if params is None or isinstance(params, CommandParams):
+        return [params] * len(rooms)
+    if len(params) != len(rooms):
+        raise InvalidArgumentError(
+            f"params has {len(params)} entries for {len(rooms)} rooms. Give one for each, "
+            "None for the robot's own, or a single one for all."
+        )
+    return params
+
+
+def room_command(
+    blid: str, home: P2MapVersion, rooms: Sequence[str | RoomMetadataEntry],
+    *, ordered: bool, params: Sequence[CommandParams | None],
+) -> RoutineCommand:
+    """The command for these rooms of one map. Raises InvalidArgumentError."""
+    regions = []
+    for wanted, how in zip(rooms, params, strict=True):
+        room = _room_on(home, wanted)
+        if not room.room_id or not isinstance(room.region_type, RegionType):
+            raise InvalidArgumentError(
+                f"{room.name or room.room_id!r} has no id, or the map does not say whether it "
+                "is a room or a zone. Build a RoutineCommand yourself if you know it."
+            )
+        regions.append(
+            Region(region_id=room.room_id, region_type=room.region_type, params=how)
+        )
+    return RoutineCommand(
+        command_type=MissionCommandType.START,
+        asset_id=blid,
+        map_id=home.p2map_id,
+        ordered=int(ordered),
+        regions=regions,
+    )
+
+
+def favorite_command(blid: str, favorite: FavoriteV1) -> RoutineCommand:
+    """The stored command of a favorite. Raises InvalidArgumentError when there is not
+    exactly one, or when it is for another robot."""
+    if len(favorite.command_defs) != 1:
+        raise InvalidArgumentError(
+            f"The favorite {favorite.name!r} holds {len(favorite.command_defs)} commands, and "
+            "it is not known how the app runs those. Send the ones you want with "
+            "send_routine_command_via_cmd_topic()."
+        )
+    command = favorite.command_defs[0]
+    if command.asset_id and command.asset_id != blid:
+        raise InvalidArgumentError(f"The favorite {favorite.name!r} is for another robot")
+    return replace(command, asset_id=blid, favorite_id=favorite.favorite_id)
+
+
+#: The key on the wire for each name in SettingsChanges; `pad_wetness` is apart.
+_SETTING_KEYS = {
+    "audio_volume": "audio.volume",
+    "autoevac_freq": "autoevacFreq",
+    "carpet_boost": "carpetBoost",
+    "child_lock": "childLock",
+    "dry_debris_mode": "dryDMode",
+    "eco_charge": "ecoCharge",
+    "map_upload_allowed": "mapUploadAllowed",
+    "name": "name",
+    "no_auto_passes": "noAutoPasses",
+    "pad_dry_allowed": "padDryAllowed",
+    "pad_dry_duration": "padDryDur",
+    "pad_wash_allowed": "padWashAllowed",
+    "pad_wash_area_interval": "pwAreaInterval",
+    "pad_wash_heat": "pwHeat",
+    "pad_wash_return": "pwReturn",
+    "pad_wash_time_interval": "pwTimeInterval",
+    "sanitization_mode": "sanitizationMode",
+    "scrub": "swScrub",
+    "spray_mode": "sprayMode",
+    "suction_level": "suctionLevel",
+    "timezone": "timezone",
+    "two_pass": "twoPass",
+    "vac_high": "vacHigh",
+}
+
+
+def settings_to_wire(changes: Mapping[str, Any]) -> dict[str, Any]:
+    """The settings by their keys on the wire. Raises InvalidArgumentError."""
+    if not changes:
+        raise InvalidArgumentError("No setting was given")
+    desired: dict[str, Any] = {}
+    for name, value in changes.items():
+        if value is None:
+            raise InvalidArgumentError(
+                f"{name}=None would delete the setting. For off use False or 0."
+            )
+        if name == "pad_wetness":
+            if not isinstance(value, PadWetnessParam) or set(value.to_json()) != {"padPlate"}:
+                raise InvalidArgumentError(
+                    "pad_wetness takes PadWetnessParam(pad_plate=...) and no other pad"
+                )
+            desired["padWetness.padPlate"] = value.pad_plate
+        elif name == "sched_hold":
+            raise InvalidArgumentError(
+                "Robots store sched_hold and ignore it. Switch the schedule off instead."
+            )
+        elif name in _SETTING_KEYS:
+            desired[_SETTING_KEYS[name]] = value
+        else:
+            raise InvalidArgumentError(
+                f"{name!r} cannot be changed. These can: "
+                f"{', '.join(sorted([*_SETTING_KEYS, 'pad_wetness']))}."
+            )
+    return desired
+
+
+def settings_not_in(settings: RobotSettings, changes: Mapping[str, Any]) -> list[str]:
+    """The names whose new value the robot does not report yet."""
+    missing = []
+    for name, value in changes.items():
+        now = getattr(settings, name)
+        if isinstance(value, PadWetnessParam):
+            now, value = now.pad_plate if now is not None else None, value.pad_plate
+        if now != value:
+            missing.append(name)
+    return missing

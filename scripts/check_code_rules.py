@@ -38,15 +38,16 @@ LAYERS: dict[str, set[str]] = {
     "content": _BASE | {"auth", "models", "rest"},
     "obstacle_images": _BASE | {"auth", "models", "rest"},
     "_robot_rest_calls": _BASE | {"auth", "models", "rest"},
-    "_shadow_view": set(),
+    "_commands": _BASE | {"models"}, "_shadow_view": set(),
     "prime_robot": _BASE | {
-        "auth", "models", "rest", "mqtt_client", "_robot_rest_calls", "_shadow_view",
+        "auth", "models", "rest", "mqtt_client", "_commands", "_robot_rest_calls",
+        "_shadow_view",
     },
     "prime_factory": _BASE | {"auth", "models", "rest", "mqtt_client", "prime_robot"},
     "account": _BASE | {"auth", "models", "rest", "mqtt_client", "prime_robot", "prime_factory"},
 }
 #: These do more than pass a call on.
-_REST_IN_ROBOT = {"get_household_id"}
+_REST_IN_ROBOT = {"clean_rooms", "get_household_id"}
 
 _FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
 _BYPASS = re.compile(r"\b(?:object|[A-Z]\w*)\.__new__\(")

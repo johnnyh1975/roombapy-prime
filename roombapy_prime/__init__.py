@@ -54,6 +54,7 @@ from .account import CloudAccount
 from .errors import (
     CloudError,
     CloudErrorReason,
+    CommandError,
     InvalidArgumentError,
     RobotNotReadyError,
     UnknownRobotError,
@@ -94,6 +95,7 @@ __all__ = [
     "CloudError",
     "CloudErrorReason",
     "CloudRestClient",
+    "CommandError",
     "InvalidArgumentError",
     "LoginResult",
     "PrimeFactory",

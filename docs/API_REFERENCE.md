@@ -75,7 +75,8 @@ and [status.md](protocol/status.md).
 | `await robot.get_current_settings()` | the [settings](protocol/settings.md#settings), as an object | the read, yes |
 | `await robot.get_named_shadow(name)` | reads one of the [shadows](protocol/connection.md#shadows) | yes |
 | `await robot.get_state()`, `await robot.get_settings()` | the unnamed shadow, and `rw-settings`, as they were sent | yes |
-| `await robot.set_setting(key, value)` | changes one [setting](protocol/settings.md#settings) | yes |
+| `await robot.change_settings(child_lock=True)` | changes [settings](protocol/settings.md#change-a-setting); `wait=10` waits until the robot reports them | the change it sends, yes |
+| `await robot.set_setting(key, value)` | the same by the key on the wire, unchecked | yes |
 | `robot.watch_current_state()` | [the whole state](protocol/status.md#follow-the-state), now and after each change | no |
 | `robot.watch_current_settings()` | the same for the settings | no |
 | `robot.watch_shadow(name)` | the same for any [shadow](protocol/connection.md#watch-for-changes), as the robot reports it | no |
@@ -100,13 +101,16 @@ For Prime robots. Examples: [commands.md](protocol/commands.md).
 
 | Call | What it does | Tried |
 |---|---|---|
-| `await robot.send_simple_command(command)` | `start`, `stop`, `pause`, `resume`, `dock`, and `find`, which makes the robot chime | yes |
-| the same with another `MissionCommandType` | for example `reset`, which restarts the robot, or `start_dnd` | no |
-| `await robot.clean_rooms(home, ["Kitchen"])` | cleans [rooms or zones](protocol/commands.md#clean-rooms) of a map | the command it sends, yes |
-| `await robot.send_routine_command_via_cmd_topic(command)` | sends a command you built, or that of a [favorite](protocol/commands.md#run-a-favorite) | yes |
+| `await robot.start()`, `pause()`, `resume()`, `stop()`, `dock()` | what they say | the command they send, yes |
+| `await robot.find()` | makes the robot chime | the command it sends, yes |
+| `await robot.clean_rooms(["Kitchen"])` | cleans [rooms or zones](protocol/commands.md#clean-rooms) | the command it sends, yes |
+| `await robot.run_favorite(favorite)` | runs a [favorite](protocol/commands.md#run-a-favorite) | the command it sends, yes |
+| `await robot.send_simple_command(command)` | any `MissionCommandType`, for example `reset`, which restarts the robot, or `start_dnd` | not with these two |
+| `await robot.send_routine_command_via_cmd_topic(command)` | sends a command you built | yes |
 
-True means that the cloud took the command, not that the robot obeys. Look at the
-state afterwards.
+The cloud took the command when the call ends, which is not yet that the robot obeys.
+`wait=30`, for all but `find()` and the `send_…` calls, waits until
+[it does](protocol/commands.md#know-whether-it-worked); that has not been tried on a robot.
 
 `robot.trigger_echo_via_shadow()` and `rest.poll_echo_value()` do not make the robot
 chime, and nothing is known to answer `robot.send_umi_get_request()`.
@@ -116,7 +120,7 @@ chime, and nothing is known to answer `robot.send_umi_get_request()`.
 | Topic | Read | Change | Examples |
 |---|---|---|---|
 | missions | `get_missions()` | | [missions.md](protocol/missions.md) |
-| maps | `list_maps()`, `get_map_metadata()`, `get_map_region_names()`, `get_map_region_ids()` | `set_map_name()`, `set_map_orientation()`, `delete_map()` | [maps.md](protocol/maps.md) |
+| maps | `list_maps()`, `get_rooms()`, `get_map_metadata()`, `get_map_region_names()`, `get_map_region_ids()` | `set_map_name()`, `set_map_orientation()`, `delete_map()` | [maps.md](protocol/maps.md) |
 | floor plan | `get_map_link()`, `download_map_bundle()` with `parse_map_bundle()` | | [maps.md](protocol/maps.md#read-the-floor-plan) |
 | rooms, zones, furniture | | `edit_map_checked()` with a command ending in `V1` | [maps.md](protocol/maps.md#edit-commands) |
 | dirt per room | `get_clean_score()` | | [maps.md](protocol/maps.md#find-dirty-rooms) |

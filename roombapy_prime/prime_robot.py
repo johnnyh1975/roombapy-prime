@@ -21,28 +21,42 @@ from collections.abc import (
     Callable,
     Sequence,
 )
+from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Any, Self, TypeVar
+from typing import Any, Self, TypeVar, Unpack
 
+from ._commands import (
+    DOCKING,
+    PAUSED,
+    RESUMED,
+    STOPPED,
+    Done,
+    favorite_command,
+    has_begun,
+    map_with,
+    params_by_room,
+    room_command,
+    settings_not_in,
+    settings_to_wire,
+)
 from ._robot_rest_calls import DeprecatedRestCalls
 from ._shadow_view import ShadowView, reported_of
 from .auth import LoginResult
-from .errors import InvalidArgumentError, RobotNotReadyError
+from .errors import CloudErrorReason, CommandError, InvalidArgumentError, RobotNotReadyError
 from .models import (
     CommandParams,
     CurrentStateShadow,
     DockReport,
+    FavoriteV1,
     MapUpdateMessage,
-    MissionCommandType,
     MissionTimelineReport,
     NamedShadow,
     P2MapVersion,
     PositionUpdateMessage,
-    Region,
-    RegionType,
     RobotSettings,
     RoomMetadataEntry,
     RoutineCommand,
+    SettingsChanges,
     parse_livemap_message_data,
 )
 from .mqtt_client import (
@@ -187,41 +201,6 @@ class _ResumeTiming:
 
     def since_start(self) -> float:
         return _time.monotonic() - self.start
-
-
-def _room_on(home: P2MapVersion, wanted: str | RoomMetadataEntry) -> RoomMetadataEntry:
-    """The one room or zone of the map that is meant. Raises InvalidArgumentError:
-    a guess would clean another room, or the whole house."""
-    if isinstance(wanted, str):
-        found = [room for room in home.rooms_metadata if room.name == wanted]
-        shown = repr(wanted)
-    else:
-        # The name too: the same id on another map is another room.
-        found = [
-            room for room in home.rooms_metadata
-            if (room.room_id, room.name) == (wanted.room_id, wanted.name)
-        ]
-        shown = f"the room with the id {wanted.room_id!r}"
-    if not found:
-        raise InvalidArgumentError(
-            f"{shown} is not on this map. Take the name or the entry from its rooms_metadata."
-        )
-    if len(found) > 1:
-        raise InvalidArgumentError(
-            f"{shown} is on this map {len(found)} times. Pass the entry of "
-            "rooms_metadata that you mean instead of the name."
-        )
-    return found[0]
-
-
-def _region_of(room: RoomMetadataEntry, params: CommandParams | None) -> Region:
-    """A room or zone of a map as a command names it."""
-    if not room.room_id or not isinstance(room.region_type, RegionType):
-        raise InvalidArgumentError(
-            f"{room.name or room.room_id!r} has no id, or the map does not say whether it "
-            "is a room or a zone. Build a RoutineCommand yourself if you know it."
-        )
-    return Region(region_id=room.room_id, region_type=room.region_type, params=params)
 
 
 class PrimeRobot(DeprecatedRestCalls):
@@ -466,7 +445,7 @@ class PrimeRobot(DeprecatedRestCalls):
         )
 
     async def get_current_settings(self, timeout: float = 8.0) -> RobotSettings:
-        """The settings of the robot as an object. `set_setting()` changes one.
+        """The settings of the robot as an object. `change_settings()` changes them.
         Raises ShadowError."""
         return RobotSettings.from_json(reported_of((await self.get_settings(timeout)).payload))
 
@@ -489,9 +468,43 @@ class PrimeRobot(DeprecatedRestCalls):
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#shadows"""
         return await self._mqtt.get_shadow(name, timeout)
 
+    async def change_settings(
+        self, *, wait: float | None = None, **changes: Unpack[SettingsChanges]
+    ) -> RobotSettings | None:
+        """Changes settings, by their names in RobotSettings:
+        `change_settings(child_lock=True)`. Several go out together.
+
+        Without `wait` the call ends when the cloud took the change. `wait=10` waits up
+        to 10 seconds until the robot reports the new values, and returns its settings.
+        A value it reports can still have no effect.
+
+        Raises InvalidArgumentError and sends nothing for a name that cannot be changed
+        and for None, CommandError when the robot did not report the change in time, and
+        ShadowError when the cloud refused it.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-setting"""
+        desired = settings_to_wire(changes)
+        if wait is None:
+            await self._mqtt.update_shadow(desired, NamedShadow.SETTINGS)
+            return None
+        async with contextlib.aclosing(self.watch_current_settings()) as reports:
+            now = await anext(reports)
+            await self._mqtt.update_shadow(desired, NamedShadow.SETTINGS)
+            try:
+                async with asyncio.timeout(wait):
+                    while missing := settings_not_in(now, changes):
+                        now = await anext(reports)
+            except TimeoutError:
+                raise CommandError(
+                    f"The cloud took the change, and the robot did not report it within "
+                    f"{wait:g} s: {', '.join(missing)}.",
+                    reason=CloudErrorReason.ROBOT_DID_NOT_REACT,
+                ) from None
+            return now
+
     async def set_setting(self, key: str, value: object, timeout: float = 8.0) -> ShadowResponse:
-        """Changes one setting, by its key on the wire: `set_setting("childLock",
-        True)`. A key with a dot, such as `padWetness.padPlate`, is sent as it is.
+        """Changes one setting by its key on the wire, for what `change_settings()` does
+        not know. Neither key nor value is checked. A key with a dot, such as
+        `padWetness.padPlate`, is sent as it is.
 
         The answer says that the cloud took the change. Read it back with
         `get_settings()`; and a stored value can still have no effect, `schedHold` for
@@ -503,7 +516,7 @@ class PrimeRobot(DeprecatedRestCalls):
 
     async def trigger_echo_via_shadow(self, value: object = True, timeout: float = 8.0) -> ShadowResponse:
         """Writes `echo` to the shadow `rw-constatus`. The robot takes it and does NOT
-        make a sound; to find it use `send_simple_command("find")`."""
+        make a sound; to find it use `find()`."""
         return await self._mqtt.update_shadow({"echo": value}, "rw-constatus", timeout)
 
     def _require_topic_prefix(self, caller: str) -> str:
@@ -516,9 +529,9 @@ class PrimeRobot(DeprecatedRestCalls):
         return self._irbt_topic_prefix
 
     async def send_simple_command(self, command: str, initiator: str = "localApp") -> bool:
-        """Moves or stops the robot: `start` cleans the whole house, and there are
-        `stop`, `pause`, `resume`, `dock`, `find` and the other
-        `MissionCommandType` values.
+        """Sends any command by its name, see `MissionCommandType`; it can move the
+        robot. The common ones are methods: `start()`, `pause()`, `resume()`, `stop()`,
+        `dock()` and `find()`. The text is not checked.
 
         True means that the broker took the command, not that the robot
         did it; read the state to see that. A robot can also ignore every
@@ -535,49 +548,136 @@ class PrimeRobot(DeprecatedRestCalls):
         prefix = self._require_topic_prefix("send_simple_command")
         return await self._mqtt.publish_cmd(prefix, command, initiator)
 
+    async def _command(
+        self, name: str, send: Callable[[], Awaitable[bool]], wait: float | None, done: Done,
+    ) -> CurrentStateShadow | None:
+        """Send a command, and with `wait` watch the state until the robot has done it.
+
+        Listens first, so that a quick robot is not missed. Raises CommandError."""
+        async def send_it() -> None:
+            if not await send():
+                raise CommandError(
+                    f"{name}() was not confirmed; the robot may not have got it. Check the "
+                    "connection before you send it again.",
+                    reason=CloudErrorReason.PUBLISH_NOT_DELIVERED,
+                )
+
+        if wait is None:
+            await send_it()
+            return None
+        async with contextlib.aclosing(self.watch_current_state()) as states:
+            now = before = await anext(states)
+            await send_it()
+            try:
+                async with asyncio.timeout(wait):
+                    while not done(before, now):
+                        now = await anext(states)
+            except TimeoutError:
+                status = now.clean_mission_status
+                raise CommandError(
+                    f"{name}() was sent, and the robot did not do it within {wait:g} s. It "
+                    f"reports: {now.activity or 'unknown'}, not ready: "
+                    f"{status.not_ready if status else None}, error: "
+                    f"{status.error if status else None}.",
+                    reason=CloudErrorReason.ROBOT_DID_NOT_REACT,
+                ) from None
+            return now
+
+    async def start(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+        """Makes the robot clean the whole house, with its own settings.
+
+        Without `wait` the call ends when the cloud took the command; that is not an
+        answer of the robot. `wait=30` waits up to 30 seconds until the robot does it,
+        and returns its state.
+
+        Raises CommandError when the cloud did not take it, or the robot did not react
+        in time; `reason` says which. With `wait` the state is read first, and nothing is
+        sent when that fails (ShadowError). Raises RobotNotReadyError without a topic
+        prefix from the login.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#simple-commands"""
+        return await self._command(
+            "start", lambda: self.send_simple_command("start"), wait, has_begun)
+
+    async def pause(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+        """Pauses the robot where it is. `wait` and errors as in `start()`."""
+        return await self._command(
+            "pause", lambda: self.send_simple_command("pause"), wait, PAUSED)
+
+    async def resume(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+        """Makes a paused robot go on. `wait` and errors as in `start()`."""
+        return await self._command(
+            "resume", lambda: self.send_simple_command("resume"), wait, RESUMED)
+
+    async def stop(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+        """Ends the mission; the robot stays where it is. `wait` and errors as in
+        `start()`."""
+        return await self._command(
+            "stop", lambda: self.send_simple_command("stop"), wait, STOPPED)
+
+    async def dock(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+        """Sends the robot to its dock. `wait` waits until it is on its way or there;
+        otherwise as in `start()`."""
+        return await self._command(
+            "dock", lambda: self.send_simple_command("dock"), wait, DOCKING)
+
+    async def find(self) -> None:
+        """Makes the robot chime; it does not move. Raises CommandError as `start()`."""
+        await self._command(
+            "find", lambda: self.send_simple_command("find"), None, lambda _before, _now: True)
+
     async def clean_rooms(
         self,
-        home: P2MapVersion,
         rooms: Sequence[str | RoomMetadataEntry],
         *,
+        home: P2MapVersion | None = None,
         ordered: bool = False,
-        params: CommandParams | None = None,
-    ) -> bool:
-        """Makes the robot clean these rooms or zones of one map, and no others.
+        params: CommandParams | Sequence[CommandParams | None] | None = None,
+        wait: float | None = None,
+    ) -> CurrentStateShadow | None:
+        """Makes the robot clean these rooms or zones, and no others.
 
-        `home` is a map from `account.prime_rest().list_maps(robot.blid)`. `rooms` are
-        names as on that map, or entries of its `rooms_metadata` for a room
-        without a name. `ordered=True` cleans them in this order. `params` says how
-        to clean, the same for all; without it the robot decides.
+        `rooms` are names as in the app, or entries of `rest.get_rooms()` for a room
+        without a name. The map is looked up, with two requests for each map and one for
+        their list; `home`, one of `rest.list_maps()`, saves those for the others and
+        decides where several have the same names. `ordered=True` cleans them in this
+        order. `params` says how to clean: one for all, or a list with one for each
+        room; without it the robot decides. `wait` as in `start()`.
 
-        Raises InvalidArgumentError and sends nothing when no room is given, or one
-        is not on the map, is there twice or is neither room nor zone. Raises
-        RobotNotReadyError without a topic prefix from the login.
-
-        True means that the broker took the command, not that the robot did it:
-        read `get_current_state()` for that.
+        Raises InvalidArgumentError and sends nothing when no room is given, when no map
+        or several have them all, or when one is there twice or is neither room nor
+        zone. Raises RestError when the maps cannot be read. Otherwise as `start()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#clean-rooms"""
-        if isinstance(rooms, str):
-            raise InvalidArgumentError("rooms is a list of rooms, not one text")
-        if not rooms:
-            raise InvalidArgumentError(
-                "No room was given, and the robot would clean the whole house. For "
-                'that use send_simple_command("start").'
-            )
-        if not home.p2map_id:
-            raise InvalidArgumentError("This map has no id; take one from list_maps()")
-        return await self.send_routine_command_via_cmd_topic(RoutineCommand(
-            command_type=MissionCommandType.START,
-            asset_id=self.blid,
-            map_id=home.p2map_id,
-            ordered=int(ordered),
-            regions=[_region_of(_room_on(home, room), params) for room in rooms],
-        ))
+        how = params_by_room(rooms, params)
+        if home is not None and not home.p2map_id:
+            raise InvalidArgumentError("This map has no id; take one from rest.list_maps()")
+        maps = [home] if home is not None else await self._rest.list_maps(self.blid)
+        maps = [one for one in maps if one.p2map_id]
+        found = await asyncio.gather(*(self._rest.get_rooms(one.p2map_id) for one in maps))
+        maps = [
+            replace(one, rooms_metadata=listed) for one, listed in zip(maps, found, strict=True)
+        ]
+        home = map_with(maps, rooms) if home is None else maps[0]
+        command = room_command(self.blid, home, rooms, ordered=ordered, params=how)
+        return await self._command(
+            "clean_rooms", lambda: self.send_routine_command_via_cmd_topic(command), wait, has_begun)
+
+    async def run_favorite(
+        self, favorite: FavoriteV1, *, wait: float | None = None
+    ) -> CurrentStateShadow | None:
+        """Runs a favorite, one of `rest.get_favorites()`: the robot starts to clean.
+        `wait` and errors as in `start()`.
+
+        Raises InvalidArgumentError and sends nothing for a favorite of another robot,
+        and for one that does not hold exactly one command.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#run-a-favorite"""
+        command = favorite_command(self.blid, favorite)
+        return await self._command(
+            "run_favorite", lambda: self.send_routine_command_via_cmd_topic(command), wait, has_begun)
 
     async def send_routine_command_via_cmd_topic(self, command: RoutineCommand) -> bool:
-        """Sends a command you built, such as that of a favorite or one with other
-        parameters for each room. For rooms use `clean_rooms()`, for the whole
-        house `send_simple_command("start")`.
+        """Sends a command you built, such as one with other parameters for each room. For
+        rooms use `clean_rooms()`, for a favorite `run_favorite()`, for the whole
+        house `start()`.
 
         A form that is confirmed on robots:
 

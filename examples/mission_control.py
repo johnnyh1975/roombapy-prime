@@ -1,10 +1,6 @@
 """Mission control: sends a REAL command to your robot.
 
-WARNING: unlike the other examples, this one actually controls your
-robot. Basic commands (start/stop/pause/resume/dock) via
-send_simple_command() are LIVE-CONFIRMED working — watched and
-confirmed by a real user on a real device (docs/protocol/commands.md) — but this still moves your actual robot. This script asks for
-interactive confirmation before sending anything, on purpose.
+WARNING: this moves your robot. It asks before it sends anything.
 
     export ROOMBAPY_PRIME_USERNAME=you@example.com
     export ROOMBAPY_PRIME_PASSWORD=hunter2
@@ -22,7 +18,7 @@ import sys
 
 import aiohttp
 
-from roombapy_prime import CloudAccount
+from roombapy_prime import CloudAccount, CommandError
 
 AVAILABLE_COMMANDS = ("start", "stop", "pause", "resume", "dock")
 
@@ -52,17 +48,18 @@ async def main() -> None:
         account = await CloudAccount.login(session, username, password, country_code)
         # The robot to use: ROOMBAPY_PRIME_BLID, or the account's only one.
         blid = os.environ.get("ROOMBAPY_PRIME_BLID") or account.login_result.primary_blid()
-        robot = await account.prime_robot(blid)
-        await robot.connect()
-
-        sent = await robot.send_simple_command(command)
-        if sent:
-            print(f"'{command}' delivered. That is not an answer of the robot: watch it to see "
-                  "whether it reacts.")
-        else:
-            print(f"'{command}' was not confirmed. The robot may not have got it.")
-
-        await robot.disconnect()
+        async with await account.prime_robot(blid) as robot:
+            calls = {
+                "start": robot.start, "stop": robot.stop, "pause": robot.pause,
+                "resume": robot.resume, "dock": robot.dock,
+            }
+            print("Sending, and waiting up to a minute for the robot ...")
+            try:
+                state = await calls[command](wait=60)
+            except CommandError as err:
+                print(err)
+                return
+            print(f"The robot reports: {state.activity if state else 'unknown'}")
 
 
 if __name__ == "__main__":

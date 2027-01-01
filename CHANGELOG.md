@@ -11,9 +11,19 @@ What changed for a user of the library. What robots and the cloud send is in
 - **`robot.get_current_state()` and `robot.get_current_settings()`** read battery,
   dock, mission and settings as objects. Until now the caller had to know the name
   of the shadow and unpack the answer.
-- **`robot.clean_rooms(home, ["Kitchen", "Hall"])`** cleans rooms and zones by name.
-  It sends nothing when no room is given or one is in doubt; a hand-built command
-  without rooms cleans the whole house.
+- **`robot.clean_rooms(["Kitchen", "Hall"])`** cleans rooms and zones by name and finds
+  their map. It sends nothing when no room is given or one is in doubt; a hand-built
+  command without rooms cleans the whole house.
+- **`rest.get_rooms(map_id)`** lists the rooms and zones a Prime map has now. The list on
+  the map alone can miss rooms, and keep some that were merged in the app.
+- **`robot.start()`, `pause()`, `resume()`, `stop()`, `dock()`, `find()` and
+  `run_favorite()`.** With `wait=30` they end when the robot does it, and return its
+  state. When it does not, or the cloud did not take the command, they raise the new
+  `CommandError`.
+- **`robot.change_settings(child_lock=True)`** takes the names of `RobotSettings`, and
+  with `wait` ends when the robot reports the new value. Until now a setting was read
+  as `child_lock` and written as `"childLock"`.
+- **`CloudErrorReason.ROBOT_DID_NOT_REACT`**, for a program that translates the reasons.
 - **`robot.watch_current_state()`** yields the whole state, now and after each
   change, also across a lost connection. Until now the caller had to put the updates
   together. `watch_current_settings()`, `watch_mission()` and `watch_dock()` have

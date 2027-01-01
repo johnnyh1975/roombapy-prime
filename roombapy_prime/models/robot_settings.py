@@ -5,7 +5,7 @@ from __future__ import annotations
 
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypedDict
 
 from .mission_control import PadWetnessParam
 
@@ -18,6 +18,7 @@ __all__ = [
     "Langs2Status",
     "PrecheckStatus",
     "RobotSettings",
+    "SettingsChanges",
 ]
 
 @dataclass(frozen=True)
@@ -218,6 +219,40 @@ class RobotSettings:
                 else None
             ),
         )
+
+
+class SettingsChanges(TypedDict, total=False):
+    """What `PrimeRobot.change_settings()` takes, by the names of RobotSettings. Left
+    out is what the app does not write or robots ignore.
+
+    Values, and what was seen to work:
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#settings"""
+
+    audio_volume: int
+    autoevac_freq: int
+    carpet_boost: bool
+    child_lock: bool
+    dry_debris_mode: int
+    eco_charge: bool
+    map_upload_allowed: bool
+    name: str
+    no_auto_passes: bool
+    pad_dry_allowed: int
+    pad_dry_duration: int
+    pad_wash_allowed: int
+    pad_wash_area_interval: int
+    pad_wash_heat: int
+    pad_wash_return: int
+    pad_wash_time_interval: int
+    #: Only `pad_plate`; for the other pads no key is known.
+    pad_wetness: PadWetnessParam
+    sanitization_mode: int
+    scrub: int
+    spray_mode: int
+    suction_level: int
+    timezone: str
+    two_pass: bool
+    vac_high: bool
 
 
 @dataclass(frozen=True)
