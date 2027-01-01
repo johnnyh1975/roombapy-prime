@@ -32,6 +32,7 @@ from roombapy_prime import (
     ShadowError,
     open_home,
 )
+from roombapy_prime._prime_session import PrimeSession
 from roombapy_prime.models import (
     FavoriteV1,
     MissionCommandType,
@@ -392,9 +393,12 @@ async def test_releasing_the_topics_of_another_robot_never_blocks_a_new_token() 
 
 
 @pytest.mark.asyncio
-async def test_nothing_hangs_while_connections_break_and_logins_expire() -> None:
+async def test_nothing_hangs_while_connections_break_and_logins_expire(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Two seconds in every run, and as long as SIMULATOR_SECONDS says at night. Sessions in
     which no subscription is confirmed come at night only, for they are slow."""
+    monkeypatch.setattr(PrimeSession, "_REFRESH_RETRY_SECONDS", 1.0)  # In place of a minute.
     seconds, seed = NIGHT or 2.0, random.randrange(10**6)
     chance = random.Random(seed)
     sim = SimulatedHome(["mini", "max", "combo", "combo-plus", "max", "mini"], speed=300,
@@ -442,7 +446,11 @@ async def test_nothing_hangs_while_connections_break_and_logins_expire() -> None
             sim.cloud.aws.faults.lost_answers = 0
             async with asyncio.timeout(60):
                 for robot in home.robots:
-                    await robot.get_current_state()
+                    while True:  # A login can end at the moment it was renewed.
+                        with contextlib.suppress(CloudError):
+                            await robot.get_current_state()
+                            break
+                        await asyncio.sleep(0.1)
         except TimeoutError:
             pytest.fail(f"something hangs, with the seed {seed}")
     assert read > seconds * 5, f"seed {seed}"
