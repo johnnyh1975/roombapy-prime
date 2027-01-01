@@ -4,8 +4,9 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md
 """
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import time
 from enum import StrEnum
 from typing import Literal, Unpack, overload
 
@@ -255,12 +256,39 @@ class Robot:
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#turn-a-schedule-on-or-off"""
         raise self._not_supported("set_schedule_enabled()")
 
-    def _check_schedule(self, schedule: object, enabled: object, *ids: str | None) -> None:
+    async def add_schedule(
+        self, weekdays: Iterable[int], start: time, *, name: str | None = None,
+        enabled: bool = True,
+    ) -> Schedule:
+        """Plans a cleaning of the whole house for every week: `add_schedule([0, 3], time(9, 30))`
+        is each Monday and Thursday, on the robot's clock. Returns it as the account or the
+        robot has it. Only a Prime robot keeps a name.
+
+        Raises InvalidArgumentError and sends nothing when the robot has no place for it, and
+        NotSupportedError for what it cannot keep: a Prime robot needs `rooms`. Otherwise as
+        `set_schedule_enabled()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#add-or-delete-a-schedule"""
+        raise self._not_supported("add_schedule()")
+
+    async def change_schedule(
+        self, schedule: Schedule, *, weekdays: Iterable[int] | None = None,
+        start: time | None = None, name: str | None = None,
+    ) -> Schedule:
+        """Gives one of `list_schedules()` other days, another time or another name; what is
+        not given stays. Returns it as it is then. Raises as `add_schedule()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-schedule"""
+        raise self._not_supported("change_schedule()")
+
+    async def remove_schedule(self, schedule: Schedule) -> None:
+        """Deletes one of `list_schedules()`, and no other. Raises as
+        `set_schedule_enabled()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#add-or-delete-a-schedule"""
+        raise self._not_supported("remove_schedule()")
+
+    def _check_schedule(self, schedule: object, *ids: str | None) -> None:
         if not isinstance(schedule, Schedule):
             raise InvalidArgumentError(
                 f"A schedule is an entry of list_schedules(), not a {type(schedule).__name__}")
-        if not isinstance(enabled, bool):
-            raise InvalidArgumentError(f"enabled is True or False, not {enabled!r}")
         if schedule.robot_id not in ids:
             raise InvalidArgumentError(
                 f"This schedule is not one of {self._label}; take it from its list_schedules()")
@@ -410,6 +438,50 @@ class RoomRobot(Robot):
         that it does not have.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#choose-how-to-clean"""
         raise self._not_supported("clean_rooms()")
+
+    async def add_schedule(
+        self, weekdays: Iterable[int], start: time, *, name: str | None = None,
+        enabled: bool = True, rooms: Sequence[str | Room] | None = None, ordered: bool = False,
+        params: CommandParams | Sequence[CommandParams | None] | None = None,
+    ) -> Schedule:
+        """Plans a cleaning for every week: `add_schedule([0, 3], time(9, 30), rooms=["Hall"])`
+        is each Monday and Thursday, on the robot's clock. `rooms`, `ordered` and `params` as in
+        `clean_rooms()`; without `rooms` the whole house, which only a Classic robot can keep.
+        Returns it as the account or the robot has it. Only a Prime robot keeps a `name`.
+
+        Raises InvalidArgumentError and sends nothing when the robot has no place for it, and
+        NotSupportedError for what it cannot keep. Otherwise as `clean_rooms()` and
+        `set_schedule_enabled()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#add-or-delete-a-schedule"""
+        raise self._not_supported("add_schedule()")
+
+    async def change_schedule(
+        self, schedule: Schedule, *, weekdays: Iterable[int] | None = None,
+        start: time | None = None, name: str | None = None,
+        rooms: Sequence[str | Room] | None = None, ordered: bool = False,
+        params: CommandParams | Sequence[CommandParams | None] | None = None,
+    ) -> Schedule:
+        """Gives one of `list_schedules()` other days, another time, another name or other
+        rooms; what is not given stays. `ordered` and `params` belong to `rooms`. Returns it as
+        it is then. Raises as `add_schedule()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-schedule"""
+        raise self._not_supported("change_schedule()")
+
+
+def check_enabled(enabled: object) -> None:
+    if not isinstance(enabled, bool):
+        raise InvalidArgumentError(f"enabled is True or False, not {enabled!r}")
+
+
+def check_rooms(rooms: object, ordered: bool, params: object) -> None:
+    """`ordered` and `params` without `rooms` would be lost without a word."""
+    if rooms is None and (ordered or params is not None):
+        raise InvalidArgumentError("ordered and params say how to clean rooms; pass rooms too")
+
+
+def check_change(*changes: object) -> None:
+    if all(one is None for one in changes):
+        raise InvalidArgumentError("Say what to change: weekdays, start, name or rooms")
 
 
 def _favorite_for(blid: str, stored: FavoriteV1 | ClassicFavorite) -> Favorite | None:

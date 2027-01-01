@@ -4,8 +4,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import unicodedata
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
+from datetime import time
 from typing import Any, get_type_hints
 
 from .errors import CloudError, CloudErrorReason, CommandError, InvalidArgumentError
@@ -282,6 +283,24 @@ def map_with(
         + f"The names it knows: {', '.join(map(repr, known)) or 'none'}.",
         reason=CloudErrorReason.ROOM_UNKNOWN if missing else None,
     )
+
+
+def check_when(
+    weekdays: Iterable[int] | None, start: time | None
+) -> tuple[list[int] | None, time | None]:
+    """The days in order, each once. Raises InvalidArgumentError for one that is none, and for
+    no days at all; None stays None."""
+    days: list[int] | None = None
+    if weekdays is not None:
+        days = list(weekdays) if isinstance(weekdays, Iterable) else []
+        if not days or any(type(day) is not int or not 0 <= day < 7 for day in days):
+            raise InvalidArgumentError(
+                f"weekdays is a list of numbers from 0, Monday, to 6, Sunday; not {weekdays!r}")
+        days = sorted(set(days))
+    if start is not None and (not isinstance(start, time) or start.tzinfo is not None):
+        raise InvalidArgumentError(
+            f"start is a datetime.time on the robot's clock, without a time zone; not {start!r}")
+    return days, start
 
 
 def params_by_room(

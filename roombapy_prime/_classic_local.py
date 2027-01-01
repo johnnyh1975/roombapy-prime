@@ -353,22 +353,21 @@ class ClassicLocal:
         """Raises NotSupportedError and ShadowError."""
         return _classic_schedule.read(self._access[1], await self._everything())
 
-    async def switch_schedule(self, schedule: Schedule, enabled: bool) -> None:
-        """Ends when the robot reports it. Raises InvalidArgumentError, CommandError and
-        ShadowError."""
+    async def edit_schedules(
+        self, change: Callable[[dict[str, Any]], _classic_schedule.Edit]
+    ) -> Schedule:
+        """Sends what `change` makes of everything the robot reports, and ends when the robot
+        reports it. Raises what `change` raises, CommandError and ShadowError."""
         async with self._changing:
             await self._last_change()
-            desired = _classic_schedule.switched(await self._everything(), schedule, enabled)
-
-            def is_there(said: Mapping[str, Any]) -> bool:
-                return _classic_schedule.is_switched(said, desired, schedule, enabled)
-
-            await self._write(desired, is_there)
-            done = await self._until(is_there, _SCHEDULE_TIMEOUT)
+            edit = change(await self._everything())
+            await self._write(edit.desired, edit.is_done)
+            done = await self._until(edit.is_done, _SCHEDULE_TIMEOUT)
         if not done:
             raise CommandError(
                 "The schedule was sent, and the robot did not report it within "
                 f"{_SCHEDULE_TIMEOUT:g} s.", reason=CloudErrorReason.ROBOT_DID_NOT_REACT)
+        return edit.schedule
 
     @contextlib.contextmanager
     def _news(self, client: RoombaClient) -> Iterator[asyncio.Event]:

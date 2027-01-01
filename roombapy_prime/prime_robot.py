@@ -19,15 +19,18 @@ from collections.abc import (
     AsyncIterator,
     Awaitable,
     Callable,
+    Iterable,
     Sequence,
 )
 from dataclasses import replace
+from datetime import time
 from typing import Any, Literal, Self, Unpack, overload
 
 from ._commands import (
     DONE,
     Done,
     check_wait,
+    check_when,
     favorite_command,
     has_begun,
     map_with,
@@ -40,6 +43,7 @@ from ._commands import (
 from ._deprecation import warn_deprecated
 from ._prime_live_map import LiveMap
 from ._prime_repair import ConnectionRepair
+from ._prime_schedules import changed_options, new_options, schedule_command
 from ._prime_session import PrimeSession
 from ._prime_session import Relogin as Relogin
 from ._prime_watch import TopicWatch
@@ -76,6 +80,7 @@ from .mqtt_client import (
     closed_error,
 )
 from .rest import PrimeRestClient
+from .rest._schedules import add_entry, change_entry, remove_entry
 from .robots import (
     Favorite,
     Listed,
@@ -83,6 +88,9 @@ from .robots import (
     Room,
     RoomRobot,
     as_entries,
+    check_change,
+    check_enabled,
+    check_rooms,
     classic_kind_of,
     one_map_of,
 )
@@ -438,10 +446,18 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         or several have them all, or when one is there twice or is neither room nor
         zone. Raises RestError when the maps cannot be read. Otherwise as `start()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#clean-rooms"""
+        command = await self._rooms_command("clean_rooms()", rooms, ordered, params)
+        return await self._command(
+            "clean_rooms", lambda: self.send_routine_command_via_cmd_topic(command), wait, has_begun)
+
+    async def _rooms_command(
+        self, name: str, rooms: Sequence[str | Room], ordered: bool,
+        params: CommandParams | Sequence[CommandParams | None] | None,
+    ) -> RoutineCommand:
         map_id = one_map_of(rooms)
         entries = as_entries(rooms)
         how = params_by_room(entries, params)
-        rest = self._cloud("clean_rooms()")
+        rest = self._cloud(name)
         maps = [
             one for one in await rest.list_maps(self.blid)
             if one.p2map_id and map_id in (None, one.p2map_id)
@@ -450,32 +466,76 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         maps = [
             replace(one, rooms_metadata=listed) for one, listed in zip(maps, found, strict=True)
         ]
-        command = room_command(
+        return room_command(
             self.blid, map_with(maps, entries), entries, ordered=ordered, params=how)
-        return await self._command(
-            "clean_rooms", lambda: self.send_routine_command_via_cmd_topic(command), wait, has_begun)
 
     async def list_schedules(self) -> list[Schedule]:
         rest = self._cloud("list_schedules()")
-        household = await self.get_household_id()
-        if household is None:
-            raise NotSupportedError(
-                f"No household of the account lists {self._label}, so its schedules are not known")
         return [
-            one for one in await rest.list_schedules(household)
+            one for one in await rest.list_schedules(await self._household())
             if one.robot_id in (None, self.robot_id, self.blid) and not one.options.deleted
             and not _is_quiet_time(one)
         ]
 
+    async def _household(self) -> str:
+        household = await self.get_household_id()
+        if household is None:
+            raise NotSupportedError(
+                f"No household of the account lists {self._label}, so its schedules are not known")
+        return household
+
     async def set_schedule_enabled(self, schedule: Schedule, enabled: bool) -> None:
         rest = self._cloud("set_schedule_enabled()")
-        self._check_schedule(schedule, enabled, None, self.robot_id, self.blid)
+        self._check_cleaning(schedule)
+        check_enabled(enabled)
+        await rest.set_schedule_enabled(schedule, enabled)
+
+    def _check_cleaning(self, schedule: Schedule) -> None:
+        self._check_schedule(schedule, None, self.robot_id, self.blid)
         if not schedule.household_id:
             raise InvalidArgumentError(
                 "This schedule names no household; take it from list_schedules() of the robot")
         if _is_quiet_time(schedule):
             raise InvalidArgumentError("This is a quiet time and not a cleaning")
-        await rest.set_schedule_enabled(schedule, enabled)
+
+    async def add_schedule(
+        self, weekdays: Iterable[int], start: time, *, name: str | None = None,
+        enabled: bool = True, rooms: Sequence[str | Room] | None = None, ordered: bool = False,
+        params: CommandParams | Sequence[CommandParams | None] | None = None,
+    ) -> Schedule:
+        rest = self._cloud("add_schedule()")
+        days, at = check_when(weekdays, start)
+        check_enabled(enabled)
+        if rooms is None:
+            raise NotSupportedError(
+                "How a Prime robot keeps a schedule for the whole house is not known. Pass its "
+                "rooms: rooms=await robot.get_rooms()")
+        household = await self._household()
+        command = await schedule_command(
+            rest, await self._rooms_command("add_schedule()", rooms, ordered, params))
+        return await add_entry(rest, household, new_options(
+            self.blid, days or [], at or start, name, enabled, command))
+
+    async def change_schedule(
+        self, schedule: Schedule, *, weekdays: Iterable[int] | None = None,
+        start: time | None = None, name: str | None = None,
+        rooms: Sequence[str | Room] | None = None, ordered: bool = False,
+        params: CommandParams | Sequence[CommandParams | None] | None = None,
+    ) -> Schedule:
+        rest = self._cloud("change_schedule()")
+        self._check_cleaning(schedule)
+        days, at = check_when(weekdays, start)
+        check_rooms(rooms, ordered, params)
+        check_change(days, at, name, rooms)
+        command = None if rooms is None else await schedule_command(
+            rest, await self._rooms_command("change_schedule()", rooms, ordered, params))
+        return await change_entry(
+            rest, schedule, lambda options: changed_options(options, days, at, name, command))
+
+    async def remove_schedule(self, schedule: Schedule) -> None:
+        rest = self._cloud("remove_schedule()")
+        self._check_cleaning(schedule)
+        await remove_entry(rest, schedule)
 
     @overload
     async def run_favorite(

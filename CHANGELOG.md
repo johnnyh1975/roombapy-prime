@@ -23,6 +23,10 @@ What changed for a user of the library. What robots and the cloud send is in
 - `list_schedules()` and `set_schedule_enabled()` work on every robot: on Prime those of the
   household that are for it, on Classic those that the robot keeps itself.
   [`settings.md`](docs/protocol/settings.md#schedules-of-a-classic-robot)
+- `add_schedule()`, `change_schedule()` and `remove_schedule()` on every robot plan a cleaning for
+  every week, with the days and times of Python and, where the robot knows rooms, for rooms by
+  name. What a robot cannot keep is refused before anything is sent.
+  [`settings.md`](docs/protocol/settings.md#add-or-delete-a-schedule)
 - `clean_rooms()` takes `params` on every robot that knows rooms, also on a Classic one: the mode, one
   or two passes, gentle mode, scrubbing and how wet the pad is. `OperatingMode` has names for the
   modes. A mode that the robot does not have is refused.
