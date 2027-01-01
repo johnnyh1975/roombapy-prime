@@ -11,13 +11,44 @@ import os
 import signal
 import sys
 import threading
-from collections.abc import Coroutine, Iterator
+from collections.abc import Callable, Coroutine, Iterator
 from typing import Any
 
 #: So often Ctrl+C has to come again to end the run without what is still to be done.
 GIVE_UP = 3
+#: When something that has to be done first is mentioned, and how often again.
+FIRST_WORD = 5.0
+NEXT_WORD = 30.0
 #: Windows has SIGBREAK for a closed window, and no SIGHUP.
 _SIGNALS = ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK")
+
+
+class Screen:
+    """Standard output that never fails. `| tee` ends with the same Ctrl+C, and a closed
+    terminal is gone too: every print would then end what is still to be done."""
+
+    def __init__(self, stream: Any) -> None:
+        self._stream = stream
+
+    def _safely(self, work: Callable[[], Any]) -> Any:
+        try:
+            return work()
+        except (OSError, ValueError):
+            with contextlib.suppress(OSError, ValueError):
+                # For what is still buffered, which Python writes at its end.
+                os.dup2(os.open(os.devnull, os.O_WRONLY), self._stream.fileno())
+            self._stream = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+            return None
+
+    def write(self, text: str) -> int:
+        self._safely(lambda: self._stream.write(text))
+        return len(text)
+
+    def flush(self) -> None:
+        self._safely(lambda: self._stream.flush())
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._stream, name)
 
 
 class Stopper:
@@ -34,10 +65,7 @@ class Stopper:
         loop, task = asyncio.get_running_loop(), asyncio.current_task()
         assert task is not None
 
-        def told(number: int, _frame: object) -> None:
-            if signal.Signals(number).name == "SIGHUP":
-                # Nobody reads any more, and every print would be an error.
-                sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+        def told(_number: int, _frame: object) -> None:
             loop.call_soon_threadsafe(self.stop, task)
 
         before = {}
@@ -59,8 +87,8 @@ class Stopper:
         self._asked += 1
         left = GIVE_UP + 1 - self._asked
         if self._asked == 1:
-            print(f"\nStopping. {self._note}")
             task.cancel()
+            print(f"\nStopping. {self._note}")
         elif left > 0:
             print(f"\n{self._note or 'Ending.'} To end without that, press Ctrl+C {left} times more.")
         else:
@@ -68,15 +96,18 @@ class Stopper:
             task.cancel()
 
     async def finish(self, work: Coroutine[Any, Any, None], note: str) -> None:
-        """Does this to its end, also when the run is being stopped, and only then stops."""
-        task, stopped = asyncio.ensure_future(work), False
+        """Does this to its end, also when the run is being stopped, and only then stops.
+        When it takes long, it says so: a silent window gets closed."""
         outer, self._note = self._note, note
         if self._asked:
             print(note)
+        task, stopped, patience = asyncio.ensure_future(work), False, FIRST_WORD
         try:
             while not task.done():
                 try:
-                    await asyncio.wait({task})
+                    if not (await asyncio.wait({task}, timeout=patience))[0]:
+                        print(f"  ... {note} Please leave this window open.")
+                        patience = NEXT_WORD
                 except asyncio.CancelledError:
                     stopped = True
                     if self._giving_up:

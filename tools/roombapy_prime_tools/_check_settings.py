@@ -154,6 +154,9 @@ async def _compared(checks: Checks, way: _Way, first: Mapping[str, Any]) -> int:
     now = await way.read()
     changed = [one for one in way.known
                if any(name in first and now.get(name) != first[name] for name in one.names)]
+    for one in way.known:  # A put-back that was given up can have worked all the same.
+        if one.names[0] in first and one not in changed:
+            checks.left.pop(one.label, None)
     for one in changed:
         checks.left[one.label] = f"{one.label}: {one.say(*(first[name] for name in one.names))}"
     if changed:

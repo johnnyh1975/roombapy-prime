@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import getpass
 import io
 import logging
@@ -43,14 +44,20 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO, cast
 
 from roombapy_prime import (
     ClassicRobot,
+    CloudError,
+    CloudErrorReason,
+    CommandError,
     Home,
+    InvalidArgumentError,
+    NotSupportedError,
     PrimeRobot,
     Robot,
     RobotActivity,
+    RobotNotReadyError,
     RoomRobot,
     __version__,
     open_home,
@@ -61,7 +68,7 @@ from ._check_advanced import check_connection, check_more_reads, choose_room, no
 from ._check_settings import check_settings
 from ._checks import CheckError, Checks, shown
 from ._cli import add_account_arguments, resolve_credentials, run_and_keep, save_and_share
-from ._stop import ask, leave, yes
+from ._stop import Screen, ask, leave, yes
 from .diagnostics import Report
 
 #: How long a command may take until the robot does it.
@@ -70,7 +77,13 @@ WAIT = 60.0
 BETWEEN = 15.0
 #: How long the way home may take.
 WAY_HOME = 600.0
+#: How often a robot that does not react is sent home: somebody may have taken it over.
+TRIES_HOME = 3
+#: How long a robot that was not seen leaving may still do so.
+LINGER = 60.0
 LOWEST_BATTERY = 30
+#: Errors before anything was sent, which another try does not change.
+_NOTHING_SENT = (RobotNotReadyError, NotSupportedError, InvalidArgumentError)
 #: The pause before something is tried again, when the connection was lost.
 RETRY = 5.0
 
@@ -192,28 +205,38 @@ async def check_room(checks: Checks, robot: Robot) -> None:
 async def _drive(checks: Checks, robot: Robot, steps: _Steps) -> None:
     """These steps until one fails, and home again, whatever happens."""
     checks.left["home"] = "the robot may not be on its dock, please look after it"
+    begun = False
     async with noted_states(checks, robot):
         try:
             for name, step in steps:
                 if await checks.run(name, step, shown) is None:
                     break  # What comes after it would say nothing.
+                begun = True
                 await asyncio.sleep(BETWEEN)
         finally:
-            await checks.stopper.finish(
-                _go_home(checks, robot), "The robot is being sent home.")
+            if not begun and isinstance(checks.error, _NOTHING_SENT):
+                del checks.left["home"]
+            else:
+                await checks.stopper.finish(
+                    _go_home(checks, robot, begun), "The robot is being sent home.")
 
 
-async def _go_home(checks: Checks, robot: Robot) -> None:
-    """Through a lost connection too: nobody else sends the robot home."""
+async def _go_home(checks: Checks, robot: Robot, begun: bool) -> None:
+    """Through a lost connection too: nobody else sends the robot home. One that was not
+    seen to begin can still do it, and says until then that it is on its dock."""
     until = time.monotonic() + WAY_HOME
 
     async def again(work: Callable[[], Awaitable[CurrentStateShadow]]) -> CurrentStateShadow:
+        ignored = 0
         while True:
             try:
                 async with asyncio.timeout(max(until - time.monotonic(), RETRY)):
                     return await work()
-            except Exception:  # noqa: BLE001 - whatever it was, the robot still has to go home
-                if time.monotonic() + RETRY >= until:
+            except Exception as err:  # noqa: BLE001 - whatever it was, it still has to go home
+                ignored += (isinstance(err, CommandError)
+                            and err.reason is CloudErrorReason.ROBOT_DID_NOT_REACT)
+                if (isinstance(err, _NOTHING_SENT) or ignored >= TRIES_HOME
+                        or time.monotonic() + RETRY >= until):
                     raise
             await asyncio.sleep(RETRY)
 
@@ -224,10 +247,23 @@ async def _go_home(checks: Checks, robot: Robot) -> None:
                     return state
         raise CheckError("the robot's state ended before it was home")
 
-    if await checks.run("Dock", lambda: again(lambda: robot.dock(wait=WAIT)), shown) is None:
-        until = time.monotonic() + RETRY  # It may have obeyed all the same.
-    if await checks.run("Home again", lambda: again(arrive), shown) is not None:
-        del checks.left["home"]
+    async def left_after_all() -> bool:
+        with contextlib.suppress(TimeoutError, CloudError):
+            async with asyncio.timeout(LINGER), aclosing(robot.watch_current_state()) as states:
+                async for state in states:
+                    if state.activity is not RobotActivity.DOCKED:
+                        return True
+        return False
+
+    while True:
+        if await checks.run("Dock", lambda: again(lambda: robot.dock(wait=WAIT)), shown) is None:
+            until = time.monotonic() + RETRY  # It may have obeyed all the same.
+        if await checks.run("Home again", lambda: again(arrive), shown) is None:
+            return
+        if begun or not await left_after_all():
+            del checks.left["home"]
+            return
+        begun = True
 
 
 async def _choose(home: Home, args: argparse.Namespace) -> Robot:
@@ -372,6 +408,8 @@ def _save(args: argparse.Namespace, checks: Checks) -> None:
 
 def _last_words(args: argparse.Namespace, checks: Checks) -> None:
     """What the person has to do, as the last thing on the screen."""
+    if checks.advice:
+        print(f"\n{checks.advice}")
     if args.address and checks.unreachable and not checks.reached:
         print(
             "\nThe robot could not be reached. Is the address right, and is the robot switched "
@@ -393,8 +431,10 @@ def _last_words(args: argparse.Namespace, checks: Checks) -> None:
 async def _run(args: argparse.Namespace, secrets: tuple[str, str]) -> int:
     print("The iRobot app has to be closed, and the robot's entry in Home Assistant turned off.")
     checks = await check(args, secrets)
-    _save(args, checks)
-    _last_words(args, checks)
+    try:
+        _save(args, checks)
+    finally:
+        _last_words(args, checks)
     _ok, failed, _skipped = checks.report.summary()
     return 130 if checks.stopped else 1 if failed or checks.left else 0
 
@@ -423,6 +463,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.no_account and not (args.address and args.blid):
         parser.error("--no-account needs --address and --blid")
+    if args.output and Path(args.output).is_dir():
+        parser.error("--output is a folder; give the name of a file")
     try:  # Before the run, which takes minutes.
         with tempfile.TemporaryFile(dir=Path(args.output or ".").parent):
             pass
@@ -431,6 +473,7 @@ def main() -> None:
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(errors="replace")  # A console that has no check mark.
+    sys.stdout, sys.stderr = cast(TextIO, Screen(sys.stdout)), cast(TextIO, Screen(sys.stderr))
     # What the libraries log has addresses in it, and the report says what went wrong.
     logging.getLogger().addHandler(logging.NullHandler())
     try:

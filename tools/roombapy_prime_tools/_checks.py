@@ -4,7 +4,9 @@ from __future__ import annotations
 import errno
 import re
 import time
+import traceback
 from collections.abc import Awaitable, Callable
+from pathlib import PurePath
 from typing import TypeVar
 
 from roombapy_prime import CloudError, CloudErrorReason, CommandError
@@ -22,9 +24,10 @@ _PRIVATE = re.compile(
     | [\w.+-]+@[\w-]+\.[\w.-]+                        # e-mail
     | \d{1,3}(?:\.\d{1,3}){3}                         # IPv4
     | (?<![\w:])[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,}[0-9a-f]*  # IPv6, MAC
-    | (?:[a-z]:)?[\\/][\w.~-]+[\\/]\S*                # paths
+    | (?:[a-z]:)?[\\/](?:users|home)[\\/][^\\/:'"]+\S* # the folder of a person
+    | (?:[a-z]:)?[\\/][\w.~-]+[\\/]\S*                # other paths
     | …\w{1,4}                                        # the end of a robot id
-    | [\w+/=-]{16,}                                   # ids and tokens
+    | (?=[\w+/=-]*\d)[\w+/=-]{16,}                    # ids and tokens
     """, re.VERBOSE | re.IGNORECASE)
 
 
@@ -47,6 +50,9 @@ class Checks:
         #: Whether the robot answered at all, and whether an error said that it cannot.
         self.reached = False
         self.unreachable = False
+        #: The last error of `run()`, and what an error says to do on this computer.
+        self.error: Exception | None = None
+        self.advice = ""
         self._private: set[str] = set()
 
     def hide(self, *texts: str | None) -> None:
@@ -68,24 +74,28 @@ class Checks:
         if isinstance(err, CloudError):
             self.unreachable |= err.reason in (
                 CloudErrorReason.CONNECTION_FAILED, CloudErrorReason.CONNECT_REFUSED)
+            if err.reason.startswith("ssl_"):  # Has paths of this computer, so not in the report.
+                self.advice = str(err)
             seen = f" ({shown(err.state)})" if isinstance(err, CommandError) and err.state else ""
             return f"{kind}, {err.reason}: {_PRIVATE.sub('[hidden]', str(err))}{seen}"
         if isinstance(err, OSError) and err.errno:
             return f"{kind} {errno.errorcode.get(err.errno, err.errno)}"
-        return kind
+        ours = [f"{PurePath(at.filename).name}:{at.lineno}"
+                for at in traceback.extract_tb(err.__traceback__) if "roombapy" in at.filename]
+        return " in ".join([kind, *ours[-1:]])
 
     async def run(
         self, name: str, work: Callable[[], Awaitable[_T]], tell: Callable[[_T], str]
     ) -> _T | None:
         """The answer of one call, None after an error, which is a result as well."""
-        begun = time.monotonic()
+        begun, self.error = time.monotonic(), None
         try:
             answer = await work()
             took = time.monotonic() - begun
             self.add(name, "OK", f"{took:.2f} s, {tell(answer)}")
             return answer
         except Exception as err:  # noqa: BLE001 - whatever fails is the result
-            took = time.monotonic() - begun
+            took, self.error = time.monotonic() - begun, err
             missing = isinstance(err, CloudError) and err.reason is CloudErrorReason.NOT_SUPPORTED
             self.add(name, "SKIPPED" if missing else "FAILED", f"{took:.2f} s, {self.told(err)}")
             return None

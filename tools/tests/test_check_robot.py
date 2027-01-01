@@ -13,7 +13,7 @@ import signal
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO, cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -22,18 +22,23 @@ import roombapy
 from roombapy_prime import (
     ClassicSmartRobot,
     CloudAccount,
+    CloudError,
+    CloudErrorReason,
     Home,
+    RobotNotReadyError,
     ShadowConnectionError,
     UnknownRobotError,
     _classic_local,
+    _commands,
     classic_robot,
 )
 from roombapy_prime.tests.test_classic_local import ADDRESS, _mission, _Robot
 from roombapy_prime.tests.test_home import CLASSIC, PRIME, _broker_of
 from roombapy_prime.tests.test_home import home as home  # noqa: F401 - a fixture
 from roombapy_prime.tests.test_watch_reconnect import _Broker, _Conn
-from roombapy_prime_tools import _check_advanced, _check_settings, _cli, check_robot
+from roombapy_prime_tools import _check_advanced, _check_settings, _cli, _stop, check_robot
 from roombapy_prime_tools._checks import Checks
+from roombapy_prime_tools._stop import Screen
 from roombapy_prime_tools.diagnostics import Report
 
 SECRET = "local-password"
@@ -96,6 +101,7 @@ def robots(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[list[_Ro
     monkeypatch.setattr(_check_settings, "RESTORE", 0.5)
     monkeypatch.setattr(_check_settings, "RETRY", 0.01)
     monkeypatch.setattr(check_robot, "RETRY", 0.05)
+    monkeypatch.setattr(check_robot, "LINGER", 0.2)
     monkeypatch.setattr(_check_advanced, "HOLD", 0.2)
     yield made
 
@@ -601,6 +607,7 @@ async def test_the_robot_is_named_and_never_guessed(
     ShadowConnectionError("[Errno 2] /home/anna/.cache/x and C:\\Users\\anna\\x"),
     ShadowConnectionError("Roomba 2001:db8::77 at aa:bb:cc:dd:ee:ff, 192.0.2.77:8883"),
     ShadowConnectionError("https://maps.example.com/anna?X-Amz-Signature=WN01"),
+    ShadowConnectionError("C:\\Users\\Anna Anna\\x is missing"),
     ShadowConnectionError("id wn01wn01wn01wn01 refused"),
     RuntimeError("Anna at 192.0.2.77"),
 ])
@@ -645,8 +652,9 @@ async def test_who_cannot_reach_the_robot_is_told_what_to_look_at(
     assert "turn its entry in Home Assistant off" in capsys.readouterr().out
 
 
-def test_a_place_that_cannot_be_written_to_is_said_before_the_password() -> None:
-    with patch("sys.argv", ["check", "--output", "nowhere/report.md"]), \
+@pytest.mark.parametrize("output", ["nowhere/report.md", "."])
+def test_a_place_that_cannot_be_written_to_is_said_before_the_password(output: str) -> None:
+    with patch("sys.argv", ["check", "--output", output]), \
          patch.object(check_robot, "resolve_credentials", side_effect=AssertionError), \
          pytest.raises(SystemExit) as ended:
         check_robot.main()
@@ -665,3 +673,121 @@ def test_on_windows_the_tools_take_the_loop_that_can_carry_mqtt(
     monkeypatch.setattr(asyncio, "SelectorEventLoop", _Selector)
     monkeypatch.setattr(_cli.sys, "platform", "win32")
     assert isinstance(_cli.run_and_keep(loop())[1], _Selector)
+
+
+# ── what a second review found ───────────────────────────────────────────
+
+
+def test_a_closed_screen_does_not_end_what_is_still_to_be_done() -> None:
+    """`| tee` ends with the same Ctrl+C, and a terminal can be closed."""
+    reading, writing = os.pipe()
+    screen = Screen(os.fdopen(writing, "w", encoding="utf-8"))
+    os.close(reading)
+
+    for _ in range(2):
+        print("The setting is being put back.", file=cast(TextIO, screen), flush=True)
+
+
+@pytest.mark.asyncio
+async def test_what_takes_long_says_that_it_goes_on(
+    robots: list[_Robot], questions: dict[str, str], capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    questions["drive home"] = ""
+    monkeypatch.setattr(_stop, "FIRST_WORD", 0.05)
+    _Cleaner.only_once = {"carpetBoost"}
+    await _check()
+    assert "... The setting is being put back. Please leave this window open." in (
+        capsys.readouterr().out)
+
+
+@pytest.mark.asyncio
+async def test_a_robot_that_leaves_late_is_sent_home_again(
+    robots: list[_Robot], questions: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It says that it is on its dock until it leaves, so the first `dock` proves nothing."""
+    questions["put them back"] = ""
+    monkeypatch.setattr(check_robot, "WAIT", 0.1)
+    monkeypatch.setattr(check_robot, "LINGER", 5)
+    monkeypatch.setattr(_commands, "_SETTLE", 0.05)
+    _Cleaner.deaf_to = {"start"}
+    running = asyncio.create_task(_check())
+    await _once(lambda: bool(robots and "dock" in robots[0].verbs))
+    await asyncio.sleep(0.2)
+    robots[0].report(_mission("run", "clean"))
+
+    found = await asyncio.wait_for(running, 20)
+
+    assert robots[0].verbs.count("dock") == 2
+    assert found["Home again"][0] == "OK" and "Not as before" not in found
+
+
+@pytest.mark.asyncio
+async def test_a_robot_that_does_not_obey_is_not_sent_home_for_ever(
+    robots: list[_Robot], questions: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Somebody may have taken it over."""
+    questions["put them back"] = ""
+    monkeypatch.setattr(check_robot, "WAIT", 0.05)
+    monkeypatch.setattr(check_robot, "RETRY", 0.01)
+    monkeypatch.setattr(check_robot, "WAY_HOME", 30)
+    _Cleaner.deaf_to = {"dock"}
+
+    found = await asyncio.wait_for(_check(), 10)
+
+    assert robots[0].verbs.count("dock") == check_robot.TRIES_HOME
+    assert found["Not as before"][0] == "FAILED"
+
+
+@pytest.mark.asyncio
+async def test_a_command_that_cannot_be_sent_moves_nothing(
+    robots: list[_Robot], questions: dict[str, str]
+) -> None:
+    questions["put them back"] = ""
+    with patch.object(classic_robot.ClassicRobot, "_command",
+                      side_effect=RobotNotReadyError("no topic prefix")):
+        found = await _check()
+    assert found["Start"][0] == "FAILED"
+    assert "Dock" not in found and "Not as before" not in found
+
+
+@pytest.mark.asyncio
+async def test_a_put_back_that_worked_late_is_no_work_for_the_person(
+    robots: list[_Robot], questions: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    questions["drive home"] = ""
+    monkeypatch.setattr(_check_settings, "RESTORE", 0)
+    monkeypatch.setattr(_check_settings, "SETTING", 0.1)
+    _Cleaner.late = 0.09
+    change, calls = _check_settings._ClassicSettings.change, 0
+
+    async def late(self: Any, values: Any) -> None:
+        nonlocal calls
+        calls += 1
+        await change(self, values)
+        if calls == 2:
+            raise TimeoutError
+
+    with patch.object(_check_settings._ClassicSettings, "change", late):
+        found = await _check()
+
+    assert found["Suction, put back"][0] == "FAILED"
+    assert found["Settings as before"][0] == "OK" and "Not as before" not in found
+
+
+def test_what_to_do_about_a_certificate_is_on_the_screen_only(
+    capsys: pytest.CaptureFixture[str]
+) -> None:
+    advice = "run '/Applications/Python 3.13/Install Certificates.command'"
+    checks = Checks(Report())
+    told = checks.told(CloudError(advice, reason=CloudErrorReason.SSL_LOCAL_TRUST_STORE))
+    check_robot._last_words(_args(), checks)
+    assert "Applications" not in told and "ssl_local_trust_store" in told
+    assert advice in capsys.readouterr().out
+
+
+def test_an_error_of_our_own_says_where() -> None:
+    try:
+        Checks(Report()).report.summary(1)  # type: ignore[call-arg]
+    except TypeError as err:
+        assert Checks(Report()).told(err).startswith("TypeError in test_check_robot.py:")
