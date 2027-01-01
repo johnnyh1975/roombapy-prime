@@ -1,11 +1,13 @@
 """What the commands and settings of PrimeRobot send, and when the robot has done it."""
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+import asyncio
+import contextlib
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
-from .errors import InvalidArgumentError
+from .errors import CloudErrorReason, CommandError, InvalidArgumentError
 from .models import (
     CommandParams,
     CurrentStateShadow,
@@ -50,6 +52,44 @@ def has_begun(before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
             if was is not None and now_is is not None and was != now_is:
                 return True
     return now.activity is RobotActivity.CLEANING and before.activity is not RobotActivity.CLEANING
+
+
+async def send_and_wait(
+    name: str, send: Callable[[], Awaitable[bool]],
+    watch: Callable[[], AsyncGenerator[CurrentStateShadow, None]],
+    wait: float | None, done: Done,
+) -> CurrentStateShadow | None:
+    """Send a command, and with `wait` watch the state until the robot has done it.
+
+    Listens first, so that a quick robot is not missed. Raises CommandError."""
+    async def send_it() -> None:
+        if not await send():
+            raise CommandError(
+                f"{name}() was not confirmed; the robot may not have got it. Check the "
+                "connection before you send it again.",
+                reason=CloudErrorReason.PUBLISH_NOT_DELIVERED,
+            )
+
+    if wait is None:
+        await send_it()
+        return None
+    async with contextlib.aclosing(watch()) as states:
+        now = before = await anext(states)
+        await send_it()
+        try:
+            async with asyncio.timeout(wait):
+                while not done(before, now):
+                    now = await anext(states)
+        except TimeoutError:
+            status = now.clean_mission_status
+            raise CommandError(
+                f"{name}() was sent, and the robot did not do it within {wait:g} s. It "
+                f"reports: {now.activity or 'unknown'}, not ready: "
+                f"{status.not_ready if status else None}, error: "
+                f"{status.error if status else None}.",
+                reason=CloudErrorReason.ROBOT_DID_NOT_REACT,
+            ) from None
+        return now
 
 
 def _meant(room: RoomMetadataEntry, wanted: str | RoomMetadataEntry) -> bool:
