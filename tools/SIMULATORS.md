@@ -20,7 +20,8 @@ while it runs, so no real robot can move and no real account is touched.
 | let the robots live faster | `--speed 60`: an hour takes a minute |
 | see a login expire | `--login-minutes 6`: it is renewed after one minute |
 | use it in a test | [In a test](#in-a-test) |
-| use it in the CI of a Home Assistant integration | [In a Home Assistant integration](#in-a-home-assistant-integration) |
+| use it in a CI | [In your CI](#in-your-ci) |
+| test a Home Assistant integration | [With Home Assistant](#with-home-assistant) |
 | know how far to trust it | [What it rests on](#what-it-rests-on) |
 
 The first Classic robot has the address 192.0.2.21, the next one 192.0.2.22, and so on; the
@@ -59,11 +60,31 @@ What a test can change:
 | `home.cloud.limits`, `SimulatedHome(aws=AwsLimits(...))` | limits that are reached sooner |
 | `home.cloud.unanswered` | requests that the simulation does not know |
 
-## In a Home Assistant integration
+## In your CI
 
-The same, with a fixture: Home Assistant asks a name server itself and keeps certificates of its
-own, so both have to lead to the simulated home. The fixtures `hass`, `enable_custom_integrations`
-and `socket_enabled` come with `pytest-homeassistant-custom-component`.
+For every program that uses the library: a web app, a script, a server or an integration. It needs
+no robot, no account and no secrets, and nothing leaves the machine. With GitHub Actions:
+
+```yaml
+- run: pip install roombapy-prime-tools pytest pytest-asyncio  # brings the library
+- run: pytest  # tests as above
+- run: roombapy-prime-simulate max i7 -- my_program.py  # or the program itself
+```
+
+| When | What |
+|---|---|
+| with every change, under a minute | one robot of each kind you support: start, stop, dock and an error |
+| at night | all models of `--list`, whole missions, several robots at once, a cloud that is gone, slow, or refuses the login |
+
+Keep the tests that read recorded answers: they say exactly what your program makes of an answer.
+These here say whether the parts work together.
+
+### With Home Assistant
+
+Some frameworks look up addresses and check certificates in their own way, and both have to lead
+to the simulated home. For Home Assistant this fixture does it; `hass`,
+`enable_custom_integrations` and `socket_enabled` come with
+`pytest-homeassistant-custom-component`.
 
 ```python
 import os
@@ -93,10 +114,6 @@ async def simulated(hass, enable_custom_integrations, socket_enabled):
 A test then sets up its config entry with `simulated.username`, `simulated.password` and, for a
 Classic robot, `simulated.address(robot)` and `robot.password`, and presses start as a user does.
 Tried with Roomba+ on Home Assistant 2025.5.2.
-
-**In the CI** install `roombapy-prime-tools` beside the library, in the same version. Run a start, a
-stop and an error for each kind of robot with every change; whole missions, all models and the
-faults of the cloud at night.
 
 ## When it goes wrong
 

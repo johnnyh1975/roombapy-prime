@@ -189,7 +189,7 @@ login must not be repeated, each attempt counts towards locking the account.
 | find the call for a task | [API guide](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/API_REFERENCE.md) |
 | know what robots and the cloud send, by topic, with examples | [docs/protocol/](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/README.md) |
 | try a program without a robot and without an account | [Simulated robots and cloud](https://github.com/johnnyh1975/roombapy-prime/blob/main/tools/SIMULATORS.md) |
-| test a Home Assistant integration in its CI | [In a Home Assistant integration](https://github.com/johnnyh1975/roombapy-prime/blob/main/tools/SIMULATORS.md#in-a-home-assistant-integration) |
+| test my program in a CI | [In your CI](https://github.com/johnnyh1975/roombapy-prime/blob/main/tools/SIMULATORS.md#in-your-ci) |
 | look up a signature | [Reference](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/reference/api.md), generated from the code |
 | understand how the parts fit together | [Architecture](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/ARCHITECTURE.md) |
 | see what changed | [Changelog](https://github.com/johnnyh1975/roombapy-prime/blob/main/CHANGELOG.md) |
