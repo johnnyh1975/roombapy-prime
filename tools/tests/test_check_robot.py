@@ -13,8 +13,10 @@ import os
 import signal
 import socket
 from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from dataclasses import replace
 from functools import partial
+from itertools import product
 from pathlib import Path
 from typing import Any, TextIO, cast
 from unittest.mock import AsyncMock, patch
@@ -525,6 +527,33 @@ async def test_a_search_that_cannot_start_leaves_the_rest(
 
 
 @pytest.mark.asyncio
+async def test_a_typed_name_of_the_robot_in_the_network_is_hidden(
+    home: Home, questions: dict[str, str], monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    """An address is recognised anywhere, a name only when somebody typed it."""
+    questions["Address of the robot"] = "roomba-of-anna"
+    robot = home.robot("Upstairs", ClassicSmartRobot)
+    home.account._login_result.robots[CLASSIC] = replace(robot._entry, password="local")
+    monkeypatch.setattr(roombapy, "RoombaDiscovery", lambda: nullcontext(
+        AsyncMock(get_all=AsyncMock(return_value=set()))))
+    checks = Checks(Report())
+
+    assert await check_robot._search(checks, robot) == "roomba-of-anna"
+    checks.add("State", "FAILED", checks.told(ShadowConnectionError("no roomba-of-anna here")))
+    assert checks.report.results[-1].detail.endswith("no [hidden] here")
+
+
+@pytest.mark.parametrize("one", [*_check_settings._PRIME, *_check_settings._CLASSIC],
+                         ids=lambda one: one.names[0])
+def test_the_other_value_of_a_setting_is_another_one(one: _check_settings._Setting) -> None:
+    """Otherwise a robot that ignores the setting passes."""
+    numbers = {"suction_level": range(1, 5), "audio_volume": range(0, 101, 10)}
+    numbers |= dict.fromkeys(("autoevac_freq", "pad_wash_return", "pad_dry_duration"), range(5))
+    for now in product(*(numbers.get(name, (False, True)) for name in one.names)):
+        assert one.say(*one.other(*now)) != one.say(*now), now
+
+
+@pytest.mark.asyncio
 async def test_a_refused_login_says_what_to_do(capsys: pytest.CaptureFixture[str]) -> None:
     refused = AuthCredentialsError("The password is wrong. (Invalid LoginID)")
     with patch.object(CloudAccount, "login", AsyncMock(side_effect=refused)):
@@ -551,8 +580,9 @@ async def test_it_waits_only_once_for_settings_the_robot_does_not_have(
     assert float(found["Settings as before"][1].split(" s")[0]) < 0.4
 
 
-def test_wrong_options_are_refused_before_the_password() -> None:
-    with patch("sys.argv", ["check", "--no-account"]), \
+@pytest.mark.parametrize("given", [[], ["--address", ADDRESS], ["--blid", CLASSIC]])
+def test_wrong_options_are_refused_before_the_password(given: list[str]) -> None:
+    with patch("sys.argv", ["check", "--no-account", *given]), \
          patch.object(check_robot, "resolve_credentials", side_effect=AssertionError), \
          pytest.raises(SystemExit) as ended:
         check_robot.main()
