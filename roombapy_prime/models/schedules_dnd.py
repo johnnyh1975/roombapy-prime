@@ -297,7 +297,7 @@ class SchedulesResponse:
         ])
 
 
-def _clock(hour: Any, minute: Any) -> time | None:
+def clock_time(hour: Any, minute: Any) -> time | None:
     """A time of day, None when it is not one."""
     try:
         return time(hour, 0 if minute is None else minute)
@@ -307,16 +307,18 @@ def _clock(hour: Any, minute: Any) -> time | None:
 
 def _clock_of(minutes: Any) -> time | None:
     """A time of day from minutes since midnight."""
-    return _clock(*divmod(minutes, 60)) if type(minutes) is int else None
+    return clock_time(*divmod(minutes, 60)) if type(minutes) is int else None
 
 
 @dataclass(frozen=True)
 class Schedule:
-    """A schedule of a household, as `rest.list_schedules()` gives it.
+    """A schedule, as `robot.list_schedules()` and `rest.list_schedules()` give it. A Prime
+    robot's belong to the household; a Classic robot keeps its own.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#read-the-schedule"""
 
     schedule_id: str
-    #: The group it is in, for `delete_schedule()` and `update_schedules()`.
+    #: The group it is in, for `delete_schedule()` and `update_schedules()`. This and the
+    #: next are empty for a Classic robot.
     household_schedule_id: str
     household_id: str
     #: The `blid` of the robot it is for.
@@ -330,6 +332,8 @@ class Schedule:
     start: time | None = None
     #: Everything, as it was sent; here 0 is Sunday.
     options: ScheduleOptions = field(default_factory=ScheduleOptions)
+    #: What a Classic robot holds for it, as it sent it. None for a Prime robot.
+    stored: dict[str, Any] | None = None
 
     @classmethod
     def from_entry(
@@ -347,7 +351,7 @@ class Schedule:
             enabled=options.enabled,
             frequency=options.frequency,
             weekdays=sorted((day - 1) % 7 for day in days if type(day) is int and 0 <= day < 7),
-            start=_clock(options.start.hour, options.start.min) if options.start else None,
+            start=clock_time(options.start.hour, options.start.min) if options.start else None,
             options=options,
         )
 

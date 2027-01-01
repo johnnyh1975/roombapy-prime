@@ -5,21 +5,25 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Literal, Unpack, overload
 
+from ._commands import loosely
 from ._redact import mask_id
 from .auth import RobotCapabilities, RobotLoginEntry, is_classic_sku, is_prime_sku
-from .errors import InvalidArgumentError, NotSupportedError
+from .errors import CloudErrorReason, InvalidArgumentError, NotSupportedError
 from .models import (
+    ClassicFavorite,
     CommonSettingsChanges,
     CurrentStateShadow,
+    FavoriteV1,
     MissionHistoryEntry,
     RegionType,
     RobotPartsInfo,
     RobotSettings,
     RoomMetadataEntry,
+    Schedule,
 )
 from .rest import ClassicRestClient, PrimeRestClient
 
@@ -50,6 +54,18 @@ class Room:
     is_zone: bool
     map_id: str
     map_name: str | None
+
+
+@dataclass(frozen=True)
+class Favorite:
+    """A favorite of the app that is for one robot."""
+
+    favorite_id: str
+    name: str | None
+    #: Not shown in the app. None when the cloud does not say.
+    is_hidden: bool | None
+    #: Everything the account has about it: a FavoriteV1 for a Prime robot.
+    stored: FavoriteV1 | ClassicFavorite = field(repr=False)
 
 
 class Robot:
@@ -161,6 +177,12 @@ class Robot:
         """How worn the parts are. Raises as `get_missions()`."""
         return await self._cloud("get_parts()").get_robot_parts(self.blid)
 
+    async def list_favorites(self) -> list[Favorite]:
+        """The favorites of the app that are for this robot. Raises as `get_missions()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md#list-favorites"""
+        stored = await self._cloud("list_favorites()").list_favorites()
+        return [one for favorite in stored if (one := _favorite_for(self.blid, favorite))]
+
     # --- the robot itself -------------------------------------------------
 
     async def _close(self) -> None:
@@ -212,6 +234,24 @@ class Robot:
         ShadowError.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-setting"""
         raise self._not_supported("change_settings()")
+
+    async def list_schedules(self) -> list[Schedule]:
+        """The cleanings planned for this robot, also those that are off. They come from the
+        account for a Prime robot, from the robot itself for a Classic one.
+
+        Raises ShadowError or RestError, and NotSupportedError for a robot that has none of
+        its own.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#read-the-schedule"""
+        raise self._not_supported("list_schedules()")
+
+    async def set_schedule_enabled(self, schedule: Schedule, enabled: bool) -> None:
+        """Turns one of `list_schedules()` on or off, and nothing else. Ends when the account
+        or the robot has stored it.
+
+        Raises InvalidArgumentError and sends nothing when it is not there any more, and
+        CommandError when a Classic robot did not store it. Otherwise as `list_schedules()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#turn-a-schedule-on-or-off"""
+        raise self._not_supported("set_schedule_enabled()")
 
     async def is_online(self) -> bool | None:
         """Whether the robot can be reached: a Prime robot by iRobot's cloud, a Classic
@@ -282,6 +322,42 @@ class Robot:
     async def _do(self, command: str, wait: float | None) -> CurrentStateShadow | None:
         raise self._not_supported(f"{command}()")
 
+    @overload
+    async def run_favorite(self, favorite: str | Favorite, *, wait: None = None) -> None: ...
+
+    @overload
+    async def run_favorite(
+        self, favorite: str | Favorite, *, wait: float) -> CurrentStateShadow: ...
+
+    async def run_favorite(
+        self, favorite: str | Favorite, *, wait: float | None = None
+    ) -> CurrentStateShadow | None:
+        """Runs a favorite: one of `list_favorites()`, or its name or id. The robot starts to
+        clean. `wait` and errors as in `start()`.
+
+        Raises InvalidArgumentError and sends nothing when it is in doubt which one is meant
+        or what it cleans, and RestError when the account cannot be read.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#run-a-favorite"""
+        raise self._not_supported("run_favorite()")
+
+    async def _favorite_named(self, wanted: str) -> Favorite:
+        known = await self.list_favorites()
+        found = (
+            [one for one in known if one.favorite_id == wanted]
+            or [one for one in known if one.name == wanted]
+            or [one for one in known if loosely(one.name) == loosely(wanted)]
+        )
+        if len(found) == 1:
+            return found[0]
+        if found:
+            raise InvalidArgumentError(
+                f"{len(found)} favorites of {self._label} are called {wanted!r}. Pass the entry "
+                "of list_favorites() that you mean.")
+        names = ", ".join(sorted(repr(one.name) for one in known if one.name)) or "none"
+        raise InvalidArgumentError(
+            f"{self._label} has no favorite {wanted!r}. It has: {names}.",
+            reason=CloudErrorReason.FAVORITE_UNKNOWN)
+
     async def find(self) -> None:
         """Makes the robot chime."""
         raise self._not_supported("find()")
@@ -315,6 +391,16 @@ class RoomRobot(Robot):
 
         Raises InvalidArgumentError and sends nothing when a room is in doubt."""
         raise self._not_supported("clean_rooms()")
+
+
+def _favorite_for(blid: str, stored: FavoriteV1 | ClassicFavorite) -> Favorite | None:
+    """None for one that is deleted or only for other robots. One that names no robot stays."""
+    robots = {one.asset_id or None for one in stored.command_defs} if isinstance(
+        stored, FavoriteV1) else {one.robot_id for one in stored.commands}
+    if stored.is_deleted or not stored.favorite_id or (robots and not robots & {blid, None}):
+        return None
+    return Favorite(
+        favorite_id=stored.favorite_id, name=stored.name, is_hidden=stored.is_hidden, stored=stored)
 
 
 def as_entries(rooms: Sequence[str | Room]) -> list[str | RoomMetadataEntry]:

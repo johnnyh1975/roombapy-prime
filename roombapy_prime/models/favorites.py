@@ -60,7 +60,7 @@ class FavoriteTimeEstimate:
         }
 
 
-def _command_of(stored: Any) -> dict[str, Any] | None:
+def stored_command(stored: Any) -> dict[str, Any] | None:
     """A stored command, which comes as an object or as JSON in a text."""
     if isinstance(stored, str):
         try:
@@ -87,17 +87,20 @@ class ClassicFavorite:
     raw: dict[str, Any] = field(default_factory=dict)
     #: How many of its commands could not be read and are missing in `commands`.
     unreadable_commands: int = 0
+    #: None when the answer does not say. Seen in the favorites of Prime accounts only.
+    is_deleted: bool | None = None
 
     @classmethod
     def from_json(cls, data: Any) -> ClassicFavorite:
         if not isinstance(data, dict):
             return cls()
         stored = _as_list(data.get("commanddefs"))
-        readable = [one for one in map(_command_of, stored) if one is not None]
+        readable = [one for one in map(stored_command, stored) if one is not None]
         return cls(
             favorite_id=data.get("favorite_id"),
             name=data.get("name"),
             is_hidden=data.get("hidden"),
+            is_deleted=data.get("deleted"),
             commands=[MissionCommandRecord.from_json(command) for command in readable],
             raw=data,
             unreadable_commands=len(stored) - len(readable),

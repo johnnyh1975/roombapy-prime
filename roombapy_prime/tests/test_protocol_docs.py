@@ -743,13 +743,14 @@ async def test_follow_all_robots(
 
 @pytest.mark.asyncio
 async def test_go_deeper_reaches_the_robot_and_the_account(monkeypatch: pytest.MonkeyPatch) -> None:
-    names, _ = _household_robot(monkeypatch)
+    rest = MagicMock(spec=PrimeRestClient)
+    rest.list_maps = AsyncMock(return_value=parse_active_map_versions(_MAPS))
     robot = _prime_mock(_BLID)
     home = _home_with(robot)
-    monkeypatch.setattr(home.account, "prime_rest", lambda: names["rest"])
+    monkeypatch.setattr(home.account, "prime_rest", lambda: rest)
     scope, _ = await _run("Go deeper", "home.md", home=home)
     robot.change_settings.assert_awaited_once_with(child_lock=True, wait=10)
-    assert [one.name for one in scope["schedules"]] == ["Hall", "Kitchen"]
+    assert [one.p2map_id for one in scope["maps"]] == ["MAP1"]
 
 
 @pytest.mark.asyncio
@@ -762,16 +763,17 @@ async def test_read_the_schedule(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("heading", "change"), [
-    ("Turn a schedule on or off", {"enabled": False}),
-    ("Change a schedule", {"start": {"day": [0], "hour": 10, "min": 30}}),
+@pytest.mark.parametrize(("heading", "day", "change"), [
+    ("Turn a schedule on or off", 6, {"enabled": False}),
+    ("Change a schedule", 0, {"start": {"day": [0], "hour": 10, "min": 30}}),
 ])
 async def test_changing_a_schedule_sends_the_whole_group(
-    monkeypatch: pytest.MonkeyPatch, heading: str, change: dict[str, Any]
+    monkeypatch: pytest.MonkeyPatch, heading: str, day: int, change: dict[str, Any]
 ) -> None:
-    names, request = _household_robot(monkeypatch)
+    names, request = _household_robot(
+        monkeypatch, [_schedule("Hall", day, "K1"), _schedule("Kitchen", 1, "K2")])
     await _run(heading, "settings.md", **names)
-    changed = _schedule("Hall", 0, "K1")
+    changed = _schedule("Hall", day, "K1")
     changed["options"].update(change)
     assert request.await_args.args[0] == "PUT"
     assert request.await_args.kwargs["body"] == {
@@ -888,8 +890,9 @@ async def test_list_favorites_leaves_out_the_deleted(capsys: pytest.CaptureFixtu
         FavoriteV1(name="Evening", favorite_id="FAV1"),
         FavoriteV1(name="Old", favorite_id="FAV2", is_deleted=True),
     ])
-    await _run("List favorites", "favorites.md", rest=rest)
-    assert capsys.readouterr().out.splitlines() == ["Evening FAV1 0"]
+    robot = PrimeRobot(blid=_BLID, mqtt_client=MagicMock(spec=PrimeMqttClient), rest_client=rest)
+    await _run("List favorites", "favorites.md", robot=robot)
+    assert capsys.readouterr().out.splitlines() == ["Evening FAV1"]
 
 
 @pytest.mark.asyncio

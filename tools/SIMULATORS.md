@@ -178,6 +178,7 @@ in [`docs/protocol/`](../docs/protocol/README.md) that names its source. *Assume
 | no confirmation of a subscription on firmware 3.5 | seen |
 | the name of a 980 arrives 20 seconds after the connection | seen |
 | settings in pairs, of which one alone is ignored | seen |
+| schedules of Classic robots: the two forms; they are kept, and no cleaning begins by itself | the forms are seen; empty until a test fills them |
 | values of settings and capabilities of Prime robots | the keys are documented, the values made up |
 | cleaned area, rooms of a visit, positions | made up |
 

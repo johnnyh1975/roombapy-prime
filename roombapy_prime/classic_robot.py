@@ -9,7 +9,14 @@ import contextlib
 from collections.abc import AsyncGenerator, Callable, Sequence
 from typing import TYPE_CHECKING, Any, Literal, Unpack, overload
 
-from ._classic_local import ClassicLocal, as_prime_map, classic_room_start, need_roombapy
+from ._classic_local import (
+    ClassicLocal,
+    as_prime_map,
+    classic_favorite_start,
+    classic_room_start,
+    need_roombapy,
+    with_version,
+)
 from ._commands import (
     DONE,
     PAUSED,
@@ -29,14 +36,17 @@ from .errors import (
     NotSupportedError,
 )
 from .models import (
+    ClassicFavorite,
     ClassicSettingsChanges,
     CurrentStateShadow,
     RobotActivity,
     RobotSettings,
+    Schedule,
 )
 from .mqtt_client import closed_error
 from .rest import ClassicRestClient
 from .robots import (
+    Favorite,
     Listed,
     Robot,
     RobotKind,
@@ -204,6 +214,12 @@ class ClassicRobot(Robot):
         check_wait(wait)
         return await self._way("change_settings()").change_settings(changes, wait)
 
+    async def list_schedules(self) -> list[Schedule]:
+        return await self._way("list_schedules()").schedules()
+
+    async def set_schedule_enabled(self, schedule: Schedule, enabled: bool) -> None:
+        await self._way("set_schedule_enabled()").switch_schedule(schedule, enabled)
+
     async def is_online(self) -> bool | None:
         return await self._way("is_online()").is_online()
 
@@ -237,6 +253,29 @@ class ClassicRobot(Robot):
             if err.reason is not CloudErrorReason.ROBOT_DID_NOT_REACT:
                 raise
             await self._command("stop", None, stopped)
+
+    @overload
+    async def run_favorite(self, favorite: str | Favorite, *, wait: None = None) -> None: ...
+
+    @overload
+    async def run_favorite(
+        self, favorite: str | Favorite, *, wait: float) -> CurrentStateShadow: ...
+
+    async def run_favorite(
+        self, favorite: str | Favorite, *, wait: float | None = None
+    ) -> CurrentStateShadow | None:
+        check_wait(wait)
+        self._way("run_favorite()")
+        if isinstance(favorite, str):
+            favorite = await self._favorite_named(favorite)
+        if not isinstance(favorite, Favorite) or not isinstance(favorite.stored, ClassicFavorite):
+            raise InvalidArgumentError(
+                "A favorite is a name, or an entry of this robot's list_favorites()")
+        params = classic_favorite_start(self.blid, favorite.stored)
+        if params.get("regions"):
+            params = with_version(
+                params, await self._cloud("run_favorite()").list_maps(self.blid))
+        return await self._command("run_favorite", wait, has_begun, params, verb="start")
 
     async def find(self) -> None:
         await self._command("find", None, has_begun)

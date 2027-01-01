@@ -33,6 +33,7 @@ docstring and the README; the guide with examples is
 | `CommandError` | exception | A command was not confirmed (PUBLISH_NOT_DELIVERED), or the robot did not do in time what it was told (ROBOT_DID_NOT_REACT). |
 | `ConnectionToken` | dataclass | What opens an MQTT connection, for the robots in `devices`. |
 | `count_associated_robots` | function | How many robots an answer of `get_associated_robots_raw()` lists. |
+| `Favorite` | dataclass | A favorite of the app that is for one robot. |
 | `Home` | class | The robots of an iRobot account, and those added with `add_local()`. |
 | `id_problem` | function | What is wrong with an id of a mission or deployment, None if nothing is. |
 | `InvalidArgumentError` | exception | An argument cannot be sent. |
@@ -119,11 +120,14 @@ One robot, with what all of them can.
 | `.has_history -> bool` (property) | Whether the history, the parts and the rooms can be read here. |
 | `await .get_missions(*, limit: int \| None=None, before: int \| None=None, include_canceled: bool=False) -> list[MissionHistoryEntry]` | The past missions, newest first. |
 | `await .get_parts() -> RobotPartsInfo` | How worn the parts are. |
+| `await .list_favorites() -> list[Favorite]` | The favorites of the app that are for this robot. |
 | `await .get_current_state() -> CurrentStateShadow` | Battery, dock and what the robot is doing. |
 | `async for … in .watch_current_state() -> AsyncGenerator[CurrentStateShadow, None]` | The state: as it is now, and again whenever something in it changes. |
 | `await .get_current_settings() -> RobotSettings` | The settings of the robot; None for one that it does not have. |
 | `async for … in .watch_current_settings() -> AsyncGenerator[RobotSettings, None]` | The settings: as they are now, and again whenever one changes, also from the app. |
 | `await .change_settings(*, wait: float \| None=None, **changes: Unpack[CommonSettingsChanges]) -> RobotSettings \| None` | Changes settings, by their names in RobotSettings: `change_settings(eco_charge=True)`. |
+| `await .list_schedules() -> list[Schedule]` | The cleanings planned for this robot, also those that are off. |
+| `await .set_schedule_enabled(schedule: Schedule, enabled: bool) -> None` | Turns one of `list_schedules()` on or off, and nothing else. |
 | `await .is_online() -> bool \| None` | Whether the robot can be reached: a Prime robot by iRobot's cloud, a Classic robot at its address. |
 | `async for … in .watch_online() -> AsyncGenerator[bool \| None, None]` | `is_online()`: as it is now, and again whenever it changes. |
 | `await .start(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Cleans the whole house. |
@@ -131,6 +135,7 @@ One robot, with what all of them can.
 | `await .resume(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Makes a paused robot go on. |
 | `await .stop(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Ends the mission; the robot stays where it is. |
 | `await .dock(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Sends the robot to its dock. |
+| `await .run_favorite(favorite: str \| Favorite, *, wait: float \| None=None) -> CurrentStateShadow \| None` | Runs a favorite: one of `list_favorites()`, or its name or id. |
 | `await .find() -> None` | Makes the robot chime. |
 
 ### `RoomRobot`
@@ -174,7 +179,7 @@ Inherits: `RoomRobot`.
 | `await .trigger_echo_via_shadow(value: object=True, timeout: float=8.0) -> ShadowResponse` | Writes `echo` to the shadow `rw-constatus`. |
 | `await .send_simple_command(command: str, initiator: str='localApp') -> bool` | Sends any command by its name, see `MissionCommandType`; it can move the robot. |
 | `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> CurrentStateShadow \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `get_rooms()` for a room without a name and where two maps have the same names. |
-| `await .run_favorite(favorite: FavoriteV1, *, wait: float \| None=None) -> CurrentStateShadow \| None` | Runs a favorite, one of `rest.list_favorites()`: the robot starts to clean. |
+| `await .run_favorite(favorite: str \| Favorite \| FavoriteV1, *, wait: float \| None=None) -> CurrentStateShadow \| None` | Runs a favorite: one of `list_favorites()`, or its name or id, or a FavoriteV1 of `rest.list_favorites()`. |
 | `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Sends a command you built, such as one with other parameters for each room. |
 | `await .send_umi_get_request(args: list[str], request_id: int=1) -> None` | EXPERIMENTAL. |
 | `await .get_household_id() -> str \| None` | The id of the household this robot belongs to, for schedules and quiet times. |

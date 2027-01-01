@@ -58,8 +58,10 @@ document and in [What it can do](#what-it-can-do).
 | follow a mission and the position live | yes | no | [Missions](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#follow-it-live), [Maps](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#follow-the-robot) |
 | read maps, rooms and floor plans | yes | yes | [Maps](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md) |
 | change rooms, zones and virtual walls | yes | no | [Maps](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#edit-commands) |
-| settings, schedules, quiet times | yes | no | [Settings](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md) |
-| favorites | read and change | read | [Favorites](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md) |
+| settings; schedules on and off | yes | locally, with `[local]` | [Settings](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md) |
+| change schedules, set quiet times | yes | no | [Settings](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-schedule) |
+| list and run favorites | yes | locally, with `[local]` | [Favorites](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md) |
+| change favorites | yes | no | [Favorites](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md#change-a-favorite) |
 | parts and how worn they are | yes | yes | [Parts](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/parts.md) |
 | photos of obstacles | no | with a camera | [Obstacle photos](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/obstacle-images.md) |
 | error texts in eight languages | yes | yes | [Error texts](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/error-texts.md) |
@@ -131,19 +133,15 @@ async for report in home.watch_current_states():  # all robots, until cancelled
         print(report.robot.name, report.state.bat_pct, report.state.activity)
 ```
 
-A Prime robot has its settings and the live map, too; maps, favorites and schedules are one step
-away:
+Settings, favorites and schedules are at the robot, too, for both kinds. Maps are one step away:
 
 ```python
-from roombapy_prime import PrimeRobot
-
-robot = home.robot("Downstairs", PrimeRobot)
 await robot.change_settings(child_lock=True, wait=10)
+await robot.run_favorite("Evening", wait=60)  # a favorite of the app
+for schedule in await robot.list_schedules():
+    print(schedule.weekdays, schedule.start, schedule.enabled)
 
-rest = home.account.prime_rest()  # maps, favorites, schedules, quiet times
-for favorite in await rest.list_favorites():
-    if favorite.name == "Evening":
-        await robot.run_favorite(favorite, wait=60)
+rest = home.account.prime_rest()  # maps, quiet times, and what changes favorites and schedules
 ```
 
 A Classic robot works without an iRobot account, too. Where its id and its password come from:
@@ -231,7 +229,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-4210+ tests for the library, and more for the tools. They compare what the
+4240+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. A few
 run the MQTT connection against a real broker; they are skipped unless

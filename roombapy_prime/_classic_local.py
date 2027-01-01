@@ -7,17 +7,21 @@ import copy
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypeVar
 
+from . import _classic_schedule
 from ._classic_settings import missing, to_wire
 from ._commands import room_on
-from .errors import CloudErrorReason, CommandError
+from .errors import CloudErrorReason, CommandError, InvalidArgumentError
 from .models import (
+    ClassicFavorite,
     ClassicMap,
     CurrentStateShadow,
     P2MapVersion,
     RegionType,
     RobotSettings,
     RoomMetadataEntry,
+    Schedule,
 )
+from .models.favorites import stored_command
 from .mqtt_client import ShadowConnectionError, ShadowError, closed_error
 
 if TYPE_CHECKING:
@@ -34,6 +38,8 @@ _KEYS_TIMEOUT = 5.0
 #: A robot has told everything when it was silent this long after its first state. Some
 #: things come much later, such as the name of a 980.
 _SILENCE = 0.5
+#: How long a robot may take to report a schedule that was sent.
+_SCHEDULE_TIMEOUT = 10.0
 #: The pauses between two attempts to reach a robot that somebody watches.
 RETRY_FIRST = 5.0
 RETRY_MOST = 60.0
@@ -73,6 +79,8 @@ class ClassicLocal:
         self._client = client
         self._access = (address, blid, password)
         self._connecting = asyncio.Lock()
+        #: One change of the schedules at a time: each one sends all of them.
+        self._scheduling = asyncio.Lock()
         self._attempt: asyncio.Future[None] | None = None
         self._closed = asyncio.Event()
         #: The client that has told everything about its robot.
@@ -292,18 +300,52 @@ class ClassicLocal:
         if wait is None:
             return None
         client = await self._connected()
-        try:
-            async with (asyncio.timeout(wait),
-                        contextlib.aclosing(self.watch_settings()) as reports):
-                async for settings in reports:
-                    if not missing(changes, desired, client.reported):
-                        return settings
-        except TimeoutError:
-            pass
+        if await self._until(lambda said: not missing(changes, desired, said), wait):
+            return _settings_of(client)
         raise CommandError(
             f"The change was sent, and the robot did not report it within {wait:g} s: "
             f"{', '.join(missing(changes, desired, client.reported))}.",
             reason=CloudErrorReason.ROBOT_DID_NOT_REACT)
+
+    async def schedules(self) -> list[Schedule]:
+        """Raises NotSupportedError and ShadowError."""
+        return _classic_schedule.read(self._access[1], await self._everything())
+
+    async def switch_schedule(self, schedule: Schedule, enabled: bool) -> None:
+        """Ends when the robot reports it. Raises InvalidArgumentError, CommandError and
+        ShadowError."""
+        async with self._scheduling:
+            desired = _classic_schedule.switched(await self._everything(), schedule, enabled)
+            await self._write(desired)
+            done = await self._until(
+                lambda said: _classic_schedule.is_switched(said, schedule, enabled),
+                _SCHEDULE_TIMEOUT)
+        if not done:
+            raise CommandError(
+                "The schedule was sent, and the robot did not report it within "
+                f"{_SCHEDULE_TIMEOUT:g} s.", reason=CloudErrorReason.ROBOT_DID_NOT_REACT)
+
+    async def _until(
+        self, done: Callable[[Mapping[str, Any]], bool], seconds: float
+    ) -> bool:
+        """Whether the robot reports in time what `done` looks for. Raises ShadowError."""
+        client = await self._connected()
+        news = asyncio.Event()
+        detach = client.register_on_message_callback(lambda _message: news.set())
+        self._watching.add(news)
+        try:
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(seconds):
+                    while not done(client.reported):
+                        if self._closed.is_set():
+                            raise closed_error("The connection to the robot")
+                        news.clear()
+                        await news.wait()
+                    return True
+            return False
+        finally:
+            self._watching.discard(news)
+            detach()
 
     async def _write(self, desired: Mapping[str, Any]) -> None:
         """All of it in one message. Raises ShadowError."""
@@ -396,6 +438,47 @@ def as_prime_map(one: ClassicMap) -> P2MapVersion:
             for room in listed if room.region_id is not None
         ],
     )
+
+
+def classic_favorite_start(blid: str, favorite: ClassicFavorite) -> dict[str, Any]:
+    """What a `start` for this favorite carries beside the command. Raises
+    InvalidArgumentError when it is in doubt what it cleans: a robot that is told rooms and
+    not their map cleans the whole house."""
+    def refuse(why: str) -> InvalidArgumentError:
+        return InvalidArgumentError(f"The favorite {favorite.name!r} {why}")
+
+    if favorite.unreadable_commands:
+        raise refuse("holds a command that could not be read; the rest would be half of it")
+    if len(favorite.commands) != 1:
+        raise refuse(f"holds {len(favorite.commands)} commands, and it is not known how the app "
+                     "runs those")
+    command = favorite.commands[0]
+    if command.robot_id not in (None, blid):
+        raise refuse("is for another robot")
+    (sent,) = filter(None, map(stored_command, favorite.raw["commanddefs"]))
+    if sent.get("command") != "start":
+        raise refuse("does not hold a cleaning")
+    regions = sent.get("regions")
+    if regions is not None and not (command.regions and len(command.regions) == len(regions)):
+        raise refuse("names rooms in a form that cannot be sent")
+    if regions and not sent.get("pmap_id"):
+        raise refuse("names rooms and not their map, and the robot would clean the whole house")
+    # Who started it and when is said anew. The app sends the id of the favorite along.
+    return {
+        **{key: value for key, value in sent.items()
+           if value is not None and key not in ("command", "initiator", "time")},
+        "favorite_id": favorite.favorite_id,
+    }
+
+
+def with_version(start: dict[str, Any], maps: Sequence[ClassicMap]) -> dict[str, Any]:
+    """The start of a favorite with the newest version of its map, its own or the cloud's:
+    a robot refuses an old one (error 224). As text they are in the order of time. Zones go
+    without."""
+    versions = [one.map_version for one in maps if one.map_id == start.get("pmap_id")]
+    newest = max(filter(None, [*versions, start.get("user_pmapv_id")]), default=None)
+    rooms = any(one.get("type", RegionType.RID) == RegionType.RID for one in start["regions"])
+    return {**start, "user_pmapv_id": newest} if newest and rooms else start
 
 
 def classic_room_start(

@@ -55,6 +55,8 @@ class CloudErrorReason(StrEnum):
     """The account has no robot with this id."""
     ROOM_UNKNOWN = "room_unknown"
     """No map of this robot has a room with this name or id."""
+    FAVORITE_UNKNOWN = "favorite_unknown"
+    """This robot has no favorite with this name or id."""
     NOT_SUPPORTED = "not_supported"
     """This kind of robot does not have it, or not over this way."""
 

@@ -75,6 +75,7 @@ def test_all_matches_actual_exports() -> None:
         "Home",
         "Robot",
         "Room",
+        "Favorite",
         "InvalidArgumentError",
         "LoginResult",
         "NotSupportedError",

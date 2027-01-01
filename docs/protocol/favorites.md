@@ -3,8 +3,8 @@
 How to read and change the favorites of the app, how to get iRobot's cleaning
 suggestions, and how to find out how long a room takes.
 
-**Applies to:** Prime robots. A Classic account has favorites too, see
-[below](#favorites-of-a-classic-account). The rest is for Prime only.
+**Applies to:** listing and [running](commands.md#run-a-favorite) favorites: both kinds. What only
+a Classic account has is [below](#favorites-of-a-classic-account). The rest is for Prime only.
 
 | I want to … | |
 |---|---|
@@ -32,13 +32,18 @@ A complete program: [`favorites_and_history.py`](../../examples/favorites_and_hi
 ## List favorites
 
 ```python
-for favorite in await rest.list_favorites():
-    if not favorite.is_deleted and not favorite.is_hidden:
-        print(favorite.name, favorite.favorite_id, len(favorite.command_defs))
+for favorite in await robot.list_favorites():
+    if not favorite.is_hidden:
+        print(favorite.name, favorite.favorite_id)
 ```
 
-Favorites belong to the account. `favorite.command_defs[0].asset_id` says which
-robot one is for.
+These are the favorites for this robot, without the deleted ones. They come from the account,
+also for a Classic robot, and `robot.run_favorite("Evening")` [runs one](commands.md#run-a-favorite).
+`favorite.stored` has everything the account knows about it: a `FavoriteV1` for a Prime robot, a
+`ClassicFavorite` for a Classic one.
+
+The favorites of all robots of the account are in `rest.list_favorites()`;
+`command_defs[0].asset_id` says which robot one is for.
 
 ## Favorites of a Classic account
 
@@ -51,8 +56,7 @@ for favorite in await classic.list_favorites():
 ```
 
 The list is for all robots of the account; `command.robot_id` says which one a
-command is for. To run a favorite, send its entry of `favorite.raw["commanddefs"]`
-over the local network with [roombapy](https://github.com/pschmitt/roombapy).
+command is for. To run one, take it from [`robot.list_favorites()`](#list-favorites).
 `is_hidden` is None when the answer does not say.
 
 ## Change a favorite
