@@ -235,19 +235,61 @@ jobs:
             dist/*
             dist-tools/*
 
+      # A published release takes no more files, and its files cannot be
+      # changed (immutable releases). When a run failed after it, the next one
+      # leaves it alone and goes on with PyPI.
+      - name: See whether the release is published already
+        id: release_there
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          # Only published ones have an address by their tag; drafts do not.
+          if found=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .html_url 2>&1); then
+            echo "::notice::$found is published already and stays as it is."
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$found" == *"HTTP 404"* ]]; then
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::$found"
+            exit 1
+          fi
+
       # Pre-release or not comes from the tag (see the resolve step): a
       # beta is a pre-release on GitHub, a plain version is "Latest".
-      - name: Create GitHub Release
+      - name: Create the release as a draft, with its files
+        id: draft
+        if: steps.release_there.outputs.published == 'false'
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ needs.build.outputs.tag }}
+          draft: true
           prerelease: ${{ needs.build.outputs.prerelease }}
           body_path: release-notes/${{ needs.build.outputs.tag }}.md
+          fail_on_unmatched_files: true
           files: |
             dist/*.whl
             dist/*.tar.gz
             dist-tools/*.whl
             dist-tools/*.tar.gz
+
+      - name: Publish it once all files are there
+        if: steps.release_there.outputs.published == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: repos/${{ github.repository }}/releases/${{ steps.draft.outputs.id }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: |
+          have=$(gh api "$RELEASE" --jq '[.assets[] | select(.state == "uploaded") | .name] | sort | .[]')
+          want=$(find dist dist-tools -type f -printf '%f\n' | LC_ALL=C sort)
+          if [ "$have" != "$want" ]; then
+            echo "::error::The draft has \"${have}\", not \"${want}\". Not published; the draft stays."
+            exit 1
+          fi
+          latest=true
+          if [ "$PRERELEASE" = "true" ]; then latest=false; fi
+          gh api -X PATCH "$RELEASE" -F draft=false -F prerelease="$PRERELEASE" \
+            -f make_latest="$latest" --jq .html_url
 
       # The library first: the tools package pins it, so it has to be on
       # PyPI before them.
