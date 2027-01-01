@@ -803,11 +803,11 @@ async def open_home(
     counts towards locking the account.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md"""
     async with contextlib.AsyncExitStack() as stack:
-        login = (username, password, country_code)
-        if all(one is _NOT_GIVEN for one in login):
+        if username is _NOT_GIVEN and password is _NOT_GIVEN and country_code is _NOT_GIVEN:
             yield await stack.enter_async_context(Home())
             return
-        if any(one is _NOT_GIVEN or not one for one in login):
+        if (username is _NOT_GIVEN or password is _NOT_GIVEN or country_code is _NOT_GIVEN
+                or not username or not password or not country_code):
             raise InvalidArgumentError(
                 "open_home() needs username, password and country_code, or none of them")
         if session is None:
