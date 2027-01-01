@@ -151,6 +151,13 @@ Rounds so far:
   have a test now, among them a second drive with an empty battery, a robot that never left
   and is sent home twice, a setting that is tried with the value it has, and a name that
   stays readable in the report.
+- The first night, 24 modules changed between 1.3.0b1 and 1.3.0b2: 8 310 mutants, 7 317 killed,
+  92 timed out, 879 left. Most of those are the wording of a message, and some are in async
+  generators. These were a realistic fault and have a test now: settings written to another part
+  of the robot's state, a login renewed with other credentials than the first or for another
+  robot of the account, settings reported although nothing changed, an error that names another
+  call than the one that failed, a refused topic treated like an accepted one, and a robot that
+  never had an address and hides why the first one does not work.
 
 A run over everything takes about one hour on two cores;
 most of it is spent on mutants that make a watcher wait for mutmut's

@@ -42,6 +42,8 @@ from roombapy_prime import (
     home as home_module,
     open_home,
 )
+from roombapy_prime._mqtt_connection import MqttConnection
+from roombapy_prime._redact import mask_id
 from roombapy_prime.auth import CloudCredentials, LoginResult, RobotLoginEntry
 from roombapy_prime.models import CurrentStateShadow, MissionResult, RobotActivity
 from roombapy_prime.rest import CloudRestClient
@@ -263,16 +265,17 @@ async def test_what_a_robot_cannot_do_says_so(home: Home, call: str) -> None:
         await getattr(home.robot("Upstairs"), call)()
 
     assert caught.value.reason is CloudErrorReason.NOT_SUPPORTED
-    with pytest.raises(NotSupportedError):
+    with pytest.raises(NotSupportedError, match=r"^clean_rooms\(\) needs"):
         await home.robot("Upstairs", RoomRobot).clean_rooms(["Salon"])
-    with pytest.raises(NotSupportedError, match="unknown"):
+    # Each names the call that the caller wrote.
+    with pytest.raises(NotSupportedError, match=rf"^{call}\(\) .*unknown"):
         await getattr(home.robot(UNKNOWN), call)()
     for robot in (home.robot("Upstairs"), home.robot(UNKNOWN)):
-        for watch in (robot.watch_current_state, robot.watch_online):
-            with pytest.raises(NotSupportedError):
-                await anext(watch())
+        for watch in ("watch_current_state", "watch_online"):
+            with pytest.raises(NotSupportedError, match=rf"^{watch}\(\) "):
+                await anext(getattr(robot, watch)())
     for read in ("get_missions", "get_parts"):
-        with pytest.raises(NotSupportedError, match="unknown"):
+        with pytest.raises(NotSupportedError, match=rf"^{read}\(\) .*unknown"):
             await getattr(home.robot(UNKNOWN), read)()
 
 
@@ -377,6 +380,38 @@ async def test_an_expired_token_is_renewed_before_the_first_connection(
 
 
 @pytest.mark.asyncio
+async def test_with_a_token_each_a_robot_uses_and_renews_its_own(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def login_with(**seconds: int) -> LoginResult:
+        result = _login(**{blid: RobotLoginEntry(name=blid, sku="G185020") for blid in seconds})
+        for blid, left in seconds.items():
+            result.connection_tokens.append(replace(
+                _token(int(time.time()) + left), client_id=f"client of {blid}", devices=[blid]))
+        return result
+
+    broker, used = _Broker(), []
+
+    def build(connection: MqttConnection, timeout: float) -> Any:
+        used.append(connection.token.client_id)
+        return broker.build(timeout)
+
+    monkeypatch.setattr(MqttConnection, "build", build)
+    login = AsyncMock(return_value=login_with(P1=3600, P2=3600))
+    monkeypatch.setattr(account_module, "login", login)
+
+    async with Home(CloudAccount(
+        None, "user@example.com", "pw", "DE", login_with(P1=3600, P2=-60),  # type: ignore[arg-type]
+    )) as home:
+        await home.robot("P1").find()
+        login.assert_not_awaited()
+        await home.robot("P2").find()
+        login.assert_awaited_once()
+
+    assert used == ["client of P1", "client of P2"]
+
+
+@pytest.mark.asyncio
 async def test_a_login_without_a_token_leaves_the_other_robots_usable(home: Home) -> None:
     assert await home.robot("Upstairs").get_missions()
     with pytest.raises(AuthError, match="no connection_tokens"):
@@ -398,8 +433,12 @@ async def test_a_topic_prefix_that_the_login_did_not_give_comes_with_the_next(
 ) -> None:
     home.account._login_result = _login(None)
     broker = _broker_of(home)
+    downstairs = home.robot("Downstairs", PrimeRobot)
     with pytest.raises(RobotNotReadyError):
-        await home.robot("Downstairs").find()
+        await downstairs.find()
+    for watch in ("watch_mission", "watch_dock", "watch_live_map", "watch_mission_timeline"):
+        with pytest.raises(RobotNotReadyError, match=rf"^{watch}\(\) needs a topic prefix"):
+            await anext(getattr(downstairs, watch)())
 
     await _renewed(home, monkeypatch, "irbt")
     await home.robot("Downstairs").find()
@@ -538,6 +577,7 @@ def test_a_robot_without_a_name_is_never_shown_with_its_whole_id(home: Home) -> 
 
     for text in (repr(nameless), str(caught.value), str(nameless._not_supported("x"))):
         assert UNKNOWN not in text
+    assert mask_id(UNKNOWN) in repr(nameless)
 
 
 def test_a_robot_that_left_the_account_keeps_its_name(home: Home) -> None:
