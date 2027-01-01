@@ -412,7 +412,7 @@ async def test_a_search_that_cannot_start_leaves_the_rest(
     robot = home.robot("Upstairs", ClassicSmartRobot)
     home.account._login_result.robots[CLASSIC] = replace(robot._entry, password="local")
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as taken:
-        taken.bind(("0.0.0.0", 0))
+        taken.bind(("127.0.0.1", 0))
         monkeypatch.setattr(roombapy, "RoombaDiscovery", partial(
             roombapy.RoombaDiscovery, port=taken.getsockname()[1]))
         with patch.object(CloudAccount, "login", AsyncMock(return_value=home.account)):
