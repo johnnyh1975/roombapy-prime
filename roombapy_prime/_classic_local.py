@@ -76,6 +76,8 @@ class ClassicLocal:
         try:
             await self._attempt
         except asyncio.CancelledError:
+            # The connection can have been made in the same moment, and nobody owns it.
+            await asyncio.shield(client.disconnect())
             caller = asyncio.current_task()
             if not self._closed.is_set() or (caller is not None and caller.cancelling()):
                 raise
@@ -86,6 +88,10 @@ class ClassicLocal:
             raise ShadowConnectionError(str(err)) from err
         finally:
             self._attempt = None
+        if self._closed.is_set():
+            # close() may have been cancelled before it got to this one.
+            await asyncio.shield(client.disconnect())
+            raise closed_error("The connection to the robot")
         return client
 
     async def _connected(self) -> RoombaClient:
@@ -271,7 +277,7 @@ class ClassicLocal:
         async with self._connecting:
             client, self._client = self._client, None
             if client is not None and self._given is None:
-                await client.disconnect()
+                await asyncio.shield(client.disconnect())
 
 
 def _state_of(client: RoombaClient) -> CurrentStateShadow:

@@ -5,9 +5,10 @@ states and maps are SYNTHETIC; their keys are those of recorded answers.
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import replace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -26,6 +27,7 @@ from roombapy_prime import (
 from roombapy_prime._commands import _SETTING_KEYS
 from roombapy_prime.models import (
     CommandParams,
+    CurrentStateShadow,
     FavoriteV1,
     MissionCommandType,
     P2MapVersion,
@@ -403,6 +405,29 @@ async def test_clean_rooms_keeps_room_5_and_zone_5_apart(fake: _Robot) -> None:
     assert fake.commands[0]["regions"] == [{"region_id": "5", "type": "zid"}]
 
 
+@pytest.mark.asyncio
+async def test_a_caller_who_gives_up_right_after_the_time_gets_no_other_error() -> None:
+    """The generator it read from still ends then, and cannot be closed yet."""
+    left = []
+
+    async def states() -> AsyncGenerator[CurrentStateShadow, None]:
+        try:
+            yield CurrentStateShadow()
+            await asyncio.Event().wait()
+        finally:
+            await asyncio.sleep(0.02)
+            left.append(1)
+
+    call = asyncio.ensure_future(_commands.send_and_wait(
+        "start", AsyncMock(return_value=True), states, 0.01, lambda _before, _now: False))
+    await asyncio.sleep(0.02)
+    call.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await call
+    assert left == [1]
+
+
 # --- favorites ------------------------------------------------------------
 
 _STORED = RoutineCommand(
@@ -431,7 +456,8 @@ async def test_run_favorite_sends_its_stored_command(fake: _Robot) -> None:
     ([replace(_STORED, asset_id="")], "which robot"),
     # As a Classic favorite, whose map is under the older key.
     ([replace(_STORED, map_id=None)], "not their map"),
-    ([replace(_STORED, regions=None, id_multipolys=[{}], map_id=None)], "not their map"),
+    ([replace(_STORED, regions=None, id_multipolys=[{}])], "names a place"),
+    ([replace(_STORED, regions=None, spot_geometry={"type": "Point"})], "names a place"),
     ([replace(_STORED, regions=[None])], "form that cannot be sent"),
     ([replace(_STORED, regions={"region_id": "11"})], "form that cannot be sent"),
     ([replace(_STORED, regions=[])], "form that cannot be sent"),

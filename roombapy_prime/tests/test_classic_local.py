@@ -676,6 +676,77 @@ async def test_a_caller_who_gives_up_is_not_told_that_the_home_was_closed(
 
 
 @pytest.mark.asyncio
+async def test_giving_up_in_the_moment_of_the_connection_leaves_none_open(
+    upstairs: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connect = _Robot.connect
+
+    async def and_cancel(self: _Robot) -> None:
+        await connect(self)
+        asyncio.get_running_loop().call_soon(call.cancel)
+
+    monkeypatch.setattr(_Robot, "connect", and_cancel)
+    await upstairs.use_local(ADDRESS)
+    call = asyncio.ensure_future(upstairs.find())
+
+    with pytest.raises(asyncio.CancelledError):
+        await call
+    assert [one.connected for one in robots] == [False]
+
+
+@pytest.mark.asyncio
+async def test_a_close_that_is_given_up_leaves_no_connection_either(
+    home: Home, upstairs: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    connect = _Robot.connect
+
+    async def and_close(self: _Robot) -> None:
+        await connect(self)
+        closing = asyncio.ensure_future(home.close())
+        asyncio.get_running_loop().call_soon(closing.cancel)
+
+    monkeypatch.setattr(_Robot, "connect", and_close)
+    await upstairs.use_local(ADDRESS)
+
+    with contextlib.suppress(ShadowConnectionError):
+        await upstairs.find()
+    await asyncio.sleep(0.01)
+    with pytest.raises(ShadowConnectionError, match="closed"):
+        await upstairs.find()
+    await home.close()
+    assert [one.connected for one in robots] == [False]
+
+
+@pytest.mark.asyncio
+async def test_a_robot_that_left_the_account_is_added_as_the_same_object(
+    home: Home, upstairs: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    """While its address is being changed it is nowhere in the home."""
+    await upstairs.use_local(ADDRESS)
+    await upstairs.find()
+    del home.account._login_result.robots[CLASSIC]
+    going, go = asyncio.Event(), asyncio.Event()
+    disconnect = robots[0].disconnect
+
+    async def slowly() -> None:
+        going.set()
+        await go.wait()
+        await disconnect()
+
+    monkeypatch.setattr(robots[0], "disconnect", slowly)
+    change = asyncio.ensure_future(upstairs.use_local("192.0.2.21"))
+    await going.wait()
+    adding = asyncio.ensure_future(home.add_local("192.0.2.22", CLASSIC, "local"))
+    await asyncio.sleep(0)
+    go.set()
+
+    assert await adding is upstairs
+    await change
+    await home.close()
+    assert not any(one.connected for one in robots)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("known", [False, True])
 async def test_a_robot_added_twice_at_once_has_one_connection(
     robots: list[_Robot], known: bool

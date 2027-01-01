@@ -434,7 +434,9 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
     async def connect(self, timeout: float = 10.0) -> None:
         """Open the connection and, with automatic renewal, keep its token fresh.
 
-        Raises ShadowError or a subclass."""
+        Raises ShadowError or a subclass, and AuthError when an expired token cannot be
+        renewed."""
+        await self._renew_expired_token()
         await self._mqtt.connect(timeout)
         # One loop however often connect() is called, and none for a client that
         # was closed meanwhile: it would log in every hour for nothing.
@@ -444,6 +446,16 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
             and (self._refresh_task is None or self._refresh_task.done())
         ):
             self._refresh_task = asyncio.ensure_future(self._refresh_loop())
+
+    #: A token with less than this left is renewed before the connect.
+    _TOKEN_TOO_OLD_SECONDS = 30.0
+
+    async def _renew_expired_token(self) -> None:
+        remaining = self.token_seconds_remaining()
+        if self._relogin is None or self._mqtt.connected or remaining is None:
+            return
+        if remaining < self._TOKEN_TOO_OLD_SECONDS:
+            await self._mqtt.use_token((await self._relogin()).token_for_blid(self.blid))
 
     async def disconnect(self) -> None:
         """Close the connection of this robot. Running watchers wait; nothing

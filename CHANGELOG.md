@@ -77,6 +77,8 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ### Fixed
 
+- A robot from `account.prime_robot(blid, auto_refresh=True)` that connects for the first time
+  after its token has run out gets a new one first. Until now every attempt failed.
 - **Rooms of a Classic map had no id on some accounts.** They send it as `region_id`
   instead of `id`; only the second was read.
 - **Registering for obstacle photos** (`roombapy_prime.obstacle_images`, not part of

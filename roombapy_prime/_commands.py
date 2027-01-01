@@ -143,9 +143,22 @@ async def _last_state(
         pass
     finally:
         if coming is not None:
-            coming.cancel()
-            await asyncio.wait({coming})
+            await _ended(coming)
     return now
+
+
+async def _ended(task: asyncio.Future[Any]) -> None:
+    """Cancel it and wait for its end, also when the caller is cancelled meanwhile: the
+    generator it reads from cannot be closed before."""
+    task.cancel()
+    cancelled: asyncio.CancelledError | None = None
+    while not task.done():
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError as err:
+            cancelled = err
+    if cancelled is not None:
+        raise cancelled
 
 
 def _report(state: CurrentStateShadow) -> str:
@@ -311,7 +324,9 @@ def favorite_command(blid: str, favorite: FavoriteV1) -> RoutineCommand:
     if command.regions is not None and not (_names_regions(command) or (
             command.regions == [] and command.clean_all)):
         raise refuse("names rooms in a form that cannot be sent")
-    if (command.regions or command.id_multipolys) and not command.map_id:
+    if not command.regions and (command.id_multipolys or command.spot_geometry):
+        raise refuse("names a place in a form that no robot is known to take alone")
+    if command.regions and not command.map_id:
         raise refuse("names rooms and not their map, and the robot would clean the whole house")
     return replace(command, asset_id=blid, favorite_id=favorite.favorite_id)
 

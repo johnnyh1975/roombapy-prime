@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from contextlib import aclosing
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -305,6 +307,31 @@ async def test_a_robot_that_did_not_connect_is_tried_again(home: Home) -> None:
 
 
 @pytest.mark.asyncio
+async def test_an_expired_token_is_renewed_before_the_first_connection(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broker = _broker_of(home, expires=int(time.time()) - 60)
+    renewed = _login()
+    renewed.connection_tokens.append(
+        replace(_token(int(time.time()) + 3600), iot_token="renewed"))
+    login = AsyncMock(return_value=renewed)
+    monkeypatch.setattr(account_module, "login", login)
+    client, used = home.account._connection_for(PRIME), []
+
+    def build(timeout: float) -> Any:
+        used.append(client._token.iot_token)
+        return broker.build(timeout)
+
+    client._build_client = build  # type: ignore[method-assign]
+
+    await asyncio.gather(home.robot("Downstairs").find(), home.robot("Downstairs").find())
+
+    login.assert_awaited_once()
+    assert used == ["renewed"]
+    await home.close()
+
+
+@pytest.mark.asyncio
 async def test_a_login_without_a_token_leaves_the_other_robots_usable(home: Home) -> None:
     assert await home.robot("Upstairs").get_missions()
     with pytest.raises(AuthError, match="no connection_tokens"):
@@ -372,6 +399,16 @@ async def test_a_home_closed_while_a_robot_connects_leaves_no_connection(home: H
     with pytest.raises(ShadowConnectionError):
         await command
     assert broker.open_connections() == []
+
+
+@pytest.mark.asyncio
+async def test_a_robot_that_a_closed_home_looks_up_does_not_connect(home: Home) -> None:
+    broker = _broker_of(home)
+    await home.close()
+
+    with pytest.raises(ShadowConnectionError, match="This home was closed"):
+        await home.robot("Downstairs").find()
+    assert broker.conns == []
 
 
 @pytest.mark.asyncio
@@ -544,6 +581,75 @@ async def test_a_robot_that_cannot_be_watched_is_tried_again(
     # The same error twice is one report.
     assert [one.error for one in seen] == [down, gone, None]
     assert (seen[2].state and seen[2].state.bat_pct, seen[2].online) == (80, True)
+
+
+@pytest.mark.asyncio
+async def test_an_error_waits_for_a_slow_caller(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also when the connection stands again before the caller looks."""
+    async def states() -> Any:
+        begun.append(1)
+        if len(begun) == 1:
+            yield CurrentStateShadow(bat_pct=80)
+            await seen_once.wait()
+            raise gone
+        await asyncio.Event().wait()
+
+    async def online() -> Any:
+        yield True
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(home_module, "RETRY_FIRST", 0.01)
+    begun: list[int] = []
+    seen_once, gone = asyncio.Event(), ShadowError("gone")
+    robot = _prime_mock()
+    robot.watch_current_state, robot.watch_online = states, online
+    _put_in(home, robot)
+
+    async with asyncio.timeout(1), aclosing(home.watch_current_states()) as reports:
+        assert (await anext(reports)).error is None
+        seen_once.set()
+        await _until(lambda: len(begun) == 2)
+        await asyncio.sleep(0.01)
+        assert (await anext(reports)).error is gone
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ticks", range(5))
+async def test_leaving_that_is_cancelled_ends_every_watch(home: Home, ticks: int) -> None:
+    running: set[str] = set()
+
+    def states(name: str) -> Any:
+        async def watch() -> Any:
+            running.add(name)
+            try:
+                yield CurrentStateShadow(bat_pct=80)
+                await asyncio.Event().wait()
+            finally:
+                running.discard(name)
+        return watch
+
+    for blid, name in ((PRIME, "Downstairs"), ("P2", "Max")):
+        robot = _prime_mock(blid, name)
+        robot.watch_current_state, robot.watch_online = states(name), states(name + " online")
+        _put_in(home, robot)
+
+    async def follow() -> None:
+        async with aclosing(home.watch_current_states()) as reports:
+            async for _ in reports:
+                pass
+
+    caller = asyncio.ensure_future(follow())
+    await _until(lambda: len(running) == 4)
+    caller.cancel()
+    for _ in range(ticks):
+        await asyncio.sleep(0)
+    caller.cancel()
+    await asyncio.wait({caller})
+    await asyncio.sleep(0.01)
+
+    assert running == set()
 
 
 @pytest.mark.asyncio

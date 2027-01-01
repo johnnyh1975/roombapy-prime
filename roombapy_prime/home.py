@@ -80,8 +80,9 @@ class _Newest:
 
     def _set(self, **new: Any) -> None:
         self._report = replace(self._report, **new)
-        # Only a state ends an error, not a connection that stands again.
-        self._waiting = self._report.state is not None or "error" in new
+        # A connection that stands again does not end an error, so it is no news after one.
+        # And it takes away no news that the caller has not seen yet.
+        self._waiting = self._waiting or self._report.state is not None or "error" in new
         self._news.set()
 
     async def _follow(self) -> None:
@@ -155,6 +156,7 @@ class Home:
 
     def _keep(self, robot: Robot) -> None:
         robot._way_changed = self._changed
+        robot._closed = self._closed
         self._robots[robot.blid] = robot
         self._changed()
 
@@ -218,7 +220,9 @@ class Home:
         async with self._adding.setdefault(blid, asyncio.Lock()):
             if self._closed:
                 raise closed_error("This home")
-            known = next((one for one in self.robots if one.blid == blid), None)
+            _ = self.robots  # Takes up those that are new on the account.
+            # Also one that has left it: whoever holds that object keeps the robot.
+            known = self._robots.get(blid)
             if isinstance(known, PrimeRobot):
                 raise known._not_supported("add_local()")
             if isinstance(robot, str):
@@ -336,12 +340,18 @@ class Home:
                     await news.wait()
         finally:
             self._watching.discard(news)
+            # All at once and before the first wait: this can be cancelled while it waits.
+            for one in followed.values():
+                one.task.cancel()
             await asyncio.gather(*(_stop(one) for one in followed.values()))
 
     async def close(self) -> None:
         """End the connections of all robots, and every `watch_current_states()`. Nothing
         connects again. An account that you gave to `Home()` stays open."""
         self._closed = True
+        # Before the first wait: also when this is cancelled, nothing connects again.
+        for robot in self._robots.values():
+            robot._closed = True
         self._changed()
         await asyncio.gather(
             *(one.close() for one in self._asked), *(one._close() for one in self._robots.values()))
