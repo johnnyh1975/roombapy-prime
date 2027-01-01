@@ -29,9 +29,11 @@ _UNIT_SECONDS: dict[str, float] = {
 class TimeEstimate:
     """One estimate, for one combination of settings."""
 
-    estimate: float = 0.0
-    unit: str = ""
-    confidence: str = ""
+    #: None when the answer holds no number.
+    estimate: float | None = None
+    unit: str | None = None
+    #: Robots have not sent one so far.
+    confidence: str | None = None
     #: The settings it is for, as sent.
     params: dict[str, Any] = field(default_factory=dict)
     #: Always 0.0 so far; what it means is not known.
@@ -39,10 +41,12 @@ class TimeEstimate:
 
     @property
     def seconds(self) -> float | None:
-        """The time in seconds, or None for a unit that is not known: hours read as
-        minutes would still look right."""
+        """The time in seconds, or None without a number or for a unit that is
+        not known: hours read as minutes would still look right."""
         factor = _UNIT_SECONDS.get(str(self.unit).lower())
-        return None if factor is None else float(self.estimate) * factor
+        if factor is None or self.estimate is None:
+            return None
+        return float(self.estimate) * factor
 
     @property
     def is_confident(self) -> bool:
@@ -67,21 +71,24 @@ class TimeEstimate:
             raw = data.get("estimate")
         return cls(
             estimate=_estimate(raw),
-            unit=str(data.get("unit") or ""),
-            confidence=str(data.get("confidence") or ""),
+            unit=_text(data.get("unit")),
+            confidence=_text(data.get("confidence")),
             params=_as_dict(data.get("params")),
             deviation=data.get("deviation"),
         )
 
 
-def _estimate(raw: Any) -> float:
-    """The estimate as a number, 0.0 for one that is none."""
-    if raw is None:
-        return 0.0
+def _text(raw: Any) -> str | None:
+    """A text, None for an empty or missing one."""
+    return None if raw is None or raw == "" else str(raw)
+
+
+def _estimate(raw: Any) -> float | None:
+    """The estimate as a number, None for one that is none."""
     try:
-        return float(raw)
+        return None if raw is None else float(raw)
     except (TypeError, ValueError, OverflowError):
-        return 0.0
+        return None
 
 
 def _estimates(data: Any) -> list[TimeEstimate]:

@@ -1352,3 +1352,26 @@ async def test_any_shadow_can_be_watched_whole() -> None:
     ]
     await watch.stop()
     await robot.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_the_live_map_goes_on_after_a_message_it_cannot_read(caplog) -> None:
+    # SYNTHETIC: no recording holds such a message.
+    robot, _, broker = await _setup()
+    watch = _Watch(robot.watch_live_map(keep_alive_interval=999))
+    await _until(lambda: any("livemap" in topic for topic in broker.live.subscribed))
+    topic = next(topic for topic in broker.live.subscribed if "livemap" in topic)
+
+    try:
+        with caplog.at_level(logging.WARNING, logger="roombapy_prime"):
+            for strange in (b'{"something_new": "secret value"}', b"[1]", b"no json"):
+                broker.live.deliver(topic, strange)
+            broker.live.deliver(
+                topic, b'{"pos_update": {"cur_path": [7, 1.5, 2.5, 0.0, 1, 1783704212]}}')
+            await _until(lambda: len(watch.got) == 1)
+    finally:
+        await robot.disconnect()
+
+    assert watch.got[0].updates[0].point == (1.5, 2.5)
+    assert "secret value" not in caplog.text
+    assert len([one for one in caplog.records if "cannot read" in one.message]) == 1

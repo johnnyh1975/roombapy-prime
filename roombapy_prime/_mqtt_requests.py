@@ -13,7 +13,7 @@ from ._mqtt_connection import MqttConnection
 from ._mqtt_subscriptions import ShadowResponse, MqttSubscriptions
 from ._mqtt_topics import shadow_base
 from ._mqtt_turns import Turns
-from ._redact import redact_topic
+from ._redact import redact_ids, redact_secrets, redact_topic
 from .errors import (
     CloudErrorReason,
     ShadowConnectionError,
@@ -23,6 +23,11 @@ from .errors import (
 
 #: The name that callers set a level for.
 _LOGGER = logging.getLogger("roombapy_prime.mqtt_client")
+
+
+def _refusal(response: ShadowResponse) -> str:
+    """What the cloud said, without secrets and ids: applications log it."""
+    return redact_ids(str(redact_secrets(response.payload)))
 
 
 class ShadowRequests:
@@ -49,7 +54,7 @@ class ShadowRequests:
             )
             if response.topic.endswith("/get/rejected"):
                 raise ShadowError(
-                    f"GET rejected: {response.payload}", reason=CloudErrorReason.SHADOW_REJECTED
+                    f"GET rejected: {_refusal(response)}", reason=CloudErrorReason.SHADOW_REJECTED
                 )
             return response
 
@@ -64,7 +69,7 @@ class ShadowRequests:
             )
             if response.topic.endswith("/update/rejected"):
                 raise ShadowError(
-                    f"UPDATE rejected: {response.payload}", reason=CloudErrorReason.SHADOW_REJECTED
+                    f"UPDATE rejected: {_refusal(response)}", reason=CloudErrorReason.SHADOW_REJECTED
                 )
             return response
 

@@ -163,7 +163,9 @@ def _as_datetime(value: Any) -> datetime | None:
         return None
 
 
-def parse_livemap_message_data(data: dict[str, Any]) -> PositionUpdateMessage | MapUpdateMessage:
+def parse_livemap_message_data(
+    data: dict[str, Any] | str
+) -> PositionUpdateMessage | MapUpdateMessage:
     """A message of the live map as an object. Raises ValueError for a message
     that is neither a position nor a map."""
     if not isinstance(data, dict):

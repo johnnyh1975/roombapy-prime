@@ -29,21 +29,12 @@ def put_with_backpressure(
     lost = queue.full()
     if lost:
         try:
-            dropped = queue.get_nowait()
-            if isinstance(dropped, Exception):
-                _LOGGER.error(
-                    "watch_*() queue for topic %s full -- an ERROR was dropped "
-                    "while discarding the oldest entry (not just a routine "
-                    "message): %r. The caller missed this error signal.",
-                    redact_topic(topic),
-                    dropped,
-                )
-            else:
-                _LOGGER.warning(
-                    "watch_*() queue for topic %s full -- oldest entry "
-                    "dropped to make room (consumer is falling behind)",
-                    redact_topic(topic),
-                )
+            queue.get_nowait()
+            _LOGGER.warning(
+                "watch_*() queue for topic %s full -- oldest entry "
+                "dropped to make room (consumer is falling behind)",
+                redact_topic(topic),
+            )
         except asyncio.QueueEmpty:
             pass
     queue.put_nowait(item)

@@ -62,6 +62,11 @@ from .cloud import (
 from .content import _get_content
 
 
+def _flag(value: Any) -> bool | None:
+    """A yes or no, None when it was not sent."""
+    return None if value is None else bool(value)
+
+
 class PrimeRestClient(CloudRestClient):
     """The cloud calls of Prime robots.
 
@@ -771,9 +776,9 @@ class PrimeRestClient(CloudRestClient):
             icon=data.get("icon"),
             order=data.get("order"),
             display_order=_either(data, "display_order", "displayorder"),
-            is_default=bool(data.get("default", False)),
-            is_deleted=bool(data.get("deleted", False)),
-            is_hidden=bool(data.get("hidden", False)),
+            is_default=_flag(data.get("default")),
+            is_deleted=_flag(data.get("deleted")),
+            is_hidden=_flag(data.get("hidden")),
             modification_secs=_either(
                 data, "modification_secs", "modificationsecs"
             ),

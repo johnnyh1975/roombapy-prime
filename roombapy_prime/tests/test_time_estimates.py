@@ -242,11 +242,23 @@ class TestMalformedResponses:
 
 
 @pytest.mark.parametrize(("raw", "estimate"), [
-    (12, 12.0), ("12.5", 12.5), ("soon", 0.0), ([1], 0.0), ({"v": 1}, 0.0), (None, 0.0),
+    (12, 12.0), ("12.5", 12.5), (0, 0.0), ("soon", None), ([1], None), ({"v": 1}, None), (None, None),
 ])
-def test_an_estimate_that_is_no_number_is_zero(raw, estimate) -> None:
+def test_an_estimate_that_is_no_number_is_none(raw, estimate) -> None:
     # float() raised for text or a list, and took every other estimate of
     # the answer with it.
     from roombapy_prime.models.time_estimates import TimeEstimate
 
     assert TimeEstimate.from_json({"estimate": raw}).estimate == estimate
+
+
+def test_an_estimate_without_a_time_does_not_claim_zero_seconds() -> None:
+    from roombapy_prime.models.time_estimates import TimeEstimate
+
+    empty = TimeEstimate.from_json({"params": {"twoPass": True}})
+    unit_only = TimeEstimate.from_json({"unit": "seconds"})
+    nothing_to_do = TimeEstimate.from_json({"value": 0, "unit": "seconds"})
+
+    assert (empty.estimate, empty.unit, empty.confidence, empty.seconds) == (None,) * 4
+    assert unit_only.seconds is None
+    assert nothing_to_do.seconds == 0.0

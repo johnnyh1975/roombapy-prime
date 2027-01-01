@@ -156,7 +156,7 @@ app and not seen in an answer.
 | `favorite_id` | `favorite_id` | its id | seen |
 | `name`, `color`, `icon` | the same | how the app shows it; a color is `#RRGGBB` | seen |
 | `command_defs` | `commanddefs` | the [commands](commands.md#reference). Each can come as an object or as JSON in a text; both are read | seen |
-| `is_default`, `is_deleted`, `is_hidden` | `default`, `deleted`, `hidden` | yes or no | seen |
+| `is_default`, `is_deleted`, `is_hidden` | `default`, `deleted`, `hidden` | yes or no; None when not sent | seen |
 | `order`, `display_order` | `order`, `display_order` | place in the list | app |
 | `creation_timestamp`, `last_modified`, `last_user_modified` | the same | seconds since 1970 | app |
 | `modification_secs`, `version` | the same | not known | app |
@@ -169,7 +169,7 @@ Presumably only one of them; that was not tried.
 
 | Attribute | Key | Is |
 |---|---|---|
-| `estimate`, `unit`, `seconds` | `value`, `unit` | the number, its unit (`seconds` seen), and the time in seconds; None for an unknown unit |
+| `estimate`, `unit`, `seconds` | `value`, `unit` | the number, its unit (`seconds` seen), and the time in seconds; None when it was not sent, `seconds` also for an unknown unit |
 | `params` | `params` | the settings it is for: `operatingMode`, `suctionLevel`, `swScrub`, `twoPass` seen |
 | `deviation` | `deviation` | always 0.0 so far |
 | `confidence`, `is_confident` | `confidence` | not in any answer. The app knows `good`, `partial` and `poor`; a confident one is `good`, `partial` or says nothing |

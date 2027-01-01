@@ -2966,7 +2966,7 @@ def test_a_favorite_with_nothing_in_it() -> None:
     favorite = _favorite({})
     assert favorite.favorite_id is None
     assert favorite.command_defs == []
-    assert (favorite.is_default, favorite.is_deleted, favorite.is_hidden) == (False, False, False)
+    assert (favorite.is_default, favorite.is_deleted, favorite.is_hidden) == (None, None, None)
     assert favorite.time_estimates is None
 
 
@@ -2977,6 +2977,12 @@ def test_the_favorite_flags(key, field) -> None:
     assert getattr(_favorite({key: True}), field) is True
     assert getattr(_favorite({key: 1}), field) is True
     assert getattr(_favorite({key: 0}), field) is False
+    assert getattr(_favorite({}), field) is None
+
+
+def test_a_flag_that_was_not_sent_is_written_back_as_no() -> None:
+    body = _favorite({"hidden": True}).to_json()
+    assert (body["default"], body["deleted"], body["hidden"]) == (False, False, True)
 
 
 def test_a_command_with_nothing_in_it() -> None:

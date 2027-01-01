@@ -115,9 +115,11 @@ class FavoriteV1:
     icon: str | None = None
     order: str | None = None
     display_order: int | None = None
-    is_default: bool = False
-    is_deleted: bool = False
-    is_hidden: bool = False
+    #: The three flags are None when the cloud did not send them; written back, they
+    #: count as False.
+    is_default: bool | None = False
+    is_deleted: bool | None = False
+    is_hidden: bool | None = False
     modification_secs: str | None = None
     version: str | None = None
     command_defs: list[RoutineCommand] = field(default_factory=list)
@@ -132,9 +134,9 @@ class FavoriteV1:
 
     def to_json(self) -> dict[str, Any]:
         body: dict[str, Any] = {
-            "default": self.is_default,
-            "deleted": self.is_deleted,
-            "hidden": self.is_hidden,
+            "default": bool(self.is_default),
+            "deleted": bool(self.is_deleted),
+            "hidden": bool(self.is_hidden),
             "commanddefs": [c.to_json() for c in self.command_defs],
         }
         if self.name is not None:
