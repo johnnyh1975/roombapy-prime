@@ -481,6 +481,8 @@ async def test_a_robot_of_the_account_that_is_added_stays_one_robot(
     other = await home.add_local("192.0.2.21", "0123456789ABCDEF", "pw")
     assert home.robots[-1] is other
     assert (other.on_account, len(home.robots)) == (False, 4)
+    with pytest.raises(NotSupportedError, match="is not on an account"):
+        await other.get_missions()
     with pytest.raises(NotSupportedError, match="'Rosie'"):
         await home.add_local(ADDRESS, home.robot("Rosie").blid, "pw")
 
@@ -510,6 +512,40 @@ async def test_a_robot_added_again_has_the_new_address_and_password(
             (ADDRESS, "old", False), ("192.0.2.21", "new", False), ("192.0.2.22", "new", True)]
 
 
+#: What a robot sends in between.
+_MORE = {f"more{number}": number for number in range(40)}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("last", ["cap", "sku"])
+async def test_an_added_robot_is_known_only_when_it_has_said_all(
+    last: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An i3 that says it keeps no maps. By the model alone it would be one that does."""
+    said = {"name": "Three", "sku": "i355640", "cap": {"pose": 1}}
+    monkeypatch.setattr(_Robot, "first", {
+        **{key: value for key, value in said.items() if key != last}, **_MORE, last: said[last]})
+    async with open_home() as home:
+        three = await home.add_local(ADDRESS, CLASSIC, "local")
+
+        assert (type(three), three.sku) == (ClassicEphemeralHomeRobot, "i355640")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("last", ["noAutoPasses", "twoPass"])
+async def test_the_first_room_command_waits_for_the_passes(
+    otto: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch, last: str
+) -> None:
+    passes = {"noAutoPasses": True, "twoPass": True}
+    monkeypatch.setattr(_Robot, "first", {
+        **{key: True for key in passes if key != last}, **_MORE, last: True})
+    await otto.use_local(ADDRESS)
+
+    await otto.clean_rooms(["Salon"])
+
+    assert robots[0].sent[0]["regions"][0]["params"] == passes
+
+
 @pytest.mark.asyncio
 async def test_a_client_of_the_caller_can_be_added() -> None:
     mine = _Robot(ADDRESS, CLASSIC, "local")
@@ -518,7 +554,8 @@ async def test_a_client_of_the_caller_can_be_added() -> None:
             await home.add_local(mine)
         assert home.robots == []
         await mine.connect()
-        assert (await home.add_local(mine)).sku == "R980040"
+        dusty = await home.add_local(mine)
+        assert (dusty.sku, dusty.blid) == ("R980040", CLASSIC)
     assert mine.connected
 
 
@@ -553,7 +590,7 @@ async def test_what_use_local_refuses(
     with pytest.raises(InvalidArgumentError, match="empty"):
         await otto.use_local("")
     home.account._login_result.robots[CLASSIC] = RobotLoginEntry(name="Otto", sku="i355640")
-    with pytest.raises(InvalidArgumentError, match="no local password"):
+    with pytest.raises(InvalidArgumentError, match="No local password"):
         await otto.use_local(ADDRESS)
     monkeypatch.setitem(sys.modules, "roombapy", None)
     with pytest.raises(ImportError, match=r"roombapy-prime\[local\]"):

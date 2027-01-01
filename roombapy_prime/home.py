@@ -429,7 +429,7 @@ class ClassicHomeRobot(HomeRobot):
             need_roombapy()
             if not password:
                 raise InvalidArgumentError(
-                    f"The account has no local password for {self.name!r}; pass a RoombaClient")
+                    f"No local password is known for {self.name!r}; pass a RoombaClient")
         if not isinstance(robot, str) and robot.blid != self.blid:
             raise InvalidArgumentError(f"This RoombaClient is not the one of {self.name!r}")
         await self._control(_local_way(robot, self.blid, password or ""))

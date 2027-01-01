@@ -121,6 +121,10 @@ Rounds so far:
   the wording of a message. Nine were a realistic fault (arguments that do not reach the
   cloud, a room sent to another map, a zone sent as a room, a lost connection that wakes
   nobody, an older update taken) and have a test now.
+  After the robot kinds and the home without an account, `home.py` and `_classic_local.py`
+  again: 819 mutants, 639 killed or timed out. Four more realistic faults have a test now: a
+  kind and the passes of a room taken before the robot has said them, abilities that are
+  not read, and a cloud call for a robot that is not on the account.
 
 A run over everything takes about one hour on two cores;
 most of it is spent on mutants that make a watcher wait for mutmut's
