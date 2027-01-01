@@ -4,7 +4,8 @@ How to reach every robot with the same calls, whether it is a Prime or a Classic
 
 **Applies to:** both. History, rooms and parts come from the cloud for every robot. State
 and commands go over the cloud to a Prime robot, and over the local network to a Classic
-robot, as soon as you give its address. A Classic robot works without an iRobot account,
+robot, as soon as its address is known: [the library finds it](#find-robots-on-your-network), or
+you give it. A Classic robot works without an iRobot account,
 too.
 
 | I want to … | |
@@ -15,6 +16,7 @@ too.
 | read history, rooms and parts | [Read any robot](#read-any-robot) |
 | start, stop or send one to a room | [Control a robot](#control-a-robot) |
 | do the same with a Classic robot | [Control a Classic robot](#control-a-classic-robot) |
+| find out where the robots are | [Find robots on your network](#find-robots-on-your-network) |
 | use a Classic robot without an iRobot account | [A robot without an account](#a-robot-without-an-account) |
 | follow all robots at once | [Follow all robots](#follow-all-robots) |
 | do what only one kind can | [Go deeper](#go-deeper) |
@@ -172,8 +174,8 @@ await robot.dock(wait=30)
 ```
 
 The password for the local connection comes from the account. The address is in your
-router, or in the iRobot app; `RoombaDiscovery` of roombapy finds it too. Give the robot a
-fixed address in the router, or call `use_local()` again with a new one.
+router, or in the iRobot app, or the library [finds it](#find-robots-on-your-network). Give the
+robot a fixed address in the router, or call `use_local()` again with a new one.
 
 **`dock()` takes longer than on a Prime robot.** A Classic robot that cleans is paused
 before it is sent home, for up to ten seconds, and only then `wait` begins.
@@ -191,6 +193,45 @@ refused to report the state.
 Once the home is open, `start()` and the others reach the robot without the internet.
 `clean_rooms()` asks the cloud for the map first, because the robot only understands
 numbers, and raises `RestError` without it.
+
+## Find robots on your network
+
+Both ways need the extra `[local]`, as [above](#control-a-classic-robot).
+
+**The robots of your home.** Afterwards those that answered can be controlled:
+
+```python
+found = await home.find_local()
+for robot in home.robots:
+    if not robot.can_control:
+        print(robot.name, "did not answer")
+```
+
+It ends when all have answered, at the latest after five seconds; `wait=10` gives them longer.
+Call it again when a robot has a new address: a robot whose connection stands keeps it, and the
+others are taken where they answer now. A robot whose local password the account does not say is
+left out.
+
+**Whatever is there.** This needs no account and no password, for example to let somebody choose:
+
+```python
+from roombapy_prime import discover_robots
+
+for robot in await discover_robots():
+    print(robot.name, robot.sku, robot.address, robot.kind)
+```
+
+It does not tell the password, and no connection is made. With `robot.address`, `robot.blid` and
+the password goes [`add_local()`](#a-robot-without-an-account).
+
+- **A search does not reach another network**, such as a VLAN of its own. Ask the robot there
+  directly with `discover_robots("192.0.2.20")`, or give its address to `use_local()`.
+- **One search at a time on a computer**: they all need UDP port 5678. When another program has
+  it, the calls raise `ShadowConnectionError`. In a container, a search only works in the network
+  of the host.
+- No answer does not mean that the robot is off: it can be asleep or in another network.
+
+**Tried:** the calls have run against simulated robots only. The search itself is that of roombapy.
 
 ## A robot without an account
 
@@ -218,8 +259,8 @@ roombapy discover 192.0.2.20
 ```
 
 Some models give the password only to the account; `home.robot(…).use_local()` in a home with that
-account then needs none. A program that asks the robot itself uses `RoombaDiscovery` and
-`RoombaPassword` of roombapy.
+account then needs none. A program that asks the robot itself uses
+[`discover_robots()`](#find-robots-on-your-network), and `RoombaPassword` of roombapy.
 
 `add_local()` connects, and the robot says itself what it is called and whether it keeps
 maps. It has to be switched on for that. A connected `RoombaClient` of yours does as well:
@@ -291,7 +332,8 @@ them.
 | What you see | Why | What to do |
 |---|---|---|
 | `AuthError` from `open_home()` | the login was refused or did not arrive | look at `reason`, see [Log in](connection.md#log-in) |
-| `NotSupportedError` | a Classic robot has no address yet, or `home.robot()` was asked for [another kind](#which-kind-of-robot) | ask `can_control`; [`use_local()`](#control-a-classic-robot) |
+| `NotSupportedError` | a Classic robot has no address yet, or `home.robot()` was asked for [another kind](#which-kind-of-robot) | ask `can_control`; [`find_local()`](#find-robots-on-your-network) or [`use_local()`](#control-a-classic-robot) |
+| `find_local()` does not find a robot that is there | it is in another network, or the program runs in a container without the network of the host | `use_local()` with its address |
 | `AttributeError` for `clean_rooms` or `use_local` | this [kind of robot](#which-kind-of-robot) cannot do it | `isinstance(robot, RoomRobot)` before the call |
 | `ShadowConnectionError` from a Classic robot | it does not answer at this address, or another program took the connection | check the address; close the other program |
 | `ShadowError` with `LOCAL_PASSWORD_REJECTED` from a Classic robot | its local password is another one, for example after a factory reset | open the home again, the account has the new one |

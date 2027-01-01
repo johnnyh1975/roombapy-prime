@@ -523,7 +523,7 @@ async def test_a_search_that_cannot_start_leaves_the_rest(
             found = await _check(no_account=False, address=None, blid=CLASSIC, only_read=True)
 
     assert found["Search on the network"][0] == "SKIPPED"
-    assert "EADDRINUSE" in found["Search on the network"][1]
+    assert "UDP port 5678" in found["Search on the network"][1]
     assert found["History"][0] == "OK"
 
 

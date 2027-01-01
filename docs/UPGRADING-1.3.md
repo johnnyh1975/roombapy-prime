@@ -65,7 +65,7 @@ On `account.prime_rest()`:
 With 1.2 a Classic robot had its maps, history and parts here, and a second library controlled it.
 Now `robot.use_local("192.0.2.20")` does both in one object, with the extra `[local]`. A robot
 takes one local connection: close the one your program has with roombapy, or hand it over as
-`use_local(client=client)`. More in
+`use_local(client=client)`. `await home.find_local()` finds the addresses by itself. More in
 [Control a Classic robot](protocol/home.md#control-a-classic-robot).
 
 ## New reasons of errors

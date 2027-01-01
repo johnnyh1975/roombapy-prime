@@ -9,7 +9,7 @@ from types import TracebackType
 
 from aiohttp import web
 
-from . import _network
+from . import _network, _search
 from .aws_iot import AwsLimits
 from .classic import SimulatedClassicRobot
 from .cloud import HOSTS, IRobotCloud
@@ -110,6 +110,7 @@ class SimulatedHome:
         async with contextlib.AsyncExitStack[bool | None]() as stack:
             await self._serve(stack)
             stack.enter_context(_network.redirected(self._ports, self._authority))
+            stack.enter_context(_search.answered_by(self))
             self._stack = stack.pop_all()
         return self
 
@@ -151,7 +152,7 @@ class SimulatedHome:
         if failed:
             raise failed[0]
         try:
-            with _network.redirected(self._ports, self._authority):
+            with _network.redirected(self._ports, self._authority), _search.answered_by(self):
                 yield self
         finally:
             loop.call_soon_threadsafe(end.set)

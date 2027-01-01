@@ -52,6 +52,7 @@ from .mqtt_client import (
 from .prime_factory import PrimeFactory
 from .prime_robot import PrimeRobot
 from .ids import id_problem, is_valid_id, normalise_id
+from ._discovery import FoundRobot, discover_robots
 from .account import CloudAccount
 from .errors import (
     CloudError,
@@ -107,6 +108,7 @@ __all__ = [
     "CloudRestClient",
     "CommandError",
     "Favorite",
+    "FoundRobot",
     "Home",
     "InvalidArgumentError",
     "LoginResult",
@@ -141,6 +143,7 @@ __all__ = [
     "ShadowResponse",
     "ShadowSSLError",
     "SubscriptionRejectedError",
+    "discover_robots",
     "login",
     "open_home",
 ]

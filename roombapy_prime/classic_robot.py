@@ -133,6 +133,11 @@ class ClassicRobot(Robot):
                 "home.add_local(address, blid, password)")
         await self._control(local)
 
+    async def _found_at(self, address: str) -> None:
+        """Takes the address where it answered, unless it is controlled already."""
+        if self._local is None or not self._local.stays_at(address):
+            await self.use_local(address)
+
     def _take(self, local: ClassicLocal | None) -> None:
         self._local = local
         self._way_changed()

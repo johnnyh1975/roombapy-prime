@@ -143,7 +143,7 @@ the variable `ROOMBAPY_PRIME_SIMULATED` in the environment.
 | What you see | Why | What to do |
 |---|---|---|
 | `Not simulated, answered with 404` | nobody has recorded an answer to this request | nothing is wrong with your program; a recording helps |
-| the robot is not found on the network | the search by UDP is not simulated | give the address |
+| the robot is not found on the network | it is no Classic robot, or offline; or the program searches by itself and not through roombapy's `RoombaDiscovery` | give the address |
 | `RestClientError` with the status 403 | the program signs a request itself, and wrongly | compare with [connection.md](../docs/protocol/connection.md) |
 | `is no robot of the simulated home` | the address is not one of the simulated robots | take the one that the command prints, or `home.address(robot)` |
 | `CERTIFICATE_VERIFY_FAILED` | the program asks a real HTTPS address | [nothing real can be reached](#what-it-keeps-away) |
@@ -175,6 +175,7 @@ in [`docs/protocol/`](../docs/protocol/README.md) that names its source. *Assume
 | no reaction to a command without `initiator`, to `id` instead of `region_id`, and to `select_all` | seen on Prime robots |
 | a room that the robot does not know | seen on Prime robots; assumed on Classic ones |
 | one local connection at a time, the newest wins | documented |
+| the search on the network: every Classic robot that is not offline answers, Prime robots do not | the keys are those roombapy reads; nothing goes over UDP, the simulated home answers in place of `RoombaDiscovery` |
 | no confirmation of a subscription on firmware 3.5 | seen |
 | the name of a 980 arrives 20 seconds after the connection | seen |
 | settings in pairs, of which one alone is ignored | seen |
@@ -199,7 +200,7 @@ in [`docs/protocol/`](../docs/protocol/README.md) that names its source. *Assume
 | a new schedule: of several at once the cloud keeps the last | seen |
 | how many sessions and requests an account may have | not known; off until a test sets it |
 
-Not simulated: the search for robots on the network, asking a robot for its password, pictures of
+Not simulated: asking a robot for its password, pictures of
 obstacles, map edits other than a new name for a room, quiet times, and firmware updates.
 
 ## Add a robot

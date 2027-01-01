@@ -59,7 +59,9 @@ from roombapy_prime import (
     RobotActivity,
     RobotNotReadyError,
     RoomRobot,
+    ShadowConnectionError,
     __version__,
+    discover_robots,
     open_home,
 )
 from roombapy_prime.models import CurrentStateShadow
@@ -321,20 +323,17 @@ async def _search(checks: Checks, robot: ClassicRobot) -> str | None:
         checks.add("Search on the network", "SKIPPED",
                    "the account does not say the local password of this robot; use --no-account")
         return None
-    from roombapy import RoombaDiscovery
-
     print("Looking for the robot on your network ...")
     try:
-        async with RoombaDiscovery() as search:
-            answers = await search.get_all(SEARCH)
+        answers = await discover_robots(wait=SEARCH)
         why = "the robot did not answer"
-    except OSError as err:  # Another program searches, or there is no network.
-        answers, why = set(), checks.told(err)
+    except ShadowConnectionError as err:  # Another program searches, or there is no network.
+        answers, why = [], checks.told(err)
     for one in answers:
         if one.blid.casefold() == robot.blid.casefold():
-            checks.hide(one.ip)
+            checks.hide(one.address)
             checks.add("Search on the network", "OK", "the robot answered")
-            return one.ip
+            return one.address
     print("It was not found. The search does not reach a robot in another network, such as a "
           "VLAN of its own.\nYour router shows its address.")
     typed = await ask("Address of the robot, or Enter to read from the account only: ")

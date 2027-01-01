@@ -110,13 +110,14 @@ async def main():
 asyncio.run(main())
 ```
 
-`can_control` is True for a Prime robot at once, and for a Classic one after `use_local()`,
-because it is controlled on the local network, with `roombapy-prime[local]`:
+`can_control` is True for a Prime robot at once. A Classic one is controlled on the local network,
+with `roombapy-prime[local]`, so look for it there or give its address:
 
 ```python
 from roombapy_prime import ClassicRobot
 
-await home.robot("Upstairs", ClassicRobot).use_local("192.0.2.20")  # its name in the app, its address
+await home.find_local()
+await home.robot("Upstairs", ClassicRobot).use_local("192.0.2.20")  # when it was not found
 ```
 
 Commands and changes are the same for both. **These move your robot:**
@@ -229,7 +230,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-4240+ tests for the library, and more for the tools. They compare what the
+4250+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. A few
 run the MQTT connection against a real broker; they are skipped unless

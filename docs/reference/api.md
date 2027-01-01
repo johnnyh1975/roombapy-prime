@@ -33,7 +33,9 @@ docstring and the README; the guide with examples is
 | `CommandError` | exception | A command was not confirmed (PUBLISH_NOT_DELIVERED), or the robot did not do in time what it was told (ROBOT_DID_NOT_REACT). |
 | `ConnectionToken` | dataclass | What opens an MQTT connection, for the robots in `devices`. |
 | `count_associated_robots` | function | How many robots an answer of `get_associated_robots_raw()` lists. |
+| `discover_robots` | async function | The robots that answer on the local network within `wait` seconds, by name. |
 | `Favorite` | dataclass | A favorite of the app that is for one robot. |
+| `FoundRobot` | dataclass | A robot that answered on the local network. |
 | `Home` | class | The robots of an iRobot account, and those added with `add_local()`. |
 | `id_problem` | function | What is wrong with an id of a mission or deployment, None if nothing is. |
 | `InvalidArgumentError` | exception | An argument cannot be sent. |
@@ -85,6 +87,7 @@ docstring and the README; the guide with examples is
 | `is_valid_id(value: object) -> bool` | True if `value` is a well-formed id of a mission or deployment. |
 | `normalise_id(value: str) -> str` | The id in capitals, as robots send it, for comparing. |
 | `count_associated_robots(data: Any) -> int \| None` | How many robots an answer of `get_associated_robots_raw()` lists. |
+| `await discover_robots(address: str \| None=None, *, wait: float=5.0) -> list[FoundRobot]` | The robots that answer on the local network within `wait` seconds, by name. |
 | `await login(session: aiohttp.ClientSession, username: str, password: str, country_code: str, app_id: str=_APP_ID, *, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT) -> LoginResult` | Log in and return what the cloud says about the account. |
 | `async with open_home()` | Log in, and close everything afterwards: `async with open_home(username, password, "DE") as home:`. |
 | `async with open_home(username: str, password: str, country_code: str, *, session: aiohttp.ClientSession \| None=None, app_id: str=DEFAULT_APP_ID, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT)` | Log in, and close everything afterwards: `async with open_home(username, password, "DE") as home:`. |
@@ -101,6 +104,7 @@ The robots of an iRobot account, and those added with `add_local()`.
 | `.account -> CloudAccount` (property) | For everything that is not here: the REST clients, quiet times, schedules. |
 | `.robots -> list[Robot]` (property) | All robots: those of the account first, then those only known locally. |
 | `await .add_local(address: str='', blid: str='', password: str='', *, client: RoombaClient \| None=None, sku: str \| None=None, name: str \| None=None) -> ClassicRobot` | Add a Classic robot on the local network. |
+| `await .find_local(*, wait: float=5.0) -> list[ClassicRobot]` | Look for the Classic robots of this home on the local network, and control those that answer there, as after `use_local()`. |
 | `.robot(name: str \| None=None, of_type: type[Robot]=Robot) -> Robot` | The robot with this name or id; without one the only robot there is. |
 | `await .get_current_states() -> list[RobotReport]` | The state of every robot that `can_control`, asked for at the same time. |
 | `async for … in .watch_current_states() -> AsyncGenerator[RobotReport, None]` | The state of every robot that `can_control`: each one as it is now, and again whenever something in it changes or it goes on or offline. |

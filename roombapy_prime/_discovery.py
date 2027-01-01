@@ -1,0 +1,85 @@
+"""Robots that answer on the local network, through roombapy's search.
+
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#find-robots-on-your-network
+"""
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from ._classic_local import need_roombapy
+from ._commands import check_wait
+from .auth import RobotLoginEntry
+from .mqtt_client import ShadowConnectionError
+from .robots import RobotKind, kind_of
+
+if TYPE_CHECKING:
+    from roombapy import RoombaInfo
+
+#: How long one round listens. Each asks again: a question or an answer can get lost.
+_ROUND = 1.0
+
+
+@dataclass(frozen=True)
+class FoundRobot:
+    """A robot that answered on the local network."""
+
+    #: Its id, for `home.add_local()`.
+    blid: str = field(repr=False)
+    address: str
+    name: str | None
+    sku: str | None
+    firmware: str | None
+    kind: RobotKind
+
+
+def _found(info: RoombaInfo) -> FoundRobot:
+    entry = RobotLoginEntry.from_json({"id": info.blid, "sku": info.sku, "cap": info.capabilities})
+    return FoundRobot(
+        blid=info.blid, address=info.ip, name=info.robot_name or None, sku=info.sku or None,
+        firmware=info.firmware or None, kind=kind_of(entry))
+
+
+async def discover_robots(address: str | None = None, *, wait: float = 5.0) -> list[FoundRobot]:
+    """The robots that answer on the local network within `wait` seconds, by name. It needs no
+    account and no password, and ends no connection. With an `address` only the robot there is
+    asked, also one in another network that lets the question through.
+
+    Raises ShadowConnectionError when the search cannot start, and ImportError without the
+    extra `roombapy-prime[local]`.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#find-robots-on-your-network"""
+    found = await search(wait, lambda _found: False, address)
+    return sorted(found.values(), key=lambda one: (one.name or "", one.address))
+
+
+async def search(
+    wait: float, enough: Callable[[Mapping[str, FoundRobot]], bool], address: str | None = None,
+) -> dict[str, FoundRobot]:
+    """The robots that answer, by their id in small letters, until `enough` or the time is over."""
+    check_wait(wait)
+    need_roombapy()
+    from roombapy import RoombaConnectionError, RoombaDiscovery
+
+    found: dict[str, FoundRobot] = {}
+    end = time.monotonic() + wait
+    try:
+        async with RoombaDiscovery() as discovery:
+            while (left := end - time.monotonic()) > 0 and not enough(found):
+                if address is None:
+                    answers = await discovery.get_all(min(left, _ROUND))
+                else:
+                    one = await discovery.get(address, min(left, _ROUND))
+                    answers = set() if one is None else {one}
+                found |= {info.blid.casefold(): _found(info) for info in answers}
+                if address is not None and found:
+                    break
+    except RoombaConnectionError as err:
+        raise ShadowConnectionError(f"{err}. Check the address.") from err
+    except OSError as err:
+        raise ShadowConnectionError(
+            "The search for robots could not start: there is no network, or another program is "
+            f"searching at the moment and holds UDP port 5678 ({err.strerror or err}). Try again, "
+            "or give the robot's address yourself.") from err
+    return found
