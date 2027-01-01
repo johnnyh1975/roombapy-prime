@@ -53,9 +53,10 @@ What changed for a user of the library. What robots and the cloud send is in
 - **`robot.is_online()` and `robot.watch_online()`** say whether the robot can be reached.
   The cloud keeps the last state of a robot that is switched off, which looks like a
   current one. `watch_current_states()` of a home has it as `report.online`.
-- **`roombapy-prime-check`** (tools) tries the calls of a Prime or a Classic robot, says how
-  long each answer takes and, with `--move`, starts the robot and sends it home. Its report has
-  no names, addresses or ids.
+- **`roombapy-prime-check`** (tools) tests a Prime or a Classic robot: it reads, changes the
+  settings and puts them back, starts the robot and sends it home, and asks before each part.
+  `--advanced` adds a room, more settings, response times and a connection of 70 minutes. Its
+  report has no names, addresses or ids.
 - **`RobotActivity` and `MissionResult`** can be imported from `roombapy_prime`.
 - **`state.activity`** says what the robot is doing, as one of the new
   `RobotActivity`: cleaning, paused, returning, docked and so on. A robot that charges
