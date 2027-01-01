@@ -86,7 +86,8 @@ def _raise_connect_error(exc: MqttError, timeout: float) -> NoReturn:
     # timeout of the socket has another text.
     if str(exc) == "Operation timed out":
         raise ShadowError(
-            f"Connect timed out after {timeout}s", reason=CloudErrorReason.TIMEOUT
+            f"iRobot's cloud did not answer the connection within {timeout:g} s. Try again in "
+            "a few minutes.", reason=CloudErrorReason.TIMEOUT
         ) from exc
     if isinstance(original, ssl.SSLError):
         _raise_clear_ssl_error(original)
@@ -94,10 +95,13 @@ def _raise_connect_error(exc: MqttError, timeout: float) -> NoReturn:
         _raise_clear_connection_error(original)
     if isinstance(exc, MqttConnectError):
         raise ShadowError(
-            f"Connect failed: {exc}", reason=CloudErrorReason.CONNECT_REFUSED
+            "iRobot's cloud refused the connection, usually because the login is no longer "
+            f"valid. Log in again and reconnect. ({exc})",
+            reason=CloudErrorReason.CONNECT_REFUSED,
         ) from exc
     raise ShadowError(
-        f"Connect failed: {exc}", reason=CloudErrorReason.CONNECTION_FAILED
+        f"The connection to iRobot's cloud failed. Try again in a few minutes. ({exc})",
+        reason=CloudErrorReason.CONNECTION_FAILED,
     ) from exc
 
 
@@ -486,7 +490,7 @@ class MqttConnection:
         NOT_CONNECTED after disconnect() or before the first connect()."""
         if self.client is None:
             raise ShadowError(
-                "Not connected. Call connect() first: shadows are read over MQTT, not REST.",
+                "Not connected. Call connect() first; a robot of open_home() connects by itself.",
                 reason=CloudErrorReason.NOT_CONNECTED,
             )
         generation = self.generation if if_generation is None else if_generation
@@ -556,7 +560,8 @@ class MqttConnection:
         client = self.client
         if client is None or not self.connected:
             raise ShadowError(
-                f"PUBLISH to {redact_topic(topic)} has no connection to go out on.",
+                "Not sent: the connection to iRobot's cloud is down. Try again; the next "
+                f"call reconnects. (PUBLISH to {redact_topic(topic)})",
                 reason=CloudErrorReason.PUBLISH_NOT_DELIVERED,
             )
         try:
@@ -565,17 +570,17 @@ class MqttConnection:
             # rc=4 only says that the connection was gone. The broker's reason came
             # earlier.
             why = (
-                f" The broker's last disconnect reason was: {self.disconnect_reason}."
-                if self.disconnect_reason else ""
+                f", last disconnect: {self.disconnect_reason}" if self.disconnect_reason else ""
             )
             raise ShadowError(
-                f"PUBLISH to {redact_topic(topic)} was refused by the client (paho rc={exc.rc}) -- "
-                f"the request never left, so a timeout below would mean nothing.{why}",
+                "Not sent: the connection to iRobot's cloud had just dropped. Try again; the "
+                f"next call reconnects. (PUBLISH to {redact_topic(topic)}, paho rc={exc.rc}{why})",
                 reason=CloudErrorReason.PUBLISH_NOT_DELIVERED,
             ) from exc
         except MqttError as exc:
             raise ShadowError(
-                f"PUBLISH to {redact_topic(topic)} was not acknowledged within {timeout}s -- "
-                "the connection accepts messages and is not delivering them.",
+                f"iRobot's cloud did not confirm the message within {timeout:g} s, so it may not "
+                "have arrived. Look at the robot's state before you send it again. "
+                f"(PUBLISH to {redact_topic(topic)})",
                 reason=CloudErrorReason.PUBLISH_NOT_DELIVERED,
             ) from exc

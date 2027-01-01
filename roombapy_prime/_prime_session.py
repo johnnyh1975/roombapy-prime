@@ -10,7 +10,7 @@ from typing import Any
 from ._redact import mask_id
 from ._tasks import first_of
 from .auth import LoginResult
-from .errors import CloudError, RobotNotReadyError, closed_error, copy_of
+from .errors import CloudError, CloudErrorReason, RobotNotReadyError, closed_error, copy_of
 from .mqtt_client import ConnectionShare, PrimeMqttClient, RobotChannel, ShadowResponse
 
 #: The name that callers set a level for.
@@ -269,7 +269,8 @@ class PrimeSession:
             # Edge of a background task: whatever fails, the next try follows.
             except Exception as exc:  # noqa: BLE001
                 # Expected now and then, so no traceback.
-                if isinstance(exc, TimeoutError) or "timed out" in str(exc).lower():
+                reason = exc.reason if isinstance(exc, CloudError) else None
+                if isinstance(exc, TimeoutError) or reason is CloudErrorReason.TIMEOUT:
                     _LOGGER.warning(
                         "roombapy-prime: token refresh for %s timed out -- "
                         "retrying in %.0fs (the refresh runs %.0fs before "

@@ -54,7 +54,9 @@ class ShadowRequests:
             )
             if response.topic.endswith("/get/rejected"):
                 raise ShadowError(
-                    f"GET rejected: {_refusal(response)}", reason=CloudErrorReason.SHADOW_REJECTED
+                    f"iRobot's cloud refused to read {named or 'the state'}; this robot may not "
+                    f"have it. (GET rejected: {_refusal(response)})",
+                    reason=CloudErrorReason.SHADOW_REJECTED,
                 )
             return response
 
@@ -69,7 +71,9 @@ class ShadowRequests:
             )
             if response.topic.endswith("/update/rejected"):
                 raise ShadowError(
-                    f"UPDATE rejected: {_refusal(response)}", reason=CloudErrorReason.SHADOW_REJECTED
+                    f"iRobot's cloud refused the change to {named or 'the state'}. Check the names "
+                    f"and values you sent. (UPDATE rejected: {_refusal(response)})",
+                    reason=CloudErrorReason.SHADOW_REJECTED,
                 )
             return response
 
@@ -109,15 +113,17 @@ class ShadowRequests:
                 return answered.result()
             if not self._connection.connected:
                 raise ShadowConnectionError(
-                    f"The connection dropped before the answer to {request.upper()} on "
-                    f"{redact_topic(base)}",
+                    "The connection to iRobot's cloud dropped before the answer. Ask again; the "
+                    f"next call reconnects. ({request.upper()} on {redact_topic(base)})",
                     reason=CloudErrorReason.CONNECTION_BROKEN,
                 )
             # Perhaps the subscription is gone; the next request makes it anew.
             held = self._subscriptions.answers
             held.update({topic: False for topic in topics if topic in held})
             raise ShadowError(
-                f"No response to {request.upper()} on {redact_topic(base)} within {timeout}s",
+                f"iRobot's cloud did not answer within {timeout:g} s: the answer was lost, or this "
+                "robot does not have what was asked for. Ask once more, then go on without it. "
+                f"({request.upper()} on {redact_topic(base)})",
                 reason=CloudErrorReason.TIMEOUT,
             )
         finally:
