@@ -73,7 +73,10 @@ classDiagram
     ClassicHomeRobot : use_local()
 ```
 
-Whether a Classic robot keeps maps comes from `cap` in the login, so it is known before the
+A home has one account or none. A robot added with `add_local()` needs none: what a login would
+say about it comes from the robot itself. One that is in both is one object.
+
+Whether a Classic robot keeps maps comes from `cap` in the login or its state, so it is known before the
 first map is learned and never changes. Where a robot cannot be reached it says so
 (`can_control`, `NotSupportedError`). `account.generation()`
 says which one a robot is, from its SKU, and `None` when the SKU is not

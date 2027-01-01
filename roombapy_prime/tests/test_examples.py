@@ -9,6 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from roombapy import RoombaConnectionError
 
 from roombapy_prime import AuthCredentialsError, AuthTimeoutError, CloudAccount, Home
 from roombapy_prime.models import (
@@ -19,6 +20,7 @@ from roombapy_prime.models import (
 )
 from roombapy_prime.prime_robot import PrimeRobot
 from roombapy_prime.rest import PrimeRestClient
+from roombapy_prime.tests.test_classic_local import ADDRESS, _Robot
 from roombapy_prime.tests.test_home import PRIME, home  # noqa: F401
 
 _EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
@@ -83,6 +85,25 @@ async def test_an_example_that_reads(
     assert says in capsys.readouterr().out
     sent = {"start", "stop", "dock", "clean_rooms", "change_settings"}
     assert not any(call[0] in sent for call in robot.method_calls)
+
+
+@pytest.mark.asyncio
+async def test_a_classic_robot_without_an_account(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("roombapy.RoombaClient", _Robot)
+    with pytest.raises(SystemExit):
+        await _run("classic_local", monkeypatch)
+    for name, value in (("ADDRESS", ADDRESS), ("BLID", "0123456789ABCDEF"), ("PASSWORD", "pw")):
+        monkeypatch.setenv(f"ROOMBA_{name}", value)
+
+    await _run("classic_local", monkeypatch)
+    assert capsys.readouterr().out == "Roomba (R980040): 80 %, docked\n"
+
+    monkeypatch.setattr(_Robot, "refuse", RoombaConnectionError("no"))
+    with pytest.raises(SystemExit):
+        await _run("classic_local", monkeypatch)
+    assert "did not answer" in capsys.readouterr().err
 
 
 @pytest.mark.asyncio

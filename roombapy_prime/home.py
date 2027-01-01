@@ -1,6 +1,6 @@
-"""All robots of one account, Prime and Classic, with the same calls.
+"""All robots of a home, Prime and Classic, with the same calls.
 
-`open_home()` logs in and hands out a `Home`. Each robot is an object of its kind:
+`open_home()` hands out a `Home`, with an iRobot account or without. Each robot is an object of its kind:
 `PrimeHomeRobot`, `ClassicSmartHomeRobot` or `ClassicEphemeralHomeRobot`. What they all can
 is on `HomeRobot`, and what needs a map of rooms on `RoomRobot`.
 https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md
@@ -145,8 +145,12 @@ class HomeRobot:
     once, for a Classic robot after `use_local()`. The connection for them is made at the
     first such call and kept until the home is closed."""
 
-    def __init__(self, account: CloudAccount, blid: str) -> None:
+    def __init__(
+        self, account: CloudAccount | None, blid: str, entry: RobotLoginEntry | None = None
+    ) -> None:
+        """`entry` is for a robot that the account does not have."""
         self._account = account
+        self._own_entry = entry
         self.blid = blid
 
     def __repr__(self) -> str:
@@ -154,7 +158,17 @@ class HomeRobot:
 
     @property
     def _entry(self) -> RobotLoginEntry:
-        return self._account.robots[self.blid]
+        listed = self._account.robots.get(self.blid) if self._account is not None else None
+        entry = listed or self._own_entry
+        if entry is None:
+            raise UnknownRobotError(f"{mask_id(self.blid)} is no longer on the account")
+        return entry
+
+    @property
+    def on_account(self) -> bool:
+        """Whether the account of the home has this robot. History, parts and rooms come
+        from there; for a robot that is only known locally they raise NotSupportedError."""
+        return self._account is not None and self.blid in self._account.robots
 
     @property
     def name(self) -> str:
@@ -169,7 +183,7 @@ class HomeRobot:
     @property
     def generation(self) -> str | None:
         """"prime", "classic", or None when the model is not known."""
-        return self._account.generation(self.blid)
+        return self._account.generation(self.blid) if self._account is not None else None
 
     @property
     def can_control(self) -> bool:
@@ -187,10 +201,15 @@ class HomeRobot:
             f"{self.generation or 'unknown'}"
         )
 
+    def _cloud(self, what: str) -> CloudAccount:
+        if self._account is None or not self.on_account:
+            raise NotSupportedError(
+                f"{what} reads iRobot's cloud, and {self.name!r} is not on an account of this "
+                "home: open the home with the account it is registered to")
+        return self._account
+
     def _rest(self, what: str) -> ClassicRestClient | PrimeRestClient:
-        if self.generation is None:
-            raise self._not_supported(what)
-        return self._account.rest(self.blid)
+        raise self._not_supported(what)
 
     # --- from the cloud ---------------------------------------------------
 
@@ -199,12 +218,13 @@ class HomeRobot:
         include_canceled: bool = False,
     ) -> list[MissionHistoryEntry]:
         """The past missions, newest first. `before` is the `start_time` of one: only
-        older ones come back. Raises RestError."""
+        older ones come back. Raises RestError, and NotSupportedError without
+        `on_account`."""
         return await self._rest("get_missions()").get_missions(
             self.blid, limit=limit, before=before, include_canceled=include_canceled)
 
     async def get_parts(self) -> RobotPartsInfo:
-        """How worn the parts are. Raises RestError."""
+        """How worn the parts are. Raises as `get_missions()`."""
         return await self._rest("get_parts()").get_robot_parts(self.blid)
 
     # --- the robot itself -------------------------------------------------
@@ -265,8 +285,8 @@ class RoomRobot(HomeRobot):
     robot with Smart Maps."""
 
     async def get_rooms(self) -> list[HomeRoom]:
-        """The rooms and zones of all its maps; empty while it has no map. Raises
-        RestError."""
+        """The rooms and zones of all its maps; empty while it has no map. Raises as
+        `get_missions()`."""
         raise self._not_supported("get_rooms()")
 
     async def clean_rooms(
@@ -283,8 +303,10 @@ class RoomRobot(HomeRobot):
 class PrimeHomeRobot(RoomRobot):
     """A Prime robot, over the cloud."""
 
-    def __init__(self, account: CloudAccount, blid: str) -> None:
-        super().__init__(account, blid)
+    def __init__(
+        self, account: CloudAccount | None, blid: str, entry: RobotLoginEntry | None = None
+    ) -> None:
+        super().__init__(account, blid, entry)
         self._robot: PrimeRobot | None = None
         self._connecting = asyncio.Lock()
 
@@ -292,8 +314,11 @@ class PrimeHomeRobot(RoomRobot):
     def connection(self) -> Literal["local", "cloud"] | None:
         return "cloud"
 
+    def _rest(self, what: str) -> PrimeRestClient:
+        return self._cloud(what).prime_rest()
+
     async def get_rooms(self) -> list[HomeRoom]:
-        rest = self._account.prime_rest()
+        rest = self._rest("get_rooms()")
         maps = [one for one in await rest.list_maps(self.blid) if one.p2map_id]
         rooms = await asyncio.gather(*(rest.get_rooms(one.p2map_id) for one in maps))
         return [
@@ -310,7 +335,8 @@ class PrimeHomeRobot(RoomRobot):
         have. Raises ShadowError when it cannot be connected."""
         async with self._connecting:
             if self._robot is None:
-                robot = await self._account.prime_robot(self.blid, auto_refresh=True)
+                robot = await self._cloud("prime()").prime_robot(
+                    self.blid, auto_refresh=True)
                 await robot.connect()
                 self._robot = robot
             return self._robot
@@ -367,13 +393,22 @@ class ClassicHomeRobot(HomeRobot):
     """A Classic robot: history and parts from the cloud, state and commands on the local
     network. It is always a `ClassicSmartHomeRobot` or a `ClassicEphemeralHomeRobot`."""
 
-    def __init__(self, account: CloudAccount, blid: str) -> None:
-        super().__init__(account, blid)
+    def __init__(
+        self, account: CloudAccount | None, blid: str, entry: RobotLoginEntry | None = None
+    ) -> None:
+        super().__init__(account, blid, entry)
         self._local: ClassicLocal | None = None
+
+    @property
+    def generation(self) -> str | None:
+        return CLASSIC
 
     @property
     def connection(self) -> Literal["local", "cloud"] | None:
         return "local" if self._local is not None else None
+
+    def _rest(self, what: str) -> ClassicRestClient:
+        return self._cloud(what).classic_rest()
 
     def _way(self, what: str) -> ClassicLocal:
         if self._local is None:
@@ -389,18 +424,18 @@ class ClassicHomeRobot(HomeRobot):
 
         Raises ImportError without the extra `roombapy-prime[local]`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#control-a-classic-robot"""
-        if isinstance(robot, str):
+        password = self._entry.password
+        if isinstance(robot, str) and robot:
             need_roombapy()
-            password = self._entry.password
-            if not robot or not password:
+            if not password:
                 raise InvalidArgumentError(
-                    "The address is empty" if not robot else
-                    f"The account has no local password for {self.name!r}; pass a RoombaClient")
-            local = ClassicLocal(address=robot, blid=self.blid, password=password)
-        elif robot.blid != self.blid:
+                    f"No local password is known for {self.name!r}; pass a RoombaClient")
+        if not isinstance(robot, str) and robot.blid != self.blid:
             raise InvalidArgumentError(f"This RoombaClient is not the one of {self.name!r}")
-        else:
-            local = ClassicLocal(client=robot)
+        await self._control(_local_way(robot, self.blid, password or ""))
+
+    async def _control(self, local: ClassicLocal) -> None:
+        # The old connection first: a robot takes only one.
         await self._close()
         self._local = local
 
@@ -472,7 +507,7 @@ class ClassicSmartHomeRobot(ClassicHomeRobot, RoomRobot):
                 room_id=room.region_id, name=room.name, is_zone=is_zone,
                 map_id=one.map_id, map_name=one.name,
             )
-            for one in await self._account.classic_rest().list_maps(self.blid) if one.map_id
+            for one in await self._rest("get_rooms()").list_maps(self.blid) if one.map_id
             for is_zone, listed in ((False, one.rooms), (True, one.zones))
             for room in listed if room.region_id is not None
         ]
@@ -486,7 +521,7 @@ class ClassicSmartHomeRobot(ClassicHomeRobot, RoomRobot):
         entries = _as_entries(rooms)
         params_by_room(entries, None)  # Raises for no room at all.
         maps = {
-            one.map_id: one for one in await self._account.classic_rest().list_maps(self.blid)
+            one.map_id: one for one in await self._rest("clean_rooms()").list_maps(self.blid)
             if one.map_id and map_id in (None, one.map_id)
         }
         chosen = map_with([as_prime_map(one) for one in maps.values()], entries)
@@ -499,6 +534,15 @@ class ClassicSmartHomeRobot(ClassicHomeRobot, RoomRobot):
 class ClassicEphemeralHomeRobot(ClassicHomeRobot):
     """A Classic robot that keeps no map, so it cannot be sent to a room: the 600 and 900
     series and the Essentials."""
+
+
+def _local_way(robot: str | RoombaClient, blid: str, password: str) -> ClassicLocal:
+    if not isinstance(robot, str):
+        return ClassicLocal(client=robot, blid=blid, password=password)
+    if not robot:
+        raise InvalidArgumentError("The address is empty")
+    need_roombapy()
+    return ClassicLocal(address=robot, blid=blid, password=password)
 
 
 def _as_entries(rooms: Sequence[str | HomeRoom]) -> list[str | RoomMetadataEntry]:
@@ -534,8 +578,10 @@ def _kind(generation: str | None, entry: RobotLoginEntry) -> type[HomeRobot]:
     its kind when the first map is learned."""
     if generation == PRIME:
         return PrimeHomeRobot
-    if generation != CLASSIC:
-        return HomeRobot
+    return _classic_kind(entry) if generation == CLASSIC else HomeRobot
+
+
+def _classic_kind(entry: RobotLoginEntry) -> type[ClassicHomeRobot]:
     if entry.cap is None or entry.cap == RobotCapabilities():
         smart = not (entry.sku or "").upper().startswith(_NO_MAPS)
     else:
@@ -544,23 +590,79 @@ def _kind(generation: str | None, entry: RobotLoginEntry) -> type[HomeRobot]:
 
 
 class Home:
-    """The robots of one account. Get it from `open_home()`; a program that has a
-    `CloudAccount` already can build it from that. One per account, for its robots keep
-    their connection."""
+    """The robots of an iRobot account, and those added with `add_local()`. Get it from
+    `open_home()`; a program that has a `CloudAccount` already can build it from that. One
+    per account, for its robots keep their connection."""
 
-    def __init__(self, account: CloudAccount) -> None:
-        #: For everything that is not here: the REST clients, quiet times, schedules.
-        self.account = account
+    def __init__(self, account: CloudAccount | None = None) -> None:
+        self._account = account
         self._robots: dict[str, HomeRobot] = {}
 
     @property
+    def has_account(self) -> bool:
+        return self._account is not None
+
+    @property
+    def account(self) -> CloudAccount:
+        """For everything that is not here: the REST clients, quiet times, schedules. Raises
+        NotSupportedError in a home without an account."""
+        if self._account is None:
+            raise NotSupportedError(
+                "This home has no iRobot account; open it with open_home(username, password, "
+                "country_code)")
+        return self._account
+
+    @property
     def robots(self) -> list[HomeRobot]:
-        """All robots of the account, Prime and Classic."""
-        for blid in self.account.robots:
-            if blid not in self._robots:
-                kind = _kind(self.account.generation(blid), self.account.robots[blid])
-                self._robots[blid] = kind(self.account, blid)
-        return [self._robots[blid] for blid in self.account.robots]
+        """All robots: those of the account first, then those only known locally."""
+        listed = self._account.robots if self._account is not None else {}
+        for blid, entry in listed.items():
+            if self._account is not None and blid not in self._robots:
+                kind = _kind(self._account.generation(blid), entry)
+                self._robots[blid] = kind(self._account, blid)
+        return [self._robots[blid] for blid in listed] + [
+            one for blid, one in self._robots.items()
+            if blid not in listed and one._own_entry is not None]
+
+    async def add_local(
+        self, robot: str | RoombaClient, blid: str = "", password: str = ""
+    ) -> ClassicHomeRobot:
+        """Add a Classic robot on the local network, and return it connected. It needs no
+        account. `robot` is its address, with the robot's id and its local password, or a
+        connected RoombaClient. The robot says itself what it is called and can do.
+
+        One that the account has too stays one robot, and its password is known then.
+
+        Raises ShadowError when it does not answer, InvalidArgumentError without an id or
+        a password, NotSupportedError for a Prime robot, and ImportError without the extra
+        `roombapy-prime[local]`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#a-robot-without-an-account"""
+        if not isinstance(robot, str):
+            blid = robot.blid
+        known = next((one for one in self.robots if one.blid == blid), None)
+        if known is not None and known.generation == PRIME:
+            raise known._not_supported("add_local()")
+        if isinstance(robot, str):
+            password = password or (known is not None and known._entry.password) or ""
+            if not blid or not password:
+                raise InvalidArgumentError(
+                    "add_local() needs the robot's id and its local password")
+        local = _local_way(robot, blid, password)
+        if isinstance(known, ClassicHomeRobot):
+            await known._control(local)
+            entry = RobotLoginEntry.from_json(await local.who())
+            if known._own_entry is not None:
+                known._own_entry = entry
+            return known
+        try:
+            entry = RobotLoginEntry.from_json(await local.who())
+        except BaseException:
+            await local.close()
+            raise
+        added = _classic_kind(entry)(self._account, blid, entry)
+        await added._control(local)
+        self._robots[blid] = added
+        return added
 
     @overload
     def robot(self, name: str | None = None) -> HomeRobot: ...
@@ -591,7 +693,7 @@ class Home:
             return found[0]
         known = ", ".join(repr(one.name) for one in robots) or "none"
         if not named:
-            raise UnknownRobotError(f"No robot {name!r} on this account. It has: {known}.")
+            raise UnknownRobotError(f"No robot {name!r} in this home. It has: {known}.")
         if not found:
             others = ", ".join(f"{one.name!r} is a {type(one).__name__}" for one in named)
             raise NotSupportedError(f"No {kind.__name__} here: {others}")
@@ -649,7 +751,8 @@ class Home:
         try:
             await asyncio.gather(*(one._close() for one in robots))
         finally:
-            await self.account.close()
+            if self._account is not None:
+                await self._account.close()
 
     async def __aenter__(self) -> Home:
         return self
@@ -658,8 +761,19 @@ class Home:
         await self.close()
 
 
-@contextlib.asynccontextmanager
-async def open_home(
+#: Not None: a variable of the environment that is missing must not open an empty home.
+_NOT_GIVEN: Any = ...
+#: One of its own: CodeQL follows a shared default from `password` into the log line that
+#: names the country.
+_NO_COUNTRY: Any = ...
+
+
+@overload
+def open_home() -> contextlib.AbstractAsyncContextManager[Home]: ...
+
+
+@overload
+def open_home(
     username: str,
     password: str,
     country_code: str,
@@ -667,9 +781,22 @@ async def open_home(
     session: aiohttp.ClientSession | None = None,
     app_id: str = DEFAULT_APP_ID,
     request_timeout: float | None = DEFAULT_REQUEST_TIMEOUT,
+) -> contextlib.AbstractAsyncContextManager[Home]: ...
+
+
+@contextlib.asynccontextmanager
+async def open_home(
+    username: str = _NOT_GIVEN,
+    password: str = _NOT_GIVEN,
+    country_code: str = _NO_COUNTRY,
+    *,
+    session: aiohttp.ClientSession | None = None,
+    app_id: str = DEFAULT_APP_ID,
+    request_timeout: float | None = DEFAULT_REQUEST_TIMEOUT,
 ) -> AsyncGenerator[Home, None]:
     """Log in, and close everything afterwards:
-    `async with open_home(username, password, "DE") as home:`.
+    `async with open_home(username, password, "DE") as home:`. Without arguments the home
+    has no account and no login, and is for robots that you add with `home.add_local()`.
 
     `country_code` is the country of the iRobot account, as two letters. Without a
     `session` one is made and closed again; a session of yours stays open. The others as
@@ -679,6 +806,13 @@ async def open_home(
     counts towards locking the account.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md"""
     async with contextlib.AsyncExitStack() as stack:
+        if username is _NOT_GIVEN and password is _NOT_GIVEN and country_code is _NO_COUNTRY:
+            yield await stack.enter_async_context(Home())
+            return
+        if (username is _NOT_GIVEN or password is _NOT_GIVEN or country_code is _NO_COUNTRY
+                or not username or not password or not country_code):
+            raise InvalidArgumentError(
+                "open_home() needs username, password and country_code, or none of them")
         if session is None:
             session = await stack.enter_async_context(aiohttp.ClientSession())
         account = await CloudAccount.login(

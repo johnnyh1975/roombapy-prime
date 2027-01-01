@@ -54,6 +54,7 @@ from roombapy_prime.models.mission_control import MissionCommandType
 from roombapy_prime.mqtt_client import PrimeMqttClient, ShadowResponse
 from roombapy_prime.prime_robot import PrimeRobot
 from roombapy_prime.rest import ClassicRestClient, PrimeRestClient
+from roombapy_prime.tests.test_classic_local import _Robot
 
 _DOCS = Path(__file__).resolve().parents[2] / "docs" / "protocol"
 _CLASSIC_PMAPS = Path(__file__).parent / "fixtures" / "classic_pmaps_i3plus.json"
@@ -630,6 +631,15 @@ async def test_control_a_classic_robot() -> None:
     await _run("Control a Classic robot", "home.md", home=home)
     otto.use_local.assert_awaited_once_with("192.0.2.20")
     otto.clean_rooms.assert_awaited_once_with(["Kitchen"], wait=60)
+
+
+@pytest.mark.asyncio
+async def test_a_robot_without_an_account(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("roombapy.RoombaClient", _Robot)
+    await _run("A robot without an account", "home.md")
+    assert capsys.readouterr().out == "Roomba R980040 80\n"
 
 
 @pytest.mark.asyncio

@@ -402,6 +402,19 @@ async def test_an_unexpected_error_while_watching_reaches_the_caller(home: Home)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("access", [
+    (None, None, None), ("user@example.com",), ("user@example.com", "", "DE"),
+])
+async def test_half_a_login_is_an_error_and_not_an_empty_home(access: tuple[Any, ...]) -> None:
+    """As from variables of the environment that are not set."""
+    with patch.object(account_module, "login", AsyncMock()) as login:
+        with pytest.raises(InvalidArgumentError, match="or none of them"):
+            async with open_home(*access):
+                pass
+    login.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_open_home_makes_a_session_and_closes_everything() -> None:
     fake_login = AsyncMock(return_value=_login())
     with patch.object(account_module, "login", fake_login):

@@ -25,7 +25,8 @@ _T = TypeVar("_T")
 
 #: How long a robot may take to send its state after the connection, in several messages.
 FIRST_STATE_TIMEOUT = 20.0
-_PASSES_TIMEOUT = 5.0
+#: How long to wait for single things that not every robot reports.
+_KEYS_TIMEOUT = 5.0
 
 
 def need_roombapy() -> None:
@@ -169,23 +170,40 @@ class ClassicLocal:
     async def passes(self) -> dict[str, bool]:
         """The robot's own number of passes, as a room command carries it; empty for a
         robot that does not report it."""
+        reported = await self._reported("noAutoPasses", "twoPass")
+        found = {key: reported.get(key) for key in ("noAutoPasses", "twoPass")}
+        if all(isinstance(value, bool) for value in found.values()):
+            return {key: bool(value) for key, value in found.items()}
+        return {}
+
+    async def who(self) -> dict[str, Any]:
+        """What a login says about a robot, under the same keys, from the robot itself.
+        Raises ShadowError when it cannot be reached or does not say what it is."""
+        reported = await self._reported("name", "sku", "cap")
+        if not reported.get("sku") and not reported.get("cap"):
+            raise ShadowError(
+                f"The robot is connected and did not say within {_KEYS_TIMEOUT:g} s what it is",
+                reason=CloudErrorReason.TIMEOUT,
+            )
+        _address, blid, password = self._access
+        said = {key: reported.get(key) for key in ("name", "sku", "cap", "softwareVer")}
+        return {**said, "id": blid, "password": password}
+
+    async def _reported(self, *keys: str) -> dict[str, Any]:
+        """What the robot has reported, once these are in it. They are still on their way
+        right after the connection; one that does not come is left out."""
         client = await self._connected()
         news = asyncio.Event()
         detach = client.register_on_message_callback(lambda _message: news.set())
         try:
-            # Right after the connection it is still on its way.
-            async with asyncio.timeout(_PASSES_TIMEOUT):
-                while True:
-                    news.clear()
-                    reported: dict[str, Any] = dict(client.reported)
-                    found = {key: reported.get(key) for key in ("noAutoPasses", "twoPass")}
-                    if all(isinstance(value, bool) for value in found.values()):
-                        return {key: bool(value) for key, value in found.items()}
-                    await news.wait()
-        except TimeoutError:
-            return {}
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(_KEYS_TIMEOUT):
+                    while any(client.reported.get(key) is None for key in keys):
+                        news.clear()
+                        await news.wait()
         finally:
             detach()
+        return dict(client.reported)
 
     async def close(self) -> None:
         async with self._connecting:

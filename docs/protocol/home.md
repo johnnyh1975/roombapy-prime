@@ -1,11 +1,11 @@
 # All robots of a home
 
-How to reach every robot of an account with the same calls, whether it is a Prime or a
-Classic robot.
+How to reach every robot with the same calls, whether it is a Prime or a Classic robot.
 
 **Applies to:** both. History, rooms and parts come from the cloud for every robot. State
 and commands go over the cloud to a Prime robot, and over the local network to a Classic
-robot, as soon as you give its address.
+robot, as soon as you give its address. A Classic robot works without an iRobot account,
+too.
 
 | I want to … | |
 |---|---|
@@ -14,6 +14,7 @@ robot, as soon as you give its address.
 | read history, rooms and parts | [Read any robot](#read-any-robot) |
 | start, stop or send one to a room | [Control a robot](#control-a-robot) |
 | do the same with a Classic robot | [Control a Classic robot](#control-a-classic-robot) |
+| use a Classic robot without an iRobot account | [A robot without an account](#a-robot-without-an-account) |
 | follow all robots at once | [Follow all robots](#follow-all-robots) |
 | do what only one kind can | [Go deeper](#go-deeper) |
 | find out why it fails | [When it goes wrong](#when-it-goes-wrong) |
@@ -104,8 +105,8 @@ await rosie.dock(wait=30)
 
 The connection is made at the first such call and kept until the home is closed. There
 are `start()`, `pause()`, `resume()`, `stop()`, `dock()` and `find()`, and `clean_rooms()`
-for a `RoomRobot`;
-`wait` and the errors are explained in [commands.md](commands.md#know-whether-it-worked).
+for a `RoomRobot`; `wait` and the errors are explained in
+[commands.md](commands.md#know-whether-it-worked).
 
 Ask `robot.can_control` first. Where it is False these calls raise `NotSupportedError`.
 `robot.connection` says which way they take: `"cloud"`, `"local"` or None.
@@ -146,6 +147,37 @@ refused to report the state.
 
 `start()` and the others reach the robot without the internet. `clean_rooms()` asks the
 cloud for the map first, because the robot only understands numbers.
+
+## A robot without an account
+
+A home needs no iRobot account when all its robots are Classic ones on your network:
+
+```python
+from roombapy_prime import open_home
+
+async with open_home() as home:
+    dusty = await home.add_local("192.0.2.20", "0123456789ABCDEF", ":1:1234567890:abcdefgh")
+    state = await dusty.get_current_state()
+    print(dusty.name, dusty.sku, state.bat_pct)
+```
+
+After the address come the robot's id (BLID) and its local password. roombapy, which comes
+with the extra `[local]`, gets both: `RoombaDiscovery` finds the robots with their ids, and
+`RoombaPassword` asks one for its password while it is in the mode for that. Some
+models give the password only to the account.
+
+`add_local()` connects, and the robot says itself what it is called and whether it keeps
+maps. It has to be switched on for that. A connected `RoombaClient` of yours does as well:
+`await home.add_local(client)`.
+
+**What comes from iRobot's cloud is missing**: `get_missions()`, `get_parts()`, `get_rooms()`
+and `clean_rooms()` raise `NotSupportedError`. `robot.on_account` says so before, and
+`home.has_account` for the whole home.
+
+Both go together: in a home with an account, `add_local()` adds a robot that is not on it. One
+that is on it stays one robot and is then controlled locally, as after `use_local()`.
+
+A complete program is [`examples/classic_local.py`](../../examples/classic_local.py).
 
 ## Follow all robots
 
@@ -192,6 +224,8 @@ time for them.
 | `ShadowError` with `CREDENTIALS_REJECTED` from a Classic robot | its local password is another one, for example after a factory reset | log in again, the account has the new one |
 | a Classic robot takes the room command, and `error` is 224 | the map has changed since it was last saved in the app | save the map in the app once |
 | `generation` is None, and every call raises `NotSupportedError` | the model is not in the library's tables | [tell us the model](https://github.com/johnnyh1975/roombapy-prime/issues) |
+| `NotSupportedError` "reads iRobot's cloud" | the robot was added with `add_local()` and is not on the account | open the home with its account; `robot.on_account` says so before |
+| `ShadowError` with `TIMEOUT` from `add_local()` | something answers at the address and does not say what it is | check the address and the id |
 | `UnknownRobotError` | no robot has this name or id | the message lists the names |
 | `InvalidArgumentError` from `home.robot()` | several robots fit | use the id, `robot.blid` |
 | a state that does not change, and commands without effect | the robot is offline; the cloud keeps its last state | look at `report.online`, or ask `robot.is_online()` |
