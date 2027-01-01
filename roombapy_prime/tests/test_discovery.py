@@ -131,7 +131,7 @@ async def test_one_search_right_after_the_other(
 ) -> None:
     """Both need the same port."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as free:
-        free.bind(("", 0))
+        free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
     monkeypatch.setattr(roombapy, "RoombaDiscovery", partial(
         roombapy.RoombaDiscovery, bind_port=port))
