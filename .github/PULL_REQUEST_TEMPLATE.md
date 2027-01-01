@@ -4,7 +4,7 @@
 
 ## Tested on
 
-- Robot (model / SKU) and firmware, or tests only:
+- Robot (model / SKU) and firmware, or tests or simulated robots only:
 - Python version:
 
 Coding assistant used (fine either way): yes / no

@@ -21,6 +21,7 @@ as the rules here. The full text is there; change it only there.
 | Library tests, `test_<module>.py` | `roombapy_prime/tests/` |
 | Recorded answers of real robots | `roombapy_prime/tests/fixtures/` |
 | Command-line tools (own package; some move a robot) and their tests | `tools/` |
+| Simulated robots, iRobot's cloud and AWS IoT | `tools/roombapy_prime_tools/simulator/`, [guide](tools/SIMULATORS.md) |
 | Runnable examples | `examples/` |
 | Repository checks | `scripts/check_*.py` |
 | How the parts fit together, with diagrams | `docs/ARCHITECTURE.md` |
@@ -97,6 +98,15 @@ skipped without it; in the CI it always runs.
     top says whether it applies to Prime, Classic or both. The rules are in
     [CONTRIBUTING.md](CONTRIBUTING.md#documents); the example to follow
     is [`commands.md`](docs/protocol/commands.md).
+17. **Simulated robots show what the library does, never what a robot does.**
+    - A change to login, connection, commands or several robots at once is
+      tried against them, with the cloud slow and gone too
+      (`tools/tests/test_simulator.py`).
+    - What they do is *recorded*, *documented* or *assumed*, and
+      [SIMULATORS.md](tools/SIMULATORS.md#what-it-rests-on) says which. A new
+      recording is compared with them; where they differ, the recording is
+      right, and the simulator changes in the same pull request.
+    - They replace no run on a robot: "tested on" names real ones only.
 
 New code follows all of them. Older code does not everywhere yet and is
 brought along step by step; do not copy a pattern the rules forbid
@@ -105,7 +115,7 @@ because it is still there.
 ## Pull requests
 
 Say which robot you tested on (model, firmware), or that you ran the
-tests only, and whether a coding assistant helped. All of it is fine;
+tests or simulated robots only, and whether a coding assistant helped. All of it is fine;
 the maintainer reviews and tests either way.
 
 ## Branches and releases
