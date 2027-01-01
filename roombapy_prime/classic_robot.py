@@ -1,0 +1,263 @@
+"""A Classic robot: history and parts from the cloud, state and commands on the local
+network, through roombapy.
+https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#control-a-classic-robot
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from collections.abc import AsyncGenerator, Callable, Sequence
+from typing import TYPE_CHECKING, Any, Literal, overload
+
+from ._classic_local import ClassicLocal, as_prime_map, classic_room_start, need_roombapy
+from ._commands import DONE, PAUSED, Done, has_begun, map_with, params_by_room, send_and_wait, stopped
+from .auth import RobotLoginEntry, is_prime_sku
+from .errors import (
+    CloudErrorReason,
+    CommandError,
+    InvalidArgumentError,
+    NotSupportedError,
+)
+from .models import CurrentStateShadow, RobotActivity
+from .mqtt_client import closed_error
+from .rest import ClassicRestClient
+from .robots import (
+    Listed,
+    Robot,
+    RobotKind,
+    Room,
+    RoomRobot,
+    as_entries,
+    classic_kind_of,
+    one_map_of,
+)
+
+if TYPE_CHECKING:
+    from roombapy import RoombaClient
+
+#: How long a Classic robot may take to pause before it is stopped and sent home.
+_PAUSE_TIMEOUT = 10.0
+
+
+class ClassicRobot(Robot):
+    """A Classic robot: history and parts from the cloud, state and commands on the local
+    network. It is always a `ClassicSmartRobot` or a `ClassicEphemeralRobot`."""
+
+    def __init__(
+        self, blid: str, *, listed: Listed | None = None, entry: RobotLoginEntry | None = None,
+        rest: Callable[[], ClassicRestClient] | None = None,
+    ) -> None:
+        super().__init__(blid, listed=listed, entry=entry)
+        self._rest = rest
+        self._local: ClassicLocal | None = None
+        self._switching = asyncio.Lock()
+        #: The one that is just asked who it is.
+        self._tried: ClassicLocal | None = None
+
+    def _source(self) -> object | None:
+        return self._local
+
+    @property
+    def connection(self) -> Literal["local", "cloud"] | None:
+        return "local" if self._local is not None else None
+
+    def _cloud(self, what: str) -> ClassicRestClient:
+        self._need_account(what)
+        if self._rest is None:
+            raise self._not_supported(what)
+        return self._rest()
+
+    def _way(self, what: str) -> ClassicLocal:
+        if self._closed:
+            raise closed_error("This home")
+        if self._local is None:
+            raise NotSupportedError(
+                f"{what} needs the address of {self._label}, a Classic robot: call use_local() "
+                "first")
+        return self._local
+
+    async def use_local(self, robot: str | RoombaClient) -> None:
+        """Control it on the local network, without the cloud. `robot` is its address, or
+        a RoombaClient that you connect and disconnect yourself: a robot takes only one
+        local connection at a time. Sends nothing yet. Call it again for a new address.
+
+        Raises ImportError without the extra `roombapy-prime[local]`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#control-a-classic-robot"""
+        password = self._entry.password
+        if isinstance(robot, str) and robot:
+            need_roombapy()
+            if not password:
+                raise InvalidArgumentError(
+                    f"No local password is known for {self._label}; pass a RoombaClient")
+        if not isinstance(robot, str) and robot.blid != self.blid:
+            raise InvalidArgumentError(f"This RoombaClient is not the one of {self._label}")
+        await self._control(local_way(robot, self.blid, password or ""))
+
+    def _take(self, local: ClassicLocal | None) -> None:
+        self._local = local
+        self._way_changed()
+
+    async def _control(self, local: ClassicLocal, *, ask: bool = False) -> dict[str, Any]:
+        """Takes the new way instead of the old one, with `ask` only when the robot
+        answers there; what it says about itself comes back."""
+        async with self._switching:
+            if self._closed:
+                raise closed_error("This home")
+            old, self._tried = self._local, local
+            try:
+                # The old connection first: a robot takes only one.
+                self._take(None)
+                if old is not None:
+                    await old.close()
+                said = await who(local) if ask else {}
+            except BaseException:
+                await local.close()
+                if old is not None and not self._closed:
+                    self._take(old.again())
+                raise
+            finally:
+                self._tried = None
+            self._take(local)
+            return said
+
+    async def _close(self) -> None:
+        self._closed = True
+        if self._tried is not None:
+            await self._tried.close()
+        async with self._switching:
+            local, self._local = self._local, None
+            if local is not None:
+                await local.close()
+
+    async def get_current_state(self) -> CurrentStateShadow:
+        async with contextlib.aclosing(self._way("get_current_state()").watch()) as states:
+            return await anext(states)
+
+    async def watch_current_state(self) -> AsyncGenerator[CurrentStateShadow, None]:
+        async with contextlib.aclosing(self._way("watch_current_state()").watch()) as states:
+            async for state in states:
+                yield state
+
+    async def is_online(self) -> bool | None:
+        return await self._way("is_online()").is_online()
+
+    async def watch_online(self) -> AsyncGenerator[bool | None, None]:
+        async with contextlib.aclosing(self._way("watch_online()").watch_online()) as changes:
+            async for online in changes:
+                yield online
+
+    async def _command(
+        self, name: str, wait: float | None, done: Done, params: dict[str, Any] | None = None,
+        *, verb: str | None = None,
+    ) -> CurrentStateShadow | None:
+        way = self._way(f"{name}()")
+        return await send_and_wait(
+            name, lambda: way.send(verb or name, params), way.watch, wait, done)
+
+    async def _do(self, command: str, wait: float | None) -> CurrentStateShadow | None:
+        if command == "dock":
+            await self._pause_first()
+        return await self._command(command, wait, DONE[command])
+
+    async def _pause_first(self) -> None:
+        """A Classic robot that cleans is paused before it is sent home, as Roomba+ does."""
+        self._way("dock()")
+        if (await self.get_current_state()).activity is not RobotActivity.CLEANING:
+            return
+        try:
+            await self._command("pause", _PAUSE_TIMEOUT, PAUSED)
+        except CommandError as err:
+            if err.reason is not CloudErrorReason.ROBOT_DID_NOT_REACT:
+                raise
+            await self._command("stop", None, stopped)
+
+    async def find(self) -> None:
+        await self._command("find", None, has_begun)
+
+
+class ClassicSmartRobot(ClassicRobot, RoomRobot):
+    """A Classic robot that keeps maps of rooms: the i, j and s series, the Braava m6 and
+    the Combos of the j series. It is one before it has learned its first map, too."""
+
+    kind = RobotKind.CLASSIC_SMART
+
+    async def get_rooms(self) -> list[Room]:
+        return [
+            Room(
+                room_id=room.region_id, name=room.name, is_zone=is_zone,
+                map_id=one.map_id, map_name=one.name,
+            )
+            for one in await self._cloud("get_rooms()").list_maps(self.blid) if one.map_id
+            for is_zone, listed in ((False, one.rooms), (True, one.zones))
+            for room in listed if room.region_id is not None
+        ]
+
+    @overload
+    async def clean_rooms(
+        self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: None = None,
+    ) -> None: ...
+
+    @overload
+    async def clean_rooms(
+        self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: float,
+    ) -> CurrentStateShadow: ...
+
+    async def clean_rooms(
+        self, rooms: Sequence[str | Room], *, ordered: bool = False,
+        wait: float | None = None,
+    ) -> CurrentStateShadow | None:
+        way = self._way("clean_rooms()")
+        map_id = one_map_of(rooms)
+        entries = as_entries(rooms)
+        params_by_room(entries, None)  # Raises for no room at all.
+        maps = {
+            one.map_id: one for one in await self._cloud("clean_rooms()").list_maps(self.blid)
+            if one.map_id and map_id in (None, one.map_id)
+        }
+        chosen = map_with([as_prime_map(one) for one in maps.values()], entries)
+        params = classic_room_start(
+            maps[chosen.p2map_id], entries,
+            ordered=ordered, passes=await way.passes())
+        return await self._command("clean_rooms", wait, has_begun, params, verb="start")
+
+
+class ClassicEphemeralRobot(ClassicRobot):
+    """A Classic robot that keeps no map, so it cannot be sent to a room: the 600, 900
+    and e series and the Essentials."""
+
+    kind = RobotKind.CLASSIC_EPHEMERAL
+
+
+def classic_robot(
+    entry: RobotLoginEntry, blid: str, *, listed: Listed | None = None,
+    rest: Callable[[], ClassicRestClient] | None = None, added: bool = False,
+) -> ClassicRobot:
+    """The object for a robot that is known to be a Classic one; `added` for one that was
+    added by hand and keeps its own entry."""
+    smart = classic_kind_of(entry) is RobotKind.CLASSIC_SMART
+    return (ClassicSmartRobot if smart else ClassicEphemeralRobot)(
+        blid, listed=listed, entry=entry if added else None, rest=rest)
+
+
+def local_way(robot: str | RoombaClient, blid: str, password: str) -> ClassicLocal:
+    if not isinstance(robot, str):
+        return ClassicLocal(client=robot, blid=blid, password=password)
+    if not robot:
+        raise InvalidArgumentError("The address is empty")
+    need_roombapy()
+    return ClassicLocal(address=robot, blid=blid, password=password)
+
+
+async def who(local: ClassicLocal) -> dict[str, Any]:
+    """What the robot says it is. Raises ShadowError, and NotSupportedError for a Prime
+    robot."""
+    said = await local.who()
+    refuse_prime(said.get("sku"))
+    return said
+
+
+def refuse_prime(sku: str | None) -> None:
+    if is_prime_sku(sku):
+        raise NotSupportedError(
+            f"add_local() is for Classic robots, and {sku} is a Prime robot: it is controlled "
+            "over the cloud, so open the home with its account")

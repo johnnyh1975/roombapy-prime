@@ -23,11 +23,11 @@ took commands over the cloud, with `account.prime_robot(blid, allow_classic=True
 | find out why nothing happened | [When it goes wrong](#when-it-goes-wrong) |
 | look up a value | [Reference](#reference) |
 
-The examples need a connected robot and a REST client:
+The examples need a robot and a REST client:
 
 ```text
 async with open_home(username, password, "DE") as home:
-    robot = await home.robot("Rosie", PrimeHomeRobot).prime()  # connected
+    robot = home.robot("Downstairs", PrimeRobot)  # the name from the app
     rest = home.account.prime_rest()
     blid = robot.blid
 ```
@@ -67,19 +67,18 @@ await robot.clean_rooms(["Kitchen", "Hall"], ordered=True)
 The names are those of the app; capitals do not count. Zones work the same way. With `ordered=True` the
 robot cleans in this order.
 
-The call looks up the maps of the robot and their rooms. Where several maps have the
-same names, or to save requests, pass the map:
+The call looks up the maps of the robot and their rooms. Where two maps have the same
+names, or a room was never named in the app, pass the entry from `robot.get_rooms()`
+instead of the name; it knows its map:
 
 ```python
-maps = await rest.list_maps(robot.blid)
-ground_floor = next(one for one in maps if one.name == "Home")
-await robot.clean_rooms(["Kitchen"], on_map=ground_floor)
+rooms = await robot.get_rooms()
+kitchen = next(one for one in rooms if one.name == "Kitchen" and one.map_name == "Home")
+await robot.clean_rooms([kitchen])
 ```
 
-A room is known by its map and its id; the same id on another map is another
-room. One that was never named in the app has `name` None. Pass its entry from
-[`rest.get_rooms()`](maps.md#list-maps-and-rooms) instead of a name; names and entries
-can be mixed.
+Names and entries can be mixed. A room is known by its map and its id; the same id on
+another map is another room.
 
 **Nothing is sent when a room is in doubt**: `clean_rooms()` raises
 `InvalidArgumentError` for an empty list, for rooms that no map or several

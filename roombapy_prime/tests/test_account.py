@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from roombapy_prime import CloudErrorReason, UnknownRobotError
+from roombapy_prime import CloudErrorReason, NotSupportedError, UnknownRobotError
 from roombapy_prime import account as account_module
 from roombapy_prime.account import CLASSIC, PRIME, CloudAccount
 from roombapy_prime.auth import (
@@ -124,39 +124,32 @@ def test_rest_hands_out_the_generations_client_and_never_guesses() -> None:
 
 @pytest.mark.asyncio
 async def test_prime_robot_reuses_the_login_and_refuses_a_classic_robot() -> None:
-    from unittest.mock import MagicMock
-
     account = _account()
-    built = MagicMock()
-    create = AsyncMock(return_value=built)
-    with patch.object(account_module, "build_prime_robot", create):
-        assert await account.prime_robot(_PRIME_BLID, auto_refresh=True) is built
+    with patch.object(account_module, "login", AsyncMock()) as login:
+        robot = await account.prime_robot(_PRIME_BLID, auto_refresh=True)
         with pytest.raises(ValueError, match="Classic"):
             await account.prime_robot(_CLASSIC_BLID)
+        login.assert_not_awaited()
 
-    create.assert_awaited_once()
-    assert create.await_args.kwargs["login_result"] is account.login_result
-    # The account's app id and timeout, not the defaults (0.9.6).
-    assert create.await_args.kwargs["app_id"] == "IOS-APP"
-    assert create.await_args.kwargs["request_timeout"] == account.request_timeout
-    # The account's relogin, not one of the robot's own (0.5.0b2).
-    assert create.await_args.kwargs["relogin"] is not None
+        login.return_value = account.login_result
+        assert robot._relogin is not None
+        await robot._relogin()
+        # The account's login with its app id and timeout, not one of the robot's own.
+        assert login.await_args.kwargs["app_id"] == "IOS-APP"
+        assert login.await_args.kwargs["request_timeout"] == account.request_timeout
+    assert robot._rest._request_timeout == account.request_timeout
+    assert (robot.name, robot.on_account) == (_PRIME_BLID, True)
 
 
 @pytest.mark.asyncio
 async def test_a_classic_robot_is_built_when_the_caller_allows_it() -> None:
-    """0.9.3 moved the Essentials to Classic; a caller with one set up over
-    the cloud, where it worked, needs a way to keep it (0.9.4)."""
-    from unittest.mock import MagicMock
+    """An Essential that is set up over the cloud, where it worked."""
+    robot = await _account().prime_robot(_CLASSIC_BLID, allow_classic=True)
 
-    account = _account()
-    built = MagicMock()
-    create = AsyncMock(return_value=built)
-    with patch.object(account_module, "build_prime_robot", create):
-        assert await account.prime_robot(_CLASSIC_BLID, allow_classic=True) is built
-
-    assert create.await_args.kwargs["blid"] == _CLASSIC_BLID
-    assert create.await_args.kwargs["from_classic"] is True
+    assert (robot.blid, robot._from_classic) == (_CLASSIC_BLID, True)
+    assert str(robot.kind).startswith("classic")
+    with pytest.raises(NotSupportedError):
+        await robot.get_rooms()
 
 
 @pytest.mark.asyncio
@@ -907,11 +900,11 @@ class TestEachRobotByItsOwnToken:
     async def test_a_robot_is_built_with_the_accounts_login_and_its_own_relogin(self) -> None:
         session = object()
         account = CloudAccount(session, "user@example.com", "secret", "DE", _tokens({"P1": None, "P2": None}))
-        with patch.object(account_module, "build_prime_robot", AsyncMock()) as build:
-            await account.prime_robot("P2", auto_refresh=True)
+        fresh = _tokens({"P1": None, "P2": None})
+        with patch.object(account_module, "login", AsyncMock(return_value=fresh)) as login:
+            robot = await account.prime_robot("P2", auto_refresh=True)
+            assert robot._relogin is not None
+            assert await robot._relogin() is fresh
 
-        kwargs = build.await_args.kwargs
-        assert (kwargs["session"], kwargs["username"], kwargs["password"], kwargs["country_code"]) == (
-            session, "user@example.com", "secret", "DE",
-        )
-        assert kwargs["relogin"].args == ("P2",)
+        assert login.await_args.args == (session, "user@example.com", "secret", "DE")
+        assert robot._rest._session is session

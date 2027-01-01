@@ -11,17 +11,15 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from roombapy import RoombaConnectionError
 
-from roombapy_prime import AuthCredentialsError, AuthTimeoutError, CloudAccount, Home
+from roombapy_prime import AuthCredentialsError, AuthTimeoutError, CloudAccount, Home, Room
 from roombapy_prime.models import (
     CurrentStateShadow,
     P2MapVersion,
     RobotSettings,
-    RoomMetadataEntry,
 )
-from roombapy_prime.prime_robot import PrimeRobot
 from roombapy_prime.rest import PrimeRestClient
 from roombapy_prime.tests.test_classic_local import ADDRESS, _Robot
-from roombapy_prime.tests.test_home import PRIME, home  # noqa: F401
+from roombapy_prime.tests.test_home import _prime_mock, home  # noqa: F401
 
 _EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 pytestmark = pytest.mark.skipif(not _EXAMPLES.is_dir(), reason="needs the repository")
@@ -30,7 +28,7 @@ pytestmark = pytest.mark.skipif(not _EXAMPLES.is_dir(), reason="needs the reposi
 async def _run(name: str, monkeypatch: pytest.MonkeyPatch, *args: str) -> Any:
     monkeypatch.setenv("ROOMBAPY_PRIME_USERNAME", "user@example.com")
     monkeypatch.setenv("ROOMBAPY_PRIME_PASSWORD", "pw")
-    monkeypatch.setenv("ROOMBAPY_PRIME_ROBOT", "Rosie")
+    monkeypatch.setenv("ROOMBAPY_PRIME_ROBOT", "Downstairs")
     monkeypatch.setattr(sys, "argv", [name, *args])
     spec = importlib.util.spec_from_file_location(f"example_{name}", _EXAMPLES / f"{name}.py")
     assert spec is not None and spec.loader is not None
@@ -41,7 +39,7 @@ async def _run(name: str, monkeypatch: pytest.MonkeyPatch, *args: str) -> Any:
 
 @pytest.fixture
 def robot(home: Home, monkeypatch: pytest.MonkeyPatch) -> MagicMock:  # noqa: F811
-    """Rosie, a Prime robot, behind a login that always works."""
+    """Downstairs, a Prime robot, behind a login that always works."""
     async def states() -> Any:
         yield CurrentStateShadow(bat_pct=80)
 
@@ -49,25 +47,28 @@ def robot(home: Home, monkeypatch: pytest.MonkeyPatch) -> MagicMock:  # noqa: F8
         return
         yield
 
-    rosie = MagicMock(spec=PrimeRobot, blid=PRIME)
-    rosie.get_current_state.return_value = CurrentStateShadow(bat_pct=80)
-    rosie.get_current_settings.return_value = RobotSettings(child_lock=False)
-    rosie.is_online.return_value = False
-    rosie.watch_current_state = states
-    rosie.watch_live_map = rosie.watch_dock = nothing
-    monkeypatch.setattr(home.account, "prime_robot", AsyncMock(return_value=rosie))
+    downstairs = _prime_mock()
+    downstairs.get_current_state.return_value = CurrentStateShadow(bat_pct=80)
+    downstairs.get_current_settings.return_value = RobotSettings(child_lock=False)
+    downstairs.is_online.return_value = False
+    downstairs.kind, downstairs.sku = "prime", "G185020"
+    downstairs.get_missions.return_value = []
+    downstairs.get_rooms.return_value = [Room("5", "Hall", False, "M1", "Home")]
+    downstairs.watch_current_state = states
+    downstairs.watch_live_map = downstairs.watch_dock = nothing
+    monkeypatch.setattr(home.account, "_robot_of_home", lambda _blid: downstairs)
     monkeypatch.setattr(CloudAccount, "login", AsyncMock(return_value=home.account))
     monkeypatch.setattr(
         PrimeRestClient, "list_maps", AsyncMock(return_value=[P2MapVersion(p2map_id="M1")]))
-    return rosie
+    return downstairs
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("name", "says"), [
-    ("home", "Rosie: 80 %, unknown (offline, its last state)"),
+    ("home", "Downstairs: 80 %, unknown (offline, its last state)"),
     ("basic_usage", "Battery: 80 %"),
-    ("classic_cloud", "generation=classic"),
-    ("error_handling", "Rosie is offline"),
+    ("classic_cloud", "kind=classic_smart"),
+    ("error_handling", "Downstairs is offline"),
     ("favorites_and_history", "Recent mission history"),
     ("maintenance", "part(s)"),
     ("maps", "Map M1"),
@@ -110,14 +111,13 @@ async def test_a_classic_robot_without_an_account(
 async def test_rooms_are_cleaned_only_with_the_flag(
     robot: MagicMock, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    room = RoomMetadataEntry(room_id="5", name="Hall")
-    monkeypatch.setattr(PrimeRestClient, "get_rooms", AsyncMock(return_value=[room]))
+    robot.get_rooms.return_value = [Room("5", "Hall", False, "M1", "Home")]
 
     await _run("clean_regions", monkeypatch)
     assert "room Hall" in capsys.readouterr().out
     robot.clean_rooms.assert_not_awaited()
     await _run("clean_regions", monkeypatch, "--clean", "Hall")
-    robot.clean_rooms.assert_awaited_once_with(["Hall"], on_map=None, ordered=False, wait=60)
+    robot.clean_rooms.assert_awaited_once_with(["Hall"], wait=60)
 
 
 @pytest.mark.asyncio

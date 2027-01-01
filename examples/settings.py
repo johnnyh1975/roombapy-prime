@@ -20,7 +20,7 @@ import dataclasses
 import os
 import sys
 
-from roombapy_prime import CommandError, PrimeHomeRobot, open_home
+from roombapy_prime import CommandError, PrimeRobot, open_home
 
 
 async def main() -> None:
@@ -38,8 +38,7 @@ async def main() -> None:
 
     async with open_home(username, password, country_code) as home:
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
-        robot = await home.robot(
-            os.environ.get("ROOMBAPY_PRIME_ROBOT"), PrimeHomeRobot).prime()
+        robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"), PrimeRobot)
         settings = await robot.get_current_settings()
         for field in dataclasses.fields(settings):
             value = getattr(settings, field.name)

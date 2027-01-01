@@ -22,11 +22,11 @@ kinds: `get_automations_raw()`, see [Automations](#automations).
 | find out why nothing changed | [When it goes wrong](#when-it-goes-wrong) |
 | look up a key or a value | [Reference](#reference) |
 
-The examples need a connected robot and a REST client:
+The examples need a robot and a REST client:
 
 ```text
 async with open_home(username, password, "DE") as home:
-    robot = await home.robot("Rosie", PrimeHomeRobot).prime()  # connected
+    robot = home.robot("Downstairs", PrimeRobot)  # the name from the app
     rest = home.account.prime_rest()
     blid = robot.blid
 ```
