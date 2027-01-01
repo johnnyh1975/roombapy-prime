@@ -14,6 +14,7 @@ from typing import Any
 from ._commands import with_old_params
 from .errors import InvalidArgumentError, NotSupportedError
 from .models import Schedule, ScheduleFrequency
+from .models._shape import _as_list
 from .models.schedules_dnd import clock_time
 
 #: An object with one time for each weekday: the 900 series and older.
@@ -127,7 +128,8 @@ def _what(entry: Any, *, switch: bool = True) -> str:
         entry.get("enabled") if switch else None, entry.get("type") == _ONCE,
         sorted(days, key=str) if isinstance(days, list) else days, when.get("hour"), when.get("min"),
         command.get("pmap_id"), command.get("user_pmapv_id"), bool(command.get("ordered")),
-        command.get("regions"),
+        [[one.get(key) for key in ("region_id", "type", "params")] if isinstance(one, dict) else one
+         for one in _as_list(command.get("regions"))],
     ], sort_keys=True)
 
 

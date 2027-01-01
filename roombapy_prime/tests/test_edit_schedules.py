@@ -420,13 +420,14 @@ async def test_other_rooms_replace_a_command_that_is_stored_as_text(
 async def test_a_robot_that_stores_the_command_as_text_has_it_too(
     classic: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
 ) -> None:
-    """j7, j9, m6 and S9+ answer so."""
+    """j7, j9, m6 and S9+ answer so; the new key in a room is SYNTHETIC."""
     plain = _SettingsRobot.report
 
     def as_text(self: Any, state: dict[str, Any]) -> None:
         entries = [
             {**{key: value for key, value in one.items() if key != "cmd"},
-             "cmdStr": json.dumps(one["cmd"]).replace('"', "'")}
+             "cmdStr": json.dumps({**one["cmd"], "regions": [
+                 {**region, "brand_new": 1} for region in one["cmd"]["regions"]]}).replace('"', "'")}
             if "cmd" in one else one for one in state.get("cleanSchedule2", [])]
         plain(self, {**state, **({"cleanSchedule2": entries} if entries else {})})
 

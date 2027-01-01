@@ -53,7 +53,7 @@ async def add_entry(
         listed = await rest.list_schedules(household_id)
     except RestError as err:
         raise RestError(
-            f"The cloud took the schedule, and could not be read after it: {err} Look with "
+            f"The cloud took the schedule, and could not be read after it ({err}). Look with "
             "list_schedules() before you add it again.", status=err.status, reason=err.reason) from err
     for one in listed:
         if one.household_schedule_id == group:
