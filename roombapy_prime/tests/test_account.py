@@ -501,7 +501,7 @@ async def test_rest_relogin_notifies_only_changed_handles_on_shared_or_separate_
     assert first.topic_prefix_changed is False
     assert second.topic_prefix_changed is True
     assert second._irbt_topic_prefix == 'v007-irbthbu'
-    assert all(c._client is None for c in account._connections)  # signal opens nothing
+    assert all(c._connection.client is None for c in account._connections)  # signal opens nothing
 
 
 @pytest.mark.asyncio
@@ -893,7 +893,7 @@ class TestEachRobotByItsOwnToken:
 
         connection = account._connection_for("P2")
 
-        assert connection._endpoint == account.login_result.mqtt_endpoint
+        assert connection._connection._endpoint == account.login_result.mqtt_endpoint
         assert connection._blid == "P2"
 
     @pytest.mark.asyncio

@@ -119,7 +119,7 @@ flowchart TB
         B["robots<br/>what all of them can"]
     end
     subgraph transport["Transport"]
-        M["mqtt_client"]
+        M["mqtt_client<br/>and its parts _mqtt_*"]
         S["rest/<br/>prime, classic, cloud, content"]
     end
     subgraph base["Login"]
@@ -155,6 +155,10 @@ flowchart TB
 - **`mqtt_client` knows no models.** It delivers a `ShadowResponse` with a
   topic and a payload. `PrimeRobot` applies the model. `_shadow_view` puts
   the updates of a shadow together for `watch_current_state()`.
+- **`mqtt_client` puts its parts together:** `_mqtt_connection` opens, closes and repairs the
+  one connection, `_mqtt_subscriptions` knows what is subscribed and hands out the messages,
+  `_mqtt_requests` reads and changes shadows, `_mqtt_topics` names the topics. Each part has
+  its own state. `RobotChannel` is one robot's view of the whole.
 - **`errors` imports nothing from the library**, except the type of a state.
 - Beside the layers stand `content` and `obstacle_images` (downloads from
   addresses of their own), `aws_sigv4` (the signature) and the tables from
@@ -310,13 +314,13 @@ have a `NotSupportedError`. Nothing was sent then.
 | A field in an answer | the model in `models/`, with a recorded answer as its test |
 | A REST call | `rest/prime.py` or `rest/classic.py`, `rest/cloud.py` if both have it; it returns a model |
 | A call for every robot | `robots.py`, then each kind; a kind that cannot do it inherits the refusal |
-| An MQTT topic | topic and publishing in `mqtt_client.py`, the method for callers in `prime_robot.py` |
+| An MQTT topic | the topic in `_mqtt_topics.py`, publishing in `mqtt_client.py`, the method for callers in `prime_robot.py` |
 | A cause of failure | `CloudErrorReason`; names are added, never changed |
 | A command-line check | `tools/` |
 
 ## Known weaknesses
 
-- `mqtt_client.py`, `auth.py` and `prime_robot.py` are large.
+- `auth.py` and `prime_robot.py` are large.
 - Robots that share a connection wait for each other's requests, so the first state of several
   Prime robots comes one after the other.
 - There is no call for the settings and the schedules of a Classic robot. Those of a Prime

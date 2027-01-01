@@ -202,7 +202,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-4160+ tests for the library, and more for the tools. They compare what the
+4180+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. A few
 run the MQTT connection against a real broker; they are skipped unless

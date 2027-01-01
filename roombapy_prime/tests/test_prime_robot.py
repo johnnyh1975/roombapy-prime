@@ -2114,13 +2114,13 @@ class TestRatpic83sFiftyFiveMinuteClock:
         from roombapy_prime.mqtt_client import PrimeMqttClient
 
         client = PrimeMqttClient(token=MagicMock(), endpoint="e", blid="B")
-        client._client = MagicMock(__aexit__=AsyncMock())
-        client._connected = True
+        client._connection.client = MagicMock(__aexit__=AsyncMock())
+        client._connection.connected = True
 
         await client.disconnect()
 
         assert client.last_disconnect_was_deliberate is True
-        assert client._disconnect_reason == "deliberate: token refresh or reconnect"
+        assert client._connection.disconnect_reason == "deliberate: token refresh or reconnect"
 
     @pytest.mark.asyncio
     async def test_an_external_drop_is_not(self):
@@ -2128,15 +2128,15 @@ class TestRatpic83sFiftyFiveMinuteClock:
         from roombapy_prime.mqtt_client import PrimeMqttClient
 
         client = PrimeMqttClient(token=MagicMock(), endpoint="e", blid="B")
-        client._client = MagicMock(__aexit__=AsyncMock())
-        client._connected = True
+        client._connection.client = MagicMock(__aexit__=AsyncMock())
+        client._connection.connected = True
         await client.disconnect()               # a refresh
-        client._connected = True                # the next connection
+        client._connection.connected = True                # the next connection
 
-        client._connection_lost("Unspecified error")
+        client._connection._connection_lost("Unspecified error")
 
         assert client.last_disconnect_was_deliberate is False
-        assert client._disconnect_reason == "Unspecified error"
+        assert client._connection.disconnect_reason == "Unspecified error"
 
     @pytest.mark.asyncio
     async def test_reconnecting_an_already_dropped_connection_leaves_no_flag(self):
@@ -2148,13 +2148,13 @@ class TestRatpic83sFiftyFiveMinuteClock:
         from roombapy_prime.mqtt_client import PrimeMqttClient
 
         client = PrimeMqttClient(token=MagicMock(), endpoint="e", blid="B")
-        client._client = MagicMock(__aexit__=AsyncMock())
-        client._connected = True
-        client._connection_lost("network gone")  # the real drop
+        client._connection.client = MagicMock(__aexit__=AsyncMock())
+        client._connection.connected = True
+        client._connection._connection_lost("network gone")  # the real drop
         await client.disconnect()                # the watcher's reconnect
-        client._connected = True                 # ...connected again
+        client._connection.connected = True                 # ...connected again
 
-        client._connection_lost("network gone again")
+        client._connection._connection_lost("network gone again")
 
         assert client.last_disconnect_was_deliberate is False
 
