@@ -4,8 +4,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
-from collections.abc import AsyncGenerator, Sequence
-from typing import TYPE_CHECKING, Any
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from ._commands import room_on
 from .errors import CloudErrorReason
@@ -20,6 +20,8 @@ from .mqtt_client import ShadowConnectionError, ShadowError
 
 if TYPE_CHECKING:
     from roombapy import RoombaClient
+
+_T = TypeVar("_T")
 
 #: How long a robot may take to send its state after the connection, in several messages.
 FIRST_STATE_TIMEOUT = 20.0
@@ -76,6 +78,31 @@ class ClassicLocal:
 
     async def watch(self) -> AsyncGenerator[CurrentStateShadow, None]:
         """The state now, and again whenever something in it changes. Raises ShadowError."""
+        async with contextlib.aclosing(self._changes(_state_of, self._first_state)) as states:
+            async for state in states:
+                yield state
+
+    async def is_online(self) -> bool:
+        """Whether the robot answers here. Raises ShadowError for a refused password."""
+        try:
+            return (await self._connected()).connected
+        except ShadowConnectionError:
+            return False
+
+    async def watch_online(self) -> AsyncGenerator[bool, None]:
+        """Whether the connection to the robot stands, now and again after each change."""
+        async def now(client: RoombaClient, _news: asyncio.Event) -> bool:
+            return client.connected
+
+        async with contextlib.aclosing(self._changes(lambda one: one.connected, now)) as changes:
+            async for online in changes:
+                yield online
+
+    async def _changes(
+        self, read: Callable[[RoombaClient], _T],
+        first: Callable[[RoombaClient, asyncio.Event], Awaitable[_T]],
+    ) -> AsyncGenerator[_T, None]:
+        """What `first` gives, and then what `read` gives whenever that is another value."""
         client = await self._connected()
         news = asyncio.Event()
 
@@ -89,14 +116,14 @@ class ClassicLocal:
         detach = client.register_on_connection_state_callback(lambda *_: news.set())
         try:
             await asyncio.sleep(0)  # It listens before the state is read.
-            state = await self._first_state(client, news)
-            yield state
+            last = await first(client, news)
+            yield last
             while True:
                 news.clear()
-                now = _state_of(client)
-                if now != state:
-                    state = now
-                    yield state
+                now = read(client)
+                if now != last:
+                    last = now
+                    yield last
                     continue
                 if client.auth_error is not None:
                     raise _refused(client.auth_error)

@@ -34,6 +34,9 @@ What changed for a user of the library. What robots and the cloud send is in
   together. `watch_current_settings()`, `watch_mission()` and `watch_dock()` have
   settings, mission and dock reports as objects, and `watch_shadow(name)` does the same
   for any other shadow.
+- **`robot.is_online()` and `robot.watch_online()`** say whether the robot can be reached.
+  The cloud keeps the last state of a robot that is switched off, which looks like a
+  current one. `watch_current_states()` of a home has it as `report.online`.
 - **`state.activity`** says what the robot is doing, as one of the new
   `RobotActivity`: cleaning, paused, returning, docked and so on. A robot that charges
   in the middle of its mission is `recharging`, not `docked`.

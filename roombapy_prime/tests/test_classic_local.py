@@ -275,6 +275,29 @@ async def test_the_state_is_followed_and_each_one_stays_as_it_was(
 
 
 @pytest.mark.asyncio
+async def test_a_classic_robot_is_online_while_it_answers_here(
+    home: Home, otto: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+) -> None:
+    await otto.use_local(ADDRESS)
+    monkeypatch.setattr(_Robot, "refuse", RoombaConnectionError("no"))
+    assert await otto.is_online() is False
+    monkeypatch.setattr(_Robot, "refuse", RoombaAuthError("no"))
+    with pytest.raises(ShadowError):
+        await otto.is_online()
+    monkeypatch.setattr(_Robot, "refuse", None)
+    assert await otto.is_online() is True
+
+    robot = robots[-1]
+    async with aclosing(otto.watch_online()) as changes:
+        seen = [await anext(changes)]
+        for connected in (False, True):
+            robot._connected = connected
+            await robot._notify_state(connected=connected, error=None)
+            seen.append(await asyncio.wait_for(anext(changes), 1))
+    assert seen == [True, False, True]
+
+
+@pytest.mark.asyncio
 async def test_a_password_refused_later_ends_the_watch_and_is_tried_anew(
     otto: Any, robots: list[_Robot]
 ) -> None:

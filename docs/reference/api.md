@@ -101,6 +101,7 @@ A Prime robot over the cloud.
 | `await .connect(timeout: float=10.0) -> None` | Open the connection and, with automatic renewal, keep its token fresh. |
 | `await .disconnect() -> None` | Close the connection of this robot. |
 | `await .get_current_state(timeout: float=8.0) -> CurrentStateShadow` | Battery, dock, bin and what the robot is doing, as an object. |
+| `await .is_online(timeout: float=8.0) -> bool \| None` | Whether the robot is connected to iRobot's cloud, None when it did not say. |
 | `await .get_current_settings(timeout: float=8.0) -> RobotSettings` | The settings of the robot as an object. |
 | `await .get_state(timeout: float=8.0) -> ShadowResponse` | Read the unnamed shadow: identity and capabilities of the robot. |
 | `await .get_settings(timeout: float=8.0) -> ShadowResponse` | Read the shadow `rw-settings` as it was sent. |
@@ -122,6 +123,7 @@ A Prime robot over the cloud.
 | `await .get_household_id() -> str \| None` | The id of the household this robot belongs to, for schedules and quiet times. |
 | `await .watch_current_state() -> AsyncGenerator[CurrentStateShadow, None]` | Battery, dock and what the robot is doing: as it is now, and again whenever something in it changes. |
 | `await .watch_current_settings() -> AsyncGenerator[RobotSettings, None]` | The settings: as they are now, and again whenever one changes, also from the app. |
+| `await .watch_online() -> AsyncGenerator[bool \| None, None]` | `is_online()`: as it is now, and again whenever it changes. |
 | `await .watch_shadow(name: str) -> AsyncGenerator[dict[str, Any], None]` | What the robot reports in any shadow (`NamedShadow`), for those without a call of their own: as it is now, and again after each update. |
 | `await .watch_mission() -> AsyncGenerator[MissionTimelineReport, None]` | What the robot reports about its mission while it runs: which room, what came before. |
 | `await .watch_dock() -> AsyncGenerator[DockReport, None]` | What the dock reports about its work, such as drying the pad. |

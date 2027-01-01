@@ -78,18 +78,14 @@ names it. It raises when there are several, instead of picking one.
 ## Connect and read
 
 ```python
-from roombapy_prime.models import ConnectionStatusShadow, NamedShadow
-
 async with await account.prime_robot(blid) as robot:
-    answer = await robot.get_named_shadow(NamedShadow.CONNECTION_STATUS)
-    status = ConnectionStatusShadow.from_json(answer.payload["state"]["reported"])
-    print("robot is online:", status.connected)
+    print("robot is online:", await robot.is_online())
 ```
 
 What a robot last reported lies in the cloud as documents, called *shadows*.
 [Shadows](#shadows) lists which one holds what; battery and mission are in
 `ro-currentstate`. The cloud can answer with an old state while the robot is
-away, so look at `connected` before you trust the rest.
+away, so ask `is_online()` before you trust the rest.
 
 `async with` connects the robot and ends its connection afterwards. In a program
 that keeps the robot, call `await robot.connect()` and `await robot.disconnect()`

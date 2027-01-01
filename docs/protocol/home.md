@@ -117,13 +117,17 @@ cloud for the map first, because the robot only understands numbers.
 async for report in home.watch_current_states():
     if report.error:
         print(report.robot.name, "cannot be watched:", report.error)
+    elif report.online is False:
+        print(report.robot.name, "is offline")
     else:
         print(report.robot.name, report.state.bat_pct, report.state.activity)
 ```
 
 It yields the state of each robot that `can_control`: as it is now, and again whenever
-something changes. One that cannot be watched reports its error once, and the others go
-on. `home.get_current_states()` asks all of them once, at the same time.
+something changes or the robot goes on or offline. An offline robot keeps its last state.
+`report.online` is None when that is not known. One that cannot be watched reports its
+error once, and the others go on. `home.get_current_states()` asks all of them once, at
+the same time.
 
 ## Go deeper
 
@@ -151,6 +155,7 @@ time for them.
 | `generation` is None, and every call raises `NotSupportedError` | the model is not in the library's tables | [tell us the model](https://github.com/johnnyh1975/roombapy-prime/issues) |
 | `UnknownRobotError` | no robot has this name or id | the message lists the names |
 | `InvalidArgumentError` from `home.robot()` | several robots fit | use the id, `robot.blid` |
+| a state that does not change, and commands without effect | the robot is offline; the cloud keeps its last state | look at `report.online`, or ask `robot.is_online()` |
 | `CommandError`, `ShadowError` | the robot or the cloud did not answer | [commands.md](commands.md#when-it-goes-wrong), [connection.md](connection.md#when-it-goes-wrong) |
 
 ## Where this comes from
