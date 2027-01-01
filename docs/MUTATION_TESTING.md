@@ -131,6 +131,11 @@ Rounds so far:
   fault and have a test now, among them a start that is confirmed by a robot that cleaned
   already, a wait that goes on to its end at a robot that is docked, and a robot that joins
   the account and becomes a second object.
+- Before 1.3.0b2, the two modules with new logic, `_mqtt_requests.py` and `_mqtt_turns.py`, with
+  the tests of the client: 215 mutants, 192 killed or timed out, 23 left. Three were a realistic
+  fault (an answer topic noted without its robot, a topic released while its robot subscribes it
+  again, a change that waits for another robot) and have a test now. The other modules of the
+  split only moved.
 
 A run over everything takes about one hour on two cores;
 most of it is spent on mutants that make a watcher wait for mutmut's
