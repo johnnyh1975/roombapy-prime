@@ -38,16 +38,16 @@ iRobot's cloud. A complete program is
 
 ```python
 for entry in await rest.list_maps(blid):
-    for room in await rest.get_rooms(entry.p2map_id):
+    for room in await rest.get_map_rooms(entry.p2map_id):
         print(entry.name, room.region_type, room.room_id, room.name)
 ```
 
 `region_type` is `rid` for a room and `zid` for a zone. They have separate numbers:
 room 5 and zone 5 can be on one map.
 
-**Use `get_rooms()`, not `rooms_metadata` of the map.** The list on the map can miss
+**Use `get_map_rooms()`, not `rooms_metadata` of the map.** The list on the map can miss
 rooms, and keep rooms that were merged in the app. The document of the map's version has
-the rooms there are, but no zones. `get_rooms()` reads both.
+the rooms there are, but no zones. `get_map_rooms()` reads both.
 
 A map has an id that stays and a version that changes with every edit and often while
 the robot cleans. Other calls need it:
@@ -194,7 +194,7 @@ server gives none. An empty list was never tried.
 
 | What you see | Why | What to do |
 |---|---|---|
-| a room or zone has no name | it was never named, or `rooms_metadata` is behind | ask `get_rooms()`; for zones also the layer `cleanZones` |
+| a room or zone has no name | it was never named, or `rooms_metadata` is behind | ask `get_map_rooms()`; for zones also the layer `cleanZones` |
 | a keep-out or no-mop zone has no name | they have none, in the app neither | show its kind, `zone.category` |
 | a new zone is missing in the floor plan | the address was asked for an old version | use `current_map_version`, or `map_version_id` of your edit |
 | `KeyError: 'policyZones'` | this map has no such layer | `layers.get("policyZones")` |

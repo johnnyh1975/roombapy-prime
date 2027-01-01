@@ -217,25 +217,36 @@ class Home:
         return classic_robot(
             entry, blid, listed=lambda: account.robots, rest=account.classic_rest)
 
+    @overload
     async def add_local(
-        self, robot: str | RoombaClient, blid: str = "", password: str = "", *,
+        self, address: str, blid: str, password: str = "", *,
         sku: str | None = None, name: str | None = None,
+    ) -> ClassicRobot: ...
+
+    @overload
+    async def add_local(
+        self, *, client: RoombaClient, sku: str | None = None, name: str | None = None,
+    ) -> ClassicRobot: ...
+
+    async def add_local(
+        self, address: str = "", blid: str = "", password: str = "", *,
+        client: RoombaClient | None = None, sku: str | None = None, name: str | None = None,
     ) -> ClassicRobot:
-        """Add a Classic robot on the local network. It needs no account. `robot` is its
-        address, with the robot's id and its local password, or a connected RoombaClient.
+        """Add a Classic robot on the local network. It needs no account: give its address,
+        its id and its local password, or a connected RoombaClient as `client`.
 
         Without `sku` this connects, and the robot says itself what it is called and can
         do. With its model as `sku`, and a `name`, nothing is sent yet: that is for a robot
         you know from last time, which may be switched off now.
 
-        One that the account has too stays one robot, and its password is known then. When
+        One that the account has too stays one robot, and needs no password here. When
         this fails, a robot that was here before is controlled as before.
 
         Raises ShadowError when it does not answer, InvalidArgumentError without an id or
         a password, NotSupportedError for a Prime robot, and ImportError without the extra
         `roombapy-prime[local]`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#a-robot-without-an-account"""
-        blid = blid if isinstance(robot, str) else robot.blid
+        blid = blid if client is None else client.blid
         refuse_prime(sku)
         async with self._adding.setdefault(blid, asyncio.Lock()):
             if self._closed:
@@ -245,12 +256,12 @@ class Home:
             known = self._robots.get(blid)
             if isinstance(known, PrimeRobot):
                 raise known._not_supported("add_local()")
-            if isinstance(robot, str):
+            if client is None:
                 password = password or (known is not None and known._entry.password) or ""
                 if not blid or not password:
                     raise InvalidArgumentError(
                         "add_local() needs the robot's id and its local password")
-            local = local_way(robot, blid, password)
+            local = local_way(address, blid, password, client)
             given = {"id": blid, "password": password, "sku": sku, "name": name}
             if isinstance(known, ClassicRobot):
                 said = await known._control(local, ask=not sku)

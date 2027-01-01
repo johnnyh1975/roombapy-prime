@@ -377,7 +377,7 @@ async def test_a_client_of_the_caller_is_used_and_left_alone(
     home: Home, upstairs: Any  # noqa: F811
 ) -> None:
     mine = _Robot(ADDRESS, CLASSIC, "local")
-    await upstairs.use_local(mine)
+    await upstairs.use_local(client=mine)
     with pytest.raises(ShadowConnectionError, match="call its connect") as caught:
         await upstairs.find()
     assert caught.value.reason is CloudErrorReason.NOT_CONNECTED
@@ -532,10 +532,10 @@ async def test_a_client_of_the_caller_can_be_added() -> None:
     mine = _Robot(ADDRESS, CLASSIC, "local")
     async with open_home() as home:
         with pytest.raises(ShadowConnectionError, match="call its connect"):
-            await home.add_local(mine)
+            await home.add_local(client=mine)
         assert home.robots == []
         await mine.connect()
-        garage = await home.add_local(mine)
+        garage = await home.add_local(client=mine)
         assert (garage.sku, garage.blid) == ("R980040", CLASSIC)
     assert mine.connected
 
@@ -567,11 +567,16 @@ async def test_what_use_local_refuses(
     home: Home, upstairs: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
 ) -> None:
     with pytest.raises(InvalidArgumentError, match="not the one"):
-        await upstairs.use_local(_Robot(ADDRESS, "0123456789ABCDEF", "local"))
-    with pytest.raises(InvalidArgumentError, match="empty"):
+        await upstairs.use_local(client=_Robot(ADDRESS, "0123456789ABCDEF", "local"))
+    with pytest.raises(InvalidArgumentError, match="missing"):
         await upstairs.use_local("")
+    mine = _Robot(ADDRESS, CLASSIC, "local")
+    with pytest.raises(InvalidArgumentError, match="client="):
+        await upstairs.use_local(mine)
+    with pytest.raises(InvalidArgumentError, match="not both"):
+        await upstairs.use_local(ADDRESS, client=mine)
     home.account._login_result.robots[CLASSIC] = RobotLoginEntry(name="Upstairs", sku="i355640")
-    with pytest.raises(InvalidArgumentError, match="No local password"):
+    with pytest.raises(InvalidArgumentError, match=r"home\.add_local"):
         await upstairs.use_local(ADDRESS)
     monkeypatch.setitem(sys.modules, "roombapy", None)
     with pytest.raises(ImportError, match=r"roombapy-prime\[local\]"):
@@ -603,7 +608,7 @@ async def test_a_command_that_is_still_busy_does_not_connect_after_the_end(
 ) -> None:
     client = _Robot(ADDRESS, CLASSIC, "local")
     await client.connect()
-    await upstairs.use_local(client if mine else ADDRESS)
+    await upstairs.use_local(**({"client": client} if mine else {"address": ADDRESS}))
     await upstairs.get_current_state()
     asked, go = _slow_cloud(monkeypatch)
     command = asyncio.ensure_future(upstairs.clean_rooms(["Salon"]))
@@ -893,7 +898,7 @@ async def test_closing_the_home_ends_a_watch_over_a_client_of_the_caller(
 ) -> None:
     mine = _Robot(ADDRESS, CLASSIC, "local")
     await mine.connect()
-    await upstairs.use_local(mine)
+    await upstairs.use_local(client=mine)
     async with asyncio.timeout(1), aclosing(upstairs.watch_current_state()) as states:
         await anext(states)
         await home.close()

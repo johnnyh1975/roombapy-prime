@@ -94,7 +94,7 @@ async def _run(
     )
     rest = MagicMock(spec=PrimeRestClient)
     rest.list_maps = AsyncMock(return_value=parse_active_map_versions(_MAPS))
-    rest._rooms_to_clean = rest.get_rooms = AsyncMock(
+    rest._rooms_to_clean = rest.get_map_rooms = AsyncMock(
         return_value=rest.list_maps.return_value[0].rooms_metadata)
     rest.get_favorites = AsyncMock(return_value=[FavoriteV1(
         name="Evening", favorite_id="FAV1",

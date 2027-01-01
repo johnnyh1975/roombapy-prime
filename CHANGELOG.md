@@ -33,7 +33,7 @@ What changed for a user of the library. What robots and the cloud send is in
   their map. Capitals in a name do not count. It sends nothing when no room is given or one is in doubt; a hand-built
   command without rooms cleans the whole house. Where two maps
   have the same names it takes the entries of `robot.get_rooms()`, the new `Room`.
-- **`rest.get_rooms(map_id)`** lists the rooms and zones a Prime map has now. The list on
+- **`rest.get_map_rooms(map_id)`** lists the rooms and zones a Prime map has now. The list on
   the map alone can miss rooms, and keep some that were merged in the app.
 - **`robot.start()`, `pause()`, `resume()`, `stop()`, `dock()`, `find()` and
   `run_favorite()`.** With `wait=30` they end when the robot does it, and return its
@@ -72,8 +72,8 @@ What changed for a user of the library. What robots and the cloud send is in
   read. `run_favorite()` does not send such a one.
 - **`started_at`, `ended_at` and `error_text` of a mission.** The times are in UTC.
 - **`map_id`** of a Prime map, as on a Classic map.
-- **`classic.list_favorites()`** has the favorites of a Classic account as objects,
-  the new `ClassicFavorite`.
+- **`list_favorites()`** of both REST clients has the favorites as objects; those of a
+  Classic account are the new `ClassicFavorite`.
 - **`MissionHistoryEntry.result`** says how a mission ended, as one of the new
   `MissionResult`.
 

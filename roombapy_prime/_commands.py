@@ -278,7 +278,7 @@ def params_by_room(
     for room in rooms:
         if not isinstance(room, (str, RoomMetadataEntry)):
             raise InvalidArgumentError(
-                f"A room is a name or an entry of rest.get_rooms(), not a {type(room).__name__}")
+                f"A room is a name or an entry of get_rooms(), not a {type(room).__name__}")
     if not rooms:
         raise InvalidArgumentError(
             "No room was given, and the robot would clean the whole house. For "

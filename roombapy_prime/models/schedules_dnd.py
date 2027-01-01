@@ -319,6 +319,7 @@ class Schedule:
     #: The group it is in, for `delete_schedule()` and `update_schedules()`.
     household_schedule_id: str
     household_id: str
+    #: The `blid` of the robot it is for.
     robot_id: str | None = None
     name: str | None = None
     enabled: bool | None = None

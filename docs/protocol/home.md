@@ -152,7 +152,7 @@ fixed address in the router, or call `use_local()` again with a new one.
 **A Classic robot takes one local connection at a time.** While your program is connected,
 the iRobot app goes over the cloud, and a second program throws the first one out. Is
 there a connected `RoombaClient` already? Pass that one instead of the address:
-`await robot.use_local(client)`. You keep connecting and disconnecting it.
+`await robot.use_local(client=client)`. You keep connecting and disconnecting it.
 
 Is the robot in another network than your program? `use_local()` does not reach it there.
 Combo Essentials took commands over the cloud; that way is
@@ -183,7 +183,7 @@ models give the password only to the account.
 
 `add_local()` connects, and the robot says itself what it is called and whether it keeps
 maps. It has to be switched on for that. A connected `RoombaClient` of yours does as well:
-`await home.add_local(client)`.
+`await home.add_local(client=client)`.
 
 **A program that starts by itself stores the model and the name**, and gives them the next
 time. Then nothing is asked, and a robot that is switched off is in the home all the same:

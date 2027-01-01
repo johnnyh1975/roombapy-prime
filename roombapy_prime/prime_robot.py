@@ -40,7 +40,13 @@ from ._commands import (
 from ._robot_rest_calls import DeprecatedRestCalls
 from ._shadow_view import ShadowView, reported_of
 from .auth import LoginResult
-from .errors import CloudError, CloudErrorReason, CommandError, RobotNotReadyError
+from .errors import (
+    CloudError,
+    CloudErrorReason,
+    CommandError,
+    NotSupportedError,
+    RobotNotReadyError,
+)
 from .models import (
     ConnectionStatusShadow,
     CommandParams,
@@ -336,7 +342,9 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
 
     def _cloud(self, what: str) -> PrimeRestClient:
         if self._from_classic:
-            raise self._not_supported(what)
+            raise NotSupportedError(
+                f"{what} is not read for {self._label}, a Classic robot built with "
+                "allow_classic=True; account.classic_rest has what the cloud keeps about it")
         if self._listed is not None:
             self._need_account(what)
         return self._rest
@@ -560,7 +568,7 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
 
     # --- Shadow-based operations (via mqtt_client.py) -----------------
 
-    async def get_current_state(self, timeout: float = 8.0) -> CurrentStateShadow:
+    async def get_current_state(self) -> CurrentStateShadow:
         """Battery, dock, bin and what the robot is doing, as an object.
 
         What the robot did not report is None. A robot that is offline leaves its
@@ -568,21 +576,21 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         answer came.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#read-battery-and-state"""
         return CurrentStateShadow.from_json(
-            reported_of((await self.get_named_shadow(NamedShadow.CURRENT_STATE, timeout)).payload),
+            reported_of((await self.get_named_shadow(NamedShadow.CURRENT_STATE)).payload),
             from_classic=self._from_classic,
         )
 
-    async def is_online(self, timeout: float = 8.0) -> bool | None:
+    async def is_online(self) -> bool | None:
         """Whether the robot is connected to iRobot's cloud, None when it did not say. A
         robot that is not still has a state, its last one. Raises ShadowError.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#know-whether-it-is-online"""
-        answer = await self.get_named_shadow(NamedShadow.CONNECTION_STATUS, timeout)
+        answer = await self.get_named_shadow(NamedShadow.CONNECTION_STATUS)
         return _online_of(reported_of(answer.payload))
 
-    async def get_current_settings(self, timeout: float = 8.0) -> RobotSettings:
+    async def get_current_settings(self) -> RobotSettings:
         """The settings of the robot as an object. `change_settings()` changes them.
         Raises ShadowError."""
-        return RobotSettings.from_json(reported_of((await self.get_settings(timeout)).payload))
+        return RobotSettings.from_json(reported_of((await self.get_settings()).payload))
 
     async def get_state(self, timeout: float = 8.0) -> ShadowResponse:
         """Read the unnamed shadow: identity and capabilities of the robot.
@@ -711,7 +719,7 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
     async def get_rooms(self) -> list[Room]:
         rest = self._cloud("get_rooms()")
         maps = [one for one in await rest.list_maps(self.blid) if one.p2map_id]
-        rooms = await asyncio.gather(*(rest.get_rooms(one.p2map_id) for one in maps))
+        rooms = await asyncio.gather(*(rest.get_map_rooms(one.p2map_id) for one in maps))
         return [
             Room(
                 room_id=str(room.room_id), name=room.name,

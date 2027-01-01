@@ -84,7 +84,7 @@ The robots of an iRobot account, and those added with `add_local()`.
 | `.has_account -> bool` (property) | Whether `account` is there. |
 | `.account -> CloudAccount` (property) | For everything that is not here: the REST clients, quiet times, schedules. |
 | `.robots -> list[Robot]` (property) | All robots: those of the account first, then those only known locally. |
-| `await .add_local(robot: str \| RoombaClient, blid: str='', password: str='', *, sku: str \| None=None, name: str \| None=None) -> ClassicRobot` | Add a Classic robot on the local network. |
+| `await .add_local(address: str='', blid: str='', password: str='', *, client: RoombaClient \| None=None, sku: str \| None=None, name: str \| None=None) -> ClassicRobot` | Add a Classic robot on the local network. |
 | `.robot(name: str \| None=None, of_type: type[Robot]=Robot) -> Robot` | The robot with this name or id; without one the only robot there is. |
 | `await .get_current_states() -> list[RobotReport]` | The state of every robot that `can_control`, asked for at the same time. |
 | `async for … in .watch_current_states() -> AsyncGenerator[RobotReport, None]` | The state of every robot that `can_control`: each one as it is now, and again whenever something in it changes or it goes on or offline. |
@@ -140,9 +140,9 @@ Inherits: `RoomRobot`.
 | `.set_topic_prefix_changed_callback(callback: Callable[[], None] \| None) -> None` | Call `callback` when `topic_prefix_changed` becomes True, at once if it is already. |
 | `await .connect(timeout: float=10.0) -> None` | Open the connection and, with automatic renewal, keep its token fresh. |
 | `await .disconnect() -> None` | Close the connection of this robot. |
-| `await .get_current_state(timeout: float=8.0) -> CurrentStateShadow` | Battery, dock, bin and what the robot is doing, as an object. |
-| `await .is_online(timeout: float=8.0) -> bool \| None` | Whether the robot is connected to iRobot's cloud, None when it did not say. |
-| `await .get_current_settings(timeout: float=8.0) -> RobotSettings` | The settings of the robot as an object. |
+| `await .get_current_state() -> CurrentStateShadow` | Battery, dock, bin and what the robot is doing, as an object. |
+| `await .is_online() -> bool \| None` | Whether the robot is connected to iRobot's cloud, None when it did not say. |
+| `await .get_current_settings() -> RobotSettings` | The settings of the robot as an object. |
 | `await .get_state(timeout: float=8.0) -> ShadowResponse` | Read the unnamed shadow: identity and capabilities of the robot. |
 | `await .get_settings(timeout: float=8.0) -> ShadowResponse` | Read the shadow `rw-settings` as it was sent. |
 | `await .get_named_shadow(name: str, timeout: float=8.0) -> ShadowResponse` | Read a shadow by name, see `NamedShadow`. |
@@ -199,7 +199,7 @@ Inherits: `Robot`.
 
 | Call | What it does |
 |---|---|
-| `await .use_local(robot: str \| RoombaClient) -> None` | Control it on the local network, without the cloud. |
+| `await .use_local(address: str='', *, client: RoombaClient \| None=None) -> None` | Control it on the local network, without the cloud, at this address. |
 
 ### `ClassicSmartRobot`
 
@@ -262,7 +262,7 @@ Inherits: `CloudRestClient`.
 | `await .get_map_geojson_link(map_id: str, map_version: str) -> dict[str, Any]` | The link to the floor plan as it was sent, under `map_url`; `get_map_link()` has it as an object. |
 | `await .get_map_link(map_id: str, map_version: str) -> MapLink` | The link to the floor plan, for `download_map_bundle()`. |
 | `await .list_maps(blid: str) -> list[P2MapVersion]` | The maps of a robot. |
-| `await .get_rooms(map_id: str) -> list[RoomMetadataEntry]` | The rooms and zones a map has now, by the names of the app. |
+| `await .get_map_rooms(map_id: str) -> list[RoomMetadataEntry]` | The rooms and zones a map has now, by the names of the app. |
 | `await .get_map_raw_link(map_id: str, map_version: str, response_type: str \| None='link') -> dict[str, Any]` | The link to a map version in iRobot's own format. |
 | `await .download_map_bundle(url: str \| SignedUrl) -> bytes` | The floor plan behind a link, as bytes for `parse_map_bundle()`. |
 | `await .set_map_name(p2map_id: str, name: str) -> dict[str, Any]` | Renames a map. |
@@ -272,6 +272,7 @@ Inherits: `CloudRestClient`.
 | `await .edit_map_checked(p2map_id: str, command: MapEditCommandV1, response_type: str \| None='link') -> MapEditResult` | Changes a map. |
 | `await .get_live_map_stream(blid: str) -> LiveMapStreamInit` | Asks the robot to send its live map for about another minute. |
 | `await .get_favorites(app_edition: str \| None='1') -> list[FavoriteV1]` | The favorites of the account. |
+| `await .list_favorites() -> list[FavoriteV1]` | The favorites of the account, for all its Prime robots. |
 | `await .create_favorite(favorite: FavoriteV1) -> dict[str, Any]` | Create a favorite; `answer["favorite_id"]` is its id. |
 | `await .update_favorite(favorite_id: str, favorite: FavoriteV1) -> dict[str, Any]` | Replace a favorite. |
 | `await .delete_favorite(favorite_id: str) -> dict[str, Any]` | Delete a favorite. |
@@ -363,6 +364,7 @@ Catalogues that need no login.
 
 | Call | What it does |
 |---|---|
+| `labelled_error(code: Any) -> dict[str, str] \| None` | `vendor_error(code)` with its title also as `label`, the field that the texts for a Classic robot and its dock always have. |
 | `prime_help_id(code: Any) -> str \| None` | The `id` of a Prime robot's error in iRobot's help catalogue. |
 | `vendor_error(code: Any, language: str='en', *, as_shipped: bool=False) -> dict[str, str] \| None` | The title and explanation of an error code, or None. |
 
