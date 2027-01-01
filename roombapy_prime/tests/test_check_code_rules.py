@@ -29,6 +29,7 @@ _TEST = "roombapy_prime/tests/test_x.py"
 
 @pytest.mark.parametrize(("path", "text", "rule"), [
     (_LIBRARY, "def f():\n" + "    x = 1\n" * 100, "long function"),
+    (_LIBRARY, "class C:\n" + "    x = 1\n" * 500, "large class"),
     (_LIBRARY, "try:\n    f()\nexcept Exception:  # noqa: BLE001\n    pass\n", "except Exception"),
     (_LIBRARY, "try:\n    f()\nexcept:\n    pass\n", "except Exception"),
     (_LIBRARY, "try:\n    f()\nexcept BaseException:\n    pass\n", "except Exception"),
@@ -55,6 +56,7 @@ def test_what_breaks_a_rule_is_found(check, path, text, rule):
 
 @pytest.mark.parametrize(("path", "text"), [
     (_LIBRARY, "def f():\n" + "    x = 1\n" * 99),
+    (_LIBRARY, 'class C:\n    """C.\n\n    More."""\n' + "    x = 1\n\n    # Why.\n" * 499),
     (_LIBRARY, "try:\n    f()\n# A caller's callback.\nexcept Exception:\n    pass\n"),
     (_LIBRARY, "try:\n    f()\nexcept Exception:  # noqa: BLE001 - a callback\n    pass\n"),
     (_LIBRARY, "try:\n    f()\nexcept (OSError, ValueError):\n    pass\n"),

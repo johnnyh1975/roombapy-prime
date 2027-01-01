@@ -16,6 +16,7 @@ import asyncio
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, create_autospec, patch
 
+from roombapy_prime._prime_repair import ConnectionRepair
 from roombapy_prime._redact import mask_id
 
 import pytest
@@ -83,8 +84,8 @@ def _short_reconnect_waits(monkeypatch: pytest.MonkeyPatch) -> None:
     11 s of real time on the defaults (1 s first backoff, 1 s SUBACK
     recheck). A test about the defaults themselves reads them from the
     class, which this leaves alone."""
-    monkeypatch.setattr(PrimeRobot, "_FIRST_RECONNECT_BACKOFF", 0.01)
-    monkeypatch.setattr(PrimeRobot, "_SUBACK_RECHECK_SECONDS", 0.01)
+    monkeypatch.setattr(ConnectionRepair, "_FIRST_RECONNECT_BACKOFF", 0.01)
+    monkeypatch.setattr(ConnectionRepair, "_SUBACK_RECHECK_SECONDS", 0.01)
 
 
 def _robot_with_mocks() -> tuple[PrimeRobot, MagicMock, MagicMock]:
@@ -534,7 +535,7 @@ async def test_watch_topic_reconnect_skips_relogin_when_token_still_valid() -> N
     from unittest.mock import AsyncMock
 
     robot, mqtt, _rest = _robot_with_mocks()
-    robot._relogin = AsyncMock()
+    robot._session.relogin = AsyncMock()
     mqtt.seconds_until_token_refresh_due.return_value = 300.0  # plenty of time left
 
     captured: dict = {}
@@ -560,7 +561,7 @@ async def test_watch_topic_reconnect_skips_relogin_when_token_still_valid() -> N
     disconnect_event.set()
     await _wait_until(lambda: mqtt.reconnect.called)
 
-    robot._relogin.assert_not_awaited()
+    robot._session.relogin.assert_not_awaited()
     mqtt.replace_token.assert_not_called()
 
     captured["callback"](ShadowResponse(topic=captured["topic"], payload={"after": "reconnect"}))
@@ -915,7 +916,7 @@ async def test_connect_without_relogin_never_starts_refresh_task() -> None:
 
     await robot.connect()
 
-    assert robot._refresh_task is None
+    assert robot._session._refresh_task is None
 
 
 @pytest.mark.asyncio
@@ -928,15 +929,15 @@ async def test_connect_with_relogin_starts_refresh_task_disconnect_stops_it() ->
     async def fake_relogin():
         raise AssertionError("should never be called -- refresh never due in this test")
 
-    robot._relogin = fake_relogin
+    robot._session.relogin = fake_relogin
 
     await robot.connect()
-    task = robot._refresh_task
+    task = robot._session._refresh_task
     assert task is not None
 
     await robot.disconnect()
 
-    assert robot._refresh_task is None
+    assert robot._session._refresh_task is None
     assert task.done()
     # the loop may have finished naturally (seconds_until_token_refresh_due
     # returned None right away) or been cancelled by disconnect() -- both
@@ -961,9 +962,9 @@ async def test_refresh_loop_relogins_and_replaces_token_then_stops() -> None:
         login_result.token_for_blid.return_value = "new-token-sentinel"
         return login_result
 
-    robot._relogin = fake_relogin
+    robot._session.relogin = fake_relogin
 
-    await robot._refresh_loop()
+    await robot._session._refresh_loop()
 
     assert relogin_call_count == 1
     mqtt.replace_token.assert_called_once_with("new-token-sentinel")
@@ -973,14 +974,14 @@ async def test_refresh_loop_relogins_and_replaces_token_then_stops() -> None:
 async def test_the_refresh_waits_until_the_token_is_due() -> None:
     robot, mqtt, _rest = _robot_with_mocks()
     mqtt.seconds_until_token_refresh_due.side_effect = [1234.0, 0.0, 3000.0, None]
-    robot._relogin = AsyncMock(return_value=MagicMock())
+    robot._session.relogin = AsyncMock(return_value=MagicMock())
     waited: list[float] = []
 
     async def sleep(seconds: float) -> None:
         waited.append(seconds)
 
     with patch("roombapy_prime.prime_robot.asyncio.sleep", sleep):
-        await robot._refresh_loop()
+        await robot._session._refresh_loop()
 
     assert waited[0] == 1234.0
 
@@ -994,13 +995,13 @@ async def test_a_live_map_that_is_closed_no_longer_asks_the_robot() -> None:
     agen = robot.watch_live_map(keep_alive_interval=60.0)
     first = asyncio.ensure_future(agen.__anext__())
     await _wait_until(lambda: rest.get_live_map_stream.await_count == 1)
-    assert any("_keep_live_map_alive" in str(task.get_coro()) for task in asyncio.all_tasks() - before)
+    assert any("LiveMap._keep_alive" in str(task.get_coro()) for task in asyncio.all_tasks() - before)
 
     first.cancel()
     with pytest.raises(asyncio.CancelledError):
         await first
 
-    assert not any("_keep_live_map_alive" in str(task.get_coro()) for task in asyncio.all_tasks() - before)
+    assert not any("LiveMap._keep_alive" in str(task.get_coro()) for task in asyncio.all_tasks() - before)
 
 
 @pytest.mark.asyncio
@@ -1011,9 +1012,9 @@ async def test_refresh_loop_never_refreshes_when_expiry_unknown() -> None:
     async def fake_relogin():
         raise AssertionError("must not be called when expiry is unknown")
 
-    robot._relogin = fake_relogin
+    robot._session.relogin = fake_relogin
 
-    await robot._refresh_loop()  # must return immediately, not hang or call relogin
+    await robot._session._refresh_loop()  # must return immediately, not hang or call relogin
 
     mqtt.replace_token.assert_not_called()
 
@@ -1048,8 +1049,8 @@ async def test_refresh_loop_retries_after_a_failed_refresh_instead_of_dying() ->
         login_result.token_for_blid.return_value = "new-token-sentinel"
         return login_result
 
-    robot._relogin = fake_relogin
-    robot._REFRESH_RETRY_SECONDS = 0.0  # don't actually slow the test down
+    robot._session.relogin = fake_relogin
+    robot._session._REFRESH_RETRY_SECONDS = 0.0  # don't actually slow the test down
 
     sleep_calls: list[float] = []
     real_sleep = asyncio.sleep
@@ -1059,7 +1060,7 @@ async def test_refresh_loop_retries_after_a_failed_refresh_instead_of_dying() ->
         await real_sleep(0)  # yield control without really waiting
 
     with patch.object(prime_robot_module.asyncio, "sleep", fake_sleep):
-        await robot._refresh_loop()
+        await robot._session._refresh_loop()
 
     assert relogin_call_count == 2, "the loop must retry after the first failure, not give up"
     mqtt.replace_token.assert_called_once_with("new-token-sentinel")
@@ -1072,9 +1073,9 @@ async def test_refresh_loop_skips_a_refresh_a_watcher_already_did() -> None:
     robot, mqtt, _rest = _robot_with_mocks()
     mqtt.seconds_until_token_refresh_due.side_effect = [0.0, 3000.0, None]
     relogin = AsyncMock()
-    robot._relogin = relogin
+    robot._session.relogin = relogin
 
-    await robot._refresh_loop()
+    await robot._session._refresh_loop()
 
     relogin.assert_not_awaited()
     mqtt.replace_token.assert_not_awaited()
@@ -1090,16 +1091,16 @@ async def test_refresh_loop_does_not_spin_on_a_token_that_is_due_at_once(caplog)
     mqtt.seconds_until_token_refresh_due.side_effect = [0.0, 0.0, 0.0, None]
     login_result = MagicMock()
     login_result.token_for_blid.return_value = "tok"
-    robot._relogin = AsyncMock(return_value=login_result)
+    robot._session.relogin = AsyncMock(return_value=login_result)
     sleeps: list[float] = []
 
     async def fake_sleep(seconds):
         sleeps.append(seconds)
 
     with patch.object(prime_robot_module.asyncio, "sleep", fake_sleep):
-        await robot._refresh_loop()
+        await robot._session._refresh_loop()
 
-    assert sleeps == [0.0, robot._REFRESH_RETRY_SECONDS]
+    assert sleeps == [0.0, robot._session._REFRESH_RETRY_SECONDS]
     assert "due for refresh at once" in caplog.text
 
 
@@ -1111,15 +1112,15 @@ async def test_the_refresh_warnings_name_no_robot(caplog) -> None:
     import roombapy_prime.prime_robot as prime_robot_module
 
     robot, mqtt, _rest = _robot_with_mocks()
-    robot.blid = "0123456789ABCDEF"
+    robot._session.blid = "0123456789ABCDEF"
     mqtt.seconds_until_token_refresh_due.side_effect = [0.0, 0.0, 0.0, None]
-    robot._relogin = AsyncMock(side_effect=[TimeoutError("timed out"), RuntimeError("no"), MagicMock()])
+    robot._session.relogin = AsyncMock(side_effect=[TimeoutError("timed out"), RuntimeError("no"), MagicMock()])
 
     async def fake_sleep(_seconds):
         return None
 
     with patch.object(prime_robot_module.asyncio, "sleep", fake_sleep):
-        await robot._refresh_loop()
+        await robot._session._refresh_loop()
 
     assert "0123456789ABCDEF" not in caplog.text
     assert "…CDEF" in caplog.text
@@ -1139,14 +1140,14 @@ async def test_put_with_backpressure_drops_oldest_when_full(caplog) -> None:
     tests above; this isolates the drop-oldest + logging behaviour."""
     import logging
 
-    from roombapy_prime.prime_robot import _put_with_backpressure
+    from roombapy_prime._prime_watch import put_with_backpressure
 
     queue: asyncio.Queue = asyncio.Queue(maxsize=2)
     queue.put_nowait("a")
     queue.put_nowait("b")
 
     with caplog.at_level(logging.WARNING):
-        _put_with_backpressure(queue, "c", "some/topic")
+        put_with_backpressure(queue, "c", "some/topic")
 
     assert queue.qsize() == 2
     assert queue.get_nowait() == "b"  # "a" (oldest) was dropped
@@ -1157,12 +1158,12 @@ async def test_put_with_backpressure_drops_oldest_when_full(caplog) -> None:
 
 @pytest.mark.asyncio
 async def test_put_with_backpressure_no_drop_when_not_full() -> None:
-    from roombapy_prime.prime_robot import _put_with_backpressure
+    from roombapy_prime._prime_watch import put_with_backpressure
 
     queue: asyncio.Queue = asyncio.Queue(maxsize=2)
     queue.put_nowait("a")
 
-    _put_with_backpressure(queue, "b", "some/topic")
+    put_with_backpressure(queue, "b", "some/topic")
 
     assert queue.qsize() == 2
     assert queue.get_nowait() == "a"
@@ -1173,16 +1174,16 @@ async def test_put_with_backpressure_no_drop_when_not_full() -> None:
 async def test_put_with_backpressure_dropping_an_exception_logs_error_level(caplog) -> None:
     """NEU -- verlorener Fehler wird als ERROR geloggt, nicht WARNING,
     damit er nicht in der Masse gewoehnlicher Drops untergeht (siehe
-    _put_with_backpressure()'s Docstring)."""
+    put_with_backpressure()'s Docstring)."""
     import logging
 
-    from roombapy_prime.prime_robot import _put_with_backpressure
+    from roombapy_prime._prime_watch import put_with_backpressure
 
     queue: asyncio.Queue = asyncio.Queue(maxsize=1)
     queue.put_nowait(ValueError("boom"))
 
     with caplog.at_level(logging.WARNING):
-        _put_with_backpressure(queue, "normal message", "some/topic")
+        put_with_backpressure(queue, "normal message", "some/topic")
 
     error_records = [r for r in caplog.records if r.levelname == "ERROR"]
     assert len(error_records) == 1
@@ -1367,7 +1368,7 @@ async def test_time_estimates_delegate_with_the_robots_blid() -> None:
 @pytest.mark.asyncio
 async def test_watch_mission_timeline_subscribes_to_correct_topic() -> None:
     robot, mqtt, _rest = _robot_with_mocks()
-    robot._irbt_topic_prefix = "irbt-prefix"
+    robot._session.prefix = "irbt-prefix"
     _never_disconnects(mqtt)
     captured: dict = {}
     mqtt.subscribe.side_effect = lambda topic, cb: captured.update(topic=topic, callback=cb)
@@ -1392,7 +1393,7 @@ async def test_watch_mission_timeline_without_irbt_prefix_raises() -> None:
     topic is built from irbt_topic_prefix, which isn't always
     available (see LoginResult's own docstring)."""
     robot, _mqtt, _rest = _robot_with_mocks()
-    robot._irbt_topic_prefix = None
+    robot._session.prefix = None
 
     with pytest.raises(ValueError, match="irbt_topic_prefix"):
         await robot.watch_mission_timeline().__anext__()
@@ -1404,7 +1405,7 @@ async def test_watch_mission_timeline_reconnects_after_disconnect() -> None:
     watch_state()'s own equivalent test) also applies to this newer
     method, not just the original one it was extracted from."""
     robot, mqtt, _rest = _robot_with_mocks()
-    robot._irbt_topic_prefix = "irbt-prefix"
+    robot._session.prefix = "irbt-prefix"
     captured: dict = {}
     mqtt.subscribe.side_effect = lambda topic, cb: captured.update(topic=topic, callback=cb)
 
@@ -1448,7 +1449,7 @@ async def test_watch_mission_timeline_reconnects_after_disconnect() -> None:
 @pytest.mark.asyncio
 async def test_watch_rejected_commands_subscribes_to_correct_topic() -> None:
     robot, mqtt, _rest = _robot_with_mocks()
-    robot._irbt_topic_prefix = "irbt-prefix"
+    robot._session.prefix = "irbt-prefix"
     _never_disconnects(mqtt)
     captured: dict = {}
     mqtt.subscribe.side_effect = lambda topic, cb: captured.update(topic=topic, callback=cb)
@@ -1470,7 +1471,7 @@ async def test_watch_rejected_commands_subscribes_to_correct_topic() -> None:
 @pytest.mark.asyncio
 async def test_watch_rejected_commands_without_irbt_prefix_raises() -> None:
     robot, _mqtt, _rest = _robot_with_mocks()
-    robot._irbt_topic_prefix = None
+    robot._session.prefix = None
 
     with pytest.raises(ValueError, match="irbt_topic_prefix"):
         await robot.watch_rejected_commands().__anext__()
@@ -1481,7 +1482,7 @@ async def test_watch_rejected_commands_without_irbt_prefix_raises() -> None:
 async def test_watch_dock_reports_subscribes_to_its_topic(report_type) -> None:
     # No test ran this method before (mutmut: every change survived).
     robot, mqtt, _rest = _robot_with_mocks()
-    robot._irbt_topic_prefix = "irbt-prefix"
+    robot._session.prefix = "irbt-prefix"
     _never_disconnects(mqtt)
     captured: dict = {}
     mqtt.subscribe.side_effect = lambda topic, cb: captured.update(topic=topic, callback=cb)
@@ -1502,7 +1503,7 @@ async def test_watch_dock_reports_subscribes_to_its_topic(report_type) -> None:
 @pytest.mark.asyncio
 async def test_watch_dock_reports_without_irbt_prefix_raises() -> None:
     robot, _mqtt, _rest = _robot_with_mocks()
-    robot._irbt_topic_prefix = None
+    robot._session.prefix = None
 
     with pytest.raises(ValueError):
         await robot.watch_dock_reports().__anext__()
@@ -1775,7 +1776,7 @@ class TestKeepAliveIsPacedByTheRobot:
     def _expiry(self, seconds_from_now=None):
         from datetime import UTC, datetime, timedelta
 
-        from roombapy_prime.prime_robot import _StreamExpiry
+        from roombapy_prime._prime_live_map import _StreamExpiry
 
         holder = _StreamExpiry()
         if seconds_from_now is not None:
@@ -1960,7 +1961,7 @@ class TestTheDoNotDisturbCommands:
         # publish_cmd takes the command as a string and builds the
         # envelope itself -- which is precisely why no new path was
         # needed for these two.
-        assert "start_dnd" in robot._mqtt.publish_cmd.call_args.args
+        assert "start_dnd" in robot._session.mqtt.publish_cmd.call_args.args
 
 
 class TestTheTimelineCanBeAskedFor:
@@ -2010,7 +2011,7 @@ class TestTheTimelineCanBeAskedFor:
         robot = self._robot()
         await PrimeRobot.request_mission_timeline(robot)
 
-        assert 1 in robot._mqtt.request_mission_timeline.call_args.args
+        assert 1 in robot._session.mqtt.request_mission_timeline.call_args.args
 
     def test_the_request_topic_is_the_report_topic_reversed(self):
         """One helper, two directions -- so a prefix change cannot move
@@ -2262,11 +2263,11 @@ class TestTopicPrefixChangeSignal:
         callback = MagicMock()
         robot.set_topic_prefix_changed_callback(callback)
         assert robot.topic_prefix_changed is False
-        assert await robot._relogin() is renewed
-        await robot._relogin()
+        assert await robot._session.relogin() is renewed
+        await robot._session.relogin()
         assert robot.topic_prefix_changed is True
         callback.assert_called_once_with()
-        assert robot._irbt_topic_prefix == 'v007-irbthbu'
+        assert robot._session.prefix == 'v007-irbthbu'
         mqtt.publish_cmd.assert_not_awaited()
         mqtt.replace_token.assert_not_awaited()  # observer does not drive recovery
         assert caplog.text.count('MQTT topic prefix changed') == 1
@@ -2280,10 +2281,10 @@ class TestTopicPrefixChangeSignal:
                            irbt_topic_prefix='v007-irbthbu', relogin=login)
         callback = MagicMock()
         robot.set_topic_prefix_changed_callback(callback)
-        await robot._relogin()
+        await robot._session.relogin()
         login.side_effect = RuntimeError('synthetic login failed')
         with pytest.raises(RuntimeError, match='synthetic login failed'):
-            await robot._relogin()
+            await robot._session.relogin()
         assert robot.topic_prefix_changed is False
         callback.assert_not_called()
 
@@ -2303,7 +2304,7 @@ class TestTopicPrefixChangeSignal:
                            irbt_topic_prefix='v011-irbthbu', relogin=AsyncMock(return_value=result))
         callback = MagicMock()
         robot.set_topic_prefix_changed_callback(callback)
-        await robot._relogin()
+        await robot._session.relogin()
         assert robot.topic_prefix_changed is False
         callback.assert_not_called()
 
@@ -2313,14 +2314,14 @@ class TestTopicPrefixChangeSignal:
         login = AsyncMock(return_value=deployment_login({blid: 'v011'}))
         robot = PrimeRobot(blid=blid, mqtt_client=_mqtt_mock(), rest_client=AsyncMock(),
                            irbt_topic_prefix='v007-irbthbu', relogin=login)
-        await robot._relogin()
+        await robot._session.relogin()
         callback = MagicMock()
         robot.set_topic_prefix_changed_callback(callback)
         robot.set_topic_prefix_changed_callback(callback)
         callback.assert_called_once_with()
         robot.set_topic_prefix_changed_callback(None)
         login.return_value = deployment_login({blid: 'v007'})
-        await robot._relogin()
+        await robot._session.relogin()
         assert robot.topic_prefix_changed is True  # do not oscillate or reset an old instance
         callback.assert_called_once()
         assert caplog.text.count('MQTT topic prefix changed') == 1
@@ -2332,7 +2333,7 @@ class TestTopicPrefixChangeSignal:
         robot = PrimeRobot(blid=blid, mqtt_client=_mqtt_mock(), rest_client=AsyncMock(),
                            irbt_topic_prefix='v007-irbthbu', relogin=AsyncMock(return_value=result))
         robot.set_topic_prefix_changed_callback(MagicMock(side_effect=RuntimeError('private synthetic detail')))
-        assert await robot._relogin() is result
+        assert await robot._session.relogin() is result
         assert robot.topic_prefix_changed is True
         assert 'observer failed' in caplog.text
         assert 'private synthetic detail' not in caplog.text
@@ -2344,14 +2345,14 @@ class TestTopicPrefixChangeSignal:
         robot = PrimeRobot(blid=blid, mqtt_client=_mqtt_mock(), rest_client=AsyncMock(),
                            irbt_topic_prefix='v011-irbthbu', relogin=AsyncMock(return_value=result))
         caplog.set_level(20, logger='roombapy_prime')
-        await robot._relogin()
+        await robot._session.relogin()
         assert robot.topic_prefix_changed is False
         assert not caplog.records
 
 
 class TestWhatAnApplicationMayReadOffTheRobot:
-    """1.0: Roomba+ read `robot._irbt_topic_prefix` and
-    `robot._mqtt._token` with getattr, out of sight of mypy."""
+    """1.0: Roomba+ read `robot._session.prefix` and
+    `robot._session.mqtt._token` with getattr, out of sight of mypy."""
 
     def test_the_prefix_and_the_token_lifetime(self) -> None:
         import time
@@ -2484,9 +2485,9 @@ async def test_refresh_loop_refreshes_only_within_a_second_of_due(under_lock, re
         calls.append(1)
         return _fresh_login()
 
-    robot._relogin = relogin
+    robot._session.relogin = relogin
     with patch("roombapy_prime.prime_robot.asyncio.sleep", _no_wait):
-        await robot._refresh_loop()
+        await robot._session._refresh_loop()
     assert len(calls) == (1 if relogs else 0)
 
 
@@ -2499,8 +2500,8 @@ async def test_refresh_loop_takes_the_token_of_its_own_robot() -> None:
     async def relogin():
         return login
 
-    robot._relogin = relogin
-    await robot._refresh_loop()
+    robot._session.relogin = relogin
+    await robot._session._refresh_loop()
     login.token_for_blid.assert_called_once_with(robot.blid)
 
 
@@ -2518,15 +2519,15 @@ async def test_refresh_loop_tells_a_timeout_from_a_failure(caplog, error, timed_
     async def relogin():
         raise error
 
-    robot._relogin = relogin
-    robot._REFRESH_RETRY_SECONDS = 7.0
+    robot._session.relogin = relogin
+    robot._session._REFRESH_RETRY_SECONDS = 7.0
     waits: list[float] = []
 
     async def sleep(seconds):
         waits.append(seconds)
 
     with caplog.at_level(logging.WARNING), patch("roombapy_prime.prime_robot.asyncio.sleep", sleep):
-        await robot._refresh_loop()
+        await robot._session._refresh_loop()
     assert mask_id(robot.blid) in caplog.text and robot.blid not in caplog.text
     assert any(r.exc_info for r in caplog.records) is not timed_out
     assert waits == [0.0, 7.0]
@@ -2542,15 +2543,15 @@ async def test_refresh_loop_warns_of_a_token_due_at_once(caplog) -> None:
     async def relogin():
         return _fresh_login()
 
-    robot._relogin = relogin
-    robot._REFRESH_RETRY_SECONDS = 9.0
+    robot._session.relogin = relogin
+    robot._session._REFRESH_RETRY_SECONDS = 9.0
     waits: list[float] = []
 
     async def sleep(seconds):
         waits.append(seconds)
 
     with caplog.at_level(logging.WARNING), patch("roombapy_prime.prime_robot.asyncio.sleep", sleep):
-        await robot._refresh_loop()
+        await robot._session._refresh_loop()
     assert "system clock" in caplog.text and mask_id(robot.blid) in caplog.text
     assert waits == [0.0, 9.0]
 
@@ -2558,7 +2559,7 @@ async def test_refresh_loop_warns_of_a_token_due_at_once(caplog) -> None:
 @pytest.mark.asyncio
 async def test_request_mission_timeline_asks_with_the_robots_prefix() -> None:
     robot, mqtt, _rest = _robot_with_mocks()
-    robot._irbt_topic_prefix = "irbt-prefix"
+    robot._session.prefix = "irbt-prefix"
     mqtt.request_mission_timeline = AsyncMock(return_value=True)
     first = await robot.request_mission_timeline()
     second = await robot.request_mission_timeline()
@@ -2573,14 +2574,14 @@ async def test_request_mission_timeline_asks_with_the_robots_prefix() -> None:
 ])
 async def test_a_watcher_passes_its_queue_and_backoff_on(method, args) -> None:
     robot, mqtt, _rest = _robot_with_mocks()
-    robot._irbt_topic_prefix = "irbt-prefix"
+    robot._session.prefix = "irbt-prefix"
     seen = []
 
     async def watch(topic, *, queue_maxsize, max_reconnect_backoff):
         seen.append((topic, queue_maxsize, max_reconnect_backoff))
         yield "message"
 
-    robot._watch_topic = watch
+    robot._watch.messages = watch
     agen = getattr(robot, method)(*args, queue_maxsize=3, max_reconnect_backoff=11.0)
     assert await agen.__anext__() == "message"
     await agen.aclose()
@@ -2699,16 +2700,16 @@ async def test_a_live_map_message_that_is_no_object_reaches_the_caller_as_an_err
 
 @pytest.mark.asyncio
 async def test_a_live_map_position_hands_its_expiry_to_the_pacing(monkeypatch) -> None:
-    import roombapy_prime.prime_robot as prime_robot_module
+    import roombapy_prime._prime_live_map as live_map_module
 
     seen: list = []
 
-    class _Recording(prime_robot_module._StreamExpiry):
+    class _Recording(live_map_module._StreamExpiry):
         def set_result_if_pending(self, value):
             seen.append(value)
             super().set_result_if_pending(value)
 
-    monkeypatch.setattr(prime_robot_module, "_StreamExpiry", _Recording)
+    monkeypatch.setattr(live_map_module, "_StreamExpiry", _Recording)
     robot, mqtt, _rest = _robot_with_mocks()
     captured: dict = {}
     mqtt.subscribe.side_effect = lambda topic, cb: captured.update(topic=topic, callback=cb)
@@ -2729,7 +2730,7 @@ async def test_a_live_map_position_hands_its_expiry_to_the_pacing(monkeypatch) -
 def test_the_pacing_falls_back_and_stays_between_a_second_and_an_hour() -> None:
     from datetime import UTC, datetime, timedelta
 
-    from roombapy_prime.prime_robot import _LIVEMAP_REFRESH_WINDOW_S, _StreamExpiry
+    from roombapy_prime._prime_live_map import _LIVEMAP_REFRESH_WINDOW_S, _StreamExpiry
 
     expiry = _StreamExpiry()
     assert expiry.next_delay(7.0) == 7.0
@@ -2822,13 +2823,13 @@ class _ScriptedConnection:
 class TestResumeAfterEnd:
     @pytest.fixture
     def clock(self, monkeypatch: pytest.MonkeyPatch) -> _Clock:
-        import roombapy_prime.prime_robot as module
+        import roombapy_prime._prime_repair as module
 
         clock = _Clock()
-        monkeypatch.setattr(module, "_time", clock)
+        monkeypatch.setattr(module, "time", clock)
         # The waits are not slept here, so they keep whole seconds.
-        monkeypatch.setattr(PrimeRobot, "_FIRST_RECONNECT_BACKOFF", 1.0)
-        monkeypatch.setattr(PrimeRobot, "_SUBACK_RECHECK_SECONDS", 1.0)
+        monkeypatch.setattr(ConnectionRepair, "_FIRST_RECONNECT_BACKOFF", 1.0)
+        monkeypatch.setattr(ConnectionRepair, "_SUBACK_RECHECK_SECONDS", 1.0)
         return clock
 
     @pytest.fixture
@@ -2875,7 +2876,7 @@ class TestResumeAfterEnd:
         robot = self._robot(connection)
         caplog.set_level("DEBUG", logger="roombapy_prime")
 
-        assert await robot._resume_after_end(1, _RESUME_TOPIC, 30.0) == 2
+        assert await robot._repair.resume_after_end(1, _RESUME_TOPIC, 30.0) == 2
 
         dropped, resumed = self._warnings(caplog)
         assert "(broker closed)" in dropped and "resumed" in resumed
@@ -2896,7 +2897,7 @@ class TestResumeAfterEnd:
         robot = self._robot(connection)
         caplog.set_level("DEBUG", logger="roombapy_prime")
 
-        assert await robot._resume_after_end(1, _RESUME_TOPIC, 30.0) == 2
+        assert await robot._repair.resume_after_end(1, _RESUME_TOPIC, 30.0) == 2
 
         assert self._warnings(caplog) == []
         assert robot.reconnect_log == ()
@@ -2910,7 +2911,7 @@ class TestResumeAfterEnd:
         robot = self._robot(connection)
         caplog.set_level("WARNING", logger="roombapy_prime")
 
-        assert await robot._resume_after_end(3, _RESUME_TOPIC, 3.0) == 4
+        assert await robot._repair.resume_after_end(3, _RESUME_TOPIC, 3.0) == 4
 
         assert connection.reconnects == [3, 3, 3, 3]
         assert connection.state_waits == [1.0, 2.0, 3.0]
@@ -2931,7 +2932,7 @@ class TestResumeAfterEnd:
         robot = self._robot(connection)
         caplog.set_level("WARNING", logger="roombapy_prime")
 
-        await robot._resume_after_end(1, _RESUME_TOPIC, 30.0)
+        await robot._repair.resume_after_end(1, _RESUME_TOPIC, 30.0)
 
         assert "MQTT connection dropped (unknown)" in self._warnings(caplog)[0]
         assert self._entry(robot)["reason"] == "unknown"
@@ -2955,9 +2956,9 @@ class TestResumeAfterEnd:
             return _Login()
 
         robot = self._robot(connection, relogin)
-        robot._check_topic_prefix = lambda result: None  # type: ignore[method-assign]
+        robot._session.check_prefix = lambda result: None  # type: ignore[method-assign]
 
-        assert await robot._resume_after_end(1, _RESUME_TOPIC, 30.0) == 2
+        assert await robot._repair.resume_after_end(1, _RESUME_TOPIC, 30.0) == 2
 
         assert asked == ["0123456789ABCDEF", "0123456789ABCDEF"]
         assert connection.tokens == ["token-1", "token-2"]
@@ -2979,7 +2980,7 @@ class TestResumeAfterEnd:
         connection.reconnect = fail_and_close  # type: ignore[method-assign]
         robot = self._robot(connection)
 
-        assert await robot._resume_after_end(1, _RESUME_TOPIC, 30.0) == 9
+        assert await robot._repair.resume_after_end(1, _RESUME_TOPIC, 30.0) == 9
         assert connection.state_waits == []
 
     @pytest.mark.asyncio
@@ -2993,7 +2994,7 @@ class TestResumeAfterEnd:
         robot = self._robot(connection)
         caplog.set_level("WARNING", logger="roombapy_prime")
 
-        await robot._confirm_subscriptions(_RESUME_TOPIC, 3.0, 10.0)
+        await robot._repair._confirm_subscriptions(_RESUME_TOPIC, 3.0, 10.0)
 
         shown_b = "$aws/things/…CDEF/rejected/report"
         assert connection.reconnects == [1, 2]
@@ -3015,7 +3016,7 @@ class TestResumeAfterEnd:
         robot = self._robot(connection)
         caplog.set_level("WARNING", logger="roombapy_prime")
 
-        await robot._confirm_subscriptions(_RESUME_TOPIC, 1.0, 10.0)
+        await robot._repair._confirm_subscriptions(_RESUME_TOPIC, 1.0, 10.0)
 
         assert connection.reconnects == [5]
         assert "refused" in self._warnings(caplog)[-1]
@@ -3031,7 +3032,7 @@ class TestResumeAfterEnd:
         robot = self._robot(connection)
         caplog.set_level("WARNING", logger="roombapy_prime")
 
-        await robot._resume_after_end(1, _RESUME_TOPIC, 30.0)
+        await robot._repair.resume_after_end(1, _RESUME_TOPIC, 30.0)
 
         assert f"if {_RESUME_SHOWN} stays silent" in self._warnings(caplog)[-2]
 
@@ -3043,7 +3044,7 @@ class TestResumeAfterEnd:
         caplog.set_level("WARNING", logger="roombapy_prime")
 
         for generation in (1, 2, 3):
-            robot._report_drop(generation, "gone", _RESUME_TOPIC)
+            robot._repair._report_drop(generation, "gone", _RESUME_TOPIC)
             clock.now += 100.0
 
         last = self._warnings(caplog)[-1]
@@ -3089,12 +3090,12 @@ async def test_the_deprecated_rest_passthroughs_hand_on_every_argument() -> None
 def test_a_full_watch_queue_names_the_topic_and_what_it_dropped(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    from roombapy_prime.prime_robot import _put_with_backpressure
+    from roombapy_prime._prime_watch import put_with_backpressure
 
     queue: asyncio.Queue[Any] = asyncio.Queue(maxsize=1)
     queue.put_nowait(ValueError("lost"))
-    _put_with_backpressure(queue, "a", _RESUME_TOPIC)
-    _put_with_backpressure(queue, "b", _RESUME_TOPIC)
+    put_with_backpressure(queue, "a", _RESUME_TOPIC)
+    put_with_backpressure(queue, "b", _RESUME_TOPIC)
 
     first, second = caplog.records
     assert "ValueError('lost')" in first.getMessage()
@@ -3110,9 +3111,9 @@ def test_an_empty_or_missing_fallback_prefix_is_no_evidence() -> None:
         irbt_topic_prefix="v1-irbt", deployment={"irbtTopics": "v1-irbt"},
     )
 
-    assert robot._fallback_is_evidence("", None) is False
-    assert robot._fallback_is_evidence(None, None) is False
-    assert robot._fallback_is_evidence("v2-irbt", None) is True
+    assert robot._session._fallback_is_evidence("", None) is False
+    assert robot._session._fallback_is_evidence(None, None) is False
+    assert robot._session._fallback_is_evidence("v2-irbt", None) is True
 
 
 def test_a_changed_topic_prefix_is_logged_with_the_robot_id_masked(
@@ -3130,7 +3131,7 @@ def test_a_changed_topic_prefix_is_logged_with_the_robot_id_masked(
         connection_tokens=[], raw={}, irbt_topic_prefix="v2-irbt",
     )
 
-    robot._check_topic_prefix(result)
+    robot._session.check_prefix(result)
 
     (record,) = caplog.records
     assert "topic prefix changed" in record.getMessage()

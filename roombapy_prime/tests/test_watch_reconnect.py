@@ -30,7 +30,8 @@ from aiomqtt import MqttError
 from roombapy_prime._mqtt_connection import MqttConnection
 from roombapy_prime.auth import ConnectionToken
 from roombapy_prime.mqtt_client import PrimeMqttClient, ShadowError
-from roombapy_prime.prime_robot import PrimeRobot, _first_of
+from roombapy_prime._tasks import first_of
+from roombapy_prime.prime_robot import PrimeRobot
 
 NEVER = object()
 BLID = "BLID"
@@ -155,8 +156,8 @@ async def _setup(
         blid=blid, mqtt_client=client, rest_client=AsyncMock(),
         relogin=relogin, irbt_topic_prefix="irbt",
     )
-    robot._SUBACK_RECHECK_SECONDS = 0.01
-    robot._FIRST_RECONNECT_BACKOFF = 0.01
+    robot._repair._SUBACK_RECHECK_SECONDS = 0.01
+    robot._repair._FIRST_RECONNECT_BACKOFF = 0.01
     await robot.connect()
     return robot, client, broker
 
@@ -290,7 +291,7 @@ async def test_a_drop_right_after_a_reconnect_is_not_lost(caplog) -> None:
     (review finding; 0.4.x too)."""
     caplog.set_level(logging.INFO, logger="roombapy_prime")
     robot, client, broker = await _setup()
-    robot._SUBACK_RECHECK_SECONDS = 0.2
+    robot._repair._SUBACK_RECHECK_SECONDS = 0.2
     watch = _Watch(robot.watch_state())
     await _subscribed(broker, _state_topic(client))
 
@@ -347,7 +348,7 @@ async def test_unacknowledged_subscriptions_are_retried_a_bounded_number_of_time
     await asyncio.sleep(0.1)
 
     # One reconnect for the drop, then at most _MAX_UNCONFIRMED_RETRIES.
-    assert len(broker.conns) == 2 + robot._MAX_UNCONFIRMED_RETRIES
+    assert len(broker.conns) == 2 + robot._repair._MAX_UNCONFIRMED_RETRIES
     broker.live.deliver(_state_topic(client), b'{"n": 1}')
     await _until(lambda: watch.got == [{"n": 1}])
     await watch.stop()
@@ -357,7 +358,7 @@ async def test_unacknowledged_subscriptions_are_retried_a_bounded_number_of_time
 @pytest.mark.asyncio
 async def test_a_late_suback_ends_the_retries() -> None:
     robot, client, broker = await _setup()
-    robot._SUBACK_RECHECK_SECONDS = 0.05
+    robot._repair._SUBACK_RECHECK_SECONDS = 0.05
     watch = _Watch(robot.watch_state())
     await _subscribed(broker, _state_topic(client))
     release = asyncio.Event()
@@ -409,10 +410,10 @@ async def test_a_due_token_is_renewed_by_one_login_not_one_per_watcher() -> None
         return result
 
     robot, client, broker = await _setup(relogin=relogin, expires=int(time.time()) + 60)
-    if robot._refresh_task is not None:  # this test is about the watchers
-        robot._refresh_task.cancel()
-        await asyncio.wait({robot._refresh_task})
-        robot._refresh_task = None
+    if robot._session._refresh_task is not None:  # this test is about the watchers
+        robot._session._refresh_task.cancel()
+        await asyncio.wait({robot._session._refresh_task})
+        robot._session._refresh_task = None
     watches = [
         _Watch(robot.watch_state()),
         _Watch(robot.watch_mission_timeline()),
@@ -465,7 +466,7 @@ async def test_a_watcher_backing_off_adopts_a_connection_a_read_rebuilt() -> Non
     lazily, and tore that connection down again; the read then failed
     (review finding)."""
     robot, client, broker = await _setup()
-    robot._FIRST_RECONNECT_BACKOFF = 0.3
+    robot._repair._FIRST_RECONNECT_BACKOFF = 0.3
     watch = _Watch(robot.watch_state())
     await _subscribed(broker, _state_topic(client))
 
@@ -571,11 +572,11 @@ async def test_disconnect_during_a_reconnect_leaves_nothing_open() -> None:
 async def test_connect_twice_starts_one_refresh_loop_and_one_connection() -> None:
     relogin = AsyncMock()
     robot, client, broker = await _setup(relogin=relogin, expires=int(time.time()) + 3600)
-    first = robot._refresh_task
+    first = robot._session._refresh_task
 
     await robot.connect()
 
-    assert robot._refresh_task is first
+    assert robot._session._refresh_task is first
     assert len(broker.conns) == 1
     await robot.disconnect()
 
@@ -625,7 +626,7 @@ async def test_a_cancel_during_the_losers_clean_up_is_not_swallowed() -> None:
 
     loser = asyncio.ensure_future(slow_to_cancel())
     await asyncio.sleep(0)
-    outer = asyncio.ensure_future(_first_of(winner, loser))
+    outer = asyncio.ensure_future(first_of(winner, loser))
     await asyncio.sleep(0.01)  # winner done, outer now awaits the loser
 
     outer.cancel()
@@ -697,7 +698,7 @@ async def test_a_disconnect_during_robot_connect_leaves_no_refresh_loop() -> Non
     await asyncio.wait({connecting})
 
     assert client.closed
-    assert robot._refresh_task is None
+    assert robot._session._refresh_task is None
     assert broker.open_connections() == []
 
 
@@ -784,7 +785,7 @@ async def test_a_backoff_ends_when_a_read_rebuilds_the_connection() -> None:
     shadow read had already rebuilt the connection, and the other
     watchers sat behind it (review finding)."""
     robot, client, broker = await _setup()
-    robot._FIRST_RECONNECT_BACKOFF = 5.0
+    robot._repair._FIRST_RECONNECT_BACKOFF = 5.0
     state = _Watch(robot.watch_state())
     timeline = _Watch(robot.watch_mission_timeline())
     await _subscribed(broker, _state_topic(client), _timeline_topic(client))
@@ -878,10 +879,10 @@ async def test_a_login_on_the_way_is_its_own_stage(caplog) -> None:
         return result
 
     robot, client, broker = await _setup(relogin=relogin, expires=int(time.time()) + 60)
-    if robot._refresh_task is not None:
-        robot._refresh_task.cancel()
-        await asyncio.wait({robot._refresh_task})
-        robot._refresh_task = None
+    if robot._session._refresh_task is not None:
+        robot._session._refresh_task.cancel()
+        await asyncio.wait({robot._session._refresh_task})
+        robot._session._refresh_task = None
     watch = _Watch(robot.watch_state())
     await _subscribed(broker, _state_topic(client))
 
@@ -913,11 +914,11 @@ async def test_no_robot_id_in_the_reconnect_lines(caplog) -> None:
 
 
 def test_the_log_keeps_the_last_twenty_and_hands_out_copies() -> None:
-    from roombapy_prime.prime_robot import _ResumeTiming
+    from roombapy_prime._prime_repair import _ResumeTiming
 
     robot = PrimeRobot(blid=BLID, mqtt_client=MagicMock(), rest_client=AsyncMock())
     for _ in range(25):
-        robot._resumed("t", _ResumeTiming(time.monotonic()), "r", rebuilt_by="this_watcher")
+        robot._repair._resumed("t", _ResumeTiming(time.monotonic()), "r", rebuilt_by="this_watcher")
     assert len(robot.reconnect_log) == PrimeRobot.RECONNECT_LOG_SIZE == 20
     robot.reconnect_log[0]["reason"] = "changed"
     assert robot.reconnect_log[0]["reason"] == "r"
@@ -958,8 +959,8 @@ async def _two_robots(broker: _Broker, monkeypatch: Any, **kw: Any) -> tuple[Any
     first = await account.prime_robot(_BLID_A)
     second = await account.prime_robot(_BLID_B)
     for robot in (first, second):
-        robot._SUBACK_RECHECK_SECONDS = 0.01
-        robot._FIRST_RECONNECT_BACKOFF = 0.01
+        robot._repair._SUBACK_RECHECK_SECONDS = 0.01
+        robot._repair._FIRST_RECONNECT_BACKOFF = 0.01
     await first.connect()
     await second.connect()
     return account, first, second
@@ -1004,7 +1005,7 @@ async def test_a_drop_of_the_shared_connection_is_rebuilt_once(monkeypatch, capl
     await _subscribed(broker, topic_a, topic_b)
 
     broker.live.drop("blip")
-    await _until(lambda: len(broker.conns) == 2 and first._mqtt.connected)
+    await _until(lambda: len(broker.conns) == 2 and first._session.mqtt.connected)
     await _until(lambda: "watch resumed" in caplog.text)
     await asyncio.sleep(0.05)
     broker.live.deliver(topic_a, b'{"a": 1}')
@@ -1030,7 +1031,7 @@ async def test_the_connection_closes_with_the_last_robot(monkeypatch) -> None:
 
     await first.disconnect()
     assert broker.open_connections() == [broker.live]
-    assert first._mqtt.closed and not second._mqtt.closed
+    assert first._session.mqtt.closed and not second._session.mqtt.closed
     broker.live.deliver(topic_b, b'{"b": 2}')
     await _until(lambda: watch.got == [{"b": 2}])
 
@@ -1039,7 +1040,7 @@ async def test_the_connection_closes_with_the_last_robot(monkeypatch) -> None:
     assert broker.open_connections() == []
 
     await first.connect()
-    assert first._mqtt.connected and len(broker.conns) == 2
+    assert first._session.mqtt.connected and len(broker.conns) == 2
     await first.disconnect()
 
 
@@ -1067,7 +1068,7 @@ async def test_both_robots_renew_the_token_with_one_login_and_one_reconnect(monk
     second = await account.prime_robot(_BLID_B, auto_refresh=True)
     await first.connect()
     await second.connect()
-    await _until(lambda: len(broker.conns) == 2 and first._mqtt.connected)
+    await _until(lambda: len(broker.conns) == 2 and first._session.mqtt.connected)
     await asyncio.sleep(0.1)
 
     assert logins == [1]
@@ -1083,7 +1084,7 @@ async def test_prefix_change_is_signalled_without_migrating_raw_or_sending_comma
     renewed = deployment_login({blid: 'v011'})
     authenticate = AsyncMock(return_value=renewed)
     robot, client, broker = await _setup(relogin=authenticate, blid=blid)
-    await robot._refresh_task  # original token has no expiry; loop exits normally
+    await robot._session._refresh_task  # original token has no expiry; loop exits normally
     raw = f'irbt/things/{blid}/diagnostic/report'
     watch = _Watch(robot.watch_raw_topic(raw))
     callbacks = []
@@ -1092,7 +1093,7 @@ async def test_prefix_change_is_signalled_without_migrating_raw_or_sending_comma
         await _subscribed(broker, raw)
         client._connection.token = _token(expires=int(time.time()) - 1)
         if recovery == 'proactive':
-            await robot._refresh_loop()
+            await robot._session._refresh_loop()
         else:
             broker.live.drop()
         await _until(lambda: len(broker.conns) == 2 and client.connected)
@@ -1100,7 +1101,7 @@ async def test_prefix_change_is_signalled_without_migrating_raw_or_sending_comma
         assert robot.topic_prefix_changed is True
         assert callbacks == [True]
         assert list(client._subscriptions.watchers) == [raw]
-        assert robot._irbt_topic_prefix == 'irbt'
+        assert robot._session.prefix == 'irbt'
         assert not any(c.published for c in broker.conns)
         broker.live.deliver(raw, b'{"literal":true}')
         await _until(lambda: watch.got == [{'literal': True}])
@@ -1111,15 +1112,15 @@ async def test_prefix_change_is_signalled_without_migrating_raw_or_sending_comma
 
 
 def test_a_resume_is_recorded_with_its_timings_to_the_millisecond(monkeypatch) -> None:
-    import roombapy_prime.prime_robot as prime_robot_module
-    from roombapy_prime.prime_robot import _ResumeTiming
+    import roombapy_prime._prime_repair as repair_module
+    from roombapy_prime._prime_repair import _ResumeTiming
 
     robot = PrimeRobot(blid=BLID, mqtt_client=MagicMock(), rest_client=AsyncMock())
     timing = _ResumeTiming(100.0)
     timing.waiting, timing.login, timing.connecting = 1.23456, 2.34567, 3.45678
     timing.backoff, timing.subscriptions, timing.failed_attempts = 4.56789, 5.67891, 2
-    monkeypatch.setattr(prime_robot_module._time, "monotonic", lambda: 112.3456789)
-    robot._resumed("t", timing, "dropped", rebuilt_by="this_watcher")
+    monkeypatch.setattr(repair_module.time, "monotonic", lambda: 112.3456789)
+    robot._repair._resumed("t", timing, "dropped", rebuilt_by="this_watcher")
     (record,) = robot.reconnect_log
     at = record.pop("at")
     assert at.endswith("+00:00") and len(at) == len("2026-01-01T00:00:00+00:00")
@@ -1135,17 +1136,17 @@ def test_a_resume_is_recorded_with_its_timings_to_the_millisecond(monkeypatch) -
 
 @pytest.mark.parametrize(("ago", "warned"), [(299.0, True), (300.0, False)])
 def test_three_drops_count_within_five_minutes_exactly(monkeypatch, caplog, ago, warned) -> None:
-    import roombapy_prime.prime_robot as prime_robot_module
+    import roombapy_prime._prime_repair as repair_module
 
     robot = PrimeRobot(blid=BLID, mqtt_client=MagicMock(), rest_client=AsyncMock())
     now = [1000.0]
-    monkeypatch.setattr(prime_robot_module._time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(repair_module.time, "monotonic", lambda: now[0])
     with caplog.at_level(logging.WARNING):
-        robot._report_drop(1, "r", "t")
+        robot._repair._report_drop(1, "r", "t")
         now[0] += 1.0
-        robot._report_drop(2, "r", "t")
+        robot._repair._report_drop(2, "r", "t")
         now[0] += ago - 1.0
-        robot._report_drop(3, "r", "t")
+        robot._repair._report_drop(3, "r", "t")
     assert ("3 disconnections in five minutes" in caplog.text) is warned
 
 

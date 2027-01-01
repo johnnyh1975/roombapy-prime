@@ -114,7 +114,7 @@ flowchart TB
         F["prime_factory<br/>builds a PrimeRobot"]
     end
     subgraph device["Robot"]
-        R["prime_robot"]
+        R["prime_robot<br/>and its parts _prime_*"]
         C["classic_robot<br/>_classic_local"]
         B["robots<br/>what all of them can"]
     end
@@ -159,6 +159,10 @@ flowchart TB
   one connection, `_mqtt_subscriptions` knows what is subscribed and hands out the messages,
   `_mqtt_requests` reads and changes shadows, `_mqtt_topics` names the topics. Each part has
   its own state. `RobotChannel` is one robot's view of the whole.
+- **`prime_robot` has the calls, its parts do the lasting work:** `_prime_session` opens the
+  connection, renews its token and follows a new topic prefix, `_prime_repair` brings a watcher
+  back after a drop, `_prime_watch` hands out the messages of a topic, `_prime_live_map` keeps
+  the robot sending its position.
 - **`errors` imports nothing from the library**, except the type of a state.
 - Beside the layers stand `content` and `obstacle_images` (downloads from
   addresses of their own), `aws_sigv4` (the signature) and the tables from
@@ -320,7 +324,7 @@ have a `NotSupportedError`. Nothing was sent then.
 
 ## Known weaknesses
 
-- `auth.py` and `prime_robot.py` are large.
+- `auth.py` is large.
 - Robots that share a connection wait for each other's requests, so the first state of several
   Prime robots comes one after the other.
 - There is no call for the settings and the schedules of a Classic robot. Those of a Prime

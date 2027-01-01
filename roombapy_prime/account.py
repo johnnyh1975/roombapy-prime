@@ -355,5 +355,5 @@ class CloudAccount:
         # Before the robots are told: they may read it.
         self._login_result = result
         for robot in tuple(self._prime_robots):
-            robot._check_topic_prefix(result)
+            robot._session.check_prefix(result)
         return result

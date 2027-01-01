@@ -189,7 +189,7 @@ def _last_drop(robot: Robot) -> int | None:
     """Which connection of a Prime robot was the last to break; a planned renewal is none."""
     if not isinstance(robot, PrimeRobot):
         return None
-    return robot._share.drop_reported_generation  # noqa: SLF001 - the tools pin this exact core version
+    return robot._session.share.drop_reported_generation  # noqa: SLF001 - the tools pin this exact core version
 
 
 def _held(begun: float, states: int, problems: list[str]) -> str:

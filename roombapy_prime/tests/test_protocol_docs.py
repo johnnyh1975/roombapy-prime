@@ -323,7 +323,7 @@ async def test_stay_connected_renews_through_the_account(monkeypatch: pytest.Mon
     account = _account()
     scope, _ = await _run("Stay connected", "connection.md", account=account, blid=_BLID)
     connect.assert_awaited_once()
-    assert scope["robot"]._relogin is not None
+    assert scope["robot"]._session.relogin is not None
     await scope["robot"].disconnect()
 
 

@@ -33,6 +33,7 @@ from unittest.mock import AsyncMock
 import aiomqtt
 import pytest
 
+from roombapy_prime._prime_repair import ConnectionRepair
 from roombapy_prime import ClassicEphemeralRobot, RobotActivity, open_home
 from roombapy_prime.auth import ConnectionToken, LoginResult
 from roombapy_prime.errors import CloudErrorReason
@@ -201,8 +202,8 @@ def broker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Mosquit
 
     monkeypatch.setattr(aiomqtt, "Client", client_on_the_brokers_port)
     monkeypatch.setenv("SSL_CERT_FILE", str(mosquitto.certificate))
-    monkeypatch.setattr(PrimeRobot, "_FIRST_RECONNECT_BACKOFF", 0.1)
-    monkeypatch.setattr(PrimeRobot, "_SUBACK_RECHECK_SECONDS", 0.1)
+    monkeypatch.setattr(ConnectionRepair, "_FIRST_RECONNECT_BACKOFF", 0.1)
+    monkeypatch.setattr(ConnectionRepair, "_SUBACK_RECHECK_SECONDS", 0.1)
     try:
         mosquitto.start()
         yield mosquitto

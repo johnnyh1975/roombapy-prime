@@ -413,8 +413,8 @@ async def test_a_new_topic_prefix_is_taken_by_the_robot_and_who_watches_it(
 ) -> None:
     broker = _broker_of(home)
     robot = home.robot("Downstairs", PrimeRobot)
-    robot._FIRST_RECONNECT_BACKOFF = 0.01
-    robot._SUBACK_RECHECK_SECONDS = 0.01
+    robot._repair._FIRST_RECONNECT_BACKOFF = 0.01
+    robot._repair._SUBACK_RECHECK_SECONDS = 0.01
     async with aclosing(robot.watch_mission()) as reports:
         coming = asyncio.ensure_future(anext(reports))
         await _until(lambda: bool(broker.conns) and any(

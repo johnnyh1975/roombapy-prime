@@ -61,7 +61,7 @@ class PrimeMqttClient:
     `blid`, and `channel()` returns a view that fills it in.
 
     It notices a drop and reports it through `wait_for_disconnect()`.
-    Repairing it is up to the watchers in prime_robot.py.
+    Repairing it is up to the watchers, see `_prime_repair`.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#the-mqtt-connection"""
 
     REFRESH_MARGIN_SECONDS = 300
