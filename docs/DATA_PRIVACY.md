@@ -9,8 +9,10 @@ If something here does not match the code, that is a bug; please open an issue.
 
 ## Where data goes
 
-Only to services iRobot uses for its own app. There is no telemetry, no
-analytics and no server of this project.
+Only to services iRobot uses for its own app, and to a Classic robot whose address you
+give. There is no telemetry, no analytics and no server of this project. A
+[home without an account](protocol/home.md#a-robot-without-an-account) talks to the robots
+on your network and to nothing else.
 
 | Service | Gets |
 |---|---|
@@ -20,10 +22,11 @@ analytics and no server of this project.
 | AWS IoT, the MQTT connection of iRobot | the login token, commands and settings |
 | signed addresses on Amazon S3 that iRobot hands out | nothing; maps and photos are downloaded from there |
 | iRobot's public catalogues | model number and language, no login |
+| your Classic robot, over the local network | its id and local password, commands; encrypted, but the robot's certificate is not checked, because it signs its own |
 
 The library asks only when you call it. Two things repeat by themselves: the
-login, with `auto_refresh=True` about once an hour, and the request for the live
-map while you watch it.
+login about once an hour, for a Prime robot of a home as long as it is connected and for
+others with `auto_refresh=True`, and the request for the live map while you watch it.
 
 ## What is kept
 
@@ -36,6 +39,7 @@ In memory, as long as the object lives:
 |---|---|
 | `CloudAccount` | user name and password, to log in again when the login runs out |
 | its login result | tokens, AWS keys, and the local password of each robot |
+| a robot added with `add_local()` | its address, id and local password |
 | a robot built by `PrimeFactory`, deprecated | user name and password, only with `auto_refresh=True` |
 
 The secret fields of the login result are left out when it is printed.

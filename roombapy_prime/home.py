@@ -441,7 +441,8 @@ async def open_home(
     in `CloudAccount.login()`.
 
     Raises AuthError; its `reason` says why. Do not repeat a refused login: each attempt
-    counts towards locking the account.
+    counts towards locking the account. Raises InvalidArgumentError when one of the three
+    is missing or empty.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md"""
     async with contextlib.AsyncExitStack() as stack:
         if username is _NOT_GIVEN and password is _NOT_GIVEN and country_code is _NO_COUNTRY:

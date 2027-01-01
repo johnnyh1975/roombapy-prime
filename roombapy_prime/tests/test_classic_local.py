@@ -1,8 +1,8 @@
 """A Classic robot of a home on the local network.
 
 roombapy's real client runs, without its socket: `_Robot` takes what it sends and
-answers. The first state and the map are recorded ones of a 980 and an i3+; the answers
-to commands are SYNTHETIC, in the order Roomba+ has recorded on real robots.
+answers. The first state and the map are recorded ones of a 980 and an i3+. Everything
+else is SYNTHETIC; the answers to commands come in the order that Roomba+ has recorded.
 """
 from __future__ import annotations
 

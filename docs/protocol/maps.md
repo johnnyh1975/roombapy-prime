@@ -64,7 +64,7 @@ one.
 ## Read the maps of a Classic robot
 
 ```python
-classic = account.classic_rest()
+classic = home.account.classic_rest()
 for entry in await classic.list_maps(blid):
     rooms = {room.region_id: room.name for room in entry.rooms}
     print(entry.name, rooms)

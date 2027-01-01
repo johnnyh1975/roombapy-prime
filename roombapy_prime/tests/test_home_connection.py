@@ -231,6 +231,23 @@ async def test_a_drop_ends_a_read_at_once_and_the_next_call_reconnects() -> None
     await home.close()
 
 
+@pytest.mark.asyncio
+async def test_a_command_does_not_wait_for_a_read_without_an_answer() -> None:
+    home = _home()
+    broker = _broker_of(home)
+    _Cloud(broker).silent = True
+    robot = _robot(home)
+    read = asyncio.ensure_future(robot.get_current_state())
+    await _until(lambda: bool(broker.conns) and bool(broker.live.published))
+
+    async with asyncio.timeout(1):
+        await robot.stop()
+
+    assert json.loads(broker.live.published[-1][1])["command"] == "stop"
+    await _end(read)
+    await home.close()
+
+
 # --- the end of the home --------------------------------------------------------
 
 

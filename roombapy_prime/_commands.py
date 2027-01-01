@@ -1,4 +1,4 @@
-"""What the commands and settings of PrimeRobot send, and when the robot has done it."""
+"""What commands and settings send, and when a robot of either kind has done it."""
 from __future__ import annotations
 
 import asyncio

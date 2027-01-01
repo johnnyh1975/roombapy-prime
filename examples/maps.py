@@ -1,4 +1,4 @@
-"""Reading a robot's map: versions, region names, and the bundle.
+"""Reading the map of a Prime robot: versions, region names, and the bundle.
 
 This is the part of the API with the most field work behind it and the
 least obvious shape, so it gets its own example.
@@ -14,7 +14,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import open_home
+from roombapy_prime import PrimeRobot, open_home
 from roombapy_prime.models import parse_map_bundle
 
 
@@ -28,7 +28,7 @@ async def main() -> int:
 
     async with open_home(username, password, country) as home:
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
-        blid = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT")).blid
+        blid = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"), PrimeRobot).blid
         # Everything here is REST: the account's REST client, no robot
         # connection needed.
         rest = home.account.prime_rest()

@@ -116,8 +116,9 @@ favorites and schedules are one step away:
 await robot.change_settings(child_lock=True, wait=10)
 
 rest = home.account.prime_rest()  # maps, favorites, schedules, quiet times
-favorites = await rest.get_favorites()
-await robot.run_favorite(favorites[0])
+for favorite in await rest.list_favorites():
+    if favorite.name == "Evening":
+        await robot.run_favorite(favorite, wait=60)
 ```
 
 A Classic robot works without an iRobot account, too:
@@ -201,7 +202,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-4080+ tests for the library, and more for the tools. They compare what the
+4160+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. A few
 run the MQTT connection against a real broker; they are skipped unless
@@ -227,8 +228,8 @@ Still open, and worth a try on a robot:
 
 ## Data privacy & security
 
-Everything goes to iRobot's cloud and nowhere else, and the library writes
-nothing to disk unless you ask for it.
+Everything goes to iRobot's cloud, or to your Classic robot on the local network, and
+nowhere else. The library writes nothing to disk unless you ask for it.
 
 - [`docs/DATA_PRIVACY.md`](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/DATA_PRIVACY.md): which data goes where, and what
   is kept

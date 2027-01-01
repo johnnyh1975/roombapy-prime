@@ -784,7 +784,7 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
     async def run_favorite(
         self, favorite: FavoriteV1, *, wait: float | None = None
     ) -> CurrentStateShadow | None:
-        """Runs a favorite, one of `rest.get_favorites()`: the robot starts to clean.
+        """Runs a favorite, one of `rest.list_favorites()`: the robot starts to clean.
         `wait` and errors as in `start()`.
 
         Raises InvalidArgumentError and sends nothing for a favorite of another robot, for

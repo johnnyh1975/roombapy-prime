@@ -1,4 +1,4 @@
-"""A Classic robot on the local network, through roombapy, for `home.py`."""
+"""A Classic robot on the local network, through roombapy, for `classic_robot.py`."""
 from __future__ import annotations
 
 import asyncio

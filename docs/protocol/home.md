@@ -10,6 +10,7 @@ too.
 | I want to … | |
 |---|---|
 | log in and see which robots there are | [Open a home](#open-a-home) |
+| use it in a program that runs for long | [Keep it open](#keep-it-open) |
 | know what a robot can do | [Which kind of robot](#which-kind-of-robot) |
 | read history, rooms and parts | [Read any robot](#read-any-robot) |
 | start, stop or send one to a room | [Control a robot](#control-a-robot) |
@@ -35,6 +36,10 @@ async with open_home("user@example.com", "hunter2", "DE") as home:
 The country is that of the iRobot account, as two letters. At the end of `async with`
 all connections are closed.
 
+`open_home()` raises `AuthError` when the login fails, and `InvalidArgumentError` when the
+user name, the password or the country is missing or empty: without any of the three it opens
+a [home without an account](#a-robot-without-an-account).
+
 ```python
 robot = home.robot("Downstairs")  # its name in the iRobot app, or its id
 ```
@@ -46,6 +51,24 @@ to tell the user is in [Log in](connection.md#log-in).
 
 A program that has an `aiohttp.ClientSession` passes it as `session=`. One that has a
 `CloudAccount` uses `Home(account)`, and closes the account itself.
+
+## Keep it open
+
+A program that runs for days cannot always stay within an `async with`. Keep the objects
+then, and close both at the end, the home first:
+
+```python
+from roombapy_prime import CloudAccount, Home
+
+account = await CloudAccount.login(session, "user@example.com", "hunter2", "DE")
+home = Home(account)
+...
+await home.close()
+await account.close()
+```
+
+Build one home for each account and keep it: its robots hold the connection. It renews the
+login by itself, about once an hour. Calls after `close()` raise `ShadowConnectionError`.
 
 **The login needs iRobot's cloud, also when all your robots are Classic ones.** A program
 that has to control those while the cloud is down opens a
@@ -149,6 +172,9 @@ The password for the local connection comes from the account. The address is in 
 router, or in the iRobot app; `RoombaDiscovery` of roombapy finds it too. Give the robot a
 fixed address in the router, or call `use_local()` again with a new one.
 
+**`dock()` takes longer than on a Prime robot.** A Classic robot that cleans is paused
+before it is sent home, for up to ten seconds, and only then `wait` begins.
+
 **A Classic robot takes one local connection at a time.** While your program is connected,
 the iRobot app goes over the cloud, and a second program throws the first one out. Is
 there a connected `RoombaClient` already? Pass that one instead of the address:
@@ -213,18 +239,18 @@ async for report in home.watch_current_states():
         print(report.robot.name, "cannot be watched:", report.error)
     elif report.online is False:
         print(report.robot.name, "is offline")
-    else:
+    elif report.state is not None:
         print(report.robot.name, report.state.bat_pct, report.state.activity)
 ```
 
 It yields the state of each robot that `can_control`: as it is now, and again whenever
 something changes or the robot goes on or offline. An offline robot keeps its last state.
-`report.online` is None when that is not known.
+`report.online` is None when that is not known. A report with an error has no state.
 
 The loop goes on until you leave it or close the home. A robot that cannot be reached
 reports its error once and is tried again, at first after five seconds, later every
-minute; the others go on meanwhile. Only one that refuses the login or its local password
-is not tried again. Robots that you add or give an address later are followed, too.
+minute; the others go on meanwhile. Not tried again are a refused login, a locked account,
+too many sessions and a refused local password; begin a new loop when that is solved. Robots that you add or give an address later are followed, too.
 
 `home.get_current_states()` asks all of them once, at the same time.
 
@@ -260,6 +286,7 @@ time for them.
 | `ShadowError` with `TIMEOUT` from `add_local()` | something answers at the address and does not say what it is | check the address and the id |
 | `InvalidArgumentError` "No map of this robot has the room with the id …" | the rooms come from `get_rooms()` of another robot | ask this robot for its rooms |
 | `UnknownRobotError` | no robot has this name or id | the message lists the names |
+| `InvalidArgumentError` "No local password is known" from `use_local()` | the account did not give one for this robot | `home.add_local(address, blid, password)`, with the password from the robot |
 | `InvalidArgumentError` from `home.robot()` | several robots fit | use the id, `robot.blid` |
 | a state that does not change, and commands without effect | the robot is offline; the cloud keeps its last state | look at `report.online`, or ask `robot.is_online()` |
 | `CommandError`, `ShadowError` | the robot or the cloud did not answer | [commands.md](commands.md#when-it-goes-wrong), [connection.md](connection.md#when-it-goes-wrong) |

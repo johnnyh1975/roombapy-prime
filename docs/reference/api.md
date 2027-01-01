@@ -73,6 +73,21 @@ docstring and the README; the guide with examples is
 | `SubscriptionRejectedError` | exception | A subscription failed. |
 | `UnknownRobotError` | exception | The account has no robot with this id. |
 
+### Functions
+
+| Call | What it does |
+|---|---|
+| `sku_generation(sku: str \| None) -> str` | "prime", "classic", "dock" or "unknown". |
+| `is_prime_sku(sku: str \| None) -> bool` | Whether this is known to be a Prime robot. |
+| `is_classic_sku(sku: str \| None) -> bool` | Whether this is known to be a Classic robot. |
+| `id_problem(value: object) -> str \| None` | What is wrong with an id of a mission or deployment, None if nothing is. |
+| `is_valid_id(value: object) -> bool` | True if `value` is a well-formed id of a mission or deployment. |
+| `normalise_id(value: str) -> str` | The id in capitals, as robots send it, for comparing. |
+| `count_associated_robots(data: Any) -> int \| None` | How many robots an answer of `get_associated_robots_raw()` lists. |
+| `await login(session: aiohttp.ClientSession, username: str, password: str, country_code: str, app_id: str=_APP_ID, *, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT) -> LoginResult` | Log in and return what the cloud says about the account. |
+| `async with open_home()` | Log in, and close everything afterwards: `async with open_home(username, password, "DE") as home:`. |
+| `async with open_home(username: str, password: str, country_code: str, *, session: aiohttp.ClientSession \| None=None, app_id: str=DEFAULT_APP_ID, request_timeout: float \| None=DEFAULT_REQUEST_TIMEOUT)` | Log in, and close everything afterwards: `async with open_home(username, password, "DE") as home:`. |
+
 ## Clients
 
 ### `Home`
@@ -151,7 +166,7 @@ Inherits: `RoomRobot`.
 | `await .trigger_echo_via_shadow(value: object=True, timeout: float=8.0) -> ShadowResponse` | Writes `echo` to the shadow `rw-constatus`. |
 | `await .send_simple_command(command: str, initiator: str='localApp') -> bool` | Sends any command by its name, see `MissionCommandType`; it can move the robot. |
 | `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> CurrentStateShadow \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `get_rooms()` for a room without a name and where two maps have the same names. |
-| `await .run_favorite(favorite: FavoriteV1, *, wait: float \| None=None) -> CurrentStateShadow \| None` | Runs a favorite, one of `rest.get_favorites()`: the robot starts to clean. |
+| `await .run_favorite(favorite: FavoriteV1, *, wait: float \| None=None) -> CurrentStateShadow \| None` | Runs a favorite, one of `rest.list_favorites()`: the robot starts to clean. |
 | `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Sends a command you built, such as one with other parameters for each room. |
 | `await .send_umi_get_request(args: list[str], request_id: int=1) -> None` | EXPERIMENTAL. |
 | `await .get_household_id() -> str \| None` | The id of the household this robot belongs to, for schedules and quiet times. |

@@ -943,12 +943,14 @@ class PrimeMqttClient:
                 "Not connected. Call connect() first: commands go over MQTT.",
                 reason=CloudErrorReason.NOT_CONNECTED,
             )
-        async with self._lock:
-            if not self._connected:
-                _LOGGER.info(
-                    "roombapy-prime: connection was not alive before publish -- reconnecting"
-                )
-                await self.reconnect(timeout=confirm_timeout)
+        # Only without a connection: a stop() must not wait for the answer to a read.
+        if not self._connected:
+            async with self._lock:
+                if not self._connected:
+                    _LOGGER.info(
+                        "roombapy-prime: connection was not alive before publish -- reconnecting"
+                    )
+                    await self.reconnect(timeout=confirm_timeout)
 
         topic = self.cmd_topic(irbt_topic_prefix, blid=blid)
         full_payload = {**payload}

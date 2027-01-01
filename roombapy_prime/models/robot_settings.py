@@ -228,28 +228,38 @@ class SettingsChanges(TypedDict, total=False):
     Values, and what was seen to work:
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#settings"""
 
+    #: In percent.
     audio_volume: int
+    #: How often the dock empties the bin: 0 after each mission, 4 at each return.
     autoevac_freq: int
     carpet_boost: bool
     child_lock: bool
+    #: `DryDebrisMode`.
     dry_debris_mode: int
     eco_charge: bool
     map_upload_allowed: bool
     name: str
     no_auto_passes: bool
     pad_dry_allowed: int
+    #: In hours.
     pad_dry_duration: int
     pad_wash_allowed: int
+    #: Times 10 is square feet.
     pad_wash_area_interval: int
     pad_wash_heat: int
+    #: 0 after each room, 1 by time, 2 by area.
     pad_wash_return: int
+    #: In minutes.
     pad_wash_time_interval: int
     #: Only `pad_plate`; for the other pads no key is known.
     pad_wetness: PadWetnessParam
+    #: `SanitizationMode`.
     sanitization_mode: int
     scrub: int
+    #: `SprayMode`.
     spray_mode: int
     suction_level: int
+    #: Such as "Europe/Berlin".
     timezone: str
     two_pass: bool
     vac_high: bool

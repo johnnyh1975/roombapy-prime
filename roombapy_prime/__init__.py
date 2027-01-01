@@ -2,7 +2,8 @@
 
 Prime robots (Roomba Max, Combo 10 Max, 105/205/405/505 ...) over cloud
 MQTT and REST; Classic robots (900, i, s, j series, Braava) over the
-REST calls of their cloud (missions, maps, parts). Which part is for which:
+REST calls of their cloud (missions, maps, parts), and controlled on the local
+network through roombapy. Which part is for which:
 https://github.com/johnnyh1975/roombapy-prime#what-it-can-do
 
 Start with `open_home()`: all robots of an account, both kinds, with the same calls.

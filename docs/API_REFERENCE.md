@@ -34,7 +34,7 @@ async with open_home(username, password, "DE") as home:
 ```
 
 A Classic robot is controlled on the local network: in a [home](#home) after
-`robot.use_local(address)`, or with [roombapy](https://github.com/pschmitt/roombapy) itself.
+`robot.use_local(address)`, or outside of one with [roombapy](https://github.com/pschmitt/roombapy) itself.
 
 **Tried** in the tables: *yes* means that somebody ran the call against a real robot
 or account and it did what it says. *no* means that it is built as iRobot's app
@@ -141,7 +141,7 @@ chime, and nothing is known to answer `robot.send_umi_get_request()`.
 | floor plan | `get_map_link()`, `download_map_bundle()` with `parse_map_bundle()` | | [maps.md](protocol/maps.md#read-the-floor-plan) |
 | rooms, zones, furniture | | `edit_map_checked()` with a command ending in `V1` | [maps.md](protocol/maps.md#edit-commands) |
 | dirt per room | `get_clean_score()` | | [maps.md](protocol/maps.md#find-dirty-rooms) |
-| favorites | `get_favorites()` | `create_favorite()`, `update_favorite()`, `delete_favorite()`, `order_favorite()` | [favorites.md](protocol/favorites.md) |
+| favorites | `list_favorites()` | `create_favorite()`, `update_favorite()`, `delete_favorite()`, `order_favorite()` | [favorites.md](protocol/favorites.md) |
 | suggestions and times | `get_default_routines()`, `get_room_times()`, `get_cleaning_profiles()` (untyped) | | [favorites.md](protocol/favorites.md#read-the-suggestions) |
 | schedules | `list_schedules()`; `get_schedules()` in groups | `set_schedule_enabled()`, `create_schedules()`, `update_schedules()`, `delete_schedule()` | [settings.md](protocol/settings.md#read-the-schedule) |
 | quiet times | `get_dnd_settings()` | `set_quiet_times()`, the one attempt was refused | [settings.md](protocol/settings.md) |
