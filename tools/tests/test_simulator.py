@@ -33,6 +33,7 @@ from roombapy_prime import (
     Robot,
     RobotActivity,
     ShadowError,
+    discover_robots,
     open_home,
 )
 from roombapy_prime._prime_session import PrimeSession
@@ -326,6 +327,24 @@ async def test_settings_of_a_classic_robot(model: str, changes: dict[str, Any]) 
             now = getattr(after, name)
             assert (now.disposable if name == "pad_wetness" else now) == (
                 value.disposable if name == "pad_wetness" else value) and now != getattr(before, name)
+
+
+@pytest.mark.asyncio
+async def test_the_search_finds_the_robots_of_the_simulated_home() -> None:
+    sim = SimulatedHome(["max", "i7", "980"])
+    sim.add("j7", on_account=False)
+    async with sim, open_home(sim.username, sim.password, "DE") as home:
+        assert [(one.address, one.name, one.kind) for one in await discover_robots(wait=0.1)] == [
+            (sim.address(one), one.name, kind) for one, kind in sorted(
+                zip(sim.robots[1:], ("classic_smart", "classic_ephemeral", "classic_smart"), strict=True),
+                key=lambda pair: pair[0].name)]
+        (only,) = await discover_robots(sim.address(sim.robots[3]), wait=1)
+        assert only.blid == sim.robots[3].blid
+
+        sim.robots[2].offline = True
+        (found,) = await home.find_local(wait=0.2)
+        assert found.blid == sim.robots[1].blid
+        assert (await found.get_current_state()).activity is RobotActivity.DOCKED
 
 
 @pytest.mark.asyncio

@@ -119,7 +119,7 @@ flowchart TB
     end
     subgraph device["Robot"]
         R["prime_robot<br/>and its parts _prime_*"]
-        C["classic_robot<br/>_classic_local<br/>_classic_settings"]
+        C["classic_robot<br/>_classic_local<br/>_classic_settings<br/>_classic_schedule<br/>_discovery"]
         B["robots<br/>what all of them can"]
     end
     subgraph transport["Transport"]

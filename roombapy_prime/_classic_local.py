@@ -88,6 +88,12 @@ class ClassicLocal:
         #: Those who watch and have to learn that it was closed.
         self._watching: set[asyncio.Event] = set()
 
+    def stays_at(self, address: str) -> bool:
+        """Whether a robot found at this address needs no new way: this one leads there, has a
+        connection, or belongs to the caller."""
+        return (self._given is not None or self._access[0] == address
+                or (self._client is not None and self._client.connected))
+
     def again(self) -> ClassicLocal:
         """The same way to the robot, open."""
         address, blid, password = self._access

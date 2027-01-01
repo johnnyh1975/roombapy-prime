@@ -27,9 +27,11 @@ from roombapy_prime import (
     CloudErrorReason,
     CommandError,
     ConnectionToken,
+    FoundRobot,
     Home,
     PrimeRobot,
     LoginResult,
+    RobotKind,
     RobotLoginEntry,
     ShadowConnectionError,
     ShadowError,
@@ -692,6 +694,20 @@ async def test_control_a_classic_robot() -> None:
     await _run("Control a Classic robot", "home.md", home=home)
     upstairs.use_local.assert_awaited_once_with("192.0.2.20")
     upstairs.clean_rooms.assert_awaited_once_with(["Kitchen"], wait=60)
+
+
+@pytest.mark.asyncio
+async def test_find_robots_on_your_network(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    found = FoundRobot("B", "192.0.2.9", "Garage", "R980040", "3.20.7", RobotKind.CLASSIC_EPHEMERAL)
+    monkeypatch.setattr("roombapy_prime.discover_robots", AsyncMock(return_value=[found]))
+    home = MagicMock(spec=Home, robots=[_prime_mock(), MagicMock(can_control=False)])
+    home.robots[1].name = "Upstairs"
+    await _run("Find robots on your network", "home.md", home=home)
+    home.find_local.assert_awaited_once_with()
+    assert capsys.readouterr().out.splitlines() == [
+        "Upstairs did not answer", "Garage R980040 192.0.2.9 classic_ephemeral"]
 
 
 @pytest.mark.asyncio

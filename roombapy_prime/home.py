@@ -17,6 +17,7 @@ import aiohttp
 
 from ._classic_local import RETRY_FIRST, RETRY_MOST, ClassicLocal
 from ._commands import loosely
+from ._discovery import search
 from ._redact import mask_id
 from .account import DEFAULT_APP_ID, CloudAccount
 from .auth import (
@@ -277,6 +278,30 @@ class Home:
             added._local = local
             self._keep(added)
             return added
+
+    async def find_local(self, *, wait: float = 5.0) -> list[ClassicRobot]:
+        """Look for the Classic robots of this home on the local network, and control those
+        that answer there, as after `use_local()`. Call it again when a robot has a new
+        address. Ends when all have answered, at the latest after `wait` seconds, and returns
+        those that did. A robot whose connection stands keeps it.
+
+        It leaves out a robot whose local password is not known. The search does not reach a
+        robot in another network; give its address with `use_local()`.
+
+        Raises ShadowConnectionError when the search cannot start, and ImportError without
+        the extra `roombapy-prime[local]`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#find-robots-on-your-network"""
+        if self._closed:
+            raise closed_error("This home")
+        wanted = {one.blid.casefold(): one for one in self.robots
+                  if isinstance(one, ClassicRobot) and one._entry.password}
+        if not wanted:
+            return []
+        found = await search(wait, lambda found: wanted.keys() <= found.keys())
+        here = [(one, found[blid].address) for blid, one in wanted.items() if blid in found]
+        for robot, address in here:
+            await robot._found_at(address)
+        return [robot for robot, _address in here]
 
     async def _ask(self, local: ClassicLocal) -> dict[str, Any]:
         self._asked.add(local)

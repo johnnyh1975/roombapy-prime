@@ -79,9 +79,10 @@ LAYERS: dict[str, set[str]] = {
         "models", "mqtt_client", "_commands", "_classic_schedule", "_classic_settings"},
     "classic_robot": _BASE | {
         "auth", "models", "rest", "mqtt_client", "_commands", "_classic_local", "robots"},
+    "_discovery": _BASE | {"auth", "mqtt_client", "_commands", "_classic_local", "robots"},
     "home": _BASE | {
         "auth", "models", "mqtt_client", "prime_robot", "account", "_commands", "_classic_local",
-        "classic_robot", "robots",
+        "_discovery", "classic_robot", "robots",
     },
 }
 #: These do more than pass a call on.
