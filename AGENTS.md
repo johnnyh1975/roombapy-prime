@@ -31,7 +31,7 @@ as the rules here. The full text is there; change it only there.
 ## Before you open a pull request
 
 ```bash
-pip install -e ".[test,map,images]" "ruff==0.17.3" "mypy==2.4.1"
+pip install -e ".[test,map,images,local]" "ruff==0.17.3" "mypy==2.4.1"
 pip install -e ./tools --no-deps
 bash scripts/check_all.sh
 ```

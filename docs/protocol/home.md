@@ -3,15 +3,16 @@
 How to reach every robot of an account with the same calls, whether it is a Prime or a
 Classic robot.
 
-**Applies to:** both. History, rooms and parts work for every robot. State and commands
-work for Prime robots; a Classic robot is controlled on the local network with
-[roombapy](https://github.com/pschmitt/roombapy).
+**Applies to:** both. History, rooms and parts come from the cloud for every robot. State
+and commands go over the cloud to a Prime robot, and over the local network to a Classic
+robot, as soon as you give its address.
 
 | I want to … | |
 |---|---|
 | log in and see which robots there are | [Open a home](#open-a-home) |
 | read history, rooms and parts | [Read any robot](#read-any-robot) |
 | start, stop or send one to a room | [Control a robot](#control-a-robot) |
+| do the same with a Classic robot | [Control a Classic robot](#control-a-classic-robot) |
 | follow all robots at once | [Follow all robots](#follow-all-robots) |
 | do what only one kind can | [Go deeper](#go-deeper) |
 | find out why it fails | [When it goes wrong](#when-it-goes-wrong) |
@@ -73,6 +74,42 @@ are `start()`, `pause()`, `resume()`, `stop()`, `dock()`, `find()` and `clean_ro
 `wait` and the errors are explained in [commands.md](commands.md#know-whether-it-worked).
 
 Ask `robot.can_control` first. Where it is False these calls raise `NotSupportedError`.
+`robot.connection` says which way they take: `"cloud"`, `"local"` or None.
+
+## Control a Classic robot
+
+It needs [roombapy](https://github.com/pschmitt/roombapy), which comes with an extra:
+
+```bash
+pip install "roombapy-prime[local]"
+```
+
+Tell the robot of the home where it is. From then on it takes the same calls:
+
+```python
+otto = home.robot("Otto")
+await otto.use_local("192.0.2.20")
+
+await otto.clean_rooms(["Kitchen"], wait=60)
+await otto.dock(wait=30)
+```
+
+The password for the local connection comes from the account. The address is in your
+router, or in the iRobot app; `RoombaDiscovery` of roombapy finds it too. Give the robot a
+fixed address in the router, or call `use_local()` again with a new one.
+
+**A Classic robot takes one local connection at a time.** While your program is connected,
+the iRobot app goes over the cloud, and a second program throws the first one out. Is
+there a connected `RoombaClient` already? Pass that one instead of the address:
+`await otto.use_local(client)`. You keep connecting and disconnecting it.
+
+Is the robot in another network than your program? `use_local()` does not reach it there.
+Combo Essentials took commands over the cloud; that way is
+`home.account.prime_robot(otto.blid, allow_classic=True)`, and for some of them the cloud
+refused to report the state.
+
+`start()` and the others reach the robot without the internet. `clean_rooms()` asks the
+cloud for the map first, because the robot only understands numbers.
 
 ## Follow all robots
 
@@ -107,7 +144,10 @@ time for them.
 | What you see | Why | What to do |
 |---|---|---|
 | `AuthError` from `open_home()` | the login was refused or did not arrive | look at `reason`, see [Log in](connection.md#log-in) |
-| `NotSupportedError` | this kind of robot does not have it here | ask `can_control`; for Classic robots use roombapy |
+| `NotSupportedError` | this kind of robot does not have it, or a Classic robot has no address yet | ask `can_control`; [`use_local()`](#control-a-classic-robot) |
+| `ShadowConnectionError` from a Classic robot | it does not answer at this address, or another program took the connection | check the address; close the other program |
+| `ShadowError` with `CREDENTIALS_REJECTED` from a Classic robot | its local password is another one, for example after a factory reset | log in again, the account has the new one |
+| a Classic robot takes the room command, and `error` is 224 | the map has changed since it was last saved in the app | save the map in the app once |
 | `generation` is None, and every call raises `NotSupportedError` | the model is not in the library's tables | [tell us the model](https://github.com/johnnyh1975/roombapy-prime/issues) |
 | `UnknownRobotError` | no robot has this name or id | the message lists the names |
 | `InvalidArgumentError` from `home.robot()` | several robots fit | use the id, `robot.blid` |
@@ -115,5 +155,10 @@ time for them.
 
 ## Where this comes from
 
-It is built from the calls of the other documents and sends nothing of its own. Nobody
-has tried it with a mixed account on real robots yet.
+It is built from the calls of the other documents. Nobody has tried it with a mixed
+account on real robots yet.
+
+What goes to a Classic robot is what Roomba+ sends, which many Classic robots take: the
+keys of a room command are those of the iRobot app in a recording of a j7, the version of
+the map is left out for zones, and a robot that cleans is paused before it is sent home.
+That the calls of this library arrive has been checked against roombapy, not on a robot.

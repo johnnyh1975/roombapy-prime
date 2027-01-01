@@ -26,6 +26,7 @@ from roombapy_prime import (
     CommandError,
     ConnectionToken,
     Home,
+    HomeRobot,
     LoginResult,
     RobotLoginEntry,
     ShadowError,
@@ -610,6 +611,16 @@ async def test_control_a_robot_of_a_home(capsys: pytest.CaptureFixture[str]) -> 
     assert capsys.readouterr().out == "80 None\n"
     robot.clean_rooms.assert_awaited_once_with(["Kitchen"], home=None, ordered=False, wait=60)
     robot.dock.assert_awaited_once_with(wait=30)
+
+
+@pytest.mark.asyncio
+async def test_control_a_classic_robot() -> None:
+    otto = MagicMock(spec=HomeRobot)
+    home = MagicMock(spec=Home)
+    home.robot.return_value = otto
+    await _run("Control a Classic robot", "home.md", home=home)
+    otto.use_local.assert_awaited_once_with("192.0.2.20")
+    otto.clean_rooms.assert_awaited_once_with(["Kitchen"], wait=60)
 
 
 @pytest.mark.asyncio

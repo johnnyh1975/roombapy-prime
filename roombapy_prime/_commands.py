@@ -104,7 +104,7 @@ def _meant(room: RoomMetadataEntry, wanted: str | RoomMetadataEntry) -> bool:
     )
 
 
-def _room_on(home: P2MapVersion, wanted: str | RoomMetadataEntry) -> RoomMetadataEntry:
+def room_on(home: P2MapVersion, wanted: str | RoomMetadataEntry) -> RoomMetadataEntry:
     """The one room or zone of the map that is meant. Raises InvalidArgumentError:
     a guess would clean another room, or the whole house."""
     found = [room for room in home.rooms_metadata if _meant(room, wanted)]
@@ -135,7 +135,8 @@ def map_with(
     if found:
         names = ", ".join(repr(home.name or home.p2map_id) for home in found)
         raise InvalidArgumentError(
-            f"Several maps have these rooms: {names}. Pass the one you mean as home=."
+            f"Several maps have these rooms: {names}. Pass the one you mean as home=, or to a "
+            "robot of a Home the entries of its get_rooms() instead of the names."
         )
     known = sorted({room.name for home in maps for room in home.rooms_metadata if room.name})
     raise InvalidArgumentError(
@@ -174,7 +175,7 @@ def room_command(
     """The command for these rooms of one map. Raises InvalidArgumentError."""
     regions = []
     for wanted, how in zip(rooms, params, strict=True):
-        room = _room_on(home, wanted)
+        room = room_on(home, wanted)
         if not room.room_id or not isinstance(room.region_type, RegionType):
             raise InvalidArgumentError(
                 f"{room.name or room.room_id!r} has no id, or the map does not say whether it "

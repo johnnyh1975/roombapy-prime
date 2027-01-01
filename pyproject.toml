@@ -51,6 +51,10 @@ map = [
 images = [
     "cryptography>=42",
 ]
+# Controlling Classic robots on the local network (home.py, _classic_local.py).
+local = [
+    "roombapy>=2.0.3,<3",
+]
 # Pulls in the separately-distributed diagnostic tooling. Deliberately
 # NOT part of the base install: those modules register console scripts,
 # several of which MOVE A REAL ROBOT -- they have no business on the
