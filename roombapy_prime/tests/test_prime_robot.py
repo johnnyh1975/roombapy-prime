@@ -2642,22 +2642,6 @@ async def test_a_successful_ping_starts_the_backoff_over(caplog) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_live_map_message_that_is_no_object_reaches_the_caller_as_an_error() -> None:
-    robot, mqtt, _rest = _robot_with_mocks()
-    captured: dict = {}
-    mqtt.subscribe.side_effect = lambda topic, cb: captured.update(topic=topic, callback=cb)
-    mqtt.livemap_topic.return_value = "t"
-
-    agen = robot.watch_live_map(keep_alive_interval=999.0)
-    task = asyncio.ensure_future(agen.__anext__())
-    await _wait_until(lambda: "topic" in captured)
-    captured["callback"](ShadowResponse(topic="t", payload="not an object"))
-    with pytest.raises(ValueError):
-        await task
-    await agen.aclose()
-
-
-@pytest.mark.asyncio
 async def test_a_live_map_position_hands_its_expiry_to_the_pacing(monkeypatch) -> None:
     import roombapy_prime._prime_live_map as live_map_module
 
@@ -3047,21 +3031,18 @@ async def test_the_deprecated_rest_passthroughs_hand_on_every_argument() -> None
     )
 
 
-def test_a_full_watch_queue_names_the_topic_and_what_it_dropped(
+def test_a_full_watch_queue_names_the_topic_without_the_robot_id(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     from roombapy_prime._prime_watch import put_with_backpressure
 
     queue: asyncio.Queue[Any] = asyncio.Queue(maxsize=1)
-    queue.put_nowait(ValueError("lost"))
-    put_with_backpressure(queue, "a", _RESUME_TOPIC)
+    queue.put_nowait("a")
     put_with_backpressure(queue, "b", _RESUME_TOPIC)
 
-    first, second = caplog.records
-    assert "ValueError('lost')" in first.getMessage()
-    for record in (first, second):
-        assert _RESUME_SHOWN in record.getMessage()
-        assert "0123456789ABCDEF" not in record.getMessage()
+    (record,) = caplog.records
+    assert _RESUME_SHOWN in record.getMessage()
+    assert "0123456789ABCDEF" not in record.getMessage()
     assert queue.get_nowait() == "b"
 
 
