@@ -45,6 +45,7 @@ from ._shadow_view import ShadowView, reported_of
 from .auth import LoginResult
 from .errors import CloudErrorReason, CommandError, InvalidArgumentError, RobotNotReadyError
 from .models import (
+    ConnectionStatusShadow,
     CommandParams,
     CurrentStateShadow,
     DockReport,
@@ -202,6 +203,11 @@ class _ResumeTiming:
 
     def since_start(self) -> float:
         return _time.monotonic() - self.start
+
+
+def _online_of(reported: dict[str, Any]) -> bool | None:
+    connected = ConnectionStatusShadow.from_json(reported).connected
+    return connected if isinstance(connected, bool) else None
 
 
 class PrimeRobot(DeprecatedRestCalls):
@@ -448,6 +454,13 @@ class PrimeRobot(DeprecatedRestCalls):
             reported_of((await self.get_named_shadow(NamedShadow.CURRENT_STATE, timeout)).payload),
             from_classic=self._from_classic,
         )
+
+    async def is_online(self, timeout: float = 8.0) -> bool | None:
+        """Whether the robot is connected to iRobot's cloud, None when it did not say. A
+        robot that is not still has a state, its last one. Raises ShadowError.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#know-whether-it-is-online"""
+        answer = await self.get_named_shadow(NamedShadow.CONNECTION_STATUS, timeout)
+        return _online_of(reported_of(answer.payload))
 
     async def get_current_settings(self, timeout: float = 8.0) -> RobotSettings:
         """The settings of the robot as an object. `change_settings()` changes them.
@@ -730,6 +743,18 @@ class PrimeRobot(DeprecatedRestCalls):
                 if settings != last:
                     last = settings
                     yield settings
+
+    async def watch_online(self) -> AsyncGenerator[bool | None, None]:
+        """`is_online()`: as it is now, and again whenever it changes. Otherwise like
+        `watch_current_state()`."""
+        last: bool | None = None
+        first = True
+        async with contextlib.aclosing(self.watch_shadow(NamedShadow.CONNECTION_STATUS)) as inner:
+            async for reported in inner:
+                online = _online_of(reported)
+                if first or online != last:
+                    first, last = False, online
+                    yield online
 
     async def watch_shadow(self, name: str) -> AsyncGenerator[dict[str, Any], None]:
         """What the robot reports in any shadow (`NamedShadow`), for those without a

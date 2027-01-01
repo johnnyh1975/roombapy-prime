@@ -10,6 +10,7 @@ table says "Classic", it was seen there under the same name.
 | I want to … | |
 |---|---|
 | read battery and state | [Read battery and state](#read-battery-and-state) |
+| know whether the robot is online | [Know whether it is online](#know-whether-it-is-online) |
 | be told when something changes | [Follow the state](#follow-the-state) |
 | know what the dock does and what it lacks | [Ask the dock](#ask-the-dock) |
 | know what the dock can do | [Ask what a dock can do](#ask-what-a-dock-can-do) |
@@ -40,8 +41,20 @@ print(state.bat_pct, "%", state.activity)
 **There is no field for "charging".** The robot is `docked` while it stands on
 the dock, also when the battery is full.
 
-An offline robot leaves its last state behind. Look at `connected` in
-`rw-constatus` first, as in [connection.md](connection.md#connect-and-read).
+An offline robot leaves its last state behind, so ask
+[whether it is online](#know-whether-it-is-online) too.
+
+## Know whether it is online
+
+```python
+if await robot.is_online() is False:
+    print("The robot is offline; this is its last state.")
+```
+
+It is None when the robot did not say. `robot.watch_online()` yields it at once and
+again whenever it changes. For a Prime robot it means the connection to iRobot's cloud,
+for a [Classic robot of a home](home.md#control-a-classic-robot) the one on the local
+network.
 
 ## Follow the state
 

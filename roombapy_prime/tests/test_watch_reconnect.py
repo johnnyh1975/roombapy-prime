@@ -1202,6 +1202,26 @@ async def test_each_state_is_the_whole_one() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("sent", "online"), [
+    ({"connected": True}, True), ({"connected": False}, False), ({}, None),
+    ({"connected": "yes"}, None),
+])
+async def test_whether_the_robot_is_online(sent: dict[str, Any], online: bool | None) -> None:
+    robot, _, broker = await _setup()
+    cloud = _Cloud(broker)
+    cloud.reported = sent
+    watch = _Watch(robot.watch_online())
+    await _until(lambda: watch.got == [online])
+
+    assert await robot.is_online() is online
+    cloud.report(broker.live, "rw-constatus", echo=1)
+    cloud.report(broker.live, "rw-constatus", connected=not online)
+    await _until(lambda: watch.got == [online, not online])
+    await watch.stop()
+    await robot.disconnect()
+
+
+@pytest.mark.asyncio
 async def test_after_a_drop_the_state_is_read_again() -> None:
     robot, _, broker = await _setup()
     cloud = _Cloud(broker)

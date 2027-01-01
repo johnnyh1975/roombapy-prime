@@ -231,6 +231,7 @@ async def test_the_states_of_all_robots_with_the_one_that_does_not_answer(home: 
     good, bad = MagicMock(spec=PrimeRobot), MagicMock(spec=PrimeRobot)
     good.get_current_state.return_value = CurrentStateShadow(bat_pct=80)
     bad.get_current_state.side_effect = failure = ShadowError("no answer")
+    good.is_online.return_value = False
     home.account.prime_robot = AsyncMock(return_value=good)  # type: ignore[method-assign]
     _two_robots(home, bad)
 
@@ -239,6 +240,11 @@ async def test_the_states_of_all_robots_with_the_one_that_does_not_answer(home: 
     assert rosie.state is not None
     assert (rosie.robot.name, rosie.state.bat_pct, rosie.error) == ("Rosie", 80, None)
     assert (other.robot.name, other.state, other.error) == ("Max", None, failure)
+    assert (rosie.online, other.online) == (False, None)
+
+    good.is_online.side_effect = ShadowError("no answer")
+    rosie, _ = await home.get_current_states()
+    assert (rosie.state is not None, rosie.online, rosie.error) == (True, None, None)
 
 
 @pytest.mark.asyncio
@@ -248,7 +254,7 @@ async def test_watching_all_robots_outlives_one_that_cannot_be_watched(home: Hom
     cloud.reported = {"batPct": 80, "cleanMissionStatus": {"phase": "run", "cycle": "clean"}}
     home.account.prime_robot = AsyncMock(return_value=robot)  # type: ignore[method-assign]
     bad = MagicMock(spec=PrimeRobot)
-    bad.watch_current_state.side_effect = ShadowError("refused")
+    bad.watch_current_state.side_effect = bad.watch_online.side_effect = ShadowError("refused")
     _two_robots(home, bad)
 
     async with aclosing(home.watch_current_states()) as reports:
@@ -267,6 +273,40 @@ async def test_watching_all_robots_outlives_one_that_cannot_be_watched(home: Hom
 
 
 @pytest.mark.asyncio
+async def test_a_robot_that_goes_offline_is_reported_again(home: Home) -> None:
+    robot, _, broker = await _setup()
+    cloud = _Cloud(broker)
+    cloud.reported = {"batPct": 80, "connected": True}
+    home.account.prime_robot = AsyncMock(return_value=robot)  # type: ignore[method-assign]
+
+    async with asyncio.timeout(2), aclosing(home.watch_current_states()) as reports:
+        first = await anext(reports)
+        cloud.report(broker.live, "rw-constatus", connected=False)
+        second = await anext(reports)
+        cloud.report(broker.live, batPct=79)
+        third = await anext(reports)
+
+    assert [(one.state and one.state.bat_pct, one.online) for one in (first, second, third)] == [
+        (80, True), (80, False), (79, False)]
+    await robot.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_a_robot_that_does_not_say_whether_it_is_online_is_followed(home: Home) -> None:
+    async def states() -> Any:
+        yield CurrentStateShadow(bat_pct=80)
+
+    robot = MagicMock(spec=PrimeRobot)
+    robot.watch_current_state = states
+    robot.watch_online.side_effect = ShadowError("no such shadow")
+    home.account.prime_robot = AsyncMock(return_value=robot)  # type: ignore[method-assign]
+
+    reports = [one async for one in home.watch_current_states()]
+
+    assert [(one.online, one.error) for one in reports] == [(None, None)]
+
+
+@pytest.mark.asyncio
 async def test_leaving_the_loop_ends_every_watch_and_it_ends_when_all_have(home: Home) -> None:
     left: list[str] = []
 
@@ -279,11 +319,11 @@ async def test_leaving_the_loop_ends_every_watch_and_it_ends_when_all_have(home:
             left.append("closed")
 
     robot = MagicMock(spec=PrimeRobot)
-    robot.watch_current_state = lambda: states(True)
+    robot.watch_current_state = robot.watch_online = lambda: states(True)
     home.account.prime_robot = AsyncMock(return_value=robot)  # type: ignore[method-assign]
     async with aclosing(home.watch_current_states()) as reports:
         await anext(reports)
-    assert left == ["closed"]
+    assert left == ["closed"] * 2
 
     robot.watch_current_state = lambda: states(False)
     async with asyncio.timeout(1):
@@ -294,6 +334,7 @@ async def test_leaving_the_loop_ends_every_watch_and_it_ends_when_all_have(home:
 async def test_an_unexpected_error_while_watching_reaches_the_caller(home: Home) -> None:
     broken = MagicMock(spec=PrimeRobot)
     broken.watch_current_state.side_effect = ZeroDivisionError
+    broken.watch_online.side_effect = ShadowError("refused")
     home.account.prime_robot = AsyncMock(return_value=broken)  # type: ignore[method-assign]
 
     with pytest.raises(ZeroDivisionError):

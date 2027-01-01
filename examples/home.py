@@ -39,7 +39,8 @@ async def main() -> None:
             for report in await home.get_current_states():
                 if report.state is not None:
                     print(f"  {report.robot.name}: {report.state.bat_pct} %, "
-                          f"{report.state.activity or 'unknown'}")
+                          f"{report.state.activity or 'unknown'}"
+                          f"{' (offline, its last state)' if report.online is False else ''}")
                 else:
                     print(f"  {report.robot.name}: {report.error}")
     except AuthError as err:

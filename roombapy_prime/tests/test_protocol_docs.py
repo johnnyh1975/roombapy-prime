@@ -630,10 +630,17 @@ async def test_follow_all_robots(capsys: pytest.CaptureFixture[str]) -> None:
         await asyncio.sleep(0.01)
         raise ShadowError("gone")
 
+    async def connection() -> AsyncIterator[bool]:
+        yield True
+        await asyncio.sleep(0.005)
+        yield False
+
     robot = MagicMock(spec=PrimeRobot)
     robot.watch_current_state = states
+    robot.watch_online = connection
     await _run("Follow all robots", "home.md", home=_home_with(robot))
-    assert capsys.readouterr().out == "Rosie 80 None\nRosie cannot be watched: gone\n"
+    assert capsys.readouterr().out.splitlines() == [
+        "Rosie 80 None", "Rosie is offline", "Rosie cannot be watched: gone"]
 
 
 @pytest.mark.asyncio
@@ -710,6 +717,13 @@ async def test_read_battery_and_state(capsys: pytest.CaptureFixture[str]) -> Non
     )
     await _run("Read battery and state", "status.md", robot=robot)
     assert capsys.readouterr().out.split() == ["72", "%", "docked"]
+
+
+@pytest.mark.asyncio
+async def test_know_whether_it_is_online(capsys: pytest.CaptureFixture[str]) -> None:
+    robot, _ = _settings_robot({"connected": False})
+    await _run("Know whether it is online", "status.md", robot=robot)
+    assert capsys.readouterr().out.startswith("The robot is offline")
 
 
 @pytest.mark.asyncio

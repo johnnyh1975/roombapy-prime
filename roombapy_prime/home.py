@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 from collections.abc import AsyncGenerator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 import aiohttp
@@ -54,6 +55,8 @@ from .rest import ClassicRestClient, PrimeRestClient
 if TYPE_CHECKING:
     from roombapy import RoombaClient
 
+_LOGGER = logging.getLogger(__name__)
+
 #: How long a Classic robot may take to pause before it is stopped and sent home.
 _PAUSE_TIMEOUT = 10.0
 
@@ -78,6 +81,59 @@ class RobotReport:
     robot: HomeRobot
     state: CurrentStateShadow | None = None
     error: CloudError | None = None
+    #: As `HomeRobot.is_online()`; None when that is not known, and with an `error`.
+    #: The state of a robot that is not online is its last one.
+    online: bool | None = None
+
+
+class _Newest:
+    """The newest report of one robot, put together from its state and its connection, for
+    a caller who takes it when there is time."""
+
+    def __init__(self, robot: HomeRobot, news: asyncio.Event) -> None:
+        self._report = RobotReport(robot)
+        self._news = news
+        self._waiting = False
+        self._connection_known = False
+        connection = asyncio.ensure_future(self._watch_connection())
+        self.tasks = [asyncio.ensure_future(self._watch_state(connection)), connection]
+        for task in self.tasks:
+            task.add_done_callback(lambda _done: news.set())
+
+    def _set(self, **new: Any) -> None:
+        self._report = replace(self._report, **new)
+        self._waiting = self._report.state is not None or self._report.error is not None
+        self._news.set()
+
+    async def _watch_state(self, connection: asyncio.Future[None]) -> None:
+        try:
+            async with contextlib.aclosing(self._report.robot.watch_current_state()) as states:
+                async for state in states:
+                    self._set(state=state)
+        except CloudError as err:
+            self._set(state=None, online=None, error=err)
+        finally:
+            connection.cancel()
+
+    async def _watch_connection(self) -> None:
+        try:
+            async with contextlib.aclosing(self._report.robot.watch_online()) as changes:
+                async for online in changes:
+                    self._connection_known = True
+                    self._set(online=online)
+        except CloudError as err:
+            _LOGGER.debug("roombapy-prime: whether %s is online is not known: %s",
+                          mask_id(self._report.robot.blid), err)
+            self._set(online=None)
+        finally:
+            self._connection_known = True
+
+    def take(self) -> RobotReport | None:
+        """The report if it is a new one. The first waits until the connection is known."""
+        if not self._waiting or not self._connection_known:
+            return None
+        self._waiting = False
+        return self._report
 
 
 class HomeRobot:
@@ -186,6 +242,17 @@ class HomeRobot:
         raise self._not_supported("watch_current_state()")
         yield  # Makes this a generator, as the real ones are.
 
+    async def is_online(self) -> bool | None:
+        """Whether the robot can be reached: a Prime robot by iRobot's cloud, a Classic
+        robot at its address. None when the cloud does not know. Raises ShadowError.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#know-whether-it-is-online"""
+        raise self._not_supported("is_online()")
+
+    async def watch_online(self) -> AsyncGenerator[bool | None, None]:
+        """`is_online()`: as it is now, and again whenever it changes."""
+        raise self._not_supported("watch_online()")
+        yield
+
     async def start(self, *, wait: float | None = None) -> CurrentStateShadow | None:
         """Cleans the whole house. Without `wait` the call ends when the command was
         taken; `wait=60` waits up to a minute until the robot does it, and returns its
@@ -265,6 +332,15 @@ class _PrimeHomeRobot(HomeRobot):
         async with contextlib.aclosing(robot.watch_current_state()) as states:
             async for state in states:
                 yield state
+
+    async def is_online(self) -> bool | None:
+        return await (await self.prime()).is_online()
+
+    async def watch_online(self) -> AsyncGenerator[bool | None, None]:
+        robot = await self.prime()
+        async with contextlib.aclosing(robot.watch_online()) as changes:
+            async for online in changes:
+                yield online
 
     async def start(self, *, wait: float | None = None) -> CurrentStateShadow | None:
         return await (await self.prime()).start(wait=wait)
@@ -354,6 +430,14 @@ class _ClassicHomeRobot(HomeRobot):
         async with contextlib.aclosing(self._way("watch_current_state()").watch()) as states:
             async for state in states:
                 yield state
+
+    async def is_online(self) -> bool | None:
+        return await self._way("is_online()").is_online()
+
+    async def watch_online(self) -> AsyncGenerator[bool | None, None]:
+        async with contextlib.aclosing(self._way("watch_online()").watch_online()) as changes:
+            async for online in changes:
+                yield online
 
     async def _command(
         self, name: str, wait: float | None, done: Done, params: dict[str, Any] | None = None,
@@ -476,47 +560,41 @@ class Home:
         that does not answer has an `error` and does not stop the others."""
         async def ask(robot: HomeRobot) -> RobotReport:
             try:
-                return RobotReport(robot, state=await robot.get_current_state())
+                state = await robot.get_current_state()
             except CloudError as err:
                 return RobotReport(robot, error=err)
+            try:
+                return RobotReport(robot, state=state, online=await robot.is_online())
+            except CloudError:
+                return RobotReport(robot, state=state)
 
         return list(await asyncio.gather(*(ask(one) for one in self.robots if one.can_control)))
 
     async def watch_current_states(self) -> AsyncGenerator[RobotReport, None]:
         """The state of every robot that `can_control`: each one as it is now, and again
-        whenever something in it changes. Ends when you leave it.
+        whenever something in it changes or it goes on or offline. Ends when you leave it.
 
         A robot that cannot be watched reports its `error` once, and the others go on."""
         # One place for each robot: a slow caller gets the newest state of each, and
         # none is lost to a robot that reports more often.
-        waiting: dict[str, RobotReport] = {}
         news = asyncio.Event()
-
-        async def watch(robot: HomeRobot) -> None:
-            try:
-                async with contextlib.aclosing(robot.watch_current_state()) as states:
-                    async for state in states:
-                        waiting[robot.blid] = RobotReport(robot, state=state)
-                        news.set()
-            except CloudError as err:
-                waiting[robot.blid] = RobotReport(robot, error=err)
-
-        tasks = [
-            asyncio.ensure_future(watch(one)) for one in self.robots if one.can_control
-        ]
-        for task in tasks:
-            task.add_done_callback(lambda _done: news.set())
+        followed = [_Newest(one, news) for one in self.robots if one.can_control]
+        tasks = [task for one in followed for task in one.tasks]
         try:
             while True:
                 # Cleared before it looks, so that nothing arrives unnoticed.
                 news.clear()
-                while waiting:
-                    yield waiting.pop(next(iter(waiting)))
-                if all(task.done() for task in tasks):
+                over = all(task.done() for task in tasks)
+                for one in followed:
+                    report = one.take()
+                    if report is not None:
+                        yield report
+                for task in tasks:
+                    if task.done() and not task.cancelled():
+                        task.result()  # An error nobody expected reaches the caller.
+                if over:
                     break
                 await news.wait()
-            for task in tasks:
-                task.result()  # An error nobody expected reaches the caller.
         finally:
             for task in tasks:
                 task.cancel()
