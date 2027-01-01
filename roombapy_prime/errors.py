@@ -9,7 +9,7 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
     from .models import CurrentStateShadow
@@ -148,9 +148,21 @@ class ShadowConnectionError(ShadowError):
     reason: CloudErrorReason = CloudErrorReason.CONNECTION_FAILED
 
 
+_ErrorT = TypeVar("_ErrorT", bound=Exception)
+
+
+def copy_of(error: _ErrorT) -> _ErrorT:
+    """The same error for somebody else, or to keep: without the traceback, which grows with
+    each raise and holds whoever was calling."""
+    # Not copy.copy(): it calls the constructor, which can want more than `args`.
+    twin = type(error).__new__(type(error), *error.args)
+    twin.__dict__.update(error.__dict__)
+    twin.__cause__ = error.__cause__
+    return twin
+
+
 def closed_error(what: str) -> ShadowConnectionError:
     return ShadowConnectionError(f"{what} was closed", reason=CloudErrorReason.NOT_CONNECTED)
-
 
 
 class RobotNotReadyError(CloudError, RuntimeError, ValueError):

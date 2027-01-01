@@ -25,8 +25,9 @@ from .auth import (
     is_prime_sku,
     login,
 )
+from ._prime_session import PrimeSession
 from ._redact import mask_id
-from .errors import InvalidArgumentError, UnknownRobotError
+from .errors import InvalidArgumentError, UnknownRobotError, copy_of
 from .mqtt_client import PrimeMqttClient, RobotChannel
 from .prime_factory import assemble_prime_robot
 from .prime_robot import PrimeRobot
@@ -78,6 +79,8 @@ class CloudAccount:
         self._connections: list[PrimeMqttClient] = []
         # Told after each login, so that they notice a new topic prefix.
         self._prime_robots: WeakSet[PrimeRobot] = WeakSet()
+        #: One can outlive its robot until the next refresh of its token.
+        self._prime_sessions: WeakSet[PrimeSession] = WeakSet()
         #: Classic's mission history sends it again with every request.
         self.app_id = app_id
         self.request_timeout = request_timeout
@@ -87,6 +90,8 @@ class CloudAccount:
         aiohttp session is yours and stays open."""
         for robot in list(self._prime_robots):
             await robot.disconnect()
+        for session in list(self._prime_sessions):
+            await session.disconnect()
         for connection in self._connections:
             if not connection.closed:
                 await connection.disconnect()
@@ -235,6 +240,7 @@ class CloudAccount:
         if auto_refresh:
             self._attach(robot._rest)  # noqa: SLF001 - the account owns its clients' relogin
         self._prime_robots.add(robot)
+        self._prime_sessions.add(robot._session)  # noqa: SLF001 - closed with the account
         return robot
 
     def _connection_for(self, blid: str) -> PrimeMqttClient:
@@ -339,8 +345,7 @@ class CloudAccount:
             refused = isinstance(failure, AuthCredentialsError) and not asked_by_caller
             reuse = self.REFUSAL_REUSE_SECONDS if refused else self.FAILURE_REUSE_SECONDS
             if time.monotonic() - failed_at < reuse:
-                # Without the old traceback, which would grow with each raise.
-                raise failure.with_traceback(None)
+                raise copy_of(failure)
         try:
             result = await login(
                 self._session, self._username, self._password, self._country_code,
@@ -348,7 +353,7 @@ class CloudAccount:
             )
         # Kept for the next caller, and raised.
         except Exception as exc:
-            self._failure = (time.monotonic(), exc)
+            self._failure = (time.monotonic(), copy_of(exc))
             raise
         self._failure = None
         self._login_at = time.monotonic()

@@ -10,7 +10,7 @@ from typing import Any
 from ._redact import mask_id
 from ._tasks import first_of
 from .auth import LoginResult
-from .errors import CloudError, RobotNotReadyError, closed_error
+from .errors import CloudError, RobotNotReadyError, closed_error, copy_of
 from .mqtt_client import ConnectionShare, PrimeMqttClient, RobotChannel, ShadowResponse
 
 #: The name that callers set a level for.
@@ -83,9 +83,8 @@ class PrimeSession:
                 raise closed_error("This home")
             failed, error = self._failed_connects
             if error is not None and failed != failed_before:
-                # It failed while this call waited. Without the old traceback, which would
-                # grow with each call.
-                raise error.with_traceback(None)
+                # It failed while this call waited.
+                raise copy_of(error)
             try:
                 if self.mqtt.closed:
                     await self.connect(10.0)
@@ -93,7 +92,7 @@ class PrimeSession:
                     # The connection may have been down for longer than its token lasts.
                     await self._renew_expired_token()
             except CloudError as err:
-                self._failed_connects = (failed + 1, err)
+                self._failed_connects = (failed + 1, copy_of(err))
                 raise
             if self.closed:
                 await self.disconnect()
@@ -279,7 +278,8 @@ class PrimeSession:
                 else:
                     _LOGGER.exception(
                         "roombapy-prime: proactive token refresh failed for %s -- "
-                        "will retry in %.0fs rather than giving up on future refreshes",
+                        "next attempt in %.0fs. A token that the cloud refuses right after "
+                        "the login is replaced at its next refresh only",
                         mask_id(self.blid), self._REFRESH_RETRY_SECONDS,
                     )
                 await asyncio.sleep(self._REFRESH_RETRY_SECONDS)

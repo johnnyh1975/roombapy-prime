@@ -50,6 +50,7 @@ from .errors import (
     CommandError,
     NotSupportedError,
 )
+from .errors import RobotNotReadyError as RobotNotReadyError
 from .models import (
     ConnectionStatusShadow,
     CommandParams,

@@ -14,10 +14,12 @@ most of these exist because a tester hit the failure they guard.
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import logging
 import ssl
 import time
+import weakref
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -2098,6 +2100,128 @@ async def test_who_waits_for_an_attempt_that_fails_does_not_repeat_it(
     with pytest.raises(ShadowError):
         await (client.reconnect(timeout=1.0) if dropped else client.connect(timeout=1.0))
     assert len(builds) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dropped", [False, True], ids=["first connect", "after a drop"])
+async def test_who_has_more_time_does_not_fail_with_an_impatient_caller(
+    monkeypatch: pytest.MonkeyPatch, dropped: bool
+) -> None:
+    """A stop() waits five seconds for a connection, a read of another robot eight."""
+    client = await _live_client(monkeypatch, _LiveFake())
+    fakes = [_Unreachable(), _LiveFake()]
+    monkeypatch.setattr(client._connection, "build", lambda timeout: fakes.pop(0))
+    if dropped:
+        client._connection._connection_lost("gone")
+    else:
+        await client.disconnect()
+    attempt = client.reconnect if dropped else client.connect
+
+    impatient, patient = await asyncio.gather(
+        attempt(timeout=1.0), attempt(timeout=2.0), return_exceptions=True)
+
+    assert isinstance(impatient, ShadowError)
+    assert patient is None
+    assert client.connected
+    await client.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_a_shared_failure_keeps_nobody_alive_and_is_its_own_for_each(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = await _live_client(monkeypatch, _LiveFake())
+    await client.disconnect()
+    monkeypatch.setattr(client._connection, "build", lambda timeout: _Unreachable())
+
+    class Caller:
+        async def connect(self) -> None:
+            await client.connect(timeout=1.0)
+
+    caller = Caller()
+    gone = weakref.ref(caller)
+    errors = await asyncio.gather(
+        *(caller.connect() for _ in range(3)), return_exceptions=True)
+
+    assert len({id(one) for one in errors}) == 3
+    assert {str(one) for one in errors} == {str(errors[0])}
+    assert {one.reason for one in errors} == {CloudErrorReason.TIMEOUT}
+    del errors, caller
+    await asyncio.sleep(0)  # The event loop still holds the results.
+    gc.collect()
+    assert gone() is None
+
+
+@pytest.mark.asyncio
+async def test_a_failure_from_before_the_last_connection_is_not_shared(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One attempt fails and the next succeeds while a third caller waits; then it drops."""
+    client = await _live_client(monkeypatch, _LiveFake())
+    await client.disconnect()
+    connection = client._connection
+    fakes = [_Unreachable(), _LiveFake(), _LiveFake()]
+    monkeypatch.setattr(connection, "build", lambda timeout: fakes.pop(0))
+    with pytest.raises(ShadowError):
+        await client.connect(timeout=1.0)
+    await client.connect(timeout=1.0)
+    connection._connection_lost("gone")
+
+    connection._share_failure(since=0, timeout=1.0)
+
+    await client.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_a_robot_that_gives_up_leaves_the_connection_to_the_other(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = await _live_client(monkeypatch, _LiveFake())
+    await client.disconnect()
+
+    class Slow(_LiveFake):
+        async def __aenter__(self) -> _LiveFake:
+            await asyncio.sleep(0.05)
+            return await super().__aenter__()
+
+    monkeypatch.setattr(client._connection, "build", lambda timeout: Slow())
+    first, second = client.channel("0123456789ABCDEF"), client.channel("FEDCBA9876543210")
+    both = [asyncio.ensure_future(one.connect()) for one in (first, second)]
+    await asyncio.sleep(0.01)
+
+    await first.disconnect()
+    await asyncio.gather(*both)
+
+    assert first.closed
+    assert not second.closed
+    assert client.connected
+    await second.disconnect()
+    assert not client.connected
+
+
+@pytest.mark.asyncio
+async def test_a_robot_closed_while_it_connects_stays_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = await _live_client(monkeypatch, _LiveFake())
+    first, second = client.channel("0123456789ABCDEF"), client.channel("FEDCBA9876543210")
+    await second.connect()
+    client._connection._connection_lost("gone")
+
+    class Slow(_LiveFake):
+        async def __aenter__(self) -> _LiveFake:
+            await asyncio.sleep(0.05)
+            return await super().__aenter__()
+
+    monkeypatch.setattr(client._connection, "build", lambda timeout: Slow())
+    connecting = asyncio.ensure_future(first.connect())
+    await asyncio.sleep(0.01)
+    await first.disconnect()
+    await connecting
+
+    assert first.closed
+    await second.disconnect()
+    assert not client.connected
 
 
 @pytest.mark.asyncio
