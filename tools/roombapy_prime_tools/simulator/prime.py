@@ -43,6 +43,9 @@ _BEDROOM_FLAT = [
 class SimulatedPrimeRobot(SimulatedRobot):
     """A Prime robot behind iRobot's cloud."""
 
+    #: Recorded: about every two minutes.
+    area_every = 120.0
+
     def __init__(
         self, profile: Profile, *, blid: str, name: str, password: str, clock: Clock,
         aws: AwsIot, prefix: str, rooms: list[Room] | None = None,
@@ -64,6 +67,7 @@ class SimulatedPrimeRobot(SimulatedRobot):
         self._stats = copy.deepcopy(profile.initial["shadows"].get("ro-stats") or {})
         self._live_until = 0.0
         self._points = 0
+        self._told_doing = (self.status["phase"], self.status["error"])
         self.on_change = self._tell
         self._publish_everything()
 
@@ -88,6 +92,11 @@ class SimulatedPrimeRobot(SimulatedRobot):
     def _tell(self, change: dict[str, Any]) -> None:
         if not self.offline:
             self._aws.report(self.blid, "ro-currentstate", change)
+            doing = (self.status["phase"], self.status["error"])
+            if doing != self._told_doing:
+                # Recorded: a report of the timeline with everything that begins or ends.
+                self._told_doing = doing
+                self.report_timeline()
         connected = {"connected": not self.offline}
         # Seen: an offline robot leaves its last state behind; the cloud notes that it is gone.
         if self._aws.shadows.document(self.blid, "rw-constatus").reported != connected:
@@ -96,19 +105,23 @@ class SimulatedPrimeRobot(SimulatedRobot):
     def _note(self, _command: dict[str, Any]) -> None:
         """A Prime robot has no `lastCommand` in its state."""
 
-    def _count(self, number: int, key: str) -> None:
-        """Seen: the counter of `ro-stats` is another one than that of the missions."""
+    def _count(self, _number: int, key: str) -> None:
+        """Recorded: a mission counts when it begins, and its result when it ends. Seen: the
+        counter of `ro-stats` is another one than that of the missions."""
         counters = self._stats.setdefault("bbmssn", {})
-        for one in ("nMssn", key):
-            counters[one] = int(counters.get(one) or 0) + 1
+        counters[key] = int(counters.get(key) or 0) + 1
         self._aws.report(self.blid, "ro-stats", {"bbmssn": counters})
+
+    def _count_pause(self, error: int) -> None:
+        pauses = self._stats.setdefault("bbpause", {}).get("pauses", [])
+        self._stats["bbpause"]["pauses"] = [error, *pauses][:10]
+        self._aws.report(self.blid, "ro-stats", {"bbpause": self._stats["bbpause"]})
 
     def report_timeline(self, request_id: Any = None) -> None:
         """What happened in this mission so far. Seen: an idle robot does not answer."""
         if self.mission is None or self.offline:
             return
         timeline = self._timeline(self.mission, int(time.time()), "")
-        del timeline["event"]
         if request_id is not None:
             timeline["timelineRequestId"] = request_id
         self._send("mission/timeline/report", timeline)
@@ -117,13 +130,8 @@ class SimulatedPrimeRobot(SimulatedRobot):
         self._aws.send(f"{self.prefix}/things/{self.blid}/{topic}", payload)
 
     async def _run(self, mission: _Mission) -> None:
-        # Recorded: a report when a mission begins, and one when it ends.
-        self._soon(self._begin_timeline())
+        self._count(mission.number, "nMssn")
         await super()._run(mission)
-
-    async def _begin_timeline(self) -> None:
-        await self.clock.sleep(5)
-        self.report_timeline()
 
     def _over(self, done: str) -> None:
         if self.mission is not None:

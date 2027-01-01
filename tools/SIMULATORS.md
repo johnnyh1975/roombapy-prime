@@ -48,7 +48,7 @@ What a test can change:
 
 | | |
 |---|---|
-| `robot.get_stuck(error)` | it gets stuck, with one of iRobot's error numbers |
+| `robot.get_stuck(error)` | it gets stuck, with one of iRobot's error numbers; 1 is what it says when somebody lifts it |
 | `robot.offline = True` | it is switched off; its last state stays in the cloud |
 | `robot.hangs = True` | it hangs in an old mission and ignores every command |
 | `robot.refuses_with = 15` | it does not start, and says why with this number |
@@ -140,6 +140,9 @@ in [`docs/protocol/`](../docs/protocol/README.md) that names its source. *Assume
 | the mission of the 980 | assumed to be that of the 600; its state is recorded |
 | a Mini that is paused, stopped and sent home | recorded |
 | pause, stop and the way home of the other robots | assumed to be as on the Mini |
+| stuck: the error, its change when somebody lifts the robot, `resume`, the timeline | recorded on a 775 Combo; assumed to be the same on the others |
+| a Prime robot reports its timeline when a phase begins or ends | recorded; of the events only rooms, pauses, errors and commands are simulated |
+| when the counters of missions go up, and who tells the cleaned area | recorded |
 | a Classic robot that cleans ignores "go home" until it is paused | documented |
 | error 224 for an old version of the map; a start that is dropped while the robot saves its map | recorded on Classic robots |
 | no reaction to a command without `initiator`, to `id` instead of `region_id`, and to `select_all` | seen on Prime robots |

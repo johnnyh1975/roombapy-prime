@@ -95,9 +95,15 @@ async for report in robot.watch_mission():
 
 `event` holds the current event. `fin_events` holds everything before it and
 is sent in full with every message. The robot reports when something changes;
-`await robot.request_mission_timeline()` asks for a report now. An idle robot
-took the request and sent nothing within 35 seconds; during a mission it has
-not been tried.
+`await robot.request_mission_timeline()` asks for a report now. A robot answers
+during a mission. An idle one took the request and sent nothing within 35 seconds.
+
+**When it gets stuck**, `phase` is `stuck`, `cycle` stays `clean` and `error` has the
+number. In the timeline an `error` and a `pause` are open until it goes on. The number can
+change meanwhile: a robot that was stuck with error 2 showed error 1 and `not_ready` 22 each
+time it was lifted, and 2 again on the floor. So show the newest number, and do not take a
+change for a second fault. After `resume` the error is 0 in the same second and the mission
+goes on in the same room. Its history says `completed`, and `minutes_paused` 0.
 
 For the state at one moment read `ro-currentstate`, as in
 [status.md](status.md#read-battery-and-state).
@@ -198,7 +204,8 @@ event has none. Events can overlap.
 | `kidnap`, `oClean` | | picked up; cleans without rooms | seen |
 | `plan` | `plan` | the rooms it is going to clean, in `upcoming` | seen on Classic |
 | `tentativeLoc` | `tentative_location` | is not sure yet where it is | seen on Classic |
-| `poly`, `subRoom`, `refill`, `padDry`, `wetOut`, `waypoint`, `panorama`, `liveView` | the same name in Python's style; `poly` is `polygon` | | app |
+| `refill` | `refill` | takes water from the dock | seen |
+| `poly`, `subRoom`, `padDry`, `wetOut`, `waypoint`, `panorama`, `liveView` | the same name in Python's style; `poly` is `polygon` | | app |
 
 `future_events` of a live report would hold what the robot still plans. No
 robot has sent it.
@@ -234,7 +241,7 @@ names. **A drive to the dock is not the end of a mission.**
 | 1 | mission ended | seen |
 | 2 | empties the bin; a Roomba Mini also sends it at the normal end | seen |
 | 6 | the user ended it | seen |
-| 11 | washes the pads and continues | seen |
+| 11 | a stop at the dock, then it continues: washes the pads, or empties the bin and takes water | seen |
 | others | `TravelReason` | app |
 
 `travel.status`: 0 arrived, 1 failed (both seen); 2 to 4 are known from the
@@ -262,7 +269,8 @@ app (`TravelStatus`).
 | `emptying_bin`, `washing_pad`, `refilling_tank` | `evac`, `padWash`, `refill` | at the dock | seen |
 | `drying_pad` | `padDry` | at the dock | app |
 | `returning` | `hmUsrDock`, `hmPostMsn` otherwise | drives home: sent by the user, or done | seen |
-| `returning`, `stuck` | `hmMidMsn` otherwise, `stuck` | drives home to continue later; stuck | seen on Classic |
+| `returning` | `hmMidMsn` otherwise | drives home to continue later | seen on Classic |
+| `stuck` | `stuck` | stuck | seen |
 | None | any other | look at `phase` | |
 
 `cycle` has the last word, because Roomba+ saw the phase alone mislead on Prime robots: one
@@ -286,7 +294,7 @@ five tasks of the dock.
 | Topic | For | Known from |
 |---|---|---|
 | `{prefix}/things/{blid}/mission/timeline/report` | the live timeline | seen |
-| `{prefix}/things/{blid}/mission/timeline/request` | asks for a report; the answer carries the same `timelineRequestId` | seen, no answer from an idle robot |
+| `{prefix}/things/{blid}/mission/timeline/request` | asks for a report; the answer carries the same `timelineRequestId` | seen: answered during a mission, not by an idle robot |
 
 ## Where this comes from
 
@@ -302,6 +310,9 @@ tried.
   empty on all of them, although 16 ended `stuck`; the timelines held 111
   errors, 93 of them 48.
 - **`stuck` and `inc` on Prime**: 32 missions of a 405 Combo, 14 and 6 of them.
+- **Getting stuck on Prime, and `refill`**: one mission of a 775 Combo (p25-775, 10.4.2) with
+  something caught in its brushes, recorded by its owner on 2027-01-01. That error 1 with
+  `not_ready` 22 means lifted is concluded: a `kidnap` event began and ended with it, twice.
 - **Classic**: an i3+ ([recording](../../roombapy_prime/tests/fixtures/classic_missionhistory_i3plus.json)),
   and paging measured on a Roomba 980 and an i7: 10 asked, 10 returned, the
   next page only older ones. Page sizes other than 10 were not measured.
