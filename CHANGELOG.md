@@ -28,7 +28,8 @@ What changed for a user of the library. What robots and the cloud send is in
   name. What a robot cannot keep is refused before anything is sent.
   [`settings.md`](docs/protocol/settings.md#add-or-delete-a-schedule)
 - `get_maps()` on every robot that keeps maps: `RobotMap` has its name, rooms, zones and version
-  in the same form for both kinds. `get_rooms()` lists the rooms of a map before its zones now. [`maps.md`](docs/protocol/maps.md#list-maps-and-rooms)
+  in the same form for both kinds. `get_rooms()` lists the rooms of a map before its zones now.
+  [`maps.md`](docs/protocol/maps.md#list-maps-and-rooms)
 - `PrimeRobot.get_quiet_times()` and `set_quiet_times()` find the household of the robot themselves.
 - `clean_rooms()` takes `params` on every robot that knows rooms, also on a Classic one: the mode, one
   or two passes, gentle mode, scrubbing and how wet the pad is. `OperatingMode` has names for the
