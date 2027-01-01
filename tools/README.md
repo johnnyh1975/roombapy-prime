@@ -5,7 +5,8 @@ Command-line tools that try what
 robot and print a report. Most of what is known about Prime robots comes from such
 reports.
 
-**Applies to:** Prime robots, unless the [list](#all-tools) says Classic.
+**Applies to:** Prime robots, unless the [list](#all-tools) says Classic. `roombapy-prime-check`
+is for both.
 
 > **Some of these tools move a robot or change your account.** They say so, need a
 > flag for it and ask before they send anything. That is also why they are a package of
@@ -18,6 +19,7 @@ unless the [list](#all-tools) says otherwise.
 
 | Task | Tool | Changes something? |
 |---|---|---|
+| [Check your robot, Prime or Classic](#check-your-robot) | `roombapy-prime-check` | no; with `--move` it moves the robot |
 | Help with a report about your robot | [`roombapy-prime-validate`](#your-first-report) | no |
 | See everything the robot reports about itself | `roombapy-prime-verify-named-shadows` | no |
 | Watch what is reported while the robot cleans | `roombapy-prime-verify-mission-timeline` | no |
@@ -52,6 +54,27 @@ The country decides which server you log in to; without it, it is `US`. The opti
 `--username`, `--country-code` and `--blid` win over these. There is no option for the
 password, because it would stay in the history of your shell: the tool asks for it, or
 takes it from `ROOMBAPY_PRIME_PASSWORD`.
+
+## Check your robot
+
+**Applies to:** Prime and Classic robots.
+
+One command tries what most programs use: the state, the history, the rooms, and how long
+each answer takes. It ends with a FINAL REPORT without names, addresses and ids.
+
+| Your robot | Command |
+|---|---|
+| Prime | `roombapy-prime-check` |
+| Classic, with your account | `roombapy-prime-check --address 192.0.2.20` |
+| Classic, without an account | `roombapy-prime-check --no-account --address 192.0.2.20 --blid 0123456789ABCDEF` |
+
+The address is that of the robot in your network, as your router shows it. A Classic robot
+takes one local connection: turn its entry in Home Assistant off for the run and close the
+iRobot app.
+
+With `--move` it asks, and then starts the robot, pauses it, lets it go on, stops it and
+sends it home, in about two minutes. `--move --room "Kitchen"` cleans this room in place of
+the whole house. When a step fails or you press Ctrl+C, the robot is sent home as well.
 
 ## Your first report
 
@@ -107,6 +130,7 @@ your password. Three are different: `validate` changes something only with
 
 | Command | What it does |
 |---|---|
+| `roombapy-prime-check` | [Checks a Prime or a Classic robot](#check-your-robot). Without `--move` it only reads. |
 | `roombapy-prime-verify-commands` | Start, stop, pause and dock, one after another, with the state before and after. |
 | `roombapy-prime-verify-region-commands` | Cleans rooms in single steps. `--list-favorites` and `--list-rooms` only read. |
 | `roombapy-prime-verify-region-commands-session` | Sends a favorite as it is and with another suction level, with one login. |

@@ -50,6 +50,7 @@ Issues = "https://github.com/johnnyh1975/roombapy-prime/issues"
 # core as a dependency.
 [project.scripts]
 roombapy-prime-validate = "roombapy_prime_tools.diagnostics:main"
+roombapy-prime-check = "roombapy_prime_tools.check_robot:main"
 roombapy-prime-verify-commands = "roombapy_prime_tools.verify_mission_commands:main"
 roombapy-prime-verify-map-edit = "roombapy_prime_tools.verify_map_edit:main"
 roombapy-prime-verify-mission-timeline = "roombapy_prime_tools.verify_mission_timeline:main"

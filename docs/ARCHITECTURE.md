@@ -7,16 +7,18 @@ the working rules are in [AGENTS.md](../AGENTS.md).
 
 ## Overview
 
-An application opens a `Home` once per iRobot account, with `open_home()`. It has all
-robots with the same calls. Below it is the `CloudAccount`, which holds the login and
-hands out everything else; a program that keeps the login itself starts there.
+An application opens one `Home` with `open_home()`, with an iRobot account or without. It
+has one object for each robot, Prime or Classic, with the same calls. Below it is the
+`CloudAccount`, which holds the login and hands out everything else; a program that keeps
+the login itself starts there.
 
 ```mermaid
 flowchart TB
     app["Your application<br/>for example Roomba+"]
 
     subgraph lib["roombapy-prime"]
-        account["CloudAccount<br/>one login for all robots"]
+        home["Home<br/>one object per robot"]
+        account["CloudAccount<br/>optional: one login for its robots"]
         robot["PrimeRobot<br/>one per Prime robot"]
         classicrobot["ClassicRobot<br/>one per Classic robot"]
         mqtt["PrimeMqttClient<br/>one connection per client id"]
@@ -34,7 +36,7 @@ flowchart TB
     classic(["Classic robot"])
     local["roombapy<br/>extra local"]
 
-    app --> home["Home<br/>open_home()"]
+    app -- "open_home()" --> home
     home --> account
     home --> robot
     home --> classicrobot
@@ -57,11 +59,14 @@ flowchart TB
 | | Prime | Classic |
 |---|---|---|
 | Live state and commands | `PrimeRobot`, over MQTT | `ClassicRobot`, through roombapy on the local network |
-| Maps, missions, favorites, schedules | `PrimeRestClient` | `ClassicRestClient` |
-| Built by | `await account.prime_robot(blid)`, `account.prime_rest()` | `account.classic_rest()` |
+| Rooms, history, parts | `PrimeRobot` | the same calls on `ClassicRobot`; only `ClassicSmartRobot` has rooms |
+| Settings and favorites | `PrimeRobot` | favorites with `home.account.classic_rest()` |
+| Maps, photos and the rest of the cloud | `home.account.prime_rest()` | `home.account.classic_rest()` |
+| Schedules | `home.account.prime_rest()` | not there |
 
-`open_home()` makes an object of its kind for each robot, and a kind has only the calls it
-can do:
+Control goes over the local network where a robot has one, and the cloud adds what the robot
+itself does not say. `open_home()` makes an object of its kind for each robot, and a kind has
+only the calls it can do:
 
 ```mermaid
 classDiagram
@@ -71,7 +76,8 @@ classDiagram
     RoomRobot <|-- ClassicSmartRobot
     ClassicRobot <|-- ClassicSmartRobot
     ClassicRobot <|-- ClassicEphemeralRobot
-    Robot : state, commands, history, parts
+    Robot : state, online, commands
+    Robot : history, parts
     RoomRobot : get_rooms(), clean_rooms()
     PrimeRobot : settings, favorites, live map
     ClassicRobot : use_local()
@@ -89,11 +95,10 @@ A `PrimeRobot` of a home opens its connection at the first call and moves to ano
 prefix when a new login has one. One from `account.prime_robot()` does neither by itself. Both
 renew a token that has run out before they connect.
 
-Whether a Classic robot keeps maps comes from `cap` in the login or its state, so it is known before the
-first map is learned and never changes. Where a robot cannot be reached it says so
-(`can_control`, `NotSupportedError`). `account.generation()`
-says which one a robot is, from its SKU, and `None` when the SKU is not
-known. `account.rest()` does not guess then.
+Whether a Classic robot keeps maps comes from `cap` in the login or its state, so it is known
+before the first map is learned and never changes. Where a robot has no way for a call it says
+so (`can_control`, `NotSupportedError`). A model that the library does not know stays a plain
+`Robot`; `account.generation()` is `None` for it, and `account.rest()` does not guess.
 
 ## Layers
 
@@ -201,6 +206,36 @@ The prefix comes with the login. The broker's confirmation of a command
 means that it was delivered, not that the robot did what was meant: a
 command without regions cleans the whole house.
 
+## From a command to a robot that does it
+
+All commands of all kinds go through `send_and_wait()` in `_commands.py`; a robot object only
+gives it a way to send and a way to watch.
+
+```mermaid
+sequenceDiagram
+    participant App as Application
+    participant Bot as Robot object
+    participant Way as Cloud or local network
+    participant Real as Robot
+
+    App->>Bot: pause(wait=60)
+    Bot->>Way: watch the state
+    Way-->>Bot: the state before
+    Bot->>Way: pause
+    Way->>Real: pause
+    Real-->>Bot: new state
+    Bot->>Bot: does it fit the command?
+    alt it does within 60 seconds
+        Bot-->>App: the state
+    else
+        Bot-->>App: CommandError with the last state
+    end
+```
+
+Without `wait` the call ends when the command was taken. What counts as done for each command
+is one function beside `send_and_wait()`, such as `resumed()`; the robot's answers it goes by
+are in [missions.md](protocol/missions.md).
+
 ## Staying connected
 
 An MQTT token lasts about an hour, and AWS IoT drops the older of two
@@ -238,7 +273,15 @@ flowchart TB
 The `watch_*()` methods go through this without their caller noticing: the
 loop gets its next message once the connection is back. After
 `disconnect()` nothing reconnects until `connect()` is called again.
-Renewal ahead of expiry needs `auto_refresh=True`.
+Renewal ahead of expiry needs `auto_refresh=True`; the robots of a home have it.
+
+One connection answers one request at a time. A renewal waits for that answer, and a dropped
+connection ends the request at once (`ShadowConnectionError`, `CONNECTION_BROKEN`). A command
+does not wait for it: `stop()` goes out while a request is still open.
+
+A `Home` follows each robot with two tasks, one for its state and one for the connection, and
+starts them again after an error, with growing pauses. It does not do so after a refused login
+or a refused local password: trying again could lock the account. `close()` ends every watch.
 
 A REST client that gets HTTP 403 asks the account for a new login and sends
 the request once more. The REST client inside a `PrimeRobot` does so only
@@ -251,9 +294,14 @@ does not cost a login each time.
 What goes wrong with iRobot's cloud is a `CloudError` with a `reason` from
 the fixed set `CloudErrorReason`. The class says which part failed: login
 (`AuthError`), REST (`RestError`) or MQTT (`ShadowError`,
-`SubscriptionRejectedError`). The library states the reason; the
+`SubscriptionRejectedError`). A command that nobody took, or that the robot did not do, is a
+`CommandError`. The local network uses the same classes, so one `except CloudError` is enough
+for both kinds of robot. The library states the reason; the
 application says it in its user's language. A failed request becomes
 its `RestError` in `rest/_transport.py`, whichever client sent it.
+
+What the caller did wrong is an `InvalidArgumentError`, and a call that this robot does not
+have a `NotSupportedError`. Nothing was sent then.
 
 ## Where to put something new
 
@@ -261,6 +309,7 @@ its `RestError` in `rest/_transport.py`, whichever client sent it.
 |---|---|
 | A field in an answer | the model in `models/`, with a recorded answer as its test |
 | A REST call | `rest/prime.py` or `rest/classic.py`, `rest/cloud.py` if both have it; it returns a model |
+| A call for every robot | `robots.py`, then each kind; a kind that cannot do it inherits the refusal |
 | An MQTT topic | topic and publishing in `mqtt_client.py`, the method for callers in `prime_robot.py` |
 | A cause of failure | `CloudErrorReason`; names are added, never changed |
 | A command-line check | `tools/` |
@@ -268,6 +317,9 @@ its `RestError` in `rest/_transport.py`, whichever client sent it.
 ## Known weaknesses
 
 - `mqtt_client.py`, `auth.py` and `prime_robot.py` are large.
+- Robots that share a connection wait for each other's requests, so the first state of several
+  Prime robots comes one after the other.
+- There is no call for the settings and the schedules of a Classic robot. Those of a Prime
+  robot's schedules are at the account, not at the robot.
 - Some REST calls return only the untyped answer: cleaning profiles,
-  notifications, the shapes of Classic maps, and the favorites and automations
-  of a Classic account.
+  notifications, the shapes of Classic maps, and the automations of a Classic account.

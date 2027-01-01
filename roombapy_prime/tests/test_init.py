@@ -70,6 +70,8 @@ def test_all_matches_actual_exports() -> None:
         "PrimeRobot",
         "RobotKind",
         "RoomRobot",
+        "MissionResult",
+        "RobotActivity",
         "Home",
         "Robot",
         "Room",

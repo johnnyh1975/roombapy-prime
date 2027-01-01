@@ -302,6 +302,6 @@ the map is left out for zones, and a robot that cleans is paused before it is se
 That the calls of this library arrive has been checked against roombapy, not on a robot.
 
 Whether a Classic robot keeps maps is `pmaps` in its `cap`. *Seen* on an i7, i8, j7, j9 and
-Braava m6, and in the *app* for every platform with maps; a 980, a 600 and a Combo Essential do
+Braava m6, not yet on an s9, and in the *app* for every platform with maps; a 980, a 600 and a Combo Essential do
 not have it. Where the login says nothing, the model decides; that the e series keeps none is
 from iRobot's description.

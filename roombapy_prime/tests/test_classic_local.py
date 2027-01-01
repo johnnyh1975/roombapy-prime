@@ -913,3 +913,35 @@ async def test_what_is_no_room_of_get_rooms_is_an_error(upstairs: Any) -> None:
     await upstairs.use_local(ADDRESS)
     with pytest.raises(InvalidArgumentError, match="not a int"):
         await upstairs.clean_rooms([5])
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_left_on_the_client_of_the_caller(
+    home: Home, upstairs: Any,  # noqa: F811
+) -> None:
+    """It goes on after the home, with every callback and every waiter it had before."""
+    client = _Robot(ADDRESS, CLASSIC, "local")
+    await client.connect()
+
+    def attached() -> dict[str, int]:
+        return {name: len(value) for name, value in vars(client).items()
+                if isinstance(value, (list, set, dict))
+                and ("callback" in name or "queue" in name or "watch" in name)}
+
+    before = attached()
+    assert before
+    await upstairs.use_local(client=client)
+    async with aclosing(upstairs.watch_current_state()) as states:
+        await anext(states)
+    async with aclosing(upstairs.watch_online()) as changes:
+        await anext(changes)
+    await upstairs.start(wait=1)
+    assert attached() == before
+
+    left_open = upstairs.watch_current_state()
+    await anext(left_open)
+    assert attached() != before
+    await home.close()
+    with pytest.raises(ShadowConnectionError):
+        await anext(left_open)
+    assert attached() == before and client.connected

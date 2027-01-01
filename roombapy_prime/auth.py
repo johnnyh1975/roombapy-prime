@@ -338,7 +338,7 @@ class RobotCapabilities:
     ota: Any | None = None
     multi_pass: Any | None = None
     #: Wire key `pmaps`: a Classic robot that keeps maps of rooms says a number here, also
-    #: before it has one. Seen on the i, j and s series and the Braava m6; a 980, a 600
+    #: before it has one. Seen on the i and j series and the Braava m6; a 980, a 600
     #: and a Combo Essential do not have it.
     room_maps: Any | None = None
 

@@ -53,13 +53,17 @@ What changed for a user of the library. What robots and the cloud send is in
 - **`robot.is_online()` and `robot.watch_online()`** say whether the robot can be reached.
   The cloud keeps the last state of a robot that is switched off, which looks like a
   current one. `watch_current_states()` of a home has it as `report.online`.
+- **`roombapy-prime-check`** (tools) tries the calls of a Prime or a Classic robot, says how
+  long each answer takes and, with `--move`, starts the robot and sends it home. Its report has
+  no names, addresses or ids.
+- **`RobotActivity` and `MissionResult`** can be imported from `roombapy_prime`.
 - **`state.activity`** says what the robot is doing, as one of the new
   `RobotActivity`: cleaning, paused, returning, docked and so on. A robot that charges
   in the middle of its mission is `recharging`, not `docked`.
 - **The state of a Classic robot has Classic error texts.** `error_text` of the mission
   and the dock used the table for Prime robots, where many numbers mean something else.
   New beside it: `not_ready_text` says why the robot does not start. The message of a
-  `CommandError` names both.
+  `CommandError` names both. Every error text has a `label`, for a Prime robot the title.
 - **`async with` connects and disconnects a robot.**
 - **`rest.list_schedules()`** has the schedules of all groups as objects, the new
   `Schedule`, with Python's weekdays and times. **`rest.set_schedule_enabled()`** turns
@@ -80,7 +84,12 @@ What changed for a user of the library. What robots and the cloud send is in
 ### Fixed
 
 - A robot from `account.prime_robot(blid, auto_refresh=True)` that connects for the first time
-  after its token has run out gets a new one first. Until now every attempt failed.
+  after its token has run out gets a new one first. Until now every attempt failed. So
+  `connect()` can raise an `AuthError` now, when that login fails.
+- **A command no longer waits for the answer to a read.** With an unanswered read a `stop()`
+  went out up to eight seconds late, also for another robot of the account.
+- **A connection that drops during a read is rebuilt at once.** The read waited for its
+  whole timeout first. It raises `ShadowConnectionError` with the reason `connection_broken`.
 - **Rooms of a Classic map had no id on some accounts.** They send it as `region_id`
   instead of `id`; only the second was read.
 - **Registering for obstacle photos** (`roombapy_prime.obstacle_images`, not part of
