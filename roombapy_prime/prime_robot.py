@@ -345,6 +345,8 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
             raise NotSupportedError(
                 f"{what} is not read for {self._label}, a Classic robot built with "
                 "allow_classic=True; account.classic_rest has what the cloud keeps about it")
+        if self._closed:
+            raise closed_error("This home")
         if self._listed is not None:
             self._need_account(what)
         return self._rest
@@ -785,8 +787,8 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         """Runs a favorite, one of `rest.get_favorites()`: the robot starts to clean.
         `wait` and errors as in `start()`.
 
-        Raises InvalidArgumentError and sends nothing for a favorite of another robot,
-        and for one that does not hold exactly one command.
+        Raises InvalidArgumentError and sends nothing for a favorite of another robot, for
+        a deleted one, and for one that does not hold exactly one command.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#run-a-favorite"""
         command = favorite_command(self.blid, favorite)
         return await self._command(

@@ -301,7 +301,7 @@ def _clock(hour: Any, minute: Any) -> time | None:
     """A time of day, None when it is not one."""
     try:
         return time(hour, 0 if minute is None else minute)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 

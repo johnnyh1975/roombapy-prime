@@ -17,6 +17,7 @@ import asyncio
 import contextlib
 import dataclasses
 import datetime
+import functools
 import getpass
 import json
 import os
@@ -32,6 +33,7 @@ from unittest.mock import AsyncMock
 import aiomqtt
 import pytest
 
+from roombapy_prime import ClassicEphemeralRobot, RobotActivity, open_home
 from roombapy_prime.auth import ConnectionToken, LoginResult
 from roombapy_prime.errors import CloudErrorReason
 from roombapy_prime.mqtt_client import PrimeMqttClient, SubscriptionRejectedError
@@ -114,9 +116,12 @@ def _no_broker(why: str) -> NoReturn:
 
 class _Mosquitto:
     """A broker of its own, with the cloud's kind of door (MQTT over a secure
-    websocket) and a plain one for the test."""
+    websocket) and a plain one for the test. `as_robot` is the door of a Classic robot,
+    MQTT over TLS."""
 
-    def __init__(self, program: str, plugin: Path, folder: Path) -> None:
+    def __init__(
+        self, program: str, plugin: Path, folder: Path, *, as_robot: bool = False
+    ) -> None:
         self._program = program
         self._folder = folder
         self.cloud_port, self.plain_port = _free_port(), _free_port()
@@ -127,13 +132,13 @@ class _Mosquitto:
         (folder / "access.json").write_text(json.dumps(ACCESS_RULES))
         (folder / "broker.conf").write_text("\n".join([
             f"listener {self.cloud_port}",
-            "protocol websockets",
+            *([] if as_robot else ["protocol websockets"]),
             f"certfile {self.certificate}",
             f"keyfile {folder / 'key.pem'}",
             f"listener {self.plain_port} 127.0.0.1",
             "allow_anonymous true",
-            f"plugin {plugin}",
-            f"plugin_opt_config_file {folder / 'access.json'}",
+            *([] if as_robot else [
+                f"plugin {plugin}", f"plugin_opt_config_file {folder / 'access.json'}"]),
             # Started as root it would become another user, who cannot read the folder.
             f"user {getpass.getuser()}",
             "log_dest stderr",
@@ -356,3 +361,64 @@ async def test_a_refused_subscription_is_named_and_leaves_the_connection_alone(
     assert broker.connections() == 1
     await watch.stop()
     await robot.disconnect()
+
+
+# --- a Classic robot, which is a broker itself ----------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_classic_robot_over_the_real_roombapy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """roombapy connects with TLS, and a stand-in behind the broker reports and obeys as
+    the robot does. The values are SYNTHETIC. The password is not checked here."""
+    roombapy = pytest.importorskip("roombapy")
+    found = _find_mosquitto()
+    if found is None:
+        _no_broker("mosquitto or its dynamic security plugin is not installed")
+    broker = _Mosquitto(*found, tmp_path, as_robot=True)
+    # A robot also sends its `$aws` topics to who asks for "#", Mosquitto does not.
+    monkeypatch.setattr(roombapy, "RoombaClient", functools.partial(
+        roombapy.RoombaClient,
+        transport=roombapy.TransportOptions(port=broker.cloud_port, topic="$aws/#")))
+    commands: list[str] = []
+
+    async def robot() -> None:
+        mission = {"phase": "charge", "cycle": "none", "nMssn": 7}
+        about = {"name": "Upstairs", "sku": "R980040", "batPct": 80, "softwareVer": "v2"}
+
+        async with AioClient("127.0.0.1", broker.plain_port) as door:
+            await door.subscribe("cmd")
+
+            async def report() -> None:
+                # A robot sends what it has to everyone who connects; this one repeats it.
+                while True:
+                    reported = {**about, "cleanMissionStatus": mission}
+                    await door.publish(
+                        f"$aws/things/{BLID}/shadow/update",
+                        json.dumps({"state": {"reported": reported}}))
+                    await asyncio.sleep(0.05)
+
+            reporting = asyncio.ensure_future(report())
+            try:
+                async for message in door.messages:
+                    commands.append(json.loads(message.payload)["command"])
+                    mission = {"phase": "run", "cycle": "clean", "nMssn": 8}
+            finally:
+                reporting.cancel()
+
+    try:
+        broker.start()
+        standing_in = asyncio.ensure_future(robot())
+        async with asyncio.timeout(20), open_home() as home:
+            upstairs = await home.add_local("localhost", BLID, "local")
+            docked = await upstairs.get_current_state()
+            cleaning = await upstairs.start(wait=10)
+        standing_in.cancel()
+    finally:
+        broker.kill()
+
+    assert type(upstairs) is ClassicEphemeralRobot
+    assert (upstairs.name, docked.bat_pct, docked.activity) == (
+        "Upstairs", 80, RobotActivity.DOCKED)
+    assert (cleaning.activity, commands) == (RobotActivity.CLEANING, ["start"])

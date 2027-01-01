@@ -594,12 +594,13 @@ class RobotLoginEntry:
     def from_json(cls, data: dict[str, Any]) -> RobotLoginEntry:
         cap_raw = data.get("cap")
         digi_cap_raw = data.get("digiCap")
+        sku, name = data.get("sku"), data.get("name")
         return cls(
             robot_id=data.get("id"),
             password=data.get("password"),
-            sku=data.get("sku"),
+            sku=sku if isinstance(sku, str) else None,
             software_version=data.get("softwareVer"),
-            name=data.get("name"),
+            name=name if isinstance(name, str) else None,
             cap=RobotCapabilities.from_json(cap_raw) if isinstance(cap_raw, dict) else None,
             digi_cap=RobotDigitalCapabilities.from_json(digi_cap_raw) if isinstance(digi_cap_raw, dict) else None,
             svc_deployment_id=data.get("svcDeplId"),

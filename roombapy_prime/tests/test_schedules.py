@@ -173,3 +173,13 @@ def test_quiet_times_as_clock_times(
     quiet = DNDStatusResponse.from_json(answer)
 
     assert (quiet.start, quiet.end) == (start, end)
+
+
+@pytest.mark.parametrize("hour", [24, -1, 10**30, "9", None, [9]])
+def test_an_hour_that_is_none_reads_as_no_start(hour: Any) -> None:
+    from roombapy_prime.models import Schedule
+    from roombapy_prime.models.schedules_dnd import HouseholdSchedule
+
+    entry = HouseholdSchedule.from_json(_entry("a", "Hall", start={"day": [1], "hour": hour}))
+
+    assert Schedule.from_entry("HOME", "G1", entry).start is None

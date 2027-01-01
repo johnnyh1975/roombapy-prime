@@ -3673,7 +3673,7 @@ async def test_classic_favorites_as_objects() -> None:
         "commanddefs": [{
             "command": "start", "robot_id": "0123456789ABCDEF", "pmap_id": "PMAP1",
             "user_pmapv_id": "V1", "regions": [{"region_id": "3", "type": "rid"}],
-        }, "not a command"],
+        }, '{"command": "dock"}', "not a command", 7],
     }
     session = _FakeSession()
     session.queue_response(raw_body=json.dumps([entry, "not a favorite", {"name": "Bare"}]))
@@ -3681,7 +3681,8 @@ async def test_classic_favorites_as_objects() -> None:
 
     kitchen, bare = await client.list_favorites()
 
-    (command,) = kitchen.commands
+    command, as_text = kitchen.commands
+    assert (as_text.command, kitchen.unreadable_commands) == ("dock", 2)
     assert (kitchen.favorite_id, kitchen.name, kitchen.is_hidden) == ("F1", "Kitchen", False)
     assert (command.robot_id, command.map_id, command.map_version_id) == (
         "0123456789ABCDEF", "PMAP1", "V1")

@@ -1066,13 +1066,19 @@ class PrimeMqttClient:
             except ShadowError:
                 if not answered.done():
                     raise
-            try:
-                return await asyncio.wait_for(asyncio.shield(answered), timeout=timeout)
-            except TimeoutError:
-                raise ShadowError(
-                    f"No response to {request.upper()} on {redact_topic(base)} within {timeout}s",
-                    reason=CloudErrorReason.TIMEOUT,
-                ) from None
+            await self._answer_or_end(answered, timeout)
+            if answered.done():
+                return answered.result()
+            if not self._connected:
+                raise ShadowConnectionError(
+                    f"The connection dropped before the answer to {request.upper()} on "
+                    f"{redact_topic(base)}",
+                    reason=CloudErrorReason.CONNECTION_BROKEN,
+                )
+            raise ShadowError(
+                f"No response to {request.upper()} on {redact_topic(base)} within {timeout}s",
+                reason=CloudErrorReason.TIMEOUT,
+            )
         finally:
             for topic in topics:
                 waiters = self._pending.get(topic)
@@ -1083,6 +1089,16 @@ class PrimeMqttClient:
             task = asyncio.current_task()
             if task is None or not task.cancelling():
                 await self._release_oldest_answers()
+
+    async def _answer_or_end(self, answered: asyncio.Future[Any], timeout: float) -> None:
+        """Wait for the answer, until the timeout or the end of the connection: no answer
+        comes after that, and a reconnect waits for the lock that the request holds."""
+        ended = asyncio.ensure_future(self.wait_for_disconnect(self._generation))
+        try:
+            await asyncio.wait(
+                {answered, ended}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            ended.cancel()
 
     async def _release_oldest_answers(self) -> None:
         """Unsubscribe the answer topics not used for longest, beyond

@@ -3,6 +3,7 @@
 https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md"""
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -59,6 +60,16 @@ class FavoriteTimeEstimate:
         }
 
 
+def _command_of(stored: Any) -> dict[str, Any] | None:
+    """A stored command, which comes as an object or as JSON in a text."""
+    if isinstance(stored, str):
+        try:
+            stored = json.loads(stored)
+        except ValueError:
+            return None
+    return stored if isinstance(stored, dict) else None
+
+
 @dataclass(frozen=True)
 class ClassicFavorite:
     """A favorite of a Classic account, from `ClassicRestClient.list_favorites()`.
@@ -74,21 +85,22 @@ class ClassicFavorite:
     commands: list[MissionCommandRecord] = field(default_factory=list)
     #: The unchanged answer for this favorite.
     raw: dict[str, Any] = field(default_factory=dict)
+    #: How many of its commands could not be read and are missing in `commands`.
+    unreadable_commands: int = 0
 
     @classmethod
     def from_json(cls, data: Any) -> ClassicFavorite:
         if not isinstance(data, dict):
             return cls()
+        stored = _as_list(data.get("commanddefs"))
+        readable = [one for one in map(_command_of, stored) if one is not None]
         return cls(
             favorite_id=data.get("favorite_id"),
             name=data.get("name"),
             is_hidden=data.get("hidden"),
-            commands=[
-                MissionCommandRecord.from_json(command)
-                for command in _as_list(data.get("commanddefs"))
-                if isinstance(command, dict)
-            ],
+            commands=[MissionCommandRecord.from_json(command) for command in readable],
             raw=data,
+            unreadable_commands=len(stored) - len(readable),
         )
 
 

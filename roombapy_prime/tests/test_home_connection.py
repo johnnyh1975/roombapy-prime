@@ -209,6 +209,28 @@ async def test_calls_that_waited_for_a_connect_share_its_failure() -> None:
     await home.close()
 
 
+@pytest.mark.asyncio
+async def test_a_drop_ends_a_read_at_once_and_the_next_call_reconnects() -> None:
+    """Waiting for its timeout, the read kept everyone from reconnecting."""
+    home = _home()
+    broker = _broker_of(home)
+    cloud = _Cloud(broker)
+    cloud.silent = True
+    robot = _robot(home)
+    read = asyncio.ensure_future(robot.get_current_state())
+    await _until(lambda: bool(broker.conns) and bool(broker.live.published))
+
+    broker.live.drop("while it waits")
+
+    async with asyncio.timeout(1):
+        with pytest.raises(ShadowConnectionError) as caught:
+            await read
+        cloud.silent = False
+        assert (await robot.get_current_state()).bat_pct == 80
+    assert caught.value.reason is CloudErrorReason.CONNECTION_BROKEN
+    await home.close()
+
+
 # --- the end of the home --------------------------------------------------------
 
 

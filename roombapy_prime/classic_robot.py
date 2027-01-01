@@ -62,6 +62,8 @@ class ClassicRobot(Robot):
         return "local" if self._local is not None else None
 
     def _cloud(self, what: str) -> ClassicRestClient:
+        if self._closed:
+            raise closed_error("This home")
         self._need_account(what)
         if self._rest is None:
             raise self._not_supported(what)

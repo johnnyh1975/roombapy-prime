@@ -307,6 +307,17 @@ def _account_has(fake: _Robot, *maps: P2MapVersion) -> AsyncMock:
 
 
 @pytest.mark.asyncio
+async def test_a_room_whose_id_came_as_a_number_is_cleaned(fake: _Robot) -> None:
+    """get_rooms() has every id as a text."""
+    _account_has(fake, P2MapVersion.from_json({"p2map_id": "MAP1", "rooms_metadata": [
+        {"room_id": 11, "room_metadata": {"name": None, "region_type": "rid"}}]}))
+
+    await fake.robot.clean_rooms([Room("11", None, False, "MAP1", None)])
+
+    assert fake.commands[0]["regions"] == [{"region_id": "11", "type": "rid"}]
+
+
+@pytest.mark.asyncio
 async def test_clean_rooms_sends_names_entries_and_zones_as_regions_of_the_map(
     fake: _Robot,
 ) -> None:
@@ -521,6 +532,14 @@ async def test_run_favorite_sends_nothing_it_is_not_sure_of(
 
 
 @pytest.mark.asyncio
+async def test_a_deleted_favorite_is_not_sent(fake: _Robot) -> None:
+    with pytest.raises(InvalidArgumentError, match="is deleted"):
+        await fake.robot.run_favorite(replace(_FAVORITE, is_deleted=True))
+
+    assert fake.commands == []
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("regions", [None, []])
 async def test_a_favorite_for_the_whole_house_is_sent(
     fake: _Robot, regions: list[Any] | None
@@ -606,3 +625,31 @@ def test_each_setting_is_written_to_the_key_it_is_read_from() -> None:
         outer, _, inner = key.partition(".")
         answer = {outer: {inner: 1}} if inner else {key: 1}
         assert getattr(RobotSettings.from_json(answer), name) == 1, name
+
+
+@pytest.mark.parametrize("name", sorted(set(SettingsChanges.__annotations__) - {"pad_wetness"}))
+def test_each_setting_is_read_where_it_is_written(name: str) -> None:
+    """Two tables that have to agree: with another key the change would never be seen."""
+    (key, value), = _commands.settings_to_wire({name: 1}).items()
+    reported: Any = value
+    for part in reversed(key.split(".")):
+        reported = {part: reported}
+
+    assert getattr(RobotSettings.from_json(reported), name) == 1
+
+
+@pytest.mark.parametrize(("phase", "cycle", "activity"), [
+    ("run", "clean", "cleaning"), ("room", "clean", "cleaning"), ("zone", "clean", "cleaning"),
+    ("pause", "clean", "paused"), ("stop", "clean", "paused"), ("stop", "none", "stopped"),
+    ("hmUsrDock", "clean", "returning"), ("hmUsrDock", "none", "docked"),
+    ("hmPostMsn", "clean", "returning"),
+    ("hmMidMsn", "clean", "returning"), ("charge", "none", "docked"),
+    ("charge", "clean", "recharging"), ("evac", "clean", "emptying_bin"),
+    ("padWash", "clean", "washing_pad"), ("padDry", "none", "drying_pad"),
+    ("refill", "clean", "refilling_tank"), ("stuck", "clean", "stuck"), ("new", "clean", None),
+])
+def test_what_each_phase_means(phase: str, cycle: str, activity: str | None) -> None:
+    """The phases seen on robots, in docs/protocol/missions.md."""
+    state = CurrentStateShadow.from_json({"cleanMissionStatus": {"phase": phase, "cycle": cycle}})
+
+    assert state.activity == activity

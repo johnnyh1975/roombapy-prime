@@ -412,6 +412,46 @@ async def test_a_robot_that_a_closed_home_looks_up_does_not_connect(home: Home) 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["Downstairs", "Upstairs"])
+async def test_a_closed_home_says_so_also_for_what_the_cloud_keeps(home: Home, name: str) -> None:
+    robot = home.robot(name, RoomRobot)
+    await home.close()
+
+    for call in (robot.get_missions, robot.get_parts, robot.get_rooms):
+        with pytest.raises(ShadowConnectionError, match="This home was closed"):
+            await call()
+
+
+@pytest.mark.parametrize("sent", [980, ["i3"], {"a": 1}])
+def test_a_name_or_model_that_is_no_text_is_as_none(sent: Any) -> None:
+    entry = RobotLoginEntry.from_json({"id": "X", "name": sent, "sku": sent})
+    other = RobotLoginEntry.from_json({"id": "Y", "name": "Hall", "sku": "G185020"})
+
+    home = _home_of(entry, other)
+
+    assert home.robot("hall").sku == "G185020"
+    assert (home.robot("ID0").name, home.robot("ID0").kind) == ("ID0", RobotKind.UNKNOWN)
+
+
+@pytest.mark.asyncio
+async def test_the_live_map_and_the_timeline_connect_by_themselves(home: Home) -> None:
+    broker = _broker_of(home)
+    robot = home.robot("Downstairs", PrimeRobot)
+
+    async with aclosing(robot.watch_live_map(keep_alive_interval=999)) as positions:
+        waiting = asyncio.ensure_future(anext(positions))
+        await _until(lambda: bool(broker.conns) and any(
+            "livemap" in topic for topic in broker.live.subscribed))
+        waiting.cancel()
+        await asyncio.wait({waiting})
+    await robot.disconnect()
+    await robot.request_mission_timeline()
+
+    assert len(broker.conns) == 2
+    await home.close()
+
+
+@pytest.mark.asyncio
 async def test_closing_the_home_ends_who_watches_one_robot(home: Home) -> None:
     broker = _broker_of(home)
     _Cloud(broker).reported = {"batPct": 80}

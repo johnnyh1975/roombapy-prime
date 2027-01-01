@@ -215,7 +215,8 @@ def _meant(room: RoomMetadataEntry, wanted: str | RoomMetadataEntry) -> bool:
     # The name too: the same id on another map is another room. And the kind: room 5
     # and zone 5 can be on one map.
     return (
-        room.room_id == wanted.room_id
+        # Some answers have the id as a number.
+        str(room.room_id) == str(wanted.room_id)
         and wanted.name in (None, room.name)
         and wanted.region_type in (None, room.region_type)
     )
@@ -271,14 +272,8 @@ def params_by_room(
     rooms: Sequence[str | RoomMetadataEntry],
     params: CommandParams | Sequence[CommandParams | None] | None,
 ) -> Sequence[CommandParams | None]:
-    """The parameters for each room. Raises InvalidArgumentError for what is no list of
-    rooms, and when the two lists do not fit."""
-    if isinstance(rooms, str):
-        raise InvalidArgumentError("rooms is a list of rooms, not one text")
-    for room in rooms:
-        if not isinstance(room, (str, RoomMetadataEntry)):
-            raise InvalidArgumentError(
-                f"A room is a name or an entry of get_rooms(), not a {type(room).__name__}")
+    """The parameters for each room. Raises InvalidArgumentError without a room, and when
+    the two lists do not fit."""
     if not rooms:
         raise InvalidArgumentError(
             "No room was given, and the robot would clean the whole house. For "
@@ -308,7 +303,7 @@ def room_command(
                 "is a room or a zone. Build a RoutineCommand yourself if you know it."
             )
         regions.append(
-            Region(region_id=room.room_id, region_type=room.region_type, params=how)
+            Region(region_id=str(room.room_id), region_type=room.region_type, params=how)
         )
     return RoutineCommand(
         command_type=MissionCommandType.START,
@@ -335,6 +330,8 @@ def favorite_command(blid: str, favorite: FavoriteV1) -> RoutineCommand:
     def refuse(why: str) -> InvalidArgumentError:
         return InvalidArgumentError(f"The favorite {favorite.name!r} {why}")
 
+    if favorite.is_deleted:
+        raise refuse("is deleted")
     if favorite.unreadable_commands:
         raise refuse("holds a command that could not be read; the rest would be half of it")
     if len(favorite.command_defs) != 1:
