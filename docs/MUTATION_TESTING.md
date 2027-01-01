@@ -140,7 +140,7 @@ Rounds so far:
   killed or timed out. Two realistic faults have a test now: a connection that drops after
   the library's own reconnect, and the reason an error names after `close()`.
   The core of `roombapy-prime-check` for the first time, with its own tests: 1 953 mutants,
-  1 320 noticed. Most of the others are texts on the screen. Nine were a realistic fault and
+  1 307 killed or timed out. Most of the others are texts on the screen. Nine were a realistic fault and
   have a test now, among them a second drive with an empty battery, a robot that never left
   and is sent home twice, a setting that is tried with the value it has, and a name that
   stays readable in the report.
