@@ -114,6 +114,9 @@ class FavoriteV1:
     last_modified: int | None = None
     time_estimates: list[FavoriteTimeEstimate] | None = None
     favorite_id: str | None = None
+    #: How many of its commands could not be read and are missing in `command_defs`.
+    #: Written back, the favorite loses them.
+    unreadable_commands: int = 0
 
     def to_json(self) -> dict[str, Any]:
         body: dict[str, Any] = {

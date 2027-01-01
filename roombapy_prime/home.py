@@ -21,13 +21,13 @@ from ._commands import (
     DOCKING,
     PAUSED,
     RESUMED,
-    STOPPED,
     Done,
     has_begun,
     loosely,
     map_with,
     params_by_room,
     send_and_wait,
+    stopped,
 )
 from ._redact import mask_id
 from .account import CLASSIC, DEFAULT_APP_ID, PRIME, CloudAccount
@@ -479,7 +479,7 @@ class ClassicHomeRobot(HomeRobot):
         return await self._command("resume", wait, RESUMED)
 
     async def stop(self, *, wait: float | None = None) -> CurrentStateShadow | None:
-        return await self._command("stop", wait, STOPPED)
+        return await self._command("stop", wait, stopped)
 
     async def dock(self, *, wait: float | None = None) -> CurrentStateShadow | None:
         self._way("dock()")
@@ -490,7 +490,7 @@ class ClassicHomeRobot(HomeRobot):
             except CommandError as err:
                 if err.reason is not CloudErrorReason.ROBOT_DID_NOT_REACT:
                     raise
-                await self._command("stop", None, STOPPED)
+                await self._command("stop", None, stopped)
         return await self._command("dock", wait, DOCKING)
 
     async def find(self) -> None:
