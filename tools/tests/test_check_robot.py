@@ -169,6 +169,9 @@ async def test_settings_are_changed_and_put_back_as_they_were(
         "Suction": "OK", "Passes": "OK", "Child lock": "SKIPPED", "Stop at a full bin": "OK",
         "Edge cleaning": "OK", "Find": "OK"}
     assert "precondition missing" in found["Child lock"][1]
+    assert found["Read the settings"][1].split(" s, ")[1] == (
+        "Suction: automatic; Passes: automatic; Stop at a full bin: off; Edge cleaning: on; "
+        "Save energy on the dock: off; not reported: Child lock")
     # A pair goes out together, for the robot ignores half of it.
     assert _settings_sent(robots[0])[:2] == [
         {"carpetBoost": False, "vacHigh": False}, {"carpetBoost": True, "vacHigh": False}]
