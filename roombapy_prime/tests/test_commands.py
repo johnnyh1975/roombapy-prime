@@ -263,7 +263,7 @@ async def test_clean_rooms_sends_names_entries_and_zones_as_regions_of_the_map(
     fake.reacts = [_CLEANING]
 
     state = await fake.robot.clean_rooms(
-        ["Sofa", home.rooms_metadata[1], home.rooms_metadata[4]], home=home,
+        ["Sofa", home.rooms_metadata[1], home.rooms_metadata[4]], on_map=home,
         ordered=True, params=CommandParams(operating_mode=2), wait=2,
     )
 
@@ -330,7 +330,7 @@ async def test_a_room_that_two_names_fit_is_in_doubt(fake: _Robot) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("maps", "rooms", "says"), [
-    ([_home(), _upstairs()], ["Kitchen"], "'Home', 'Upstairs'. Pass the one you mean as home="),
+    ([_home(), _upstairs()], ["Kitchen"], "'Home', 'Upstairs'. Pass the one you mean as on_map="),
     ([_home(), _upstairs("Office")], ["Kitchen", "Office"], "on different maps.*'Office'"),
     ([_home(), _upstairs("Office")], ["Kitchen", "Attic"], "No map of this robot has 'Attic'\\."),
     ([_home()], [RoomMetadataEntry(room_id="11", name="Attic")], "No map"),
@@ -367,7 +367,7 @@ async def test_clean_rooms_sends_nothing_when_a_room_is_in_doubt(
     _account_has(fake, home)
 
     with pytest.raises(InvalidArgumentError, match=says):
-        await fake.robot.clean_rooms(rooms, home=home)
+        await fake.robot.clean_rooms(rooms, on_map=home)
 
     assert fake.commands == []
 

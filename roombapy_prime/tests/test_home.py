@@ -150,11 +150,11 @@ def test_a_robot_can_be_asked_for_by_its_kind(home: Home) -> None:
     rosie, otto, _ = home.robots
 
     assert home.robot("Rosie", PrimeHomeRobot) is home.robot("Rosie", RoomRobot) is rosie
-    assert home.robot(kind=ClassicHomeRobot) is otto
+    assert home.robot(of_type=ClassicHomeRobot) is otto
     with pytest.raises(NotSupportedError, match="No PrimeHomeRobot here: 'Otto' is a ClassicSm"):
         home.robot("Otto", PrimeHomeRobot)
     with pytest.raises(InvalidArgumentError, match="Several"):
-        home.robot(kind=RoomRobot)
+        home.robot(of_type=RoomRobot)
 
 
 @pytest.mark.parametrize(("name", "error", "says"), [

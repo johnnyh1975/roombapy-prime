@@ -72,8 +72,8 @@ same names, or to save requests, pass the map:
 
 ```python
 maps = await rest.list_maps(robot.blid)
-home = next(one for one in maps if one.name == "Home")
-await robot.clean_rooms(["Kitchen"], home=home)
+ground_floor = next(one for one in maps if one.name == "Home")
+await robot.clean_rooms(["Kitchen"], on_map=ground_floor)
 ```
 
 A room is known by its map and its id; the same id on another map is another
@@ -121,9 +121,13 @@ await robot.run_favorite(favorite)
 ```
 
 It sends the command stored in the favorite, as the app does. Nothing is sent, and
-`InvalidArgumentError` is raised, for a favorite of another robot of the account, and
-for one with several commands: whether the app sends those one after the other is not
-known.
+`InvalidArgumentError` is raised,
+
+- for a favorite of another robot of the account, or one that does not say for which it is;
+- for one with several commands: whether the app sends those one after the other is not
+  known;
+- for one that could not be read completely, or that names rooms and not their map. The
+  robot would clean the whole house.
 
 ## Know whether it worked
 
@@ -148,10 +152,19 @@ what was asked for:
 | `start()`, `clean_rooms()`, `run_favorite()` | begins to clean, or its mission has a new number |
 | `pause()` | is paused or stands still |
 | `resume()` | cleans or drives home |
-| `stop()` | stands still or is on the dock |
+| `stop()` | stands still or is on the dock, and the mission is over; emptying the bin between two rooms does not count |
 | `dock()` | drives home or is on the dock |
 
-If it already is, the call ends at once. A robot can take its time, for example to
+If it seems to be there already, the call ends after three seconds without other news: the
+state can be older than a `start()` a moment before. When the cloud says that the robot is
+offline, its last state does not count, and `CommandError` is raised.
+
+While an older mission is open, paused for example, `start()` and `clean_rooms()` wait for
+a new one. A robot that goes on with the old one did not do what you asked; for that there
+is `resume()`.
+
+`wait` counts from the moment the command is sent; connecting and reading the state before
+have their own limits. A robot can take its time, for example to
 wash the pad before it starts, so wait for `start()` a minute rather than ten seconds.
 The message of the error says what the robot reports instead. To follow it longer see
 [Follow the state](status.md#follow-the-state).

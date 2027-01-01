@@ -29,7 +29,7 @@ from roombapy_prime import open_home
 
 async with open_home("user@example.com", "hunter2", "DE") as home:
     for robot in home.robots:
-        print(robot.name, robot.sku, robot.generation, robot.can_control)
+        print(robot.name, robot.sku, robot.kind, robot.can_control)
 ```
 
 The country is that of the iRobot account, as two letters. At the end of `async with`
@@ -42,17 +42,24 @@ on the account `home.robot()` is enough.
 to tell the user is in [Log in](connection.md#log-in).
 
 A program that has an `aiohttp.ClientSession` passes it as `session=`. One that has a
-`CloudAccount` uses `Home(account)`.
+`CloudAccount` uses `Home(account)`, and closes the account itself.
+
+**The login needs iRobot's cloud, also when all your robots are Classic ones.** A program
+that has to control those while the cloud is down opens a
+[home without an account](#a-robot-without-an-account).
 
 ## Which kind of robot
 
-Each robot is an object of its kind, and has only the calls that this kind can do:
+Each robot is an object of its kind, and has only the calls that fit this kind:
 
-| Class | Robots | Over | More than the others |
-|---|---|---|---|
-| `PrimeHomeRobot` | Prime | the cloud | `get_rooms()`, `clean_rooms()`, `prime()` |
-| `ClassicSmartHomeRobot` | Classic with maps: i, j and s series, Braava m6 | the local network | `get_rooms()`, `clean_rooms()`, `use_local()` |
-| `ClassicEphemeralHomeRobot` | Classic without a lasting map: 600 and 900 series, Essentials | the local network | `use_local()` |
+| Class | `robot.kind` | Robots | Over | More than the others |
+|---|---|---|---|---|
+| `PrimeHomeRobot` | `prime` | Prime | the cloud | `get_rooms()`, `clean_rooms()`, `prime()` |
+| `ClassicSmartHomeRobot` | `classic_smart` | Classic with maps: i, j and s series, Braava m6 | the local network | `get_rooms()`, `clean_rooms()`, `use_local()` |
+| `ClassicEphemeralHomeRobot` | `classic_ephemeral` | Classic without a lasting map: 600 and 900 series, e series, Essentials | the local network | `use_local()` |
+| `HomeRobot` | `unknown` | a model this library does not know | nothing | |
+
+`kind` is a text (`RobotKind`), for a program that stores or shows it.
 
 Two more classes stand for several of them: `RoomRobot` for every robot that knows rooms,
 `ClassicHomeRobot` for both Classic ones. Ask for the one you need, and your editor and the
@@ -69,7 +76,8 @@ for robot in home.robots:
 
 A robot that keeps maps is a `ClassicSmartHomeRobot` from the start, also before it has
 learned one; `get_rooms()` is empty then. A robot of an unknown model is a plain
-`HomeRobot` with `generation` None, and every call raises `NotSupportedError`.
+`HomeRobot`, and its calls raise `NotSupportedError`. If you know that it is a Classic one,
+[`add_local()`](#a-robot-without-an-account) makes it controllable all the same.
 
 ## Read any robot
 
@@ -77,6 +85,8 @@ learned one; `get_rooms()` is empty then. A robot of an unknown model is a plain
 from roombapy_prime import RoomRobot
 
 for robot in home.robots:
+    if robot.kind == "unknown":
+        continue
     missions = await robot.get_missions(limit=3)
     for mission in missions:
         print(robot.name, mission.started_at, mission.result)
@@ -88,7 +98,8 @@ for robot in home.robots:
 ```
 
 The answers are the same objects for every robot. They come from iRobot's cloud, so the
-robot may be switched off.
+robot may be switched off; one that is not [on the account](#a-robot-without-an-account) has
+none.
 
 ## Control a robot
 
@@ -145,8 +156,9 @@ Combo Essentials took commands over the cloud; that way is
 `home.account.prime_robot(otto.blid, allow_classic=True)`, and for some of them the cloud
 refused to report the state.
 
-`start()` and the others reach the robot without the internet. `clean_rooms()` asks the
-cloud for the map first, because the robot only understands numbers.
+Once the home is open, `start()` and the others reach the robot without the internet.
+`clean_rooms()` asks the cloud for the map first, because the robot only understands
+numbers, and raises `RestError` without it.
 
 ## A robot without an account
 
@@ -169,6 +181,17 @@ models give the password only to the account.
 `add_local()` connects, and the robot says itself what it is called and whether it keeps
 maps. It has to be switched on for that. A connected `RoombaClient` of yours does as well:
 `await home.add_local(client)`.
+
+**A program that starts by itself stores the model and the name**, and gives them the next
+time. Then nothing is asked, and a robot that is switched off is in the home all the same:
+
+```python
+async with open_home() as home:
+    await home.add_local(
+        "192.0.2.20", "0123456789ABCDEF", ":1:1234567890:abcdefgh", sku="R980040", name="Dusty")
+    for report in await home.get_current_states():
+        print(report.robot.name, "online:", report.online)
+```
 
 **What comes from iRobot's cloud is missing**: `get_missions()`, `get_parts()`, `get_rooms()`
 and `clean_rooms()` raise `NotSupportedError`. `robot.on_account` says so before, and
@@ -193,9 +216,14 @@ async for report in home.watch_current_states():
 
 It yields the state of each robot that `can_control`: as it is now, and again whenever
 something changes or the robot goes on or offline. An offline robot keeps its last state.
-`report.online` is None when that is not known. One that cannot be watched reports its
-error once, and the others go on. `home.get_current_states()` asks all of them once, at
-the same time.
+`report.online` is None when that is not known.
+
+The loop goes on until you leave it or close the home. A robot that cannot be reached
+reports its error once and is tried again, at first after five seconds, later every
+minute; the others go on meanwhile. Only one that refuses the login or its local password
+is not tried again. Robots that you add or give an address later are followed, too.
+
+`home.get_current_states()` asks all of them once, at the same time.
 
 ## Go deeper
 
@@ -221,11 +249,13 @@ time for them.
 | `NotSupportedError` | a Classic robot has no address yet, or `home.robot()` was asked for [another kind](#which-kind-of-robot) | ask `can_control`; [`use_local()`](#control-a-classic-robot) |
 | `AttributeError` for `clean_rooms` or `use_local` | this [kind of robot](#which-kind-of-robot) cannot do it | `isinstance(robot, RoomRobot)` before the call |
 | `ShadowConnectionError` from a Classic robot | it does not answer at this address, or another program took the connection | check the address; close the other program |
-| `ShadowError` with `CREDENTIALS_REJECTED` from a Classic robot | its local password is another one, for example after a factory reset | log in again, the account has the new one |
+| `ShadowError` with `CREDENTIALS_REJECTED` from a Classic robot | its local password is another one, for example after a factory reset | open the home again, the account has the new one |
+| `ShadowConnectionError` with `NOT_CONNECTED`, "was closed" | the home was closed, or the robot got another address, while the call was busy | call it again on an open home |
 | a Classic robot takes the room command, and `error` is 224 | the map has changed since it was last saved in the app | save the map in the app once |
-| `generation` is None, and every call raises `NotSupportedError` | the model is not in the library's tables | [tell us the model](https://github.com/johnnyh1975/roombapy-prime/issues) |
+| `kind` is `unknown`, and every call raises `NotSupportedError` | the model is not in the library's tables | [tell us the model](https://github.com/johnnyh1975/roombapy-prime/issues) |
 | `NotSupportedError` "reads iRobot's cloud" | the robot was added with `add_local()` and is not on the account | open the home with its account; `robot.on_account` says so before |
 | `ShadowError` with `TIMEOUT` from `add_local()` | something answers at the address and does not say what it is | check the address and the id |
+| `InvalidArgumentError` "on a map that … does not have" | the rooms come from `get_rooms()` of another robot | ask this robot for its rooms |
 | `UnknownRobotError` | no robot has this name or id | the message lists the names |
 | `InvalidArgumentError` from `home.robot()` | several robots fit | use the id, `robot.blid` |
 | a state that does not change, and commands without effect | the robot is offline; the cloud keeps its last state | look at `report.online`, or ask `robot.is_online()` |
@@ -243,4 +273,5 @@ That the calls of this library arrive has been checked against roombapy, not on 
 
 Whether a Classic robot keeps maps is `pmaps` in its `cap`. *Seen* on an i7, i8, j7, j9 and
 Braava m6, and in the *app* for every platform with maps; a 980, a 600 and a Combo Essential do
-not have it. Where the login says nothing, the model decides.
+not have it. Where the login says nothing, the model decides; that the e series keeps none is
+from iRobot's description.

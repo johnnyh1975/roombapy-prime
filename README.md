@@ -84,14 +84,15 @@ both keep the same version. What each tool does: [`tools/README.md`](https://git
 
 ```python
 import asyncio
-from roombapy_prime import PrimeHomeRobot, open_home
+from roombapy_prime import ClassicHomeRobot, PrimeHomeRobot, open_home
 
 async def main():
     async with open_home("you@example.com", "hunter2", "US") as home:
         for robot in home.robots:  # Prime and Classic
-            print(robot.name, robot.generation)
-            for mission in await robot.get_missions(limit=3):
-                print(mission.started_at, mission.result)
+            print(robot.name, robot.kind)
+            if robot.kind != "unknown":
+                for mission in await robot.get_missions(limit=3):
+                    print(mission.started_at, mission.result)
 
         # A Classic robot is controlled on the local network, with roombapy-prime[local]:
         # await home.robot("Otto", ClassicHomeRobot).use_local("192.0.2.20")
@@ -140,7 +141,7 @@ environment variables, and those that change something ask for a flag.
 | `classic_local.py` | A Classic robot on the local network, without an iRobot account |
 | `basic_usage.py` | One Prime robot: connect, read the state, watch for updates |
 | `classic_cloud.py` | Classic robots' cloud side: maps, mission history, part counters |
-| `clean_regions.py` | Send the robot to named rooms and zones |
+| `clean_regions.py` | List the rooms and zones of a robot, and clean some of them by name |
 | `mission_control.py` | Start, pause, resume, dock |
 | `schedules.py` | Reading and writing cleaning schedules |
 | `favorites_and_history.py` | Saved favorites and past missions |
@@ -189,8 +190,9 @@ deprecated with a `DeprecationWarning` at least one minor release
 before. The public API is `roombapy_prime.__all__`,
 `roombapy_prime.models.__all__`, `roombapy_prime.content` and the
 lookup functions of `roombapy_prime.vendor_errors` and
-`roombapy_prime.vendor_errors_classic`. Anything else, including where
-a name lives inside the package, may change in any release.
+`roombapy_prime.vendor_errors_classic`. Anything else may change in any release,
+including where a name lives inside the package and how the robots of a home are
+built: get those from `home.robots`.
 
 ## Testing
 
