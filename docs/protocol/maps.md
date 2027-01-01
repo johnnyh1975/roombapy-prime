@@ -256,7 +256,7 @@ A `ClassicMap`, from the answer of `/v1/{blid}/pmaps`. Seen on an i3+.
 | `user_map_version` | `user_pmapv_id`, or `last_user_pmapv_id` in `active_pmapv` | the last version a user made |
 | `robot_map_version` | `robot_pmapv_id` | the last version the robot saved |
 | `name` | `active_pmapv_details.map_header.name` | the name in the app |
-| `rooms`, `zones` | `regions`, `zones` in `active_pmapv_details` | a `ClassicRoom` each, with `region_id` (`region_id` or `id`, depending on the account), `name` and `region_type` (the kind of room). No zone was in the recorded answer; its id is also read from `zone_id` and its kind from `zone_type`, as Roomba+ does |
+| `rooms`, `zones` | `regions`, `zones` in `active_pmapv_details` | a `ClassicRoom` each, with `region_id` (`region_id` or `id`, depending on the account), `name` and `region_type` (the kind of room). No zone was in the recorded answer; a zone with neither takes its id from `zone_id`, and its kind from `zone_type`, two keys that Roomba+ knows |
 | `visible`, `state` | the same | shown in the app; `active` |
 | `create_time` | `create_time` | seconds since 1970 |
 | `learning_percentage` | in `map_header` | 100 when the robot knows the map |
