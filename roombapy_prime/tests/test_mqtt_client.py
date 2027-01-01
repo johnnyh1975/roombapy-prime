@@ -6,7 +6,7 @@ No network. Since 0.5.0 the transport is aiomqtt, and _FakeAioClient
 below stands in for `aiomqtt.Client`: it records subscribe/publish
 calls, answers SUBACKs and PUBACKs the way a test asks it to, and lets
 publish() deliver a fixture payload straight into the client's own
-_dispatch() -- "the broker responded", without timing.
+deliver() -- "the broker responded", without timing.
 
 The field history behind each behaviour is kept in the test docstrings:
 most of these exist because a tester hit the failure they guard.
@@ -28,6 +28,8 @@ import aiomqtt
 from aiomqtt import MqttCodeError, MqttError
 from aiomqtt.exceptions import MqttConnectError
 
+from roombapy_prime._mqtt_subscriptions import _suback_is_failure
+from roombapy_prime._mqtt_topics import shadow_base
 from roombapy_prime.auth import ConnectionToken
 from roombapy_prime.errors import CloudError, CloudErrorReason
 from roombapy_prime.mqtt_client import (
@@ -38,8 +40,6 @@ from roombapy_prime.mqtt_client import (
     ShadowResponse,
     ShadowSSLError,
     SubscriptionRejectedError,
-    _shadow_base,
-    _suback_is_failure,
 )
 
 #: A SUBACK that never comes.
@@ -114,31 +114,31 @@ def _connected_client(
 ) -> tuple[PrimeMqttClient, _FakeAioClient]:
     client = PrimeMqttClient(token=_dummy_token(), endpoint="fake.example.com", blid=blid)
     fake = fake or _FakeAioClient()
-    client._client = fake  # type: ignore[assignment]  # bypass connect() -- no network
-    client._connected = True
+    client._connection.client = fake  # type: ignore[assignment]  # bypass connect() -- no network
+    client._connection.connected = True
     return client, fake
 
 
 def _react_with(client: PrimeMqttClient, verb: str, response_topic_suffix: str, payload: dict) -> Callable:
     """When publish() goes to .../{verb}, deliver `payload` on
-    .../{verb}/{response_topic_suffix} through the client's _dispatch()."""
+    .../{verb}/{response_topic_suffix} through the client's deliver()."""
 
     def react(topic: str, _payload: object) -> None:
         if topic.endswith(f"/{verb}"):
             response_topic = topic[: -len(f"/{verb}")] + f"/{verb}/{response_topic_suffix}"
-            client._dispatch(response_topic, json.dumps(payload).encode())
+            client._subscriptions.deliver(response_topic, json.dumps(payload).encode())
 
     return react
 
 
-# --- _shadow_base and topic builders ------------------------------------
+# --- shadow_base and topic builders ------------------------------------
 
 def test_shadow_base_classic() -> None:
-    assert _shadow_base("BLID123", None) == "$aws/things/BLID123/shadow"
+    assert shadow_base("BLID123", None) == "$aws/things/BLID123/shadow"
 
 
 def test_shadow_base_named() -> None:
-    assert _shadow_base("BLID123", "rw-settings") == "$aws/things/BLID123/shadow/name/rw-settings"
+    assert shadow_base("BLID123", "rw-settings") == "$aws/things/BLID123/shadow/name/rw-settings"
 
 
 def test_shadow_topic_helper() -> None:
@@ -243,12 +243,12 @@ async def test_get_shadow_reconnects_first_when_connection_known_down(fixtures_d
     mid-run disconnect, time out forever. get_shadow() reconnects when it
     already knows the connection is down."""
     client, fake = _connected_client()
-    client._connected = False
+    client._connection.connected = False
 
     async def fake_reconnect(timeout: float = 10.0) -> None:
-        client._connected = True
+        client._connection.connected = True
 
-    client.reconnect = fake_reconnect  # type: ignore[method-assign]
+    client._connection.reconnect = fake_reconnect  # type: ignore[method-assign]
     fake.on_publish_react = _react_with(
         client, "get", "accepted", _load(fixtures_dir, "shadow_get_classic_ephemeral.json")
     )
@@ -281,7 +281,7 @@ async def test_a_timed_out_read_leaves_no_waiter_behind() -> None:
     with pytest.raises(ShadowError):
         await client.get_shadow(timeout=0.05)
 
-    assert client._pending == {}
+    assert client._subscriptions.waiters == {}
 
 
 @pytest.mark.asyncio
@@ -391,7 +391,7 @@ class TestTheBrokersReasonIsCarriedIntoTheError:
 
     async def _refuse(self, reason: str | None) -> str:
         client, fake = _connected_client()
-        client._disconnect_reason = reason
+        client._connection.disconnect_reason = reason
         fake.publish_error = MqttCodeError(4, "Could not publish message")
         with pytest.raises(ShadowError) as excinfo:
             await client.request_mission_timeline("pfx", 1)
@@ -422,7 +422,7 @@ async def test_get_shadow_waits_for_subscribe_confirmation_before_publishing() -
 
     fake = _FakeAioClient(suback=late)
     client, fake = _connected_client(blid="X", fake=fake)
-    fake.on_publish_react = lambda topic, _p: client._dispatch(
+    fake.on_publish_react = lambda topic, _p: client._subscriptions.deliver(
         "$aws/things/X/shadow/get/accepted", b"{}"
     ) if topic.endswith("/get") else None
 
@@ -463,11 +463,11 @@ class TestARepeatReadDoesNotResubscribe:
     def test_a_disconnect_forgets_everything(self) -> None:
         """A NEW SESSION GRANTS NOTHING."""
         client, _fake = _connected_client()
-        client._subscribed_topics.update(dict.fromkeys(["a/get/accepted", "b/get/rejected"]))
+        client._subscriptions.answers.update(dict.fromkeys(["a/get/accepted", "b/get/rejected"]))
 
-        client._connection_lost("session ended")
+        client._connection._connection_lost("session ended")
 
-        assert client._subscribed_topics == {}
+        assert client._subscriptions.answers == {}
 
 
 class TestGetSubscriptionsAreBounded:
@@ -498,7 +498,7 @@ class TestGetSubscriptionsAreBounded:
                 most = max(most, len(self._active(fake)))
 
         assert most <= PrimeMqttClient.GET_SUBSCRIPTION_CACHE + 2
-        assert len(client._subscribed_topics) <= PrimeMqttClient.GET_SUBSCRIPTION_CACHE
+        assert len(client._subscriptions.answers) <= PrimeMqttClient.GET_SUBSCRIPTION_CACHE
 
     @pytest.mark.asyncio
     async def test_a_shadow_read_again_is_kept_and_not_resubscribed(self) -> None:
@@ -538,7 +538,7 @@ class TestGetSubscriptionsAreBounded:
         def answer(topic: str, _payload: object) -> None:
             for request in ("get", "update"):
                 if topic.endswith(f"/{request}"):
-                    client._dispatch(f"{topic}/accepted", b"{}")
+                    client._subscriptions.deliver(f"{topic}/accepted", b"{}")
 
         fake.on_publish_react = answer
         robots = ("A", "B", "C", "D", "E")
@@ -579,7 +579,7 @@ class TestGetSubscriptionsAreBounded:
         for n in range(12):
             await client.get_shadow(named=f"shadow-{n}", timeout=1.0)
 
-        assert "$aws/things/A/shadow/name/shadow-0/get/accepted" in client._subscribed_topics
+        assert "$aws/things/A/shadow/name/shadow-0/get/accepted" in client._subscriptions.answers
 
 
 # --- persistent subscribe / unsubscribe / dispatch -----------------------
@@ -593,7 +593,7 @@ async def test_persistent_wildcard_subscription_receives_matching_messages() -> 
     received: list[ShadowResponse] = []
     await client.subscribe("prefix/things/BLID1/#", received.append)
 
-    client._dispatch("prefix/things/BLID1/mission/timeline/report", b'{"phase": "run"}')
+    client._subscriptions.deliver("prefix/things/BLID1/mission/timeline/report", b'{"phase": "run"}')
 
     assert [r.payload for r in received] == [{"phase": "run"}]
 
@@ -607,7 +607,7 @@ async def test_persistent_exact_and_wildcard_subscriptions_both_fire_for_same_me
     await client.subscribe(topic, exact.append)
     await client.subscribe("prefix/things/BLID1/#", wildcard.append)
 
-    client._dispatch(topic, b'{"phase": "run"}')
+    client._subscriptions.deliver(topic, b'{"phase": "run"}')
 
     assert len(exact) == 1 and len(wildcard) == 1
 
@@ -618,7 +618,7 @@ async def test_persistent_wildcard_subscription_ignores_non_matching_topics() ->
     received: list[ShadowResponse] = []
     await client.subscribe("prefix/things/BLID1/mission/#", received.append)
 
-    client._dispatch("prefix/things/BLID1/rejected/report", b'{"reason": "busy"}')
+    client._subscriptions.deliver("prefix/things/BLID1/rejected/report", b'{"reason": "busy"}')
 
     assert received == []
 
@@ -630,7 +630,7 @@ async def test_subscribe_delivers_every_message_not_just_first() -> None:
     await client.subscribe("some/topic", lambda resp: received.append(resp.payload))
 
     for n in (1, 2, 3):
-        client._dispatch("some/topic", json.dumps({"n": n}).encode())
+        client._subscriptions.deliver("some/topic", json.dumps({"n": n}).encode())
 
     assert received == [{"n": 1}, {"n": 2}, {"n": 3}]
 
@@ -638,10 +638,10 @@ async def test_subscribe_delivers_every_message_not_just_first() -> None:
 def test_a_payload_that_is_not_json_arrives_as_text() -> None:
     client, _fake = _connected_client()
     received: list[Any] = []
-    client._persistent["t"] = [lambda resp: received.append(resp.payload)]
+    client._subscriptions.watchers["t"] = [lambda resp: received.append(resp.payload)]
 
-    client._dispatch("t", b"\xffnot json")
-    client._dispatch("t", None)
+    client._subscriptions.deliver("t", b"\xffnot json")
+    client._subscriptions.deliver("t", None)
 
     assert received[0].endswith("not json") and received[1] == ""
 
@@ -670,7 +670,7 @@ async def test_unsubscribe_removes_only_that_callback() -> None:
     await client.subscribe("t", cb_a)
     await client.subscribe("t", cb_b)
     await client.unsubscribe("t", cb_a)
-    client._dispatch("t", b'{"x": 1}')
+    client._subscriptions.deliver("t", b'{"x": 1}')
 
     assert received_a == [] and received_b == [{"x": 1}]
 
@@ -707,12 +707,12 @@ async def test_unsubscribe_on_a_dead_connection_does_not_reconnect_or_raise() ->
     error, and rebuilding a connection to tear it down is absurd."""
     client, fake = _connected_client()
     await client.subscribe("t", print)
-    client._connected = False
-    client.reconnect = AsyncMock()  # type: ignore[method-assign]
+    client._connection.connected = False
+    client._connection.reconnect = AsyncMock()  # type: ignore[method-assign]
 
     await client.unsubscribe("t", print)
 
-    client.reconnect.assert_not_awaited()
+    client._connection.reconnect.assert_not_awaited()
     assert fake.unsubscribed == []
 
 
@@ -728,7 +728,7 @@ async def test_an_unconfirmed_unsubscribe_is_only_logged() -> None:
 
     await client.unsubscribe("t", print)  # must not raise
 
-    assert "t" not in client._persistent
+    assert "t" not in client._subscriptions.watchers
 
 
 class TestACallbackCannotTakeDownTheConnection:
@@ -739,21 +739,21 @@ class TestACallbackCannotTakeDownTheConnection:
 
     def test_a_raising_one_shot_callback_is_survived(self) -> None:
         client, _fake = _connected_client()
-        client._pending["t/1"] = [lambda _r: (_ for _ in ()).throw(ValueError("x"))]
-        client._dispatch("t/1", b"{}")
+        client._subscriptions.waiters["t/1"] = [lambda _r: (_ for _ in ()).throw(ValueError("x"))]
+        client._subscriptions.deliver("t/1", b"{}")
 
     def test_a_raising_watcher_is_survived(self) -> None:
         client, _fake = _connected_client()
-        client._persistent["t/#"] = [lambda _r: (_ for _ in ()).throw(RuntimeError("x"))]
-        client._dispatch("t/1", b"{}")
+        client._subscriptions.watchers["t/#"] = [lambda _r: (_ for _ in ()).throw(RuntimeError("x"))]
+        client._subscriptions.deliver("t/1", b"{}")
 
     def test_one_bad_callback_does_not_stop_the_others(self) -> None:
         seen: list[ShadowResponse] = []
         client, _fake = _connected_client()
-        client._pending["t/1"] = [lambda _r: (_ for _ in ()).throw(ValueError("x")), seen.append]
-        client._persistent["t/#"] = [lambda _r: (_ for _ in ()).throw(ValueError("y")), seen.append]
+        client._subscriptions.waiters["t/1"] = [lambda _r: (_ for _ in ()).throw(ValueError("x")), seen.append]
+        client._subscriptions.watchers["t/#"] = [lambda _r: (_ for _ in ()).throw(ValueError("y")), seen.append]
 
-        client._dispatch("t/1", b"{}")
+        client._subscriptions.deliver("t/1", b"{}")
 
         assert len(seen) == 2
 
@@ -767,11 +767,11 @@ def test_dispatch_survives_a_subscription_starting_mid_message() -> None:
 
     def watcher(_response: object) -> None:
         seen.append("first")
-        client._persistent.setdefault(f"other/{len(seen)}", []).append(lambda _r: None)
+        client._subscriptions.watchers.setdefault(f"other/{len(seen)}", []).append(lambda _r: None)
 
-    client._persistent["prefix/things/BLID1/#"] = [watcher]
+    client._subscriptions.watchers["prefix/things/BLID1/#"] = [watcher]
 
-    client._dispatch("prefix/things/BLID1/livemap/update", b"{}")
+    client._subscriptions.deliver("prefix/things/BLID1/livemap/update", b"{}")
 
     assert seen == ["first"]
 
@@ -785,18 +785,18 @@ class TestAFailedSubscribeLeavesNoPoisonedTopic:
     @pytest.mark.asyncio
     async def test_a_rejected_subscribe_registers_nothing_and_a_retry_subscribes(self) -> None:
         client, _fake = _connected_client()
-        client._subscribe_and_wait = AsyncMock(  # type: ignore[method-assign]
+        client._subscriptions.request = AsyncMock(  # type: ignore[method-assign]
             side_effect=SubscriptionRejectedError("broker denied")
         )
         with pytest.raises(SubscriptionRejectedError):
             await client.subscribe("things/x/shadow", MagicMock())
-        assert "things/x/shadow" not in client._persistent
+        assert "things/x/shadow" not in client._subscriptions.watchers
 
-        client._subscribe_and_wait.reset_mock(side_effect=True)
+        client._subscriptions.request.reset_mock(side_effect=True)
         await client.subscribe("things/x/shadow", MagicMock())
 
-        assert client._subscribe_and_wait.await_count == 1
-        assert len(client._persistent["things/x/shadow"]) == 1
+        assert client._subscriptions.request.await_count == 1
+        assert len(client._subscriptions.watchers["things/x/shadow"]) == 1
 
 
 # --- SUBACK outcomes -----------------------------------------------------
@@ -830,7 +830,7 @@ class TestSubscribeAndWaitOutcomes:
         client, _fake = _connected_client(fake=_FakeAioClient(suback=codes.__getitem__))
 
         with pytest.raises(SubscriptionRejectedError) as exc_info:
-            await client._subscribe_and_wait(["good/topic", "bad/topic"])
+            await client._subscriptions.request(["good/topic", "bad/topic"])
 
         assert "bad/topic" in str(exc_info.value)
         assert "good/topic" not in str(exc_info.value)
@@ -844,7 +844,7 @@ class TestSubscribeAndWaitOutcomes:
         )
 
         with pytest.raises(SubscriptionRejectedError, match="never sent") as excinfo:
-            await client._subscribe_and_wait(["p/things/0123456789ABCDEF/cmd"], timeout=0.2)
+            await client._subscriptions.request(["p/things/0123456789ABCDEF/cmd"], timeout=0.2)
 
         assert excinfo.value.reason is CloudErrorReason.SUBSCRIPTION_NOT_SENT
         assert "p/things/…CDEF/cmd" in str(excinfo.value)
@@ -858,7 +858,7 @@ class TestSubscribeAndWaitOutcomes:
         client, _fake = _connected_client(fake=_FakeAioClient(suback=lambda _t: NEVER))
 
         topic = "$aws/things/0123456789ABCDEF/shadow/get/accepted"
-        await client._subscribe_and_wait([topic], timeout=0.02)
+        await client._subscriptions.request([topic], timeout=0.02)
 
         assert client.last_subscribe_unconfirmed == [topic]
         assert client.subscribe_unconfirmed_count == 1
@@ -882,9 +882,9 @@ class TestALateSubackIsStillASuback:
             return [1]
 
         client, _fake = _connected_client(fake=_FakeAioClient(suback=late))
-        client._persistent.update({"a/topic": [print], "b/topic": [print]})
+        client._subscriptions.watchers.update({"a/topic": [print], "b/topic": [print]})
 
-        await client._subscribe_and_wait(["a/topic", "b/topic"], timeout=0.02)
+        await client._subscriptions.request(["a/topic", "b/topic"], timeout=0.02)
         assert client.resubscribe_still_unconfirmed() == ["a/topic", "b/topic"]
 
         release.set()
@@ -898,9 +898,9 @@ class TestALateSubackIsStillASuback:
             return [1] if topic == "a/topic" else NEVER
 
         client, _fake = _connected_client(fake=_FakeAioClient(suback=only_a))
-        client._persistent.update({"a/topic": [print], "b/topic": [print]})
+        client._subscriptions.watchers.update({"a/topic": [print], "b/topic": [print]})
 
-        await client._subscribe_and_wait(["a/topic", "b/topic"], timeout=0.02)
+        await client._subscriptions.request(["a/topic", "b/topic"], timeout=0.02)
 
         assert client.resubscribe_still_unconfirmed() == ["b/topic"]
 
@@ -910,11 +910,11 @@ class TestALateSubackIsStillASuback:
         list this checked, and the watcher then read "all acknowledged"
         for subscriptions that were not (review finding)."""
         client, _fake = _connected_client(fake=_FakeAioClient(suback=lambda _t: NEVER))
-        client._persistent["watched/topic"] = [print]
-        await client._subscribe_and_wait(["watched/topic"], timeout=0.02)
+        client._subscriptions.watchers["watched/topic"] = [print]
+        await client._subscriptions.request(["watched/topic"], timeout=0.02)
 
         _fake.suback = lambda _t: [1]
-        await client._subscribe_and_wait(["read/get/accepted"], timeout=0.02)
+        await client._subscriptions.request(["read/get/accepted"], timeout=0.02)
 
         assert client.resubscribe_still_unconfirmed() == ["watched/topic"]
 
@@ -927,7 +927,7 @@ class TestALateSubackIsStillASuback:
             return [0x80]
 
         client, _fake = _connected_client(fake=_FakeAioClient(suback=late_no))
-        await client._subscribe_and_wait(["a/topic"], timeout=0.02)
+        await client._subscriptions.request(["a/topic"], timeout=0.02)
 
         release.set()
         await asyncio.sleep(0.01)
@@ -937,10 +937,10 @@ class TestALateSubackIsStillASuback:
     @pytest.mark.asyncio
     async def test_a_disconnect_stops_waiting_for_them(self) -> None:
         client, _fake = _connected_client(fake=_FakeAioClient(suback=lambda _t: NEVER))
-        await client._subscribe_and_wait(["a/topic"], timeout=0.02)
-        task = client._subscribe_tasks["a/topic"]
+        await client._subscriptions.request(["a/topic"], timeout=0.02)
+        task = client._subscriptions.tasks["a/topic"]
 
-        client._connection_lost("gone")
+        client._connection._connection_lost("gone")
         await asyncio.sleep(0)
 
         assert task.cancelled()
@@ -951,10 +951,10 @@ class TestALateSubackIsStillASuback:
 async def test_no_client_after_reconnect_is_a_cloud_error() -> None:
     """Was a builtin ConnectionError, past every `except CloudError`."""
     client = PrimeMqttClient(token=_dummy_token(), endpoint="e", blid="x")
-    client.reconnect = AsyncMock()  # type: ignore[method-assign]  # leaves no client
+    client._connection.reconnect = AsyncMock()  # type: ignore[method-assign]  # leaves no client
 
     with pytest.raises(CloudError) as excinfo:
-        await client._subscribe_and_wait(["some/topic"], timeout=0.2)
+        await client._subscriptions.request(["some/topic"], timeout=0.2)
 
     assert isinstance(excinfo.value, ShadowError)
     assert excinfo.value.reason is CloudErrorReason.CONNECTION_FAILED
@@ -1009,7 +1009,7 @@ class TestAgainstRealPahoReasonCodes:
     async def test_a_real_rejection_code_from_the_client_raises(self) -> None:
         client, _fake = _connected_client(fake=_FakeAioClient(suback=lambda _t: [self._code(0x87)]))
         with pytest.raises(SubscriptionRejectedError):
-            await client._subscribe_and_wait(["t"])
+            await client._subscriptions.request(["t"])
 
 
 # --- commands ------------------------------------------------------------
@@ -1080,10 +1080,10 @@ class TestPublishRevivesADeadConnection:
 
     def _client(self, *, connected: bool) -> PrimeMqttClient:
         client, _fake = _connected_client()
-        client._connected = connected
+        client._connection.connected = connected
 
         async def revive(**_kw: Any) -> None:
-            client._connected = True
+            client._connection.connected = True
 
         client.reconnect = AsyncMock(side_effect=revive)  # type: ignore[method-assign]
         return client
@@ -1093,7 +1093,7 @@ class TestPublishRevivesADeadConnection:
         client = self._client(connected=False)
         assert await client.publish_cmd_payload("v005-irbthbu", {"command": "start"}) is True
         client.reconnect.assert_awaited_once()
-        assert client._client.published  # type: ignore[union-attr]
+        assert client._connection.client.published  # type: ignore[union-attr]
 
     @pytest.mark.asyncio
     async def test_a_live_connection_is_not_needlessly_reconnected(self) -> None:
@@ -1112,16 +1112,16 @@ class TestSubscribeAlsoRevivesADeadConnection:
     @pytest.mark.asyncio
     async def test_a_dead_connection_is_reconnected_before_subscribing(self) -> None:
         client, fake = _connected_client()
-        client._connected = False
+        client._connection.connected = False
 
         async def revive(**_kw: Any) -> None:
-            client._connected = True
+            client._connection.connected = True
 
-        client.reconnect = AsyncMock(side_effect=revive)  # type: ignore[method-assign]
+        client._connection.reconnect = AsyncMock(side_effect=revive)  # type: ignore[method-assign]
 
-        await client._subscribe_and_wait(["some/topic"], timeout=0.05)
+        await client._subscriptions.request(["some/topic"], timeout=0.05)
 
-        client.reconnect.assert_awaited_once()
+        client._connection.reconnect.assert_awaited_once()
         assert fake.subscribed == ["some/topic"]
 
 
@@ -1151,7 +1151,7 @@ async def test_publishing_before_connect_is_not_connected() -> None:
 @pytest.mark.asyncio
 async def test_a_publish_on_a_dead_connection_says_so() -> None:
     client, fake = _connected_client()
-    client._connected = False
+    client._connection.connected = False
 
     with pytest.raises(ShadowError, match="no connection") as excinfo:
         await client.request_mission_timeline("irbt-prefix", 1)
@@ -1188,16 +1188,16 @@ def test_seconds_until_token_refresh_due_unknown_expiry_is_none() -> None:
 def _swap_connection(client: PrimeMqttClient, new_fake: _FakeAioClient, calls: list[Any]) -> None:
     async def fake_open(timeout: float = 10.0) -> None:
         calls.append(("connect", timeout))
-        client._client = new_fake  # type: ignore[assignment]
-        client._connected = True
-        client._generation += 1
+        client._connection.client = new_fake  # type: ignore[assignment]
+        client._connection.connected = True
+        client._connection.generation += 1
 
     async def fake_close(deliberate: bool = True) -> None:
         calls.append(("disconnect", deliberate))
-        client._connected = False
+        client._connection.connected = False
 
-    client._open = fake_open  # type: ignore[method-assign]
-    client._close = fake_close  # type: ignore[method-assign]
+    client._connection._open = fake_open  # type: ignore[method-assign]
+    client._connection._close = fake_close  # type: ignore[method-assign]
 
 
 @pytest.mark.asyncio
@@ -1213,10 +1213,10 @@ async def test_replace_token_swaps_token_reconnects_and_restores_subscriptions()
 
     await client.replace_token(new_token, timeout=7.0)
 
-    assert client._token is new_token
+    assert client._connection.token is new_token
     assert calls == [("disconnect", True), ("connect", 7.0)]
     assert set(new_fake.subscribed) == {"topic/a", "topic/b"}
-    client._dispatch("topic/a", b'{"ok": true}')
+    client._subscriptions.deliver("topic/a", b'{"ok": true}')
     assert received == [{"ok": True}]
 
 
@@ -1230,11 +1230,11 @@ async def test_reconnect_keeps_the_issued_client_id_and_restores_subscriptions()
     new_fake = _FakeAioClient()
     calls: list[Any] = []
     _swap_connection(client, new_fake, calls)
-    original = client._token
+    original = client._connection.token
 
     await client.reconnect(timeout=7.0)
 
-    assert client._token is original
+    assert client._connection.token is original
     assert calls == [("disconnect", True), ("connect", 7.0)]
     assert new_fake.subscribed == ["topic/a"]
 
@@ -1329,7 +1329,7 @@ def _message(topic: str, payload: bytes) -> Any:
 
 async def _live_client(monkeypatch: pytest.MonkeyPatch, fake: _LiveFake) -> PrimeMqttClient:
     client = PrimeMqttClient(token=_dummy_token(), endpoint="e", blid="B")
-    monkeypatch.setattr(client, "_build_client", lambda timeout: fake)
+    monkeypatch.setattr(client._connection, "build", lambda timeout: fake)
     await client.connect(timeout=1.0)
     return client
 
@@ -1344,7 +1344,7 @@ async def test_connect_starts_dispatching_incoming_messages(monkeypatch: pytest.
     await fake.queue.put(_message("t/1", b'{"n": 1}'))
     await asyncio.sleep(0.01)
 
-    assert client._connected is True
+    assert client._connection.connected is True
     assert received == [{"n": 1}]
     await client.disconnect()
 
@@ -1355,7 +1355,7 @@ async def test_a_dropped_connection_is_reported_with_the_brokers_reason(
 ) -> None:
     fake = _LiveFake()
     client = await _live_client(monkeypatch, fake)
-    client._subscribed_topics["a/get/accepted"] = None
+    client._subscriptions.answers["a/get/accepted"] = None
     waiting = asyncio.ensure_future(client.wait_for_disconnect())
     await asyncio.sleep(0.01)
     assert not waiting.done()
@@ -1364,9 +1364,9 @@ async def test_a_dropped_connection_is_reported_with_the_brokers_reason(
 
     reason = await asyncio.wait_for(waiting, 1.0)
     assert "[code:7]" in reason
-    assert client._connected is False
+    assert client._connection.connected is False
     assert client.last_disconnect_was_deliberate is False
-    assert client._subscribed_topics == {}
+    assert client._subscriptions.answers == {}
 
 
 @pytest.mark.asyncio
@@ -1399,7 +1399,7 @@ async def test_wait_for_disconnect_can_be_awaited_again_after_reconnect(
     assert await asyncio.wait_for(first_wait, 1.0) == "first drop"
 
     second = _LiveFake()
-    monkeypatch.setattr(client, "_build_client", lambda timeout: second)
+    monkeypatch.setattr(client._connection, "build", lambda timeout: second)
     await client.reconnect(timeout=1.0)
     second_wait = asyncio.ensure_future(client.wait_for_disconnect())
     await asyncio.sleep(0.01)
@@ -1415,13 +1415,13 @@ async def test_a_disconnect_without_a_message_task_still_records_it(
 ) -> None:
     fake = _LiveFake()
     client = await _live_client(monkeypatch, fake)
-    assert client._pump_task is not None
-    client._pump_task.cancel()
+    assert client._connection._pump_task is not None
+    client._connection._pump_task.cancel()
     await asyncio.sleep(0)
 
     await client.disconnect()
 
-    assert client._connected is False
+    assert client._connection.connected is False
 
 
 def _aiomqtt_style_failure(original: BaseException) -> MqttError:
@@ -1522,8 +1522,8 @@ class TestTheConnectionIsBuiltAsBefore:
 
     def _kwargs(self) -> dict[str, Any]:
         client = PrimeMqttClient(token=_dummy_token("issued-id"), endpoint="e.example.com", blid="B")
-        with patch("roombapy_prime.mqtt_client.aiomqtt.Client") as factory:
-            client._build_client(8.0)
+        with patch("roombapy_prime._mqtt_connection.aiomqtt.Client") as factory:
+            client._connection.build(8.0)
         (args, kwargs) = factory.call_args
         return {"_args": args, **kwargs}
 
@@ -1642,18 +1642,18 @@ async def test_a_read_that_lost_its_connection_is_subscribed_again_next_time() -
     client, fake = _connected_client()
 
     async def drop_during_suback(_topic: str) -> list[int]:
-        client._connection_lost("dropped mid-SUBACK")
+        client._connection._connection_lost("dropped mid-SUBACK")
         return [1]
 
     fake.suback = drop_during_suback
 
     async def revive(**_kw: Any) -> None:
-        client._connected = True
+        client._connection.connected = True
 
-    client.reconnect = AsyncMock(side_effect=revive)  # type: ignore[method-assign]
+    client._connection.reconnect = AsyncMock(side_effect=revive)  # type: ignore[method-assign]
     with pytest.raises(ShadowError):
         await client.get_shadow(timeout=0.05)
-    assert client._subscribed_topics == {}
+    assert client._subscriptions.answers == {}
 
     fake.suback = lambda _t: [1]
     fake.subscribed.clear()
@@ -1666,12 +1666,12 @@ async def test_a_read_that_lost_its_connection_is_subscribed_again_next_time() -
 @pytest.mark.asyncio
 async def test_connect_starts_with_nothing_subscribed(monkeypatch: pytest.MonkeyPatch) -> None:
     client = PrimeMqttClient(token=_dummy_token(), endpoint="e", blid="B")
-    client._subscribed_topics["stale/get/accepted"] = None
-    monkeypatch.setattr(client, "_build_client", lambda timeout: _LiveFake())
+    client._subscriptions.answers["stale/get/accepted"] = None
+    monkeypatch.setattr(client._connection, "build", lambda timeout: _LiveFake())
 
     await client.connect(timeout=1.0)
 
-    assert client._subscribed_topics == {}
+    assert client._subscriptions.answers == {}
     await client.disconnect()
 
 
@@ -1681,14 +1681,14 @@ async def test_subscribes_of_a_connection_that_dropped_meanwhile_are_not_kept() 
 
     async def drop_soon() -> None:
         await asyncio.sleep(0.005)
-        client._connection_lost("gone")
+        client._connection._connection_lost("gone")
 
     dropper = asyncio.ensure_future(drop_soon())
-    await client._subscribe_and_wait(["a/topic"], timeout=0.03)
+    await client._subscriptions.request(["a/topic"], timeout=0.03)
     await dropper
     await asyncio.sleep(0)
 
-    assert client._subscribe_tasks == {}
+    assert client._subscriptions.tasks == {}
     assert client.resubscribe_still_unconfirmed() == []
 
 
@@ -1708,16 +1708,16 @@ async def test_a_cancelled_subscribe_is_left_to_its_connection() -> None:
         return await original(topic, qos, timeout)
 
     fake.subscribe = tracking  # type: ignore[method-assign]
-    waiting = asyncio.ensure_future(client._subscribe_and_wait(["a/topic"], timeout=10.0))
+    waiting = asyncio.ensure_future(client._subscriptions.request(["a/topic"], timeout=10.0))
     await started.wait()
     waiting.cancel()
     with pytest.raises(asyncio.CancelledError):
         await waiting
     await asyncio.sleep(0)
 
-    assert len(client._inflight) == 1
+    assert len(client._subscriptions._inflight) == 1
     assert client.resubscribe_still_unconfirmed() == []  # not a watcher's topic
-    client._connection_lost("gone")
+    client._connection._connection_lost("gone")
     await asyncio.sleep(0)
 
     me = asyncio.current_task()
@@ -1736,7 +1736,7 @@ async def test_disconnect_before_any_connect_leaves_no_deliberate_flag() -> None
 
     await client.disconnect()
 
-    assert client._deliberate_disconnect is False
+    assert client._connection._deliberate_disconnect is False
 
 
 @pytest.mark.asyncio
@@ -1762,7 +1762,7 @@ async def test_a_subscribe_during_a_token_swap_does_not_open_a_second_connection
         built.append(fake)
         return fake
 
-    monkeypatch.setattr(client, "_build_client", build)
+    monkeypatch.setattr(client._connection, "build", build)
     swap = asyncio.ensure_future(client.replace_token(_dummy_token("new"), timeout=1.0))
     await asyncio.sleep(0.005)  # inside the swap: disconnected, not yet connected
     await client.subscribe("t/#", print)
@@ -1784,7 +1784,7 @@ async def test_resubscribing_with_the_same_callback_does_not_duplicate_it() -> N
 
     await client.subscribe("t", on_message)
     await client.subscribe("t", on_message)
-    client._dispatch("t", b"1")
+    client._subscriptions.deliver("t", b"1")
     await client.unsubscribe("t", on_message)
 
     assert received == [1]
@@ -1800,11 +1800,11 @@ async def test_every_waiter_hears_of_a_drop() -> None:
     second = asyncio.ensure_future(client.wait_for_disconnect())
     await asyncio.sleep(0.01)
 
-    client._connection_lost("gone")
+    client._connection._connection_lost("gone")
 
     assert await asyncio.wait_for(first, 1.0) == "gone"
     assert await asyncio.wait_for(second, 1.0) == "gone"
-    assert client._disconnect_waiters == []
+    assert client._connection._disconnect_waiters == []
 
 
 @pytest.mark.asyncio
@@ -1819,7 +1819,7 @@ async def test_a_failed_reconnect_is_reported_to_the_watchers(monkeypatch: pytes
             await asyncio.sleep(0.05)
             raise MqttError("Operation timed out")
 
-    monkeypatch.setattr(client, "_build_client", lambda timeout: _SlowFailure())
+    monkeypatch.setattr(client._connection, "build", lambda timeout: _SlowFailure())
     generation = client.generation
     planned = asyncio.ensure_future(client.wait_for_disconnect(generation))
     await asyncio.sleep(0.01)
@@ -1849,7 +1849,7 @@ async def test_a_waiting_reconnect_does_not_repeat_one_that_just_succeeded(
         builds.append(1)
         return _LiveFake()
 
-    monkeypatch.setattr(client, "_build_client", build)
+    monkeypatch.setattr(client._connection, "build", build)
 
     await asyncio.gather(client.reconnect(timeout=1.0), client.reconnect(timeout=1.0))
 
@@ -1873,7 +1873,7 @@ async def test_a_subscribe_overlapping_a_reconnect_reaches_the_new_connection(
     client = await _live_client(monkeypatch, first)
     client.SUBACK_TIMEOUT_SECONDS = 0.1
     second = _LiveFake()
-    monkeypatch.setattr(client, "_build_client", lambda timeout: second)
+    monkeypatch.setattr(client._connection, "build", lambda timeout: second)
 
     subscribing = asyncio.ensure_future(client.subscribe("t/new", print))
     await asyncio.sleep(0.02)
@@ -1898,7 +1898,7 @@ async def test_a_cancelled_connect_closes_the_connection_it_leaves_behind(
 
     fake = _SlowEnter()
     client = PrimeMqttClient(token=_dummy_token(), endpoint="e", blid="B")
-    monkeypatch.setattr(client, "_build_client", lambda timeout: fake)
+    monkeypatch.setattr(client._connection, "build", lambda timeout: fake)
 
     connecting = asyncio.ensure_future(client.connect(timeout=1.0))
     await asyncio.sleep(0.01)
@@ -1925,7 +1925,7 @@ async def test_a_reconnect_cancelled_after_its_close_is_reported(
             await asyncio.sleep(1.0)
             return self
 
-    monkeypatch.setattr(client, "_build_client", lambda timeout: _Slow())
+    monkeypatch.setattr(client._connection, "build", lambda timeout: _Slow())
     waiter = asyncio.ensure_future(client.wait_for_disconnect(generation))
     rebuilding = asyncio.ensure_future(client.reconnect(timeout=2.0))
     await asyncio.sleep(0.02)
@@ -1949,8 +1949,8 @@ async def test_disconnect_does_not_raise_a_cancel_it_did_not_receive(
     client = await _live_client(monkeypatch, fake)
 
     async def aexit_that_cancels_the_pump(*_exc: Any) -> None:
-        assert client._pump_task is not None
-        client._pump_task.cancel()
+        assert client._connection._pump_task is not None
+        client._connection._pump_task.cancel()
 
     fake.__aexit__ = aexit_that_cancels_the_pump  # type: ignore[method-assign]
 
@@ -1970,7 +1970,7 @@ async def test_connect_on_a_connected_client_builds_nothing(
         builds.append(1)
         return _LiveFake()
 
-    monkeypatch.setattr(client, "_build_client", build)
+    monkeypatch.setattr(client._connection, "build", build)
     await client.connect(timeout=1.0)
 
     assert builds == []
@@ -1998,7 +1998,7 @@ def test_paho_and_aiomqtt_log_at_debug_only(caplog: pytest.LogCaptureFixture) ->
     at ERROR on every connection reset, and "Unexpected message ID" with
     a traceback for a SUBACK nobody waits for. 0.4.0 logged neither
     (review finding)."""
-    from roombapy_prime.mqtt_client import _DebugOnlyLogger
+    from roombapy_prime._mqtt_connection import _DebugOnlyLogger
 
     target = logging.getLogger("roombapy_prime.mqtt_client.paho")
     quiet = _DebugOnlyLogger(target)
@@ -2025,7 +2025,7 @@ async def test_a_timeout_names_the_robot_by_its_last_four_characters() -> None:
 
 
 def test_what_paho_logs_has_its_ids_masked(caplog: pytest.LogCaptureFixture) -> None:
-    from roombapy_prime.mqtt_client import _DebugOnlyLogger
+    from roombapy_prime._mqtt_connection import _DebugOnlyLogger
 
     quiet = _DebugOnlyLogger(logging.getLogger("roombapy_prime.mqtt_client.paho"))
     caplog.set_level(logging.DEBUG, logger="roombapy_prime")
@@ -2041,10 +2041,10 @@ def test_what_paho_logs_has_its_ids_masked(caplog: pytest.LogCaptureFixture) -> 
 
 @pytest.mark.asyncio
 async def test_the_client_hands_aiomqtt_the_quiet_logger() -> None:
-    from roombapy_prime.mqtt_client import _DebugOnlyLogger
+    from roombapy_prime._mqtt_connection import _DebugOnlyLogger
 
     client = PrimeMqttClient(token=_dummy_token(), endpoint="e", blid="B")
-    built = client._build_client(1.0)
+    built = client._connection.build(1.0)
 
     assert isinstance(built._logger, _DebugOnlyLogger)
 
@@ -2055,10 +2055,10 @@ async def test_an_abandoned_connect_leaves_paho_a_future_it_can_ask() -> None:
     `_connected` cancelled; paho's disconnect callback then raised
     CancelledError inside paho, before the socket was closed (review
     finding)."""
-    from roombapy_prime.mqtt_client import _abandon
+    from roombapy_prime._mqtt_connection import _abandon
 
     client = PrimeMqttClient(token=_dummy_token(), endpoint="e", blid="B")
-    built = client._build_client(1.0)
+    built = client._connection.build(1.0)
     built._connected.cancel()
 
     _abandon(built)
@@ -2170,7 +2170,7 @@ class TestARobotsChannel:
         connection.wait_for_disconnect.assert_awaited_once_with(1)
 
         assert view.share is connection.share
-        assert view._token is connection._token
+        assert view._token is connection._connection.token
         assert view.client_id == "cid"
         assert view.generation == connection.generation
         assert view.connected is False
@@ -2225,7 +2225,7 @@ class TestNoRobotIdInTheDebugLines:
         client = PrimeMqttClient(
             token=_dummy_token(client_id="FEDCBA9876543210"), endpoint="e", blid=self._BLID,
         )
-        monkeypatch.setattr(client, "_build_client", lambda timeout: _LiveFake())
+        monkeypatch.setattr(client._connection, "build", lambda timeout: _LiveFake())
         await client.connect(timeout=1.0)
 
         assert "connecting blid=…CDEF with client_id=…3210" in caplog.text
@@ -2241,7 +2241,7 @@ class TestNoRobotIdInTheDebugLines:
             return [1]
 
         client, _fake = _connected_client(blid=self._BLID, fake=_FakeAioClient(suback=late))
-        await client._subscribe_and_wait([f"$aws/things/{self._BLID}/shadow/get/accepted"], timeout=0.02)
+        await client._subscriptions.request([f"$aws/things/{self._BLID}/shadow/get/accepted"], timeout=0.02)
         release.set()
         await asyncio.sleep(0.01)
 
@@ -2288,7 +2288,7 @@ class TestAnAnswerAWatcherReceivesIsNotSubscribedAgain:
 
         assert response.topic == self.ANSWER
         assert self.ANSWER not in fake.subscribed
-        assert self.ANSWER not in client._subscribed_topics
+        assert self.ANSWER not in client._subscriptions.answers
         # The other answers are not covered and are subscribed as before.
         assert "$aws/things/A/shadow/name/rw-settings/update/rejected" in fake.subscribed
         assert [r.topic for r in seen] == [self.ANSWER]
@@ -2388,7 +2388,7 @@ async def test_a_command_publish_waits_the_given_time_for_its_acknowledgement() 
     async def publish(topic, payload, timeout=5.0):
         seen.append(timeout)
 
-    client._publish = publish  # type: ignore[method-assign]
+    client._connection.publish = publish  # type: ignore[method-assign]
     await client.publish_cmd_payload("p", {"command": "start"}, confirm_timeout=2.5)
     await client.publish_cmd_payload("p", {"command": "start"})
     assert seen == [2.5, 5.0]
@@ -2403,30 +2403,30 @@ class TestTheOldestAnswersAreReleasedExactly:
     def _with(n: int) -> tuple[PrimeMqttClient, _FakeAioClient, list[str]]:
         client, fake = _connected_client()
         topics = [f"t/{i}/get/accepted" for i in range(n)]
-        client._subscribed_topics.update(dict.fromkeys(topics))
+        client._subscriptions.answers.update(dict.fromkeys(topics))
         return client, fake, topics
 
     @pytest.mark.asyncio
     async def test_nothing_is_released_at_the_limit(self) -> None:
         client, fake, _topics = self._with(PrimeMqttClient.GET_SUBSCRIPTION_CACHE)
-        await client._release_oldest_answers()
+        await client._requests._release_oldest_answers()
         assert fake.unsubscribed == []
 
     @pytest.mark.asyncio
     async def test_the_oldest_beyond_the_limit_are_released(self) -> None:
         client, fake, topics = self._with(PrimeMqttClient.GET_SUBSCRIPTION_CACHE + 2)
-        await client._release_oldest_answers()
+        await client._requests._release_oldest_answers()
         assert fake.unsubscribed == topics[:2]
-        assert list(client._subscribed_topics) == topics[2:]
+        assert list(client._subscriptions.answers) == topics[2:]
 
     @pytest.mark.asyncio
     async def test_a_topic_with_a_waiter_a_watcher_or_a_subscribe_in_flight_is_kept(self) -> None:
         client, fake, topics = self._with(PrimeMqttClient.GET_SUBSCRIPTION_CACHE + 1)
-        client._pending[topics[0]] = [lambda _r: None]
-        client._persistent[topics[1]] = [lambda _r: None]
+        client._subscriptions.waiters[topics[0]] = [lambda _r: None]
+        client._subscriptions.watchers[topics[1]] = [lambda _r: None]
         never = asyncio.get_running_loop().create_future()
-        client._subscribe_tasks[topics[2]] = never  # type: ignore[assignment]
-        await client._release_oldest_answers()
+        client._subscriptions.tasks[topics[2]] = never  # type: ignore[assignment]
+        await client._requests._release_oldest_answers()
         assert fake.unsubscribed == [topics[3]]
         never.cancel()
 
@@ -2441,15 +2441,15 @@ class TestTheOldestAnswersAreReleasedExactly:
                 raise MqttError("Operation timed out")
 
         fake.unsubscribe = unsubscribe  # type: ignore[method-assign]
-        await client._release_oldest_answers()
+        await client._requests._release_oldest_answers()
         assert tried == [(topics[0], 3.0), (topics[1], 3.0)]
-        assert topics[0] in client._subscribed_topics and topics[1] not in client._subscribed_topics
+        assert topics[0] in client._subscriptions.answers and topics[1] not in client._subscriptions.answers
 
     @pytest.mark.asyncio
     async def test_nothing_is_released_without_a_connection(self) -> None:
         client, fake, _topics = self._with(PrimeMqttClient.GET_SUBSCRIPTION_CACHE + 3)
-        client._connected = False
-        await client._release_oldest_answers()
+        client._connection.connected = False
+        await client._requests._release_oldest_answers()
         assert fake.unsubscribed == []
 
 
@@ -2464,8 +2464,8 @@ async def test_a_publish_is_qos_1_with_the_given_timeout() -> None:
         await original(topic, payload=payload, qos=qos, timeout=timeout)
 
     fake.publish = publish  # type: ignore[method-assign]
-    await client._publish("t", "x", timeout=2.5)
-    await client._publish("t", "x")
+    await client._connection.publish("t", "x", timeout=2.5)
+    await client._connection.publish("t", "x")
     assert seen == [{"qos": 1, "timeout": 2.5}, {"qos": 1, "timeout": 5.0}]
 
 
@@ -2481,7 +2481,7 @@ async def test_a_new_token_forces_a_reconnect() -> None:
     await client.replace_token(_dummy_token("new"), timeout=4.0)
     await client.replace_token(_dummy_token("newer"))
     assert calls == [{"timeout": 4.0, "force": True}, {"timeout": 10.0, "force": True}]
-    assert client._token.client_id == "newer"
+    assert client._connection.token.client_id == "newer"
 
 
 # --- Before a publish: connected or not, and what an unconfirmed one says ----
@@ -2502,14 +2502,14 @@ async def test_a_publish_before_connect_says_so(call) -> None:
 async def test_a_dropped_connection_is_reopened_before_a_command_with_its_wait(caplog) -> None:
 
     client, _fake = _connected_client()
-    client._connected = False
+    client._connection.connected = False
     seen: list[float | None] = []
 
     async def reconnect(timeout=None, **_kw):
         seen.append(timeout)
-        client._connected = True
+        client._connection.connected = True
 
-    client.reconnect = reconnect  # type: ignore[method-assign]
+    client._connection.reconnect = reconnect  # type: ignore[method-assign]
     assert await client.publish_cmd_payload("p", {"command": "start"}, confirm_timeout=2.0) is True
     assert seen == [2.0]
 
@@ -2538,14 +2538,14 @@ async def test_a_shadow_read_publishes_an_empty_body() -> None:
 @pytest.mark.parametrize(("connected", "closed"), [(True, False), (False, True)])
 async def test_waiting_for_a_change_returns_at_once_when_settled(connected, closed) -> None:
     client, _fake = _connected_client()
-    client._connected, client._closed = connected, closed
+    client._connection.connected, client._connection.closed = connected, closed
     await asyncio.wait_for(client.wait_for_state_change(30.0), 1.0)
 
 
 @pytest.mark.asyncio
 async def test_waiting_for_a_change_waits_while_neither() -> None:
     client, _fake = _connected_client()
-    client._connected, client._closed = False, False
+    client._connection.connected, client._connection.closed = False, False
     with pytest.raises(TimeoutError):
         await asyncio.wait_for(client.wait_for_state_change(30.0), 0.05)
 
@@ -2568,33 +2568,33 @@ class TestSubscribeExactly:
 
         client, fake = _connected_client()
 
-        await client._subscribe_and_wait(["a/topic"], timeout=1.0)
+        await client._subscriptions.request(["a/topic"], timeout=1.0)
 
         assert fake.subscribe_args == [("a/topic", 1, math.inf)]
-        assert client._inflight == set()
+        assert client._subscriptions._inflight == set()
 
     @pytest.mark.asyncio
     async def test_a_dead_connection_is_revived_with_the_callers_timeout(self) -> None:
         client, _fake = _connected_client()
-        client._connected = False
+        client._connection.connected = False
 
         async def revive(*, timeout: float | None = None) -> None:
-            client._connected = True
+            client._connection.connected = True
 
-        client.reconnect = AsyncMock(side_effect=revive)  # type: ignore[method-assign]
+        client._connection.reconnect = AsyncMock(side_effect=revive)  # type: ignore[method-assign]
 
-        await client._subscribe_and_wait(["a/topic"], timeout=2.5)
+        await client._subscriptions.request(["a/topic"], timeout=2.5)
 
-        assert client.reconnect.await_args.kwargs == {"timeout": 2.5}
+        assert client._connection.reconnect.await_args.kwargs == {"timeout": 2.5}
 
     @pytest.mark.asyncio
     async def test_a_client_left_down_after_the_revival_is_named(self) -> None:
         client, _fake = _connected_client()
-        client._connected = False
-        client.reconnect = AsyncMock()  # type: ignore[method-assign]  # stays down
+        client._connection.connected = False
+        client._connection.reconnect = AsyncMock()  # type: ignore[method-assign]  # stays down
 
         with pytest.raises(ShadowError) as excinfo:
-            await client._subscribe_and_wait(["a/topic"], timeout=0.1)
+            await client._subscriptions.request(["a/topic"], timeout=0.1)
         assert excinfo.value.reason is CloudErrorReason.CONNECTION_FAILED
 
     @pytest.mark.asyncio
@@ -2613,7 +2613,7 @@ class TestSubscribeExactly:
         client, _fake = _connected_client(fake=_FakeAioClient(suback=answers.__getitem__))
 
         with pytest.raises(SubscriptionRejectedError) as excinfo:
-            await client._subscribe_and_wait(list(answers), timeout=0.02)
+            await client._subscriptions.request(list(answers), timeout=0.02)
 
         assert "{'a/topic': 4, 'b/topic': 'boom'} (paho error codes)" in str(excinfo.value)
         assert client.last_subscribe_unconfirmed == ["n1/topic", "n2/topic"]
@@ -2623,7 +2623,7 @@ class TestSubscribeExactly:
         client, _fake = _connected_client(fake=_FakeAioClient(suback=lambda _t: [0x80]))
 
         with pytest.raises(SubscriptionRejectedError) as excinfo:
-            await client._subscribe_and_wait([_SUB_TOPIC], timeout=1.0)
+            await client._subscriptions.request([_SUB_TOPIC], timeout=1.0)
 
         assert f"{{'{_SUB_SHOWN}': [128]}}" in str(excinfo.value)
 
@@ -2631,8 +2631,8 @@ class TestSubscribeExactly:
     async def test_the_unconfirmed_count_adds_up_across_subscribes(self) -> None:
         client, _fake = _connected_client(fake=_FakeAioClient(suback=lambda _t: NEVER))
 
-        await client._subscribe_and_wait(["a/topic"], timeout=0.01)
-        await client._subscribe_and_wait(["b/topic", "c/topic"], timeout=0.01)
+        await client._subscriptions.request(["a/topic"], timeout=0.01)
+        await client._subscriptions.request(["b/topic", "c/topic"], timeout=0.01)
 
         assert client.subscribe_unconfirmed_count == 3
 
@@ -2642,9 +2642,9 @@ class TestSubscribeExactly:
     ) -> None:
         client, _fake = _connected_client(fake=_FakeAioClient(suback=lambda _t: NEVER))
         caplog.set_level(logging.WARNING, logger="roombapy_prime")
-        await client._subscribe_and_wait([_SUB_TOPIC], timeout=0.01)
-        client._disconnect_reason = "Normal disconnection"
-        await client._subscribe_and_wait([_SUB_TOPIC], timeout=0.01)
+        await client._subscriptions.request([_SUB_TOPIC], timeout=0.01)
+        client._connection.disconnect_reason = "Normal disconnection"
+        await client._subscriptions.request([_SUB_TOPIC], timeout=0.01)
 
         first, second = [r.getMessage() for r in caplog.records]
         assert "has not reported a disconnect" in first
@@ -2664,7 +2664,7 @@ class TestSubscribeExactly:
 
         client, _fake = _connected_client(fake=_FakeAioClient(suback=late_no))
         caplog.set_level(logging.WARNING, logger="roombapy_prime")
-        caller = asyncio.ensure_future(client._subscribe_and_wait([_SUB_TOPIC], timeout=30.0))
+        caller = asyncio.ensure_future(client._subscriptions.request([_SUB_TOPIC], timeout=30.0))
         await asyncio.sleep(0.01)
         caller.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -2698,7 +2698,7 @@ class TestReleasingAnswerTopics:
     def _client_with(topics: list[str]) -> tuple[PrimeMqttClient, _FakeAioClient]:
         client, fake = _connected_client()
         client.GET_SUBSCRIPTION_CACHE = 1  # type: ignore[misc]
-        client._subscribed_topics = dict.fromkeys(topics)
+        client._subscriptions.answers = dict.fromkeys(topics)
         return client, fake
 
     @pytest.mark.asyncio
@@ -2706,13 +2706,13 @@ class TestReleasingAnswerTopics:
         client, fake = self._client_with(["old/topic", "new/topic"])
         done = asyncio.get_running_loop().create_future()
         done.set_result([1])
-        client._subscribe_tasks["old/topic"] = done  # type: ignore[assignment]
+        client._subscriptions.tasks["old/topic"] = done  # type: ignore[assignment]
 
-        await client._release_oldest_answers()
+        await client._requests._release_oldest_answers()
 
         assert fake.unsubscribed == ["old/topic"]
-        assert "old/topic" not in client._subscribed_topics
-        assert "old/topic" not in client._subscribe_tasks
+        assert "old/topic" not in client._subscriptions.answers
+        assert "old/topic" not in client._subscriptions.tasks
 
     @pytest.mark.asyncio
     async def test_an_unconfirmed_release_keeps_the_topic_and_says_why(
@@ -2726,9 +2726,9 @@ class TestReleasingAnswerTopics:
 
         fake.unsubscribe = refuse  # type: ignore[method-assign]
 
-        await client._release_oldest_answers()
+        await client._requests._release_oldest_answers()
 
-        assert list(client._subscribed_topics) == [_SUB_TOPIC, "new/topic"]
+        assert list(client._subscriptions.answers) == [_SUB_TOPIC, "new/topic"]
         assert _SUB_SHOWN in caplog.text
         assert "0123456789ABCDEF" not in caplog.text
 
@@ -2736,7 +2736,7 @@ class TestReleasingAnswerTopics:
 class TestALateConnectionIsClosed:
     @pytest.mark.asyncio
     async def test_a_cancelled_handshake_closes_the_paho_client_underneath(self) -> None:
-        from roombapy_prime.mqtt_client import _discard_late_connection
+        from roombapy_prime._mqtt_connection import _discard_late_connection
 
         paho = MagicMock()
         client = MagicMock(spec=["_client"])
@@ -2753,7 +2753,7 @@ class TestALateConnectionIsClosed:
 
     @pytest.mark.asyncio
     async def test_a_finished_handshake_is_closed_in_a_kept_task(self) -> None:
-        from roombapy_prime.mqtt_client import _BACKGROUND, _discard_late_connection
+        from roombapy_prime._mqtt_connection import _BACKGROUND, _discard_late_connection
 
         fake = _FakeAioClient()
         enter = asyncio.get_running_loop().create_future()
@@ -2783,22 +2783,22 @@ class TestALateConnectionIsClosed:
 
         enter = asyncio.get_running_loop().create_future()
         closing = asyncio.get_running_loop().create_future()
-        client._late = (enter, [closing], 7.0)  # type: ignore[list-item]
+        client._connection._late = (enter, [closing], 7.0)  # type: ignore[list-item]
         monkeypatch.setattr(asyncio, "wait", record_wait)
 
-        await client._settle_late_connection()
+        await client._connection._settle_late_connection()
 
         assert waits and all(w is not None and w <= 7.0 + 5.0 for w in waits)
-        assert client._late is None
+        assert client._connection._late is None
 
 
 class TestOpeningAndClosingExactly:
     @pytest.mark.asyncio
     async def test_closing_a_dead_connection_touches_nothing(self) -> None:
         client, fake = _connected_client()
-        client._connected = False
+        client._connection.connected = False
 
-        await client._close(deliberate=True)
+        await client._connection._close(deliberate=True)
 
         assert not fake.exited
 
@@ -2813,7 +2813,7 @@ class TestOpeningAndClosingExactly:
 
         fake.__aexit__ = dead  # type: ignore[method-assign]
 
-        await client._close(deliberate=True)
+        await client._connection._close(deliberate=True)
 
         assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
@@ -2823,7 +2823,7 @@ class TestOpeningAndClosingExactly:
     ) -> None:
         client, _fake = _connected_client()
         pump = asyncio.ensure_future(asyncio.Event().wait())
-        client._pump_task = pump
+        client._connection._pump_task = pump
         waits: list[float | None] = []
         real_wait = asyncio.wait
 
@@ -2833,7 +2833,7 @@ class TestOpeningAndClosingExactly:
 
         monkeypatch.setattr(asyncio, "wait", record_wait)
 
-        await client._close(deliberate=True)
+        await client._connection._close(deliberate=True)
         await asyncio.sleep(0)
 
         assert waits == [5.0]
@@ -2850,7 +2850,7 @@ class TestOpeningAndClosingExactly:
             built.append(timeout)
             return _LiveFake()
 
-        monkeypatch.setattr(client, "_build_client", build)
+        monkeypatch.setattr(client._connection, "build", build)
 
         await client.connect(timeout=3.0)
         await client.reconnect(timeout=4.0, force=True)
@@ -2864,14 +2864,14 @@ class TestOpeningAndClosingExactly:
     ) -> None:
         """connect() and reconnect() hold the lock a revival waits for."""
         client = PrimeMqttClient(token=_dummy_token(), endpoint="e", blid="B")
-        monkeypatch.setattr(client, "_build_client", lambda timeout: _LiveFake())
-        client._persistent["w/topic"] = [print]
+        monkeypatch.setattr(client._connection, "build", lambda timeout: _LiveFake())
+        client._subscriptions.watchers["w/topic"] = [print]
         calls: list[dict[str, Any]] = []
 
         async def record(topics: list[str], timeout: float | None = None, **kw: Any) -> None:
             calls.append(kw)
 
-        monkeypatch.setattr(client, "_subscribe_and_wait", record)
+        monkeypatch.setattr(client._subscriptions, "request", record)
 
         await client.connect(timeout=1.0)
         await client.reconnect(timeout=1.0, force=True)
@@ -2883,7 +2883,7 @@ class TestOpeningAndClosingExactly:
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
         client = PrimeMqttClient(token=_dummy_token(), endpoint="e", blid="B")
-        monkeypatch.setattr(client, "_build_client", lambda timeout: _LiveFake())
+        monkeypatch.setattr(client._connection, "build", lambda timeout: _LiveFake())
         await client.connect(timeout=1.0)
         await client.reconnect(timeout=1.0, force=True)
 
@@ -2907,9 +2907,9 @@ class TestOpeningAndClosingExactly:
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
         client = PrimeMqttClient(token=_dummy_token(), endpoint="e", blid="B")
-        monkeypatch.setattr(client, "_build_client", lambda timeout: _LiveFake())
+        monkeypatch.setattr(client._connection, "build", lambda timeout: _LiveFake())
         await client.connect(timeout=1.0)
-        client._set_closed(True)
+        client._connection._set_closed(True)
 
         await client.connect(timeout=1.0)
 
@@ -2931,14 +2931,14 @@ class TestOpeningAndClosingExactly:
             return fake
 
         fake.__aenter__ = slow_enter  # type: ignore[method-assign]
-        monkeypatch.setattr(client, "_build_client", lambda timeout: fake)
+        monkeypatch.setattr(client._connection, "build", lambda timeout: fake)
 
         caller = asyncio.ensure_future(client.connect(timeout=4.0))
         await entered.wait()
         caller.cancel()
         with pytest.raises(asyncio.CancelledError):
             await caller
-        enter, closings, timeout = client._late  # type: ignore[misc]
+        enter, closings, timeout = client._connection._late  # type: ignore[misc]
         assert timeout == 4.0
 
         release.set()
@@ -2959,7 +2959,7 @@ class TestOpeningAndClosingExactly:
         client = PrimeMqttClient(token=_dummy_token(), endpoint="e", blid="B")
         fake = _LiveFake(enter_error=RuntimeError("odd"))
         fake._client = MagicMock()  # type: ignore[attr-defined]
-        monkeypatch.setattr(client, "_build_client", lambda timeout: fake)
+        monkeypatch.setattr(client._connection, "build", lambda timeout: fake)
 
         with pytest.raises(RuntimeError):
             await client.connect(timeout=1.0)
@@ -2970,7 +2970,7 @@ class TestOpeningAndClosingExactly:
     async def test_a_discarded_connection_that_will_not_close_is_logged_with_its_error(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        from roombapy_prime.mqtt_client import _close_quietly
+        from roombapy_prime._mqtt_connection import _close_quietly
 
         fake = _FakeAioClient()
         caplog.set_level(logging.DEBUG, logger="roombapy_prime")
@@ -2988,7 +2988,7 @@ class TestOpeningAndClosingExactly:
     def test_an_abandoned_connection_that_will_not_close_is_logged_with_its_error(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        from roombapy_prime.mqtt_client import _abandon
+        from roombapy_prime._mqtt_connection import _abandon
 
         client = MagicMock(spec=["_client"])
         client._client.disconnect.side_effect = OSError("socket")
@@ -3013,7 +3013,7 @@ async def test_a_robots_channel_opens_the_connection_with_its_timeout(
         built.append(timeout)
         return _LiveFake()
 
-    monkeypatch.setattr(client, "_build_client", build)
+    monkeypatch.setattr(client._connection, "build", build)
 
     await RobotChannel(client, "0123456789ABCDE2").connect(3.0)
 
@@ -3024,7 +3024,7 @@ class TestMessagesAndEndsExactly:
     def test_paho_lines_keep_their_details_at_debug(self) -> None:
         """Every field a caller passes reaches the record, and the record
         names the caller, not the bridge."""
-        from roombapy_prime.mqtt_client import _DebugOnlyLogger
+        from roombapy_prime._mqtt_connection import _DebugOnlyLogger
 
         target = logging.getLogger("roombapy_prime.test_bridge")
         target.setLevel(logging.DEBUG)
@@ -3054,9 +3054,9 @@ class TestMessagesAndEndsExactly:
     def test_a_payload_that_is_neither_json_nor_bytes_arrives_as_its_text(self) -> None:
         client, _fake = _connected_client()
         got: list[Any] = []
-        client._persistent["t"] = [lambda r: got.append(r.payload)]
+        client._subscriptions.watchers["t"] = [lambda r: got.append(r.payload)]
 
-        client._dispatch("t", 3.5j)
+        client._subscriptions.deliver("t", 3.5j)
 
         assert got == ["3.5j"]
 
@@ -3068,10 +3068,10 @@ class TestMessagesAndEndsExactly:
         def boom(_r: Any) -> None:
             raise ValueError("bad")
 
-        client._pending[_SUB_TOPIC] = [boom]
-        client._persistent[_SUB_TOPIC] = [boom]
+        client._subscriptions.waiters[_SUB_TOPIC] = [boom]
+        client._subscriptions.watchers[_SUB_TOPIC] = [boom]
 
-        client._dispatch(_SUB_TOPIC, b"{}")
+        client._subscriptions.deliver(_SUB_TOPIC, b"{}")
 
         assert len(caplog.records) == 2
         for record in caplog.records:
@@ -3091,13 +3091,13 @@ class TestMessagesAndEndsExactly:
             raise MqttError("timed out")
 
         fake.unsubscribe = refuse  # type: ignore[method-assign]
-        client._persistent[_SUB_TOPIC] = [print]
-        client._subscribe_tasks[_SUB_TOPIC] = asyncio.get_running_loop().create_future()  # type: ignore[assignment]
+        client._subscriptions.watchers[_SUB_TOPIC] = [print]
+        client._subscriptions.tasks[_SUB_TOPIC] = asyncio.get_running_loop().create_future()  # type: ignore[assignment]
 
         await client.unsubscribe(_SUB_TOPIC, print)
 
         assert asked == [(_SUB_TOPIC, 3.0)]
-        assert _SUB_TOPIC not in client._subscribe_tasks
+        assert _SUB_TOPIC not in client._subscriptions.tasks
         assert "0123456789ABCDEF" not in caplog.text
 
     @pytest.mark.asyncio
@@ -3105,27 +3105,27 @@ class TestMessagesAndEndsExactly:
         self,
     ) -> None:
         client, _fake = _connected_client()
-        client._generation = 1
+        client._connection.generation = 1
         waiter = asyncio.ensure_future(client.wait_for_disconnect(1))
         anyone = asyncio.ensure_future(client.wait_for_disconnect())
         await asyncio.sleep(0)
 
-        client._connection_lost("keepalive timeout")
-        client._disconnect_reason = "something later"
+        client._connection._connection_lost("keepalive timeout")
+        client._connection.disconnect_reason = "something later"
 
         assert await waiter == "keepalive timeout"
         assert await anyone == "something later"
-        assert client._disconnect_waiters == []
-        client._disconnect_reason = None
+        assert client._connection._disconnect_waiters == []
+        client._connection.disconnect_reason = None
         assert await client.wait_for_disconnect(5) == "unknown"
 
     @pytest.mark.asyncio
     async def test_the_memory_of_ends_stays_bounded(self) -> None:
         client, _fake = _connected_client()
         for generation in range(1, 101):
-            client._generation = generation
-            client._connected = True
-            client._connection_lost(f"drop {generation}")
+            client._connection.generation = generation
+            client._connection.connected = True
+            client._connection._connection_lost(f"drop {generation}")
 
         assert client.ended(100) == ("drop 100", False)
         assert client.ended(1) is None
@@ -3136,28 +3136,28 @@ class TestMessagesAndEndsExactly:
         old = _LiveFake()
         await old.queue.put(MqttError("gone"))
 
-        await client._pump(old)  # type: ignore[arg-type]
+        await client._connection._pump(old)  # type: ignore[arg-type]
 
-        assert client._connected
+        assert client._connection.connected
 
     def test_a_drop_without_words_is_named_by_its_type(self) -> None:
-        from roombapy_prime.mqtt_client import _describe_disconnect
+        from roombapy_prime._mqtt_connection import _describe_disconnect
 
         assert _describe_disconnect(ConnectionResetError()) == "ConnectionResetError"
 
     @pytest.mark.asyncio
     async def test_a_subscribe_on_a_present_but_dead_client_revives_it_first(self) -> None:
         client, _fake = _connected_client()
-        client._connected = False
+        client._connection.connected = False
 
         async def revive(*_a: Any, **_k: Any) -> None:
-            client._connected = True
+            client._connection.connected = True
 
-        client.reconnect = AsyncMock(side_effect=revive)  # type: ignore[method-assign]
+        client._connection.reconnect = AsyncMock(side_effect=revive)  # type: ignore[method-assign]
 
         await client.subscribe("a/topic", print)
 
-        client.reconnect.assert_awaited_once()
+        client._connection.reconnect.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_a_subscribe_repeats_only_when_the_connection_changed_meanwhile(self) -> None:
@@ -3165,7 +3165,7 @@ class TestMessagesAndEndsExactly:
 
         def answer(_t: str) -> list[int]:
             if len(fake.subscribed) == 1:
-                client._generation += 1  # a reconnect while the SUBACK was due
+                client._connection.generation += 1  # a reconnect while the SUBACK was due
             return [1]
 
         fake.suback = answer
@@ -3193,7 +3193,7 @@ class TestMessagesAndEndsExactly:
         from roombapy_prime.mqtt_client import RobotChannel
 
         client, _fake = _connected_client()
-        client._ends[4] = ("gone", False)
+        client._connection._ends[4] = ("gone", False)
         client.wait_for_state_change = AsyncMock()  # type: ignore[method-assign]
         channel = RobotChannel(client, "0123456789ABCDE1")
         channel.closed_by_robot = False
@@ -3204,7 +3204,7 @@ class TestMessagesAndEndsExactly:
         assert channel.ended(4) == ("gone", False)
 
     def test_a_failed_connect_says_what_failed(self) -> None:
-        from roombapy_prime.mqtt_client import _raise_connect_error
+        from roombapy_prime._mqtt_connection import _raise_connect_error
 
         with pytest.raises(ShadowError, match="odd") as excinfo:
             _raise_connect_error(MqttError("odd"), 1.0)
@@ -3221,10 +3221,10 @@ class TestMessagesAndEndsExactly:
         fake.publish_error = MqttCodeError(4, "no")
 
         with pytest.raises(ShadowError) as refused:
-            await client._publish(_SUB_TOPIC, b"{}")
-        client._connected = False
+            await client._connection.publish(_SUB_TOPIC, b"{}")
+        client._connection.connected = False
         with pytest.raises(ShadowError) as down:
-            await client._publish(_SUB_TOPIC, b"{}")
+            await client._connection.publish(_SUB_TOPIC, b"{}")
 
         for excinfo in (refused, down):
             assert f"PUBLISH to {_SUB_SHOWN} " in str(excinfo.value)
@@ -3243,16 +3243,16 @@ class TestMessagesAndEndsExactly:
 @pytest.mark.parametrize("generation", [None, 1])
 async def test_a_cancelled_wait_for_a_disconnect_leaves_no_waiter(generation) -> None:
     client, _fake = _connected_client()
-    client._generation = 1
+    client._connection.generation = 1
     waiting = asyncio.ensure_future(client.wait_for_disconnect(generation))
     await asyncio.sleep(0)
-    assert len(client._disconnect_waiters) == 1
+    assert len(client._connection._disconnect_waiters) == 1
 
     waiting.cancel()
     with pytest.raises(asyncio.CancelledError):
         await waiting
 
-    assert client._disconnect_waiters == []
+    assert client._connection._disconnect_waiters == []
 
 
 @pytest.mark.asyncio
@@ -3297,7 +3297,7 @@ async def test_a_handshake_done_when_the_cancel_arrives_is_closed(
         return fake
 
     fake.__aenter__ = enter  # type: ignore[method-assign]
-    monkeypatch.setattr(client, "_build_client", lambda timeout: fake)
+    monkeypatch.setattr(client._connection, "build", lambda timeout: fake)
     caller = asyncio.ensure_future(client.connect(timeout=4.0))
     await entered.wait()
 
@@ -3306,7 +3306,7 @@ async def test_a_handshake_done_when_the_cancel_arrives_is_closed(
     with pytest.raises(asyncio.CancelledError):
         await caller
 
-    entered_future, closings, _timeout = client._late  # type: ignore[misc]
+    entered_future, closings, _timeout = client._connection._late  # type: ignore[misc]
     assert entered_future.done()
     (closing,) = closings
     await closing

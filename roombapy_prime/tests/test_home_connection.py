@@ -159,7 +159,7 @@ async def test_a_watcher_left_during_the_move_leaves_nothing_behind(
     await home.account.relogin()
     await _end(task)
 
-    assert home.account._connection_for(PRIME)._persistent == {}
+    assert home.account._connection_for(PRIME)._subscriptions.watchers == {}
     await home.close()
 
 
@@ -178,14 +178,14 @@ async def test_a_call_after_a_drop_renews_the_expired_token(
     await asyncio.sleep(0.01)  # The task that renews the token sleeps now.
     connection = home.account._connection_for(PRIME)
     home.account._login_result.connection_tokens[:] = [_token(expires=int(time.time()) - 60)]
-    connection._token = _token(expires=int(time.time()) - 60)
+    connection._connection.token = _token(expires=int(time.time()) - 60)
     broker.live.drop("sleep")
     await _until(lambda: not connection.connected)
     login = _next_login(monkeypatch, _login_with())
 
     await robot.find()
 
-    left = connection._token.seconds_until_expiry()
+    left = connection._connection.token.seconds_until_expiry()
     assert left is not None and left > 0
     login.assert_awaited_once()
     await home.close()
@@ -357,7 +357,7 @@ async def test_a_setting_is_confirmed_while_another_command_ends() -> None:
         broker.conns.append(_Strict(broker))
         return broker.live
 
-    home.account._connection_for(PRIME)._build_client = build  # type: ignore[method-assign,assignment]
+    home.account._connection_for(PRIME)._connection.build = build  # type: ignore[method-assign,assignment]
     later = asyncio.get_running_loop().call_later
     written = asyncio.Event()
 

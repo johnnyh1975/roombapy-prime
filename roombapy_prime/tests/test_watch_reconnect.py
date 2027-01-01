@@ -27,6 +27,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from aiomqtt import MqttError
 
+from roombapy_prime._mqtt_connection import MqttConnection
 from roombapy_prime.auth import ConnectionToken
 from roombapy_prime.mqtt_client import PrimeMqttClient, ShadowError
 from roombapy_prime.prime_robot import PrimeRobot, _first_of
@@ -148,7 +149,7 @@ async def _setup(
 ) -> tuple[PrimeRobot, PrimeMqttClient, _Broker]:
     broker = _Broker()
     client = PrimeMqttClient(token=_token(expires), endpoint="e", blid=blid)
-    client._build_client = broker.build  # type: ignore[method-assign,assignment]
+    client._connection.build = broker.build  # type: ignore[method-assign,assignment]
     client.SUBACK_TIMEOUT_SECONDS = 0.05
     robot = PrimeRobot(
         blid=blid, mqtt_client=client, rest_client=AsyncMock(),
@@ -379,7 +380,7 @@ async def test_a_late_suback_ends_the_retries() -> None:
         return conn
 
     broker.build = build_with_late_suback  # type: ignore[method-assign]
-    client._build_client = broker.build  # type: ignore[method-assign,assignment]
+    client._connection.build = broker.build  # type: ignore[method-assign,assignment]
     broker.live.drop("blip")
     await _until(lambda: len(broker.conns) == 2 and client.connected)
     release.set()
@@ -934,7 +935,7 @@ def _two_robot_account(broker: _Broker, monkeypatch: Any, expires: int | None = 
     from roombapy_prime.account import CloudAccount
     from roombapy_prime.auth import CloudCredentials, LoginResult, RobotLoginEntry
 
-    monkeypatch.setattr(PrimeMqttClient, "_build_client", lambda self, timeout: broker.build(timeout))
+    monkeypatch.setattr(MqttConnection, "build", lambda self, timeout: broker.build(timeout))
     monkeypatch.setattr(PrimeMqttClient, "SUBACK_TIMEOUT_SECONDS", 0.05)
     token = ConnectionToken(
         client_id="cid", iot_token="t", iot_signature="s", iot_authorizer_name="a",
@@ -1089,7 +1090,7 @@ async def test_prefix_change_is_signalled_without_migrating_raw_or_sending_comma
     robot.set_topic_prefix_changed_callback(lambda: callbacks.append(True))
     try:
         await _subscribed(broker, raw)
-        client._token = _token(expires=int(time.time()) - 1)
+        client._connection.token = _token(expires=int(time.time()) - 1)
         if recovery == 'proactive':
             await robot._refresh_loop()
         else:
@@ -1098,14 +1099,14 @@ async def test_prefix_change_is_signalled_without_migrating_raw_or_sending_comma
         await _subscribed(broker, raw)
         assert robot.topic_prefix_changed is True
         assert callbacks == [True]
-        assert list(client._persistent) == [raw]
+        assert list(client._subscriptions.watchers) == [raw]
         assert robot._irbt_topic_prefix == 'irbt'
         assert not any(c.published for c in broker.conns)
         broker.live.deliver(raw, b'{"literal":true}')
         await _until(lambda: watch.got == [{'literal': True}])
     finally:
         await watch.stop()
-        assert not client._persistent
+        assert not client._subscriptions.watchers
         await robot.disconnect()
 
 

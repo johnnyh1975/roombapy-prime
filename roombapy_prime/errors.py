@@ -117,6 +117,40 @@ class CloudError(Exception):
             self.reason = reason
 
 
+class ShadowError(CloudError):
+    """A connection, a shadow read or write, or a publish failed. `reason`
+    says why; every raise names one."""
+
+
+class SubscriptionRejectedError(CloudError):
+    """A subscription failed. `reason` is SUBSCRIPTION_REJECTED when the
+    cloud refused the topic, SUBSCRIPTION_NOT_SENT when the request never left.
+
+    Not a ShadowError: every `watch_*()` call can raise it."""
+
+    reason: CloudErrorReason = CloudErrorReason.SUBSCRIPTION_REJECTED
+
+
+class ShadowSSLError(ShadowError):
+    """iRobot's certificate could not be checked. `reason` tells a problem of
+    this computer from an expired certificate."""
+
+    reason: CloudErrorReason = CloudErrorReason.SSL_UNVERIFIED
+
+
+class ShadowConnectionError(ShadowError):
+    """No connection could be made. The cause may be iRobot's side or the
+    local network. A broker that does not answer is a ShadowError with the
+    reason TIMEOUT."""
+
+    reason: CloudErrorReason = CloudErrorReason.CONNECTION_FAILED
+
+
+def closed_error(what: str) -> ShadowConnectionError:
+    return ShadowConnectionError(f"{what} was closed", reason=CloudErrorReason.NOT_CONNECTED)
+
+
+
 class RobotNotReadyError(CloudError, RuntimeError, ValueError):
     """The login did not give what this call needs, usually the topic prefix.
     Also a RuntimeError and a ValueError, for callers that catch those."""

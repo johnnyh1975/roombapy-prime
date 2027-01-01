@@ -117,7 +117,7 @@ def _broker_of(home: Home, **token: Any) -> _Broker:
     broker = _Broker()
     home.account._login_result.connection_tokens.append(_token(**token))
     client = home.account._connection_for(PRIME)
-    client._build_client = broker.build  # type: ignore[method-assign,assignment]
+    client._connection.build = broker.build  # type: ignore[method-assign,assignment]
     client.SUBACK_TIMEOUT_SECONDS = 0.05
     return broker
 
@@ -363,10 +363,10 @@ async def test_an_expired_token_is_renewed_before_the_first_connection(
     client, used = home.account._connection_for(PRIME), []
 
     def build(timeout: float) -> Any:
-        used.append(client._token.iot_token)
+        used.append(client._connection.token.iot_token)
         return broker.build(timeout)
 
-    client._build_client = build  # type: ignore[method-assign]
+    client._connection.build = build  # type: ignore[method-assign]
 
     await asyncio.gather(home.robot("Downstairs").find(), home.robot("Downstairs").find())
 

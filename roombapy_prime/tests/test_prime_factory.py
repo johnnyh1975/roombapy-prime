@@ -50,7 +50,7 @@ async def test_create_prime_robot_wires_blid_and_endpoints(monkeypatch: pytest.M
 
     assert robot.blid == "BLID123"
     assert robot._mqtt._blid == "BLID123"
-    assert robot._mqtt._endpoint == "mqtt.example.invalid"
+    assert robot._mqtt._connection._endpoint == "mqtt.example.invalid"
     assert robot._rest._http_base_auth == "https://http-base-auth.example.invalid"
     assert robot._rest._credentials.access_key_id == "ak"
     assert robot._irbt_topic_prefix == "irbt-fake-prefix"
@@ -107,7 +107,7 @@ async def test_create_prime_robot_accepts_pre_fetched_login_result(monkeypatch: 
 
     assert login_call_count == 0, "login() should never be called when login_result is provided"
     assert robot.blid == "BLID123"
-    assert robot._mqtt._endpoint == "mqtt.example.invalid"
+    assert robot._mqtt._connection._endpoint == "mqtt.example.invalid"
 
 
 @pytest.mark.asyncio
@@ -215,7 +215,7 @@ async def test_standalone_rest_renewal_exposes_prefix_signal(monkeypatch, deploy
     await robot.get_robot_parts()
     assert robot.topic_prefix_changed is True
     assert robot._irbt_topic_prefix == 'v007-irbthbu'
-    assert robot._mqtt._client is None
+    assert robot._mqtt._connection.client is None
     authenticate.assert_awaited_once()
 
 
