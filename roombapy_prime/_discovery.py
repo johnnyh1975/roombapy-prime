@@ -5,6 +5,7 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#fi
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -12,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from ._classic_local import check_address, need_roombapy
 from ._commands import check_wait
+from ._mqtt_connection import _DebugOnlyLogger
 from .auth import RobotLoginEntry
 from .errors import InvalidArgumentError
 from .mqtt_client import ShadowConnectionError
@@ -19,6 +21,9 @@ from .robots import RobotKind, kind_of
 
 if TYPE_CHECKING:
     from roombapy import RoombaInfo
+
+#: roombapy writes each answer to its log, with the whole id and the hardware address.
+_ROOMBAPY_LOG = _DebugOnlyLogger(logging.getLogger("roombapy.discovery"))
 
 #: How long one round listens. Each asks again: a question or an answer can get lost.
 _ROUND = 1.0
@@ -71,7 +76,9 @@ async def search(
     found: dict[str, FoundRobot] = {}
     end = time.monotonic() + wait
     try:
-        async with RoombaDiscovery() as discovery:
+        discovery = RoombaDiscovery()
+        discovery.log = _ROOMBAPY_LOG
+        async with discovery:
             while (left := end - time.monotonic()) > 0 and not enough(found):
                 if address is None:
                     answers = await discovery.get_all(min(left, _ROUND))

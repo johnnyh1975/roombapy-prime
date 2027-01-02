@@ -31,7 +31,7 @@ class OdoaFeatures:
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/obstacle-images.md#odoafeats-of-a-mission"""
 
     levels: dict[str, int] = field(default_factory=dict)
-    raw: dict[str, Any] = field(default_factory=dict)
+    raw: dict[str, Any] = field(default_factory=dict, repr=False)
 
     @classmethod
     def from_json(cls, data: Any) -> OdoaFeatures | None:

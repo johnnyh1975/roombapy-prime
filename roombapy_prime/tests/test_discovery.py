@@ -279,3 +279,15 @@ async def test_a_closed_home_does_not_search(home: Home, network: _Network) -> N
     with pytest.raises(ShadowError, match="was closed"):
         await home.find_local()
     assert network.asked == 0
+
+
+@pytest.mark.asyncio
+async def test_the_search_logs_no_whole_id_and_no_hardware_address(
+    network: _Network, caplog: pytest.LogCaptureFixture
+) -> None:
+    network.has("0123456789ABCDEF")
+    with caplog.at_level("DEBUG"):
+        (found,) = await discover_robots(wait=0.3)
+    assert found.blid == "0123456789ABCDEF"
+    assert "Received response" in caplog.text and "…CDEF" in caplog.text
+    assert found.blid not in caplog.text and "aa:bb:cc" not in caplog.text

@@ -60,7 +60,7 @@ class ClassicMap:
     user_map_version: str | None = None
     #: The last version the robot saved itself.
     robot_map_version: str | None = None
-    raw: dict[str, Any] = field(default_factory=dict)
+    raw: dict[str, Any] = field(default_factory=dict, repr=False)
 
     @classmethod
     def from_json(cls, data: Any) -> ClassicMap:

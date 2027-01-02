@@ -95,7 +95,7 @@ class RoutineCommand:
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#fields-of-a-room-command"""
 
     command_type: MissionCommandType
-    asset_id: str
+    asset_id: str = field(repr=False)
     map_id: str | None = None
     #: 1 cleans the regions in the listed order, 0 leaves the order to the
     #: robot. Known from Classic robots.

@@ -332,7 +332,7 @@ class MissionCommandRecord:
     user_map_id: str | None = None
     params: CommandParams | None = None
     regions: list[Region] = field(default_factory=list)
-    robot_id: str | None = None
+    robot_id: str | None = field(default=None, repr=False)
     time: int | None = None
 
     @classmethod
@@ -382,7 +382,7 @@ class MissionHistoryEntry:
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#fields-of-a-mission"""
 
     mission_id: str | None = None
-    robot_id: str | None = None
+    robot_id: str | None = field(default=None, repr=False)
     start_time: int | None = None
     timestamp: int | None = None
     duration_m: int | None = None
@@ -416,7 +416,7 @@ class MissionHistoryEntry:
     #: `models.obstacle_review`). None without a camera.
     odoa_features: OdoaFeatures | None = None
     #: The unchanged answer for this mission.
-    raw: dict[str, Any] = field(default_factory=dict)
+    raw: dict[str, Any] = field(default_factory=dict, repr=False)
     #: The number of the error that ended the mission (`pauseId`); 0 for none.
     #: It can be 0 although the mission ended `stuck`. Not `error_code`, which
     #: robots leave out.

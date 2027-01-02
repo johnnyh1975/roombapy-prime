@@ -86,7 +86,8 @@ LAYERS: dict[str, set[str]] = {
     "classic_robot": _BASE | {
         "auth", "models", "rest", "mqtt_client", "_commands", "_classic_local",
         "_classic_schedule", "robots"},
-    "_discovery": _BASE | {"auth", "mqtt_client", "_commands", "_classic_local", "robots"},
+    "_discovery": _BASE | {
+        "auth", "mqtt_client", "_commands", "_classic_local", "_mqtt_connection", "robots"},
     "home": _BASE | {
         "auth", "models", "mqtt_client", "prime_robot", "account", "_commands", "_classic_local",
         "_tasks", "_discovery", "classic_robot", "robots",

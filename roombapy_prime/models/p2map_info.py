@@ -91,7 +91,7 @@ class P2MapData:
             or self.p2mapv_id
         )
     create_time: Any | None = None
-    robot_id: str | None = None
+    robot_id: str | None = field(default=None, repr=False)
     sku: str | None = None
     last_p2mapv_ts: Any | None = None
     state: Any | None = None
@@ -148,7 +148,7 @@ class P2MapEditSuccessFallback:
     `MapEditResult`."""
 
     status: Any | None = None
-    map_url: str | None = None
+    map_url: str | None = field(default=None, repr=False)
     p2mapv_id: str | None = None
     p2map_metadata: dict[str, Any] = field(default_factory=dict)
 
@@ -198,7 +198,7 @@ class P2MapVersion:
     p2map_id: str = ""
     entity_type: str | None = None
     create_time: int | None = None
-    robot_id: str | None = None
+    robot_id: str | None = field(default=None, repr=False)
     sku: str | None = None
     active_p2mapv_id: str | None = None
     last_p2mapv_ts: int | None = None

@@ -84,7 +84,7 @@ class ClassicFavorite:
     is_hidden: bool | None = None
     commands: list[MissionCommandRecord] = field(default_factory=list)
     #: The unchanged answer for this favorite.
-    raw: dict[str, Any] = field(default_factory=dict)
+    raw: dict[str, Any] = field(default_factory=dict, repr=False)
     #: How many of its commands could not be read and are missing in `commands`.
     unreadable_commands: int = 0
     #: None when the answer does not say. Seen in the favorites of Prime accounts only.

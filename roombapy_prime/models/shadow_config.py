@@ -4,7 +4,7 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#
 from __future__ import annotations
 
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -44,16 +44,16 @@ class HwPartsRev:
     """Parts of the robot (`hwPartsRev`); most fields come empty. `nav_serial_no`
     is a serial number and `mob_blid` an id: do not log them."""
 
-    aoa_serial_no: str | None = None
+    aoa_serial_no: str | None = field(default=None, repr=False)
     cssc_id: str | None = None
     fan: str | None = None
     imu_part_no: str | None = None
     lr_drv: str | None = None
-    mob_blid: str | None = None
+    mob_blid: str | None = field(default=None, repr=False)
     mob_board: int | None = None
-    nav_serial_no: str | None = None
+    nav_serial_no: str | None = field(default=None, repr=False)
     ui: str | None = None
-    wlan0_hw_addr: str | None = None
+    wlan0_hw_addr: str | None = field(default=None, repr=False)
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> HwPartsRev:
@@ -94,7 +94,7 @@ class BatInfo:
 
     m_name: Any | None = None
     m_date: Any | None = None
-    m_day_serial: Any | None = None
+    m_day_serial: Any | None = field(default=None, repr=False)
     m_data: Any | None = None
     m_life: Any | None = None
     c_count: int | None = None
@@ -123,7 +123,7 @@ class ConfigInfoShadow:
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#hardware-features-and-connection"""
 
     hw_parts_rev: HwPartsRev | None = None
-    password_hash: str | None = None
+    password_hash: str | None = field(default=None, repr=False)
     bat_info: BatInfo | None = None
     mira_sw_version: MiraSwVersion | None = None
 

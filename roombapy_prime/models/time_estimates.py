@@ -102,7 +102,7 @@ class TimeEstimates:
     """All estimates of a robot, by room and by zone.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md#fields-of-an-estimate"""
 
-    robot_id: str | None = None
+    robot_id: str | None = field(default=None, repr=False)
     #: Empty in answers of robots, like `by_map`.
     mission: list[TimeEstimate] = field(default_factory=list)
     by_map: dict[str, list[TimeEstimate]] = field(default_factory=dict)
