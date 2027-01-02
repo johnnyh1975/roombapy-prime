@@ -101,6 +101,7 @@ robots. Examples: [connection.md](protocol/connection.md#connect-and-read),
 | `await robot.get_state()`, `await robot.get_settings()` | the unnamed shadow, and `rw-settings`, as they were sent | yes |
 | `await robot.change_settings(child_lock=True)` | changes [settings](protocol/settings.md#change-a-setting); `wait=10` waits until the robot reports them | the change it sends, yes |
 | `await robot.list_schedules()`, `await robot.set_schedule_enabled(schedule, False)` | the [schedules](protocol/settings.md#read-the-schedule) of this robot, and one of them on or off | the calls behind it for Prime, yes; on a Classic robot no |
+| `await robot.add_schedule([5], time(9, 30), rooms=["Hall"])`, `change_schedule()`, `remove_schedule()` | [plans a cleaning](protocol/settings.md#add-or-delete-a-schedule), changes or deletes it | no; the form for Prime, yes |
 | `await robot.list_favorites()` | the [favorites](protocol/favorites.md#list-favorites) for this robot | the read behind it, yes |
 | `await robot.set_setting(key, value)` | the same by the key on the wire, unchecked | yes |
 | `robot.watch_current_state()` | [the whole state](protocol/status.md#follow-the-state), now and after each change | yes, with a 980 |

@@ -329,7 +329,7 @@ maps = await home.account.prime_rest().list_maps(robot.blid)
 Every robot has its [settings, schedules](settings.md) and [favorites](favorites.md#list-favorites).
 A [`PrimeRobot`](../API_REFERENCE.md#state-and-changes) also has mission and dock reports and the
 live map. `home.account` is the [`CloudAccount`](connection.md#choose-a-robot): its REST clients
-have maps and quiet times, and change favorites and schedules. Do not log in a second time for
+have maps and quiet times, and change favorites. Do not log in a second time for
 them.
 
 ## When it goes wrong

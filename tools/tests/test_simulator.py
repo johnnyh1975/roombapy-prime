@@ -16,6 +16,7 @@ import sys
 import time
 from collections.abc import AsyncIterator
 from dataclasses import replace
+from datetime import time as clock
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,7 @@ from roombapy_prime import (
     PrimeRobot,
     Robot,
     RobotActivity,
+    RoomRobot,
     ShadowError,
     discover_robots,
     open_home,
@@ -373,6 +375,14 @@ async def test_favorites_and_schedules_of_every_kind_of_robot() -> None:
             assert [one.enabled for one in await robot.list_schedules()] in ([False], [])
             await robot.set_schedule_enabled(monday, True)
             assert [one.enabled for one in await robot.list_schedules()] == [True]
+
+            rooms = {"rooms": (await robot.get_rooms())[:1]} if isinstance(robot, RoomRobot) else {}
+            friday = await robot.add_schedule([4], clock(10), **rooms)
+            friday = await robot.change_schedule(friday, weekdays=[5], start=clock(11, 30))
+            assert [(one.weekdays, one.start) for one in await robot.list_schedules()] == [
+                ([0], clock(9)), ([5], clock(11, 30))]
+            await robot.remove_schedule(friday)
+            assert [one.weekdays for one in await robot.list_schedules()] == [[0]]
 
 
 @pytest.mark.asyncio

@@ -45,6 +45,14 @@ class _Cloud:
             self.sent.append((method, path))
         if path == "/v1/user/households":
             return [{"household_id": one} for one in self.households]
+        if method == "POST" and path.endswith("/settings/schedule"):
+            (new,) = kwargs["body"]["schedules"]
+            self.groups["NEW"] = [{"schedule_id": "NEW_a", "options": {
+                **new["options"], "created_time": "now", "is_smart_clean_fav": False}}]
+            return {"household_schedule_id": "NEW"}
+        if method == "DELETE":
+            del self.groups[path.rsplit("/", 1)[1]]
+            return {}
         if path.endswith("/settings/schedule"):
             return {"household_schedules": [
                 {"household_schedule_id": group, "schedules": copy.deepcopy(entries)}

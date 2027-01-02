@@ -4,12 +4,10 @@ How to read and change what a robot remembers: its settings, the cleaning
 schedule and the times it stays quiet. And how to find out what one robot can
 do at all.
 
-**Applies to:** both kinds: reading and changing settings, reading schedules and turning them
-on or off, and [Automations](#automations). A Prime robot has them in the cloud, a Classic robot
+**Applies to:** both kinds: settings, schedules and [Automations](#automations). A Prime robot has them in the cloud, a Classic robot
 itself, over the [local network](home.md#control-a-classic-robot). What is special about Classic
 is in [Settings](#settings-of-a-classic-robot) and
-[Schedules of a Classic robot](#schedules-of-a-classic-robot). Changing, adding and deleting a
-schedule and quiet times: Prime.
+[Schedules of a Classic robot](#schedules-of-a-classic-robot). Quiet times: Prime.
 
 | I want to … | |
 |---|---|
@@ -20,7 +18,7 @@ schedule and quiet times: Prime.
 | read the cleaning schedule | [Read the schedule](#read-the-schedule) |
 | turn a scheduled cleaning on or off | [Turn a schedule on or off](#turn-a-schedule-on-or-off) |
 | know what a Classic robot can store | [Schedules of a Classic robot](#schedules-of-a-classic-robot) |
-| give one another time or name | [Change a schedule](#change-a-schedule) |
+| give one another time, other days or rooms | [Change a schedule](#change-a-schedule) |
 | add or delete one | [Add or delete a schedule](#add-or-delete-a-schedule) |
 | set quiet times | [Set quiet times](#set-quiet-times) |
 | find out why nothing changed | [When it goes wrong](#when-it-goes-wrong) |
@@ -188,61 +186,81 @@ keeps its schedule itself, in one of two forms:
   `InvalidArgumentError` and writes nothing.
 - The call ends when the robot reports the change, and raises `CommandError` when it did not
   within ten seconds.
-- Adding a schedule or giving it another time: in the app.
+- **A schedule that you add can have several days**, also on the 600 and 900 series. There
+  `list_schedules()` has each of its days as one afterwards.
 
 **Tried:** Roomba+ writes both forms this way. These calls have run against simulated robots and
 recorded states, not yet on a robot.
 
 ## Change a schedule
 
-Another time, other days or another name:
+Other days, another time, another name or other rooms:
 
 ```python
-from dataclasses import replace
+from datetime import time
 
-from roombapy_prime.models import HouseholdSchedule
+hall = next(one for one in await robot.list_schedules() if one.name == "Hall")
 
-hall = next(one for one in await rest.list_schedules() if one.name == "Hall")
-response = await rest.get_schedules(hall.household_id)
-group = next(
-    one for one in response.household_schedules
-    if one.household_schedule_id == hall.household_schedule_id
-)
-entries = [HouseholdSchedule.from_json(entry) for entry in group.schedules]
-for i, entry in enumerate(entries):
-    if entry.schedule_id == hall.schedule_id:
-        start = replace(entry.options.start, hour=10, min=30)
-        entries[i] = replace(entry, options=replace(entry.options, start=start))
-await rest.update_schedules(hall.household_id, hall.household_schedule_id, entries)
+hall = await robot.change_schedule(hall, start=time(10, 30))
+print(hall.weekdays, hall.start)
 ```
 
-**Send every entry of the group back**, not only the changed one. What the
-library does not know in an entry (`options.unknown_fields`) is sent back too.
+What you do not give stays as it is, and so do all other schedules. The answer is the schedule
+as it is now; take that one for the next change.
+
+`rooms` is the whole new list, as in [`clean_rooms()`](commands.md#clean-rooms), and `ordered`
+goes with it. A room that was in the schedule before is cleaned as before, mopping and passes
+included, unless you give `params`; a new one as the robot is set. That holds for what the
+schedule says about each room, the only form that was seen. Anything else in its command goes.
+
+A Classic robot has no names, so find it by its days and time there. A schedule of a Prime robot
+that cleans once has a date: remove it and add another one.
 
 ## Add or delete a schedule
 
 This makes the robot clean at that time.
 
 ```python
-from dataclasses import replace
+from datetime import time
 
-schedules = await rest.list_schedules()
-if not schedules:
-    raise SystemExit("Make the first schedule in the iRobot app; this starts from it.")
-known = schedules[0]
+saturday = await robot.add_schedule([5], time(9, 30), rooms=["Hall"])
+print(saturday.schedule_id)
 
-options = replace(known.options, name="Saturday", start=replace(known.options.start, day=[6]))
-created = await rest.create_schedules(known.household_id, [options])
-
-await rest.delete_schedule(known.household_id, created["household_schedule_id"])
+await robot.remove_schedule(saturday)
 ```
 
-- **Start from a schedule that exists.** One with too few fields is answered
-  with HTTP 500, which does not say which are missing.
-- **One schedule per call.** With several, the server answers 200 and keeps
-  only the last. The library logs a warning.
-- **Two ids look alike.** Delete with `household_schedule_id`. The
-  `schedule_id` inside has a suffix more, and deleting with it gives HTTP 500.
+`weekdays` counts from 0, Monday. The schedule runs every week on the robot's clock. `rooms`,
+`ordered` and `params` are those of [`clean_rooms()`](commands.md#clean-rooms).
+
+| | Prime | Classic i, s and j series | Classic 600 and 900 series |
+|---|---|---|---|
+| rooms | needed, of one map | yes; without them the whole house | no |
+| `name` | yes, "Regular Schedule" without one | no | no |
+| `enabled=False` | yes | yes | no: the robot forgets a day that is off |
+| several on one day | yes | three hours apart, as the app has it | no |
+| how many | not known | 21 | one for each day |
+
+What the robot cannot keep raises `NotSupportedError`, and what has no place on it
+`InvalidArgumentError`. Nothing is sent then. `rooms` and what goes with it exist only on a robot
+with rooms (`RoomRobot`).
+
+**Tried:** the form for Prime is one that the cloud took on a Y351020, in three rounds of create,
+read and delete. There each room had its `params`; whether the cloud takes rooms without them is
+not known. Roomba+ writes the forms for Classic. The calls themselves have run against
+simulated robots, not yet on a robot. A Prime robot has not been seen to start by itself from a
+schedule made this way; if yours does, [tell us](https://github.com/johnnyh1975/roombapy-prime/issues).
+
+**With the REST client** there are the calls behind it, for what the robot's calls do not have,
+such as another frequency: `create_schedules()`, `update_schedules()` and `delete_schedule()`.
+
+- **Start from a schedule that exists**, `replace(known.options, …)`. One with too few fields is
+  answered with HTTP 500, which does not say which are missing.
+- **One schedule per call.** With several, the server answers 200 and keeps only the last. The
+  library logs a warning.
+- **Two ids look alike.** Delete with `household_schedule_id`. The `schedule_id` inside has a
+  suffix more, and deleting with it gives HTTP 500.
+- **`update_schedules()` replaces the whole group.** Send every entry of it back; what is missing
+  is deleted. What the library does not know in an entry (`options.unknown_fields`) is sent too.
 
 ## Set quiet times
 
@@ -274,7 +292,10 @@ for `rest.set_dnd_settings()`; never send both forms.
 | a level or an interval is not offered in the app | models differ in what they accept | [Values](#values), and the capability beside it |
 | a schedule runs a day late or early | in `options` the week starts on Sunday | `(weekday + 1) % 7` |
 | `NotSupportedError`, "reports no schedule" | this Classic robot sends neither of the two keys | the app; and [tell us the model](https://github.com/johnnyh1975/roombapy-prime/issues) |
-| a schedule is gone after a change | only some entries of its group were sent | send all of them |
+| a schedule is gone after `update_schedules()` | only some entries of its group were sent | send all of them, or use `robot.change_schedule()` |
+| "The cloud took the schedule, and could not be read after it" | the connection failed between the two | look with `list_schedules()` before you add it again |
+| "Only some days of the schedule … are still on" | somebody turned one day of several off, on a 600 or 900 | `list_schedules()`, and change each day |
+| "Another cleaning is planned for …" | a Classic robot needs three hours between two cleanings of a day | another time or another day |
 | `create_schedules()` or `delete_schedule()` gives HTTP 500 | too few fields; or `schedule_id` instead of `household_schedule_id` | [Add or delete a schedule](#add-or-delete-a-schedule) |
 | the app still shows the old schedule | its page does not always refresh | read it again with `get_schedules()` |
 | no schedules, but the app shows some | the answer has another shape | `get_schedules_raw()`, and report it |

@@ -6,9 +6,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import AsyncGenerator, Callable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Sequence
+from datetime import time
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, Unpack, overload
 
+from . import _classic_schedule
 from ._classic_local import (
     ClassicLocal,
     as_prime_map,
@@ -23,6 +26,8 @@ from ._commands import (
     PAUSED,
     Done,
     check_wait,
+    check_new,
+    check_when,
     has_begun,
     map_with,
     params_by_room,
@@ -55,6 +60,9 @@ from .robots import (
     Room,
     RoomRobot,
     as_entries,
+    check_change,
+    check_enabled,
+    check_rooms,
     classic_kind_of,
     one_map_of,
 )
@@ -227,8 +235,54 @@ class ClassicRobot(Robot):
 
     async def set_schedule_enabled(self, schedule: Schedule, enabled: bool) -> None:
         way = self._way("set_schedule_enabled()")
-        self._check_schedule(schedule, enabled, self.blid)
-        await way.switch_schedule(schedule, enabled)
+        self._check_schedule(schedule, self.blid)
+        check_enabled(enabled)
+        await way.edit_schedules(
+            lambda reported: _classic_schedule.switched(reported, schedule, enabled))
+
+    async def add_schedule(
+        self, weekdays: Iterable[int], start: time, *, name: str | None = None,
+        enabled: bool = True,
+    ) -> Schedule:
+        return await self._add(self._way("add_schedule()"), weekdays, start, name, enabled, None)
+
+    async def change_schedule(
+        self, schedule: Schedule, *, weekdays: Iterable[int] | None = None,
+        start: time | None = None, name: str | None = None,
+    ) -> Schedule:
+        return await self._change(self._way("change_schedule()"), schedule, weekdays, start, name, None)
+
+    async def remove_schedule(self, schedule: Schedule) -> None:
+        way = self._way("remove_schedule()")
+        self._check_schedule(schedule, self.blid)
+        await way.edit_schedules(lambda reported: _classic_schedule.removed(reported, schedule))
+
+    async def _add(
+        self, way: ClassicLocal, weekdays: Iterable[int], start: time, name: str | None, enabled: bool,
+        cleaning: Callable[[], Awaitable[dict[str, Any]]] | None,
+    ) -> Schedule:
+        """`cleaning` looks up the rooms, when everything else is in order."""
+        days, at = check_new(weekdays, start)
+        check_enabled(enabled)
+        _no_name(name)
+        command = await cleaning() if cleaning else None
+        return await way.edit_schedules(
+            lambda reported: _classic_schedule.added(
+                self.blid, reported, days, at, enabled=enabled, command=command))
+
+    async def _change(
+        self, way: ClassicLocal, schedule: Schedule, weekdays: Iterable[int] | None,
+        start: time | None, name: str | None,
+        cleaning: Callable[[], Awaitable[dict[str, Any]]] | None, *, keep_params: bool = False,
+    ) -> Schedule:
+        self._check_schedule(schedule, self.blid)
+        days, at = check_when(weekdays, start)
+        _no_name(name)
+        check_change(days, at, cleaning)
+        command = await cleaning() if cleaning else None
+        return await way.edit_schedules(
+            lambda reported: _classic_schedule.changed(
+                self.blid, reported, schedule, days, at, command, keep_params=keep_params))
 
     async def is_online(self) -> bool | None:
         return await self._way("is_online()").is_online()
@@ -324,19 +378,47 @@ class ClassicSmartRobot(ClassicRobot, RoomRobot):
         self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: float | None = None,
         params: CommandParams | Sequence[CommandParams | None] | None = None,
     ) -> CurrentStateShadow | None:
-        way = self._way("clean_rooms()")
+        start = await self._room_start(self._way("clean_rooms()"), "clean_rooms()", rooms, ordered, params)
+        return await self._command("clean_rooms", wait, has_begun, start, verb="start")
+
+    async def add_schedule(
+        self, weekdays: Iterable[int], start: time, *, name: str | None = None,
+        enabled: bool = True, rooms: Sequence[str | Room] | None = None, ordered: bool = False,
+        params: CommandParams | Sequence[CommandParams | None] | None = None,
+    ) -> Schedule:
+        way = self._way("add_schedule()")
+        check_rooms(rooms, ordered, params)
+        return await self._add(way, weekdays, start, name, enabled, None if rooms is None else (
+            partial(self._room_start, way, "add_schedule()", rooms, ordered, params)))
+
+    async def change_schedule(
+        self, schedule: Schedule, *, weekdays: Iterable[int] | None = None,
+        start: time | None = None, name: str | None = None,
+        rooms: Sequence[str | Room] | None = None, ordered: bool = False,
+        params: CommandParams | Sequence[CommandParams | None] | None = None,
+    ) -> Schedule:
+        way = self._way("change_schedule()")
+        check_rooms(rooms, ordered, params)
+        return await self._change(way, schedule, weekdays, start, name, None if rooms is None else (
+            partial(self._room_start, way, "change_schedule()", rooms, ordered, params)),
+            keep_params=params is None)
+
+    async def _room_start(
+        self, way: ClassicLocal, name: str, rooms: Sequence[str | Room], ordered: bool,
+        params: CommandParams | Sequence[CommandParams | None] | None,
+    ) -> dict[str, Any]:
+        """What a start for these rooms carries beside the command."""
         map_id = one_map_of(rooms)
         entries = as_entries(rooms)
         how = params_by_room(entries, params)
         maps = {
-            one.map_id: one for one in await self._cloud("clean_rooms()").list_maps(self.blid)
+            one.map_id: one for one in await self._cloud(name).list_maps(self.blid)
             if one.map_id and map_id in (None, one.map_id)
         }
         chosen = map_with([as_prime_map(one) for one in maps.values()], entries)
-        start = classic_room_start(
+        return classic_room_start(
             maps[chosen.p2map_id], entries,
             ordered=ordered, params=await way.room_params(how))
-        return await self._command("clean_rooms", wait, has_begun, start, verb="start")
 
 
 class ClassicEphemeralRobot(ClassicRobot):
@@ -344,6 +426,11 @@ class ClassicEphemeralRobot(ClassicRobot):
     and e series and the Essentials."""
 
     kind = RobotKind.CLASSIC_EPHEMERAL
+
+
+def _no_name(name: str | None) -> None:
+    if name is not None:
+        raise NotSupportedError("A Classic robot keeps no names for its schedules")
 
 
 def classic_robot(

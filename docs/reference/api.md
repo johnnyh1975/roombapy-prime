@@ -132,6 +132,9 @@ One robot, with what all of them can.
 | `await .change_settings(*, wait: float \| None=None, **changes: Unpack[CommonSettingsChanges]) -> RobotSettings \| None` | Changes settings, by their names in RobotSettings: `change_settings(eco_charge=True)`. |
 | `await .list_schedules() -> list[Schedule]` | The cleanings planned for this robot, also those that are off. |
 | `await .set_schedule_enabled(schedule: Schedule, enabled: bool) -> None` | Turns one of `list_schedules()` on or off, and nothing else. |
+| `await .add_schedule(weekdays: Iterable[int], start: time, *, name: str \| None=None, enabled: bool=True) -> Schedule` | Plans a cleaning of the whole house for every week: `add_schedule([0, 3], time(9, 30))` is each Monday and Thursday, on the robot's clock. |
+| `await .change_schedule(schedule: Schedule, *, weekdays: Iterable[int] \| None=None, start: time \| None=None, name: str \| None=None) -> Schedule` | Gives one of `list_schedules()` other days, another time or another name; what is not given stays. |
+| `await .remove_schedule(schedule: Schedule) -> None` | Deletes one of `list_schedules()`, and no other. |
 | `await .is_online() -> bool \| None` | Whether the robot can be reached: a Prime robot by iRobot's cloud, a Classic robot at its address. |
 | `async for … in .watch_online() -> AsyncGenerator[bool \| None, None]` | `is_online()`: as it is now, and again whenever it changes. |
 | `await .start(*, wait: float \| None=None) -> CurrentStateShadow \| None` | Cleans the whole house. |
@@ -152,6 +155,8 @@ Inherits: `Robot`.
 |---|---|
 | `await .get_rooms() -> list[Room]` | The rooms and zones of all its maps; empty while it has no map. |
 | `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> CurrentStateShadow \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `get_rooms()`. |
+| `await .add_schedule(weekdays: Iterable[int], start: time, *, name: str \| None=None, enabled: bool=True, rooms: Sequence[str \| Room] \| None=None, ordered: bool=False, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> Schedule` | Plans a cleaning for every week: `add_schedule([0, 3], time(9, 30), rooms=["Hall"])` is each Monday and Thursday, on the robot's clock. |
+| `await .change_schedule(schedule: Schedule, *, weekdays: Iterable[int] \| None=None, start: time \| None=None, name: str \| None=None, rooms: Sequence[str \| Room] \| None=None, ordered: bool=False, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> Schedule` | Gives one of `list_schedules()` other days, another time, another name or other rooms; what is not given stays. |
 
 ### `PrimeRobot`
 

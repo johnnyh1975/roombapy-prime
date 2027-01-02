@@ -58,8 +58,8 @@ document and in [What it can do](#what-it-can-do).
 | follow a mission and the position live | yes | no | [Missions](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#follow-it-live), [Maps](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#follow-the-robot) |
 | read maps, rooms and floor plans | yes | yes | [Maps](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md) |
 | change rooms, zones and virtual walls | yes | no | [Maps](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#edit-commands) |
-| settings; schedules on and off | yes | locally, with `[local]` | [Settings](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md) |
-| change schedules, set quiet times | yes | no | [Settings](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-schedule) |
+| settings; read, add and change schedules | yes | locally, with `[local]` | [Settings](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md) |
+| quiet times | yes | no | [Settings](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#set-quiet-times) |
 | list and run favorites | yes | locally, with `[local]` | [Favorites](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md) |
 | change favorites | yes | no | [Favorites](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md#change-a-favorite) |
 | parts and how worn they are | yes | yes | [Parts](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/parts.md) |
@@ -142,7 +142,7 @@ await robot.run_favorite("Evening", wait=60)  # a favorite of the app
 for schedule in await robot.list_schedules():
     print(schedule.weekdays, schedule.start, schedule.enabled)
 
-rest = home.account.prime_rest()  # maps, quiet times, and what changes favorites and schedules
+rest = home.account.prime_rest()  # maps, quiet times, and what changes favorites
 ```
 
 A Classic robot works without an iRobot account, too. Where its id and its password come from:
@@ -230,7 +230,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-4320+ tests for the library, and more for the tools. They compare what the
+4360+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. A few
 run the MQTT connection against a real broker; they are skipped unless

@@ -588,7 +588,7 @@ def _household_robot(
             "household_schedule_id": _GROUP,
             "schedules": schedules,
         }]},
-        f"/settings/schedule/{_GROUP}": {},
+        f"/settings/schedule/{_GROUP}": {}, "/v1/p2maps": _MAPS, "/p2maps/MAP1": _MAPS[0],
     })
     robot = PrimeRobot(blid=_BLID, mqtt_client=MagicMock(spec=PrimeMqttClient), rest_client=rest)
     return {"robot": robot, "rest": rest}, request
@@ -798,24 +798,21 @@ async def test_changing_a_schedule_sends_the_whole_group(
 
 
 @pytest.mark.asyncio
-async def test_an_account_without_a_schedule_is_told_so(monkeypatch: pytest.MonkeyPatch) -> None:
-    names, request = _household_robot(monkeypatch, schedules=[])
-    with pytest.raises(SystemExit, match="first schedule"):
-        await _run("Add or delete a schedule", "settings.md", **names)
-    assert {call.args[0] for call in request.await_args_list} == {"GET"}
-
-
-@pytest.mark.asyncio
 async def test_add_a_schedule_and_delete_it_by_the_id_of_the_group(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    names, request = _household_robot(monkeypatch)
+    names, request = _household_robot(monkeypatch, [_schedule("Regular Schedule", 6, "K1")])
+
     await _run("Add or delete a schedule", "settings.md", **names)
-    created, deleted = request.await_args_list[-2:]
-    new = _schedule("Saturday", 6, "K1")["options"]
-    assert (created.args[0], created.kwargs["body"]) == ("POST", {"schedules": [{"options": new}]})
-    assert deleted.args[0] == "DELETE"
-    assert deleted.args[1].endswith(f"/{_GROUP}")
+
+    created, deleted = (one for one in request.await_args_list if one.args[0] != "GET")
+    ((new,),) = created.kwargs["body"].values()
+    assert (created.args[0], new["options"]["start"], new["options"]["robot_id"]) == (
+        "POST", {"day": [6], "hour": 9, "min": 30}, _BLID)
+    ((command,),) = [new["options"]["commands"]]
+    assert command["command"]["regions"] == [{"region_id": "12", "type": "rid"}]
+    assert (deleted.args[0], deleted.args[1].endswith(f"/{_GROUP}")) == ("DELETE", True)
+    assert capsys.readouterr().out == f"{_GROUP}_K1\n"
 
 
 @pytest.mark.asyncio

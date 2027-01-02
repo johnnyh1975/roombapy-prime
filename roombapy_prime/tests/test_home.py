@@ -11,6 +11,7 @@ import json
 import time
 from contextlib import aclosing
 from dataclasses import replace
+from datetime import time as clock
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -277,6 +278,21 @@ async def test_what_a_robot_cannot_do_says_so(home: Home, call: str) -> None:
     for read in ("get_missions", "get_parts"):
         with pytest.raises(NotSupportedError, match=rf"^{read}\(\) .*unknown"):
             await getattr(home.robot(UNKNOWN), read)()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("call", "args"), [
+    ("get_current_settings", ()), ("change_settings", ()), ("list_schedules", ()),
+    ("set_schedule_enabled", (None, True)), ("add_schedule", ([0], clock(9))),
+    ("change_schedule", (None,)), ("remove_schedule", (None,)), ("run_favorite", ("Evening",)),
+])
+async def test_settings_schedules_and_favorites_say_what_they_need(
+    home: Home, call: str, args: tuple[Any, ...]
+) -> None:
+    with pytest.raises(NotSupportedError, match=rf"^{call}\(\) needs"):
+        await getattr(home.robot("Upstairs"), call)(*args)
+    with pytest.raises(NotSupportedError, match=rf"^{call}\(\) .*unknown"):
+        await getattr(home.robot(UNKNOWN), call)(*args)
 
 
 @pytest.mark.asyncio

@@ -49,6 +49,7 @@ from ..models import (
 from ..models.enums_common import _enum_or_none
 from ..models.p2map_info import RoomMetadataEntry, rooms_of_map
 from ..models.schedules_dnd import read_schedules
+from ._schedules import change_entry
 from ._transport import _LOGGER, _path_segment
 from .errors import RestError
 from .._redact import mask_id
@@ -436,35 +437,7 @@ class PrimeRestClient(CloudRestClient):
 
         Raises InvalidArgumentError and sends nothing when the schedule is gone.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#turn-a-schedule-on-or-off"""
-        async with self._schedule_lock:
-            response = await self.get_schedules(schedule.household_id)
-            entries = next((
-                group.schedules for group in response.household_schedules
-                if group.household_schedule_id == schedule.household_schedule_id
-            ), [])
-            # As they were sent, so that nothing this library does not know gets lost.
-            changed = [
-                {"schedule_id": known.schedule_id, "options": {
-                    **entry["options"],
-                    **({"enabled": enabled} if known.schedule_id == schedule.schedule_id else {}),
-                }}
-                for entry in entries
-                if (known := HouseholdSchedule.from_json(entry)) and isinstance(
-                    entry.get("options"), dict)
-            ]
-            if schedule.schedule_id not in [one["schedule_id"] for one in changed]:
-                raise InvalidArgumentError(
-                    f"The schedule {schedule.name!r} is no longer there; read them again with "
-                    "list_schedules()."
-                )
-            if len(changed) != len(entries):
-                raise RestError(
-                    "The group of this schedule holds an entry that cannot be read, and sending "
-                    "the others back would delete it. Nothing was sent.",
-                    raw_response=str(entries)[:300],
-                )
-            await self._put_schedules(
-                schedule.household_id, schedule.household_schedule_id, changed)
+        await change_entry(self, schedule, lambda options: {**options, "enabled": enabled})
 
     async def _put_schedules(
         self, household_id: str, household_schedule_id: str, schedules: list[dict[str, Any]]
