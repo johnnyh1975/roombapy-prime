@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 import unicodedata
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
@@ -31,7 +32,7 @@ from .models import (
     PrimeSettingsChanges,
 )
 from .models._shape import _as_list
-from .models.robot_settings import MOP_WETNESS_LEVELS, SETTING_CHOICES
+from .models.robot_settings import MOP_WETNESS_LEVELS, SETTING_CHOICES, SETTING_NAMES
 from .models.shadow_state import OPEN_CYCLES
 
 #: Whether the robot has done it, from the state before the command and the one now.
@@ -244,12 +245,15 @@ def _report(state: RobotState) -> str:
     status = state.clean_mission_status
     not_ready, error = (
         (_named(status.not_ready, status.not_ready_text), _named(status.error, status.error_text))
-        if status else (None, None))
-    return f"It reports: {state.activity or 'unknown'}, not ready: {not_ready}, error: {error}."
+        if status else ("", ""))
+    return f"It reports: {state.activity or 'unknown'}" + "".join(
+        f", {what}: {why}" for what, why in (("not ready", not_ready), ("error", error)) if why) + "."
 
 
 def _named(number: int | None, text: ErrorText | None) -> str:
-    """A number with iRobot's short name for it, where there is one."""
+    """A number with iRobot's short name for it, where there is one; nothing for 0 and None."""
+    if not number:
+        return ""
     return f"{number} ({text.label})" if text else str(number)
 
 
@@ -479,6 +483,17 @@ _SETTING_AREAS = {
 }
 
 
+#: The least and the most. Within these a robot says itself what it takes: one was seen to dry
+#: for 12 hours, which the app does not offer.
+_SETTING_RANGES = {
+    "audio_volume": (0, 100),
+    "pad_drying_hours": (1, 24),
+    "pad_washing_minutes": (1, 60),
+}
+#: "Europe/Berlin". Whether there is such a place only a robot says.
+_TIMEZONE = re.compile(r"[A-Za-z_]+(/[A-Za-z0-9_+-]+)+|UTC|GMT")
+
+
 _TAKES = {bool: "True or False", int: "a whole number", str: "a text"}
 
 
@@ -517,7 +532,23 @@ def check_setting(name: str, value: object, changes: type) -> None:
         if value < least or value % 10:
             raise InvalidArgumentError(
                 f"{name} takes square feet in steps of 10, from {least} on; not {value!r}")
+    if name in _SETTING_RANGES and isinstance(value, int):
+        least, most = _SETTING_RANGES[name]
+        if not least <= value <= most:
+            raise InvalidArgumentError(f"{name} takes {least} to {most}, not {value!r}")
+    if name == "timezone" and not _TIMEZONE.fullmatch(str(value)):
+        raise InvalidArgumentError(f"timezone takes a name such as 'Europe/Berlin', not {value!r}")
     return None
+
+
+def no_such_setting(name: str, changes: type, robot: str = "") -> InvalidArgumentError:
+    """The error for a name that `change_settings()` does not know on this `robot`."""
+    instead = " and ".join(
+        one for one in SETTING_NAMES.get(name, ()) if one in changes.__annotations__)
+    return InvalidArgumentError(
+        f"{name!r} cannot be changed{robot}"
+        + (f"; that is {instead} here." if instead else
+           f". These can: {', '.join(sorted(changes.__annotations__))}."))
 
 
 def _prime_wire(name: str, value: Any) -> dict[str, Any]:
@@ -553,10 +584,7 @@ def settings_to_wire(changes: Mapping[str, Any]) -> dict[str, Any]:
         if name not in PrimeSettingsChanges.__annotations__:
             if name in ClassicSettingsChanges.__annotations__:
                 raise NotSupportedError(f"{name} is a setting of Classic robots")
-            raise InvalidArgumentError(
-                f"{name!r} cannot be changed. These can: "
-                f"{', '.join(sorted(PrimeSettingsChanges.__annotations__))}."
-            )
+            raise no_such_setting(name, PrimeSettingsChanges)
         if name == "bin_emptying" and value == BinEmptying.BY_AREA:
             if "bin_emptying_square_feet" not in changes:
                 raise InvalidArgumentError(

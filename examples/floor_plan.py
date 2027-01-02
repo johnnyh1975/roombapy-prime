@@ -2,6 +2,7 @@
 
     export ROOMBAPY_PRIME_USERNAME=you@example.com
     export ROOMBAPY_PRIME_PASSWORD=hunter2
+    export ROOMBAPY_PRIME_ROBOT=Downstairs  # when the account has several robots
     python examples/floor_plan.py           # lists the maps
     python examples/floor_plan.py plans     # writes plans/<name of the map>.svg
 
@@ -15,7 +16,7 @@ import sys
 from html import escape
 from pathlib import Path
 
-from roombapy_prime import RestError, SmartRobot, open_home
+from roombapy_prime import RestError, RoombaError, SmartRobot, open_home
 from roombapy_prime.models import FloorPlan
 
 _COLOURS = ("#cfe8ef", "#f6dcc4", "#d9ead3", "#eadcf0", "#fbe7a1", "#d5dbe8")
@@ -70,4 +71,7 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except RoombaError as err:
+        sys.exit(str(err))

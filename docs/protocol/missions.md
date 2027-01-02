@@ -75,13 +75,14 @@ from roombapy_prime.models import RoomStatus
 events = sorted(mission.timeline, key=lambda event: event.start_time or 0)
 visits = [event.room for event in events if event.room]
 cleaned = {
-    room.region_id for room in visits
+    (room.map_id, room.room_id) for room in visits
     if room.status in (RoomStatus.FINISHED, RoomStatus.FINISHED_WITH_MORE_PASSES)
 }
+names = [room.name for room in await robot.list_rooms() if (room.map_id, room.room_id) in cleaned]
 ```
 
 Sort first: the newest event usually comes first, and not strictly. A room can
-appear several times, once for each pass or visit.
+appear several times, once for each pass or visit. An id counts only within its map, so compare both.
 
 ## Follow it live
 

@@ -10,7 +10,7 @@ from typing import Any, Literal, TypedDict, cast
 
 from .mission_control import PadWetnessParam
 
-from ._shape import _as_dict
+from ._shape import _as_dict, _readable
 __all__ = [
     "BinEmptying",
     "CapabilityFlags",
@@ -286,6 +286,29 @@ def _choice(name: str, number: object) -> Any:
     return number
 
 
+#: The fields of RobotSettings that have other names to read and to change them by.
+SETTING_NAMES: dict[str, tuple[str, ...]] = {
+    "autoevac_freq": ("bin_emptying", "bin_emptying_square_feet"),
+    "carpet_boost": ("suction_mode",),
+    "dry_debris_mode": ("boost_on_dirt",),
+    "no_auto_passes": ("passes",),
+    "pad_dry_allowed": ("pad_drying_allowed",),
+    "pad_dry_duration": ("pad_drying_hours",),
+    "pad_wash_allowed": ("pad_washing_allowed",),
+    "pad_wash_area_interval": ("pad_washing_square_feet",),
+    "pad_wash_heat": ("pad_washing_heat",),
+    "pad_wash_return": ("pad_washing",),
+    "pad_wash_time_interval": ("pad_washing_minutes",),
+    "pad_wetness": ("mop_wetness",),
+    "sanitization_mode": ("sanitize_next_mission",),
+    "sched_hold": ("schedules_on_hold",),
+    "spray_mode": ("stain_mode",),
+    "suction_level": ("suction_power",),
+    "two_pass": ("passes",),
+    "vac_high": ("suction_mode",),
+}
+
+
 @dataclass(frozen=True)
 class RobotSettings:
     """The settings of a robot. None means that it did not send that one, and a Prime and a
@@ -345,6 +368,9 @@ class RobotSettings:
     #: As sent, when it is a number this library does not know; so is the next one.
     obstacle_avoidance: ObstacleAvoidance | int | None = None
     charge_light: ChargeLight | int | None = None
+
+    def __repr__(self) -> str:
+        return _readable(self, SETTING_NAMES)
 
     @property
     def passes(self) -> Passes | None:
@@ -530,7 +556,8 @@ class RobotSettings:
 
 
 class CommonSettingsChanges(TypedDict, total=False):
-    """What `change_settings()` takes on every robot, by the names of RobotSettings."""
+    """What `change_settings()` takes for both kinds of robots, by the names of RobotSettings. A
+    robot without it refuses it: a vacuum has no `mop_wetness`."""
 
     child_lock: bool
     eco_charge: bool
@@ -566,7 +593,7 @@ class PrimeSettingsChanges(CommonSettingsChanges, total=False):
     Values, and what was seen to work:
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#settings"""
 
-    #: In percent.
+    #: In percent, 0 to 100.
     audio_volume: int
     bin_emptying: BinEmptying | Literal[
         "every_mission", "every_second_mission", "every_third_mission", "every_return", "by_area"]

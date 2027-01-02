@@ -2,6 +2,7 @@
 
     export ROOMBAPY_PRIME_USERNAME=you@example.com
     export ROOMBAPY_PRIME_PASSWORD=hunter2
+    export ROOMBAPY_PRIME_ROBOT=Downstairs  # when the account has several robots
     python examples/watching.py
 
 Runs until interrupted. Reads only — watching sends nothing to the
@@ -15,7 +16,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import PrimeRobot, open_home
+from roombapy_prime import PrimeRobot, RoombaError, open_home
 from roombapy_prime.models import MapUpdateMessage, PositionUpdateMessage
 
 
@@ -83,4 +84,6 @@ if __name__ == "__main__":
     try:
         sys.exit(asyncio.run(main()))
     except KeyboardInterrupt:
-        sys.exit(0)
+        pass
+    except RoombaError as err:
+        sys.exit(str(err))

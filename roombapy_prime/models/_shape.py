@@ -10,6 +10,8 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/API_REFERENCE.md#tw
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import fields
 from datetime import UTC, datetime
 from typing import Any
 
@@ -51,6 +53,14 @@ def _square_metres(square_feet: Any) -> float | None:
     return round(square_feet * 0.09290304, 1) if type(square_feet) in (int, float) else None
 
 
-def _seconds(moment: datetime | int | None) -> int | None:
-    """The other way round, for an argument that takes both."""
-    return int(moment.timestamp()) if isinstance(moment, datetime) else moment
+def _readable(thing: Any, names: Mapping[str, tuple[str, ...]]) -> str:
+    """A `repr()` with what was sent, by the names that a caller uses. `names` has them for each
+    field that has others; the field itself shows when those cannot say what it holds."""
+    shown: dict[str, Any] = {}
+    for field in fields(thing):
+        value = getattr(thing, field.name)
+        if not field.repr or value is None or value == []:
+            continue
+        said = {name: getattr(thing, name) for name in names.get(field.name, ())}
+        shown |= {name: one for name, one in said.items() if one is not None} or {field.name: value}
+    return f"{type(thing).__name__}({', '.join(f'{name}={one!r}' for name, one in shown.items())})"

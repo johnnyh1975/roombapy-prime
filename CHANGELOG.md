@@ -46,6 +46,10 @@ What changed for a user of the library. What robots and the cloud send is in
   [`commands.md`](docs/protocol/commands.md#choose-how-to-clean)
 - `robot.list_parts()` lists its parts with `percent_used` and `minutes_left`, which are None when the
   cloud does not count them. [`parts.md`](docs/protocol/parts.md#read-the-counters)
+- `room.room_id` in the timeline of a mission is the id that `list_rooms()` has.
+- `print()` of a state or of the settings shows the names to go on with, such as `battery_percent` and
+  `passes`, and leaves out what is None. A name of 1.2 in `change_settings()` is answered with the new one.
+- The simulated robots bring their types to mypy and pyright.
 - `robot.has_cloud_data` says whether history, parts, favorites, maps and rooms can be read.
 - `error_code` of a mission in the history is the error that ended it. It was always None until now,
   because robots send it under another name.
@@ -84,6 +88,10 @@ What changed for a user of the library. What robots and the cloud send is in
 
 - A robot that joins the account while a program runs is followed by `watch_current_states()` after the next
   login, and can be controlled. Until now that took a new home.
+- `change_settings()` refuses a number that makes no sense, such as a volume of 300, and `timezone="Berlin"`.
+  `list_missions()` refuses a negative `limit` and a text as `before`. Before, the robot or the cloud got them.
+- `ended_on_dock` of a mission is True or False. Before, it was 1 or 0 as sent.
+- The examples end with a message, not with a traceback, when the account has several robots.
 - `robot.name` is the new name after `change_settings(name=...)`, not only after the next login.
 - Closing a home leaves no "was never awaited" and no "exception was never retrieved" of its own in the log.
   A failure that repeats is logged as a warning once, and without a traceback when the cloud is down.
@@ -102,7 +110,7 @@ What changed for a user of the library. What robots and the cloud send is in
 - `home.watch_current_states()` reports when iRobot's cloud cannot be reached any more, or refuses a new
   login: each Prime robot with the `error` and `is_online=None`, and with its state when the cloud is back.
   Before, the last report went on saying "online". `robot.watch_online()` yields None meanwhile.
-- `home.close()` and leaving `watch_current_states()` leave no task behind. Before, one or two could
+- `home.close()` and leaving `watch_current_states()` leave no task of this library behind. Before, one or two could
   wait up to three seconds for an answer that no longer came, which the test tools of Home Assistant
   report as an error.
 - A login that iRobot's servers answer with HTTP 429 or 5xx raises `AuthError` with `RATE_LIMITED` or

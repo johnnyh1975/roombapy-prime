@@ -71,7 +71,7 @@ build-backend = "setuptools.build_meta"
 include = ["roombapy_prime_tools*"]
 
 [tool.setuptools.package-data]
-roombapy_prime_tools = ["simulator/profiles/*.json"]
+roombapy_prime_tools = ["py.typed", "simulator/profiles/*.json"]
 
 [tool.pytest.ini_options]
 # A genuinely un-awaited coroutine in production code is a real bug that

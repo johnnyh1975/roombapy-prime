@@ -14,6 +14,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from roombapy_prime.models import (
+    RoomEvent,
     DoneCode,
     MissionHistoryEntry,
     MissionMap,
@@ -203,3 +204,8 @@ def test_areas_and_times_are_there_in_the_usual_units() -> None:
     (event,) = entry.timeline
     assert (event.started_at, event.ended_at) == (datetime(2026, 1, 1, tzinfo=UTC), None)
     assert _entry(done="ok").square_metres_covered is None
+
+
+def test_a_room_of_a_mission_has_the_id_of_the_rooms_of_the_robot() -> None:
+    assert RoomEvent.from_json({"rid": "5"}).room_id == "5"
+    assert RoomEvent.from_json({}).room_id is None

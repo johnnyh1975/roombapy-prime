@@ -314,6 +314,23 @@ async def test_what_a_caller_asks_for_reaches_the_cloud(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["Downstairs", "Upstairs"])
+@pytest.mark.parametrize(("wrong", "says"), [
+    ({"limit": -1}, "limit is how many missions, not -1"),
+    ({"limit": True}, "limit is how many missions, not True"),
+    ({"before": "2026-08-24"}, "before is the started_at .*, not '2026-08-24'"),
+    ({"before": 1.5}, "before is the started_at .*, not 1.5"),
+])
+async def test_missions_that_cannot_be_asked_for(
+    home: Home, monkeypatch: pytest.MonkeyPatch, name: str, wrong: dict[str, Any], says: str
+) -> None:
+    monkeypatch.setattr(
+        CloudRestClient, "_request", staticmethod(AsyncMock(side_effect=AssertionError("asked"))))
+    with pytest.raises(InvalidArgumentError, match=says):
+        await home.robot(name).list_missions(**wrong)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("call", [
     "start", "pause", "resume", "stop", "dock", "find", "get_current_state", "is_online",
 ])

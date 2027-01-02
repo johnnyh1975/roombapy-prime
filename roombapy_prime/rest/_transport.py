@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 import urllib.parse
+from datetime import datetime
 from json.decoder import JSONDecodeError
 from collections.abc import Awaitable, Callable
 from typing import Any, NoReturn, TypeVar
@@ -34,6 +35,19 @@ def _path_segment(value: str) -> str:
     if str(value) in (".", ".."):
         raise InvalidArgumentError(f"{str(value)!r} is not an id")
     return urllib.parse.quote(str(value), safe="")
+
+
+def _page(limit: int | None, before: datetime | int | None) -> tuple[int | None, int | None]:
+    """How many missions and from when on, in seconds since 1970. iRobot's cloud answers nonsense
+    with an empty list, so this raises InvalidArgumentError."""
+    if limit is not None and (type(limit) is not int or limit < 0):
+        raise InvalidArgumentError(f"limit is how many missions, not {limit!r}")
+    if isinstance(before, datetime):
+        return limit, int(before.timestamp())
+    if before is not None and type(before) is not int:
+        raise InvalidArgumentError(
+            f"before is the started_at of a mission or seconds since 1970, not {before!r}")
+    return limit, before
 
 
 def _raise_clear_ssl_error(exc: aiohttp.ClientSSLError) -> NoReturn:

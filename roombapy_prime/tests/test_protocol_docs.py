@@ -17,6 +17,7 @@ import aiohttp
 import pytest
 
 from roombapy_prime import (
+    Room,
     AuthConnectionError,
     AuthCredentialsError,
     AuthError,
@@ -232,11 +233,14 @@ async def test_did_it_finish_tells_a_stop_by_the_user_and_the_errors() -> None:
 
 @pytest.mark.asyncio
 async def test_rooms_of_a_mission_are_in_order_and_leave_out_the_unfinished() -> None:
+    robot = MagicMock(spec=PrimeRobot)
+    robot.list_rooms.return_value = [
+        Room(one, name, False, None, None) for one, name in (("11", "Hall"), ("12", "Kitchen"))]
     scope, _ = await _run(
-        "Rooms of a mission", "missions.md", mission=parse_mission_history([_MISSION])[0]
+        "Rooms of a mission", "missions.md", mission=parse_mission_history([_MISSION])[0], robot=robot
     )
     assert [room.region_id for room in scope["visits"]] == ["11", "12"]
-    assert scope["cleaned"] == {"11"}
+    assert scope["names"] == ["Hall"]
 
 
 @pytest.mark.asyncio

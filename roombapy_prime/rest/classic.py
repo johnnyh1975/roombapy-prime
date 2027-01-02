@@ -20,8 +20,7 @@ from ..models import (
 )
 
 from .._redact import mask_id
-from ..models._shape import _seconds
-from ._transport import _path_segment
+from ._transport import _page, _path_segment
 from . import cloud
 from .cloud import CloudRestClient, Relogin
 from .errors import RestError, RestHTTPError
@@ -72,11 +71,12 @@ class ClassicRestClient(CloudRestClient):
         unless a schedule started them. `include_cancelled=True` asks for them too.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#read-the-history"""
         filter_type = None if include_cancelled else self.MISSION_HISTORY_FILTER
-        if limit is None and before is None:
+        limit, start = _page(limit, before)
+        if limit is None and start is None:
             answer = await self.get_mission_history(blid, filter_type=filter_type)
         else:
             answer = await self.get_mission_history_page(
-                blid, before=_seconds(before),
+                blid, before=start,
                 page_size=self.MISSION_HISTORY_COUNT if limit is None else limit,
                 filter_type=filter_type,
             )

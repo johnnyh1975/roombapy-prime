@@ -17,7 +17,7 @@ from .cleaning_options import OperatingMode
 from .mission_control import PadCategory
 from .robot_settings import CapabilityFlags, DigiCap
 
-from ._shape import _as_list, _moment, _square_metres
+from ._shape import _as_list, _moment, _readable, _square_metres
 __all__ = [
     "BinStatus",
     "ClassicShadowState",
@@ -342,6 +342,18 @@ _MODES = {
 OPEN_CYCLES = frozenset({"clean", "quick", "spot"})
 
 
+_MISSION_NAMES = {
+    "error": ("error_code",),
+    "expire_time": ("pause_ends_at",),
+    "mission_start_time": ("started_at",),
+    "n_missions": ("mission_number",),
+    "operating_mode": ("mode",),
+    "phase": ("activity",),
+    "recharge_time": ("continues_at",),
+    "sqft": ("square_feet_covered",),
+}
+
+
 @dataclass(frozen=True)
 class CleanMissionStatus:
     """What the robot is doing now (`cleanMissionStatus`).
@@ -378,6 +390,9 @@ class CleanMissionStatus:
     #: The library's own, as the next: whose numbers these are, for `error_text`.
     from_classic: bool = field(default=False, kw_only=True, repr=False, compare=False)
     sku: str | None = field(default=None, kw_only=True, repr=False, compare=False)
+
+    def __repr__(self) -> str:
+        return _readable(self, _MISSION_NAMES)
 
     @property
     def activity(self) -> RobotActivity | None:
@@ -668,7 +683,8 @@ class DockDetergent(IntEnum):
 
 
 class SprayMode(IntEnum):
-    """What to do with a stain (`sprayMode`, app 3.2.0)."""
+    """What to do with a stain (`sprayMode`, app 3.2.0). For `change_settings()` take
+    StainMode."""
 
     IGNORE = 0
     AVOID = 1
@@ -745,6 +761,11 @@ class DockStatus:
     tank_lvl: int | None = None
     #: The library's own: whose numbers these are, for `error_text`.
     from_classic: bool = field(default=False, kw_only=True, repr=False, compare=False)
+
+    def __repr__(self) -> str:
+        return _readable(self, {
+            "error": ("error_code",), "fr_state": ("refill_state",), "pd_state": ("drying_state",),
+            "pw_state": ("washing_state",), "tank_lvl": ("tank_level",)})
 
     @property
     def error_code(self) -> int | None:
@@ -972,6 +993,10 @@ class RobotState:
     pmap_share: PmapShareStatus | None = None
     hw_debugger: HwDebugStatus | None = None
     streaming_video: StreamingVideoStatus | None = None
+
+    def __repr__(self) -> str:
+        return _readable(self, {
+            "bat_pct": ("battery_percent",), "clean_mission_status": ("mission",)})
 
     @property
     def battery_percent(self) -> int | None:

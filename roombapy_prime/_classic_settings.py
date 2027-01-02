@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from ._commands import check_setting
+from ._commands import check_setting, no_such_setting
 from .errors import InvalidArgumentError, NotSupportedError
 from .models import ClassicSettingsChanges, MopWetness, PadWetnessParam, PrimeSettingsChanges
 from .models.robot_settings import MOP_WETNESS_LEVELS, SETTING_CHOICES
@@ -64,9 +64,7 @@ def to_wire(changes: Mapping[str, Any], reported: Mapping[str, Any]) -> dict[str
         if name not in ClassicSettingsChanges.__annotations__:
             if name in PrimeSettingsChanges.__annotations__:
                 raise NotSupportedError(f"{name} is a setting of Prime robots")
-            raise InvalidArgumentError(
-                f"{name!r} cannot be changed on a Classic robot. These can: "
-                f"{', '.join(sorted(ClassicSettingsChanges.__annotations__))}.")
+            raise no_such_setting(name, ClassicSettingsChanges, " on a Classic robot")
         check_setting(name, value, ClassicSettingsChanges)
         wire = _wire(name, value, reported)
         # A j7 and a j9 say null for `openOnly`. Of two that stand together both have to have

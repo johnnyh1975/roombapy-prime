@@ -385,7 +385,8 @@ class Robot:
         """Cleans the whole house. Without `wait` the call ends when the command was
         taken; `wait=60` waits after that up to a minute until the robot does it, and
         returns its state; a robot that cleans already goes on, and has done it. Raises
-        CommandError when it does not. With `wait` the state is
+        CommandError when it does not. A Prime robot that is offline takes a command without an
+        error, and only `wait` shows it. With `wait` the state is
         read first, and nothing is sent when that fails (ShadowError).
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#know-whether-it-worked"""
         return await self._do("start", wait)

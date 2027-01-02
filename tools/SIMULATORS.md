@@ -59,8 +59,12 @@ What a test can change:
 | `robot.refuses_with = 15` | it does not start, and says why with this number |
 | `robot.commands`, `robot.chimes`, `robot.history` | what arrived, and what it did |
 | `home.cloud.expire_logins()` | REST answers 403, new connections are refused |
-| `home.cloud.faults` | every request fails with a status, or breaks off |
-| `home.cloud.aws.faults` | slow answers, lost answers, subscriptions that nobody confirms, no connection at all |
+| `home.cloud.faults.status = 503` | every request and login gets this status; `.retry_after = 30` says for how long |
+| `home.cloud.faults.unreachable = True` | every request and login breaks off |
+| `home.cloud.aws.faults.unreachable = True` | no new connection of a Prime robot; `home.cloud.aws.drop_all()` ends those that stand |
+| `home.cloud.aws.faults.latency = 0.5` | every answer takes that many seconds |
+| `home.cloud.aws.faults.lost_answers = 1` | so many of the next requests get no answer |
+| `home.cloud.aws.faults.silent_subacks = True` | nobody confirms a subscription |
 | `home.cloud.aws.drop_all()` | every connection ends at once |
 | `home.cloud.limits`, `SimulatedHome(aws=AwsLimits(...))` | limits that are reached sooner |
 | `home.cloud.unanswered` | requests that the simulation does not know |
@@ -202,7 +206,7 @@ in [`docs/protocol/`](../docs/protocol/README.md) that names its source. *Assume
 | how many sessions and requests an account may have | not known; off until a test sets it |
 
 Not simulated: asking a robot for its password, pictures of
-obstacles, map edits other than a new name for a room, setting quiet times, and firmware updates.
+obstacles, the catalog of parts, map edits other than a new name for a room, setting quiet times, and firmware updates.
 
 ## Add a robot
 
