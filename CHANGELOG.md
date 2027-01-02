@@ -6,8 +6,18 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ## [Unreleased]
 
+### Added
+
+- `rest.edit_schedule(schedule, edit)` changes what `robot.change_schedule()` has no argument for, such
+  as the frequency, and leaves the rest of the schedule and its group as it is. `rest.remove_schedule(schedule)`
+  deletes one and keeps the others of its group.
+  [`settings.md`](docs/protocol/settings.md#change-a-schedule)
+
 ### Fixed
 
+- `update_schedules()` raised `AttributeError` when a schedule of the group had a frequency that the library
+  does not know, and a command read from the history when a room had an unknown type. Both are sent
+  back as they were.
 - `print()` of a mission in the history, an event of its timeline and a part shows the names of 1.3, such as
   `started_at`, `result` and `percent_used`, and leaves out what is None, as that of a state does.
 

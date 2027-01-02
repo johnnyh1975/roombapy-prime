@@ -151,7 +151,8 @@ class ScheduleOptions:
         if self.name is not None:
             body["name"] = self.name
         if self.frequency is not None:
-            body["frequency"] = self.frequency.value
+            # A value this library does not know is read as plain text.
+            body["frequency"] = str(self.frequency)
         if self.start is not None:
             body["start"] = self.start.to_json()
         if self.end is not None:

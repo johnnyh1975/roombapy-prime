@@ -833,10 +833,14 @@ async def test_changing_a_schedule_sends_the_whole_group(
     changed["options"].update(change)
     first, *others = [one.kwargs["body"]["schedules"] for one in request.await_args_list if one.args[0] == "PUT"]
     assert first == [changed, _schedule("Kitchen", 1, "K2")]
-    # "Change a schedule" mops it in a second step.
-    assert [one[0]["options"]["commands"][0]["command"]["regions"] for one in others] == (
-        [] if "enabled" in change else
-        [[{"region_id": "12", "type": "rid", "params": {"operatingMode": 4, "twoPass": True}}]])
+    if "enabled" in change:
+        assert others == []
+        return
+    # "Change a schedule" mops it in a second step, and has it clean once a month in a third.
+    mopped, monthly = (one[0]["options"] for one in others)
+    assert mopped["commands"][0]["command"]["regions"] == [
+        {"region_id": "12", "type": "rid", "params": {"operatingMode": 4, "twoPass": True}}]
+    assert monthly == {**_schedule("Hall", day, "K1")["options"], "frequency": "MONTHLY"}
 
 
 @pytest.mark.asyncio

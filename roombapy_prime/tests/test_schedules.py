@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import time as clock
+from dataclasses import replace
 from datetime import time
 from typing import Any
 
@@ -14,7 +15,7 @@ import pytest
 
 from roombapy_prime import CloudAccount, InvalidArgumentError, PrimeRestClient
 from roombapy_prime.auth import CloudCredentials, LoginResult
-from roombapy_prime.models import DNDStatusResponse
+from roombapy_prime.models import DNDStatusResponse, Region, ScheduleFrequency, ScheduleOptions
 from roombapy_prime.rest import RestError
 
 BLID = "0123456789ABCDEF"
@@ -134,6 +135,72 @@ async def test_two_changes_at_once_through_one_account_both_last(
     )
 
     assert [one["options"]["enabled"] for one in cloud.groups["G1"]] == [False, False]
+
+
+@pytest.mark.asyncio
+async def test_an_edit_sends_only_what_it_changed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Also of the schedule itself: a start with a key that ScheduleOptions does not know."""
+    cloud = _Cloud()
+    odd = {"day": [0], "hour": 9, "min": 5, "sunrise": True}
+    cloud.groups["G1"][0]["options"] |= {"start": odd, "reminder": None, "created_time": "x"}
+    rest = cloud.account(monkeypatch).prime_rest()
+    hall = (await rest.list_schedules())[0]
+    # Meanwhile somebody renamed it in the app.
+    cloud.groups["G1"][0]["options"]["name"] = "Hallway"
+    wanted = copy.deepcopy(cloud.groups)
+    wanted["G1"][0]["options"]["frequency"] = "MONTHLY"
+    del wanted["G1"][0]["options"]["created_time"]
+
+    changed = await rest.edit_schedule(hall, lambda now: replace(
+        now, frequency=ScheduleFrequency.MONTHLY, created_time=None))
+
+    assert cloud.groups == wanted
+    assert (changed.name, changed.frequency) == ("Hallway", "MONTHLY")
+
+
+@pytest.mark.asyncio
+async def test_a_frequency_from_a_newer_app_survives_an_edit(monkeypatch: pytest.MonkeyPatch) -> None:
+    cloud = _Cloud()
+    cloud.groups["G1"][0]["options"]["frequency"] = "EVERY_MOON"
+    rest = cloud.account(monkeypatch).prime_rest()
+
+    await rest.edit_schedule((await rest.list_schedules())[0], lambda now: replace(now, name="Moon"))
+
+    hall = cloud.groups["G1"][0]["options"]
+    assert (hall["name"], hall["frequency"]) == ("Moon", "EVERY_MOON")
+
+
+@pytest.mark.asyncio
+async def test_removing_a_schedule_keeps_the_others_of_its_group(monkeypatch: pytest.MonkeyPatch) -> None:
+    cloud = _Cloud()
+    rest = cloud.account(monkeypatch).prime_rest()
+    hall, _, attic = await rest.list_schedules()
+    bath = copy.deepcopy(cloud.groups["G1"][1])
+
+    await rest.remove_schedule(hall)
+    await rest.remove_schedule(attic)
+
+    assert cloud.groups == {"G1": [bath]}
+
+
+def test_what_a_newer_app_wrote_is_sent_back() -> None:
+    region = {"region_id": "3", "type": "newid"}
+    assert Region.from_json(region).to_json() == region
+    assert ScheduleOptions.from_json({"frequency": "EVERY_MOON"}).to_json() == {"frequency": "EVERY_MOON"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("edit", [lambda now: None, lambda now: 1 / 0], ids=["none", "raises"])
+async def test_an_edit_that_fails_sends_nothing(monkeypatch: pytest.MonkeyPatch, edit: Any) -> None:
+    cloud = _Cloud()
+    rest = cloud.account(monkeypatch).prime_rest()
+    hall = (await rest.list_schedules())[0]
+
+    with pytest.raises((InvalidArgumentError, ZeroDivisionError)):
+        await rest.edit_schedule(hall, edit)
+
+    assert cloud.sent == []
+    await asyncio.wait_for(rest.set_schedule_enabled(hall, False), 1)
 
 
 @pytest.mark.asyncio

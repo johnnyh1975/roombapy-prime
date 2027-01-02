@@ -242,6 +242,20 @@ hall = await robot.change_schedule(hall, options=CleaningOptions(mode="mop", pas
 A Classic robot has no names, so find it by its days and time there. A schedule of a Prime robot
 that cleans once has a date: remove it and add another one.
 
+For what has no argument here, a Prime robot's REST client has `edit_schedule()`. It gives your
+function the schedule as the cloud has it now, and changes what differs in the answer:
+
+```python
+from dataclasses import replace
+
+from roombapy_prime.models import ScheduleFrequency
+
+await rest.edit_schedule(
+    hall, lambda now: replace(now, frequency=ScheduleFrequency.MONTHLY))
+```
+
+The function is called while other changes of the schedules wait, so it only computes.
+
 ## Add or delete a schedule
 
 This makes the robot clean at that time.
@@ -277,13 +291,14 @@ simulated robots, not yet on a robot. A Prime robot has not been seen to start b
 schedule made this way; if yours does, [tell us](https://github.com/johnnyh1975/roombapy-prime/issues).
 
 **With the REST client** there are the calls behind it, for what the robot's calls do not have,
-such as another frequency: `create_schedules()`, `update_schedules()` and `delete_schedule()`.
+such as a new one with another frequency: `create_schedules()`, `update_schedules()` and `delete_schedule()`.
 
 - **Start from a schedule that exists**, `replace(known.stored, …)`. One with too few fields is
   answered with HTTP 500, which does not say which are missing.
 - **One schedule per call.** With several, the server answers 200 and keeps only the last. The
   library logs a warning.
-- **Two ids look alike.** Delete with `household_schedule_id`. The `schedule_id` inside has a
+- **`remove_schedule()` deletes one**, `delete_schedule()` its whole group.
+- **Two ids look alike.** Delete a group with `household_schedule_id`. The `schedule_id` inside has a
   suffix more, and deleting with it gives HTTP 500.
 - **`update_schedules()` replaces the whole group.** Send every entry of it back; what is missing
   is deleted. What the library does not know in an entry (`options.unknown_fields`) is sent too.
@@ -318,7 +333,7 @@ for `rest.set_dnd_settings()`; never send both forms.
 | a level or an interval is not offered in the app | models differ in what they accept | [Values](#values), and the capability beside it |
 | a schedule runs a day late or early | in `options` the week starts on Sunday | `(weekday + 1) % 7` |
 | `NotSupportedError`, "reports no schedule" | this Classic robot sends neither of the two keys | the app; and [tell us the model](https://github.com/johnnyh1975/roombapy-prime/issues) |
-| a schedule is gone after `update_schedules()` | only some entries of its group were sent | send all of them, or use `robot.change_schedule()` |
+| a schedule is gone after `update_schedules()` | only some entries of its group were sent | send all of them, or use `robot.change_schedule()` or `rest.edit_schedule()` |
 | "The cloud took the schedule, and could not be read after it" | the connection failed between the two | look with `list_schedules()` before you add it again |
 | "Only some days of the schedule … are still on" | somebody turned one day of several off, on a 600 or 900 | `list_schedules()`, and change each day |
 | "Another cleaning is planned for …" | a Classic robot needs three hours between two cleanings of a day | another time or another day |
@@ -484,7 +499,7 @@ the key in snake case (`dSpot` is `d_spot`); exceptions are named.
 | `unknown_fields` | everything else | sent back unchanged, for example `is_smart_clean_fav` | seen |
 
 `Schedule`, from `list_schedules()`, has the first ones with Python's weekdays and times,
-and all of them as `options`. `HouseholdSchedule` is one entry as it is sent:
+and all of them as `stored`. `HouseholdSchedule` is one entry as it is sent:
 `schedule_id` and `options`. App 3.0.0 has
 the id inside `options`; both places are read.
 

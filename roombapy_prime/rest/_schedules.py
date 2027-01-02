@@ -40,6 +40,21 @@ async def change_entry(
     return Schedule.from_entry(*ids, changed)
 
 
+def edited_options(
+    stored: dict[str, Any], edit: Callable[[ScheduleOptions], ScheduleOptions]
+) -> dict[str, Any]:
+    """`stored` with the fields that `edit` changed; the others as they were sent, also those
+    that ScheduleOptions reads in another way."""
+    before = ScheduleOptions.from_json(stored)
+    after = edit(before)
+    if not isinstance(after, ScheduleOptions):
+        raise InvalidArgumentError(
+            f"edit has to return the new ScheduleOptions, not {type(after).__name__}")
+    old, new = before.to_json(), after.to_json()
+    changed = {key: value for key, value in new.items() if key not in old or old[key] != value}
+    return {key: value for key, value in stored.items() if key in new or key not in old} | changed
+
+
 async def remove_entry(rest: PrimeRestClient, schedule: Schedule) -> None:
     """Deletes this one, and its group when nothing else is in it. Raises as
     `change_entry()`."""

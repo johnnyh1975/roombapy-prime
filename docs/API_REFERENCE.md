@@ -155,7 +155,7 @@ chime, and nothing is known to answer `robot.send_umi_get_request()`.
 | dirt per room | `get_clean_score()` | | [maps.md](protocol/maps.md#find-dirty-rooms) |
 | favorites | `list_favorites()` | `create_favorite()`, `update_favorite()`, `delete_favorite()`, `order_favorite()` | [favorites.md](protocol/favorites.md) |
 | suggestions and times | `get_default_routines()`, `get_room_times()`, `get_cleaning_profiles()` (untyped) | | [favorites.md](protocol/favorites.md#read-the-suggestions) |
-| schedules | `list_schedules()`; `get_schedules()` in groups | `set_schedule_enabled()`, `create_schedules()`, `update_schedules()`, `delete_schedule()` | [settings.md](protocol/settings.md#read-the-schedule) |
+| schedules | `list_schedules()`; `get_schedules()` in groups | `set_schedule_enabled()`, `edit_schedule()`, `remove_schedule()`, `create_schedules()`, `update_schedules()`, `delete_schedule()` | [settings.md](protocol/settings.md#read-the-schedule) |
 | quiet times (also `get_quiet_times()` at a `PrimeRobot`) | `get_dnd_settings()` | `set_quiet_times()`, the one attempt was refused | [settings.md](protocol/settings.md) |
 | parts | `get_robot_parts()`, `get_parts_catalog()` | `reset_robot_parts()` | [parts.md](protocol/parts.md) |
 | device | `get_serial_number_data()`, `get_notifications()` | `reset_robot()`: may erase the robot, never tried | [parts.md](protocol/parts.md#other-calls) |

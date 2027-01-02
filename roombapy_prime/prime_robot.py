@@ -95,7 +95,7 @@ from .mqtt_client import (
     closed_error,
 )
 from .rest import PrimeRestClient
-from .rest._schedules import add_entry, change_entry, remove_entry
+from .rest._schedules import add_entry, change_entry
 from .robots import (
     Favorite,
     Listed,
@@ -567,7 +567,7 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
     async def remove_schedule(self, schedule: Schedule) -> None:
         rest = self._cloud("remove_schedule()")
         self._check_cleaning(schedule)
-        await remove_entry(rest, schedule)
+        await rest.remove_schedule(schedule)
 
     @overload
     async def run_favorite(

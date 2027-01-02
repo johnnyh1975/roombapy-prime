@@ -653,7 +653,7 @@ class Region:
                 "region command with no id is accepted by the robot and "
                 "does something other than what was asked."
             )
-        body: dict[str, Any] = {"region_id": self.region_id, "type": self.region_type.value}
+        body: dict[str, Any] = {"region_id": self.region_id, "type": str(self.region_type)}
         if self.region_label is not None:
             body["region_name"] = self.region_label
         if self.region_kind is not None:
