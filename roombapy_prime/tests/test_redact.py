@@ -14,7 +14,7 @@ from roombapy_prime._redact import (
     redact_topic,
     redact_url,
 )
-from roombapy_prime.auth import RobotLoginEntry
+from roombapy_prime.auth import ConnectionToken, RobotLoginEntry
 from roombapy_prime.models.households import HouseholdUser
 from roombapy_prime.models.links import MapLink
 from roombapy_prime.models.livemap import LiveMapStreamInit, MapUpdateMessage
@@ -183,6 +183,9 @@ _SIGNED = "https://s3.example/map?X-Amz-Signature=abcdef"
     (MissionHistoryEntry.from_json({"robot_id": _ID}), (_ID,)),
     (HouseholdUser.from_json({"cognito_id": _ID, "entity_id": f"user#{_ID}"}), (_ID,)),
     (RobotLoginEntry.from_json({"id": _ID, "password": "LOCAL"}), (_ID, "LOCAL")),
+    (ConnectionToken.from_json({
+        "client_id": "app", "iot_token": "TOKEN", "iot_signature": "SIGN",
+        "iot_authorizer_name": "name", "expires": 1, "devices": [_ID]}), (_ID, "TOKEN", "SIGN")),
     (ShadowResponse(f"$aws/things/{_ID}/shadow/get/accepted", {}), (_ID,)),
 ], ids=lambda value: type(value).__name__ if not isinstance(value, tuple) else "")
 def test_a_printed_answer_holds_no_id_secret_or_signed_address(

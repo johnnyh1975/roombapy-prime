@@ -302,7 +302,7 @@ class ConnectionToken:
     iot_signature: str = field(repr=False)
     iot_authorizer_name: str
     expires: int | None
-    devices: list[str]
+    devices: list[str] = field(repr=False)
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> ConnectionToken:
