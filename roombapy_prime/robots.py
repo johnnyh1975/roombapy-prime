@@ -13,6 +13,7 @@ from datetime import datetime, time
 from enum import StrEnum
 from typing import Any, Literal, TypeVar, Unpack, overload
 
+from ._cleaning_options import modes_of
 from ._commands import loosely
 from ._redact import mask_id
 from .auth import RobotCapabilities, RobotLoginEntry, is_classic_sku, is_prime_sku
@@ -26,9 +27,10 @@ from .models import (
     FavoriteV1,
     FloorPlan,
     MissionHistoryEntry,
+    OperatingMode,
     P2MapData,
     RegionType,
-    RobotPartsInfo,
+    RobotPart,
     RobotSettings,
     Room as Room,
     RoomMetadataEntry,
@@ -177,6 +179,23 @@ class Robot:
         return self._entry.sku
 
     @property
+    def software_version(self) -> str | None:
+        """The software of the robot, as the newest login or the robot itself has said it."""
+        said = self._entry.software_version
+        return said if isinstance(said, str) else None
+
+    @property
+    def supported_modes(self) -> list[OperatingMode] | None:
+        """What `CleaningOptions(mode=...)` can be for it. None when the robot does not say:
+        an older one that only vacuums, for example."""
+        return modes_of(self._able)
+
+    @property
+    def _able(self) -> object:
+        """`cap.oMode`, the sum of all modes it has."""
+        return self._entry.cap.o_mode if self._entry.cap is not None else None
+
+    @property
     def can_control(self) -> bool:
         """Whether this robot's state and commands work here."""
         return self.connection is not None
@@ -187,9 +206,9 @@ class Robot:
         return None
 
     @property
-    def has_history(self) -> bool:
-        """Whether the history, the parts and the rooms can be read here. They come from the
-        account: False for a robot that is only known locally, and for an unknown model."""
+    def has_cloud_data(self) -> bool:
+        """Whether what iRobot's cloud keeps can be read here: past missions, parts, favorites,
+        maps and the rooms to clean. It comes from the account: False for a robot that is only known locally, and for an unknown model."""
         return False
 
     def _not_supported(self, what: str) -> NotSupportedError:
@@ -220,9 +239,10 @@ class Robot:
         return await self._cloud("list_missions()").list_missions(
             self.blid, limit=limit, before=before, include_cancelled=include_cancelled)
 
-    async def get_parts(self) -> RobotPartsInfo:
-        """How worn the parts are. Raises as `list_missions()`."""
-        return await self._cloud("get_parts()").get_robot_parts(self.blid)
+    async def list_parts(self) -> list[RobotPart]:
+        """Its parts, and how worn each is. Raises as `list_missions()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/parts.md#read-the-counters"""
+        return (await self._cloud("list_parts()").get_robot_parts(self.blid)).parts
 
     async def list_favorites(self) -> list[Favorite]:
         """The favorites of the app that are for this robot. Raises as `list_missions()`.

@@ -100,7 +100,7 @@ async def main():
     async with open_home("you@example.com", "hunter2", "US") as home:
         for robot in home.robots:  # Prime and Classic
             print(robot.name, robot.kind)
-            if robot.has_history:
+            if robot.has_cloud_data:
                 for mission in await robot.list_missions(limit=3):
                     print("  ", mission.started_at, mission.result)
             if robot.can_control:
@@ -225,8 +225,8 @@ deprecated with a `DeprecationWarning` at least one minor release
 before. The public API is `roombapy_prime.__all__`,
 `roombapy_prime.models.__all__`, `roombapy_prime.content` and the
 lookup functions of `roombapy_prime.vendor_errors` and
-`roombapy_prime.vendor_errors_classic`. Two calls are provisional, because nobody has seen them work yet:
-`set_quiet_times()` on a robot and on the REST client may change in a minor release.
+`roombapy_prime.vendor_errors_classic`. One call is provisional, because nobody has seen it work yet:
+`set_quiet_times()` of the REST client may change in a minor release.
 Lists of values grow in minor releases, too: `ErrorReason`, `RobotActivity`, `MissionResult`,
 `RobotKind`, `OperatingMode` and what `robot.connection` says. Keep a branch for one you do not know.
 Anything else may change in any release,
@@ -240,7 +240,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-4620+ tests for the library, and more for the tools. They compare what the
+4650+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. A few
 run the MQTT connection against a real broker; they are skipped unless

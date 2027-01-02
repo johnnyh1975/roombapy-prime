@@ -79,7 +79,7 @@ async def test_what_answers_is_found_and_says_what_it_is(network: _Network) -> N
 
     nameless, garage, upstairs = await discover_robots(wait=0.1)  # noqa: F811
 
-    assert (garage.blid, garage.address, garage.name, garage.sku, garage.firmware) == (
+    assert (garage.blid, garage.address, garage.name, garage.sku, garage.software_version) == (
         "B", "192.0.2.9", "Garage", "R980040", "3.20.7")
     assert [one.kind for one in (nameless, garage, upstairs)] == [
         RobotKind.UNKNOWN, RobotKind.CLASSIC_EPHEMERAL, RobotKind.CLASSIC_SMART]

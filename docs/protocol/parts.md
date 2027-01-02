@@ -3,8 +3,7 @@
 How to see how worn the filter and the brushes are, what a part is called and
 where to buy it, how to reset a counter, and how to read the serial number.
 
-**Applies to:** both. Reading is the same for Prime and Classic robots; use the
-REST client of the robot's kind. Resetting has one call for each kind, and the
+**Applies to:** both. Reading is the same for Prime and Classic robots. Resetting has one call for each kind, and the
 serial number is on the Prime client only.
 
 | I want to … | |
@@ -16,13 +15,14 @@ serial number is on the Prime client only.
 | find out why a counter does not move | [When it goes wrong](#when-it-goes-wrong) |
 | look up a field | [Reference](#reference) |
 
-The examples need the REST client and the id of the robot (`blid`), no
-connection to the robot:
+The examples need the robot, and some the REST client and the id of the robot (`blid`), but no
+connection to it: the numbers come from the account.
 
 ```text
 async with open_home(username, password, "DE") as home:
     rest = home.account.prime_rest()  # home.account.classic_rest() for a Classic robot
-    blid = home.robot("Downstairs").blid
+    robot = home.robot("Downstairs")
+    blid = robot.blid
 ```
 
 A complete program: [`maintenance.py`](../../examples/maintenance.py).
@@ -30,27 +30,25 @@ A complete program: [`maintenance.py`](../../examples/maintenance.py).
 ## Read the counters
 
 ```python
-info = await rest.get_robot_parts(blid)
-for part in info.parts:
-    print(part.part_id, part.counter, "% used,", part.count_remaining, part.count_type, "left")
+for part in await robot.list_parts():
+    print(part.part_id, part.percent_used, "% used,", part.count_remaining, part.count_type, "left")
 ```
 
-`counter` is **percent used**: 0 is new, 100 is worn. What `count_remaining`
-and `count_used` count differs for each part, so always look at `count_type`:
+`percent_used` is 0 for a new part, 100 for a worn one and more for one that is overdue. It is None when
+the cloud does not count the part, and so is `minutes_left` for one that is not counted by time. What
+`count_remaining` and `count_used` count differs for each part, so always look at `count_type`:
 minutes for one, missions or emptyings for another.
 
 ## Name the parts
 
 ```python
-info = await rest.get_robot_parts(blid)
-catalog = await rest.get_parts_catalog(sku, "de-DE", "DE")
-for part in info.parts:
+catalog = await rest.get_parts_catalog(robot.sku, "de-DE", "DE")
+for part in await robot.list_parts():
     entry = catalog.part(part.part_id)
-    print(entry.part_name if entry else part.part_id, part.counter)
+    print(entry.part_name if entry else part.part_id, part.percent_used)
 ```
 
-**Use the robot's own model number** (`sku`, from
-`account.login_result.robots[blid].sku`). Each model numbers its parts itself,
+**Use the robot's own model number**, `robot.sku`. Each model numbers its parts itself,
 so the catalogue of another one gives the wrong names. The catalogue rarely
 changes; ask once and keep it. It is public and asks for no login.
 
@@ -84,9 +82,9 @@ Do not log `serial_number`, `robot_id` or `serial_history`.
 
 | What you see | Why | What to do |
 |---|---|---|
-| `counter` is -1, `minutes_remaining` too | the cloud does not count this part, as on a 980; or the part is not counted by time | show nothing for it |
+| `percent_used` is None, `minutes_left` too | the cloud does not count this part, as on a 980; or the part is not counted by time | show nothing for it |
 | a counter never moves | the cloud gets no numbers: a robot with 379 missions showed 0 emptyings | do not show it as "new" |
-| a counter above 100 | it is passed on as sent; the app stops at 100 | the part is overdue |
+| `percent_used` above 100 | it is passed on as sent; the app stops at 100 | the part is overdue |
 | hours look wrong | `count_type` is not `minutes` | look at `count_type` first |
 | the names do not fit the robot | the catalogue of another model | use the robot's own `sku` |
 | a reset answers with `num_parts: 0` | the cloud changed nothing | read the counters again; check the part id |
@@ -102,11 +100,11 @@ app and not seen in an answer.
 | Attribute | Is | Known from |
 |---|---|---|
 | `part_id` | id of the part, valid within a model | seen |
-| `counter` | percent used | seen |
+| `percent_used` (`counter`) | percent used; `counter` is -1 when it is not counted | seen |
 | `count_type` | `minutes`, `combo_missions`, `evacs`, `pad_washes_used` | seen |
 | | `missions`, `sqft`, `battery` | app |
 | `count_used`, `count_remaining` | used and left, in `count_type` | seen |
-| `minutes_remaining` | minutes left; -1 when it is not counted by time | seen |
+| `minutes_left` (`minutes_remaining`) | minutes left; `minutes_remaining` is -1 when it is not counted by time | seen |
 | `last_updated_at` | last change, a `datetime` in UTC; `last_updated_ts` has it in seconds since 1970; not for every part | seen |
 | `counter_category` | `replacement` (change it) or `maintenance` (clean it) | seen: `replacement` |
 | `reset_by` | who reset it last: `user` or `auto` | seen: `user` |

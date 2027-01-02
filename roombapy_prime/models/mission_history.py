@@ -382,8 +382,8 @@ class MissionHistoryEntry:
     minutes_done: int | None = None
     done_code: DoneCode | str | None = None
     done_raw: str | None = None
-    #: Not what you want: robots leave it out. Read `end_error_code`. It goes
-    #: with 2.0.
+    #: The number of the error that ended the mission. None without one, and for a few
+    #: missions that ended `stuck`.
     error_code: int | None = None
     square_feet_covered: int | None = None
     #: `oModeStats`: minutes and area for each mode, such as
@@ -408,8 +408,8 @@ class MissionHistoryEntry:
     #: The unchanged answer for this mission.
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
     #: The number of the error that ended the mission (`pauseId`); 0 for none.
-    #: It can be 0 although the mission ended `stuck`. Not `error_code`, which
-    #: robots leave out.
+    #: It can be 0 although the mission ended `stuck`. `error_code` is the same, and
+    #: None instead of 0.
     end_error_code: int | None = None
     #: How often the robot charged during the mission and went on.
     number_of_recharges: int | None = None
@@ -507,7 +507,9 @@ class MissionHistoryEntry:
             minutes_done=data.get("doneM"),
             done_code=_enum_or_none(DoneCode, data.get("done")),
             done_raw=data.get("done_raw"),
-            error_code=data.get("errorCode"),
+            # Robots leave `errorCode` out. 0 is not taken over: it also stands for a mission
+            # that got stuck, whose error is in the timeline only.
+            error_code=data.get("errorCode", _int(data.get("pauseId")) or None),
             square_feet_covered=data.get("sqft"),
             number_of_evacuations=data.get("evacs"),
             o_mode_stats=data.get("oModeStats"),

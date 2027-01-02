@@ -13,13 +13,13 @@ from .models import (
     CleaningOptions,
     CommandParams,
     OperatingMode,
-    PadWetness,
+    MopWetness,
     PadWetnessParam,
     Passes,
     RoomMetadataEntry,
     SuctionPower,
 )
-from .models.robot_settings import PAD_WETNESS_LEVELS, SETTING_CHOICES
+from .models.robot_settings import MOP_WETNESS_LEVELS, SETTING_CHOICES
 
 _PRIME_MODES = {
     OperatingMode.VACUUM: 2,
@@ -36,7 +36,7 @@ _CLASSIC_MODES: Mapping[str, tuple[int, tuple[int, ...]]] = {
 }
 _CHOICES = {
     "mode": OperatingMode, "passes": Passes, "suction_power": SuctionPower,
-    "pad_wetness": PadWetness}
+    "mop_wetness": MopWetness}
 
 
 def options_by_room(
@@ -72,10 +72,28 @@ def options_by_room(
     return options
 
 
-def prime_params(how: CleaningOptions | None) -> CommandParams | None:
-    """The parameters of one room of a Prime robot. Raises NotSupportedError."""
+def modes_of(able: object) -> list[OperatingMode] | None:
+    """The modes of a robot with this `cap.oMode`, None when it does not say."""
+    if type(able) is not int or able <= 0:
+        return None
+    return [mode for mode in OperatingMode
+            if any(able & bits == bits for bits in _CLASSIC_MODES[mode][1])]
+
+
+def _need_mode(mode: str, able: object) -> None:
+    known = modes_of(able)
+    if known is not None and mode not in known:
+        raise NotSupportedError(
+            f"This robot cannot {mode.replace('_', ' ')}. Its supported_modes: {', '.join(known)}.")
+
+
+def prime_params(how: CleaningOptions | None, able: object = None) -> CommandParams | None:
+    """The parameters of one room of a Prime robot; `able` is its `cap.oMode`. Raises
+    NotSupportedError."""
     if how is None or how == CleaningOptions():
         return None
+    if how.mode is not None:
+        _need_mode(how.mode, able)
     if how.gentle_mode is not None:
         raise NotSupportedError(
             "A Prime robot has no gentle_mode. suction_power=\"low\" is the least suction.")
@@ -83,7 +101,7 @@ def prime_params(how: CleaningOptions | None) -> CommandParams | None:
         raise NotSupportedError(
             "A Prime robot takes passes=\"one\" or \"two\" for a room. Without passes it does "
             "what its settings say.")
-    wet = None if how.pad_wetness is None else PAD_WETNESS_LEVELS[PadWetness(how.pad_wetness)]
+    wet = None if how.mop_wetness is None else MOP_WETNESS_LEVELS[MopWetness(how.mop_wetness)]
     return CommandParams(
         operating_mode=None if how.mode is None else _PRIME_MODES[OperatingMode(how.mode)],
         two_pass=None if how.passes is None else how.passes == Passes.TWO,
@@ -110,14 +128,12 @@ def classic_params(
     params: dict[str, Any] = dict(
         robot if how.passes is None else SETTING_CHOICES["passes"][Passes(how.passes)])
     if how.mode is not None:
-        number, needed = _CLASSIC_MODES[how.mode]
-        if type(able) is int and able > 0 and not any(able & bits == bits for bits in needed):
-            raise NotSupportedError(f"This robot cannot {how.mode.replace('_', ' ')}")
-        params["operatingMode"] = number
+        _need_mode(how.mode, able)
+        params["operatingMode"] = _CLASSIC_MODES[how.mode][0]
     if how.scrub is not None:
         params["swScrub"] = int(how.scrub)
-    if how.pad_wetness is not None:
-        wet = PAD_WETNESS_LEVELS[PadWetness(how.pad_wetness)]
+    if how.mop_wetness is not None:
+        wet = MOP_WETNESS_LEVELS[MopWetness(how.mop_wetness)]
         params["padWetness"] = {"disposable": wet, "reusable": wet}
     if how.gentle_mode is not None:
         params["gentleMode"] = int(how.gentle_mode)

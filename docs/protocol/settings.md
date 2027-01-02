@@ -291,7 +291,7 @@ such as another frequency: `create_schedules()`, `update_schedules()` and `delet
 ```python
 from datetime import time
 
-await robot.set_quiet_times(time(22), time(7, 30))
+await rest.set_quiet_times(time(22), time(7, 30))
 
 quiet = await robot.get_quiet_times()
 print(quiet.start, quiet.end)
@@ -302,8 +302,8 @@ minor release. The form comes from the app; the
 only attempt sent both forms at once and was refused with HTTP 400. If it works
 for you, [tell us](https://github.com/johnnyh1975/roombapy-prime/issues).
 
-It applies to every robot of the household, every day. `rest.get_dnd_settings()` and
-`rest.set_quiet_times()` do the same with the id of a household. For once, until a moment, there is `DNDEndsAt`
+It applies to every robot of the household, every day. With several households on the account the call
+takes the id of one, `await robot.get_household_id()`. For once, until a moment, there is `DNDEndsAt`
 for `rest.set_dnd_settings()`; never send both forms.
 
 ## When it goes wrong
@@ -344,7 +344,7 @@ stand the fields of 1.2, which are still there to read.
 | `eco_charge` | `ecoCharge` | save energy while charging | seen | stored |
 | `passes` (`no_auto_passes`, `two_pass`) | `noAutoPasses`, `twoPass` | [the passes](#choose-passes-and-suction) | seen | `noAutoPasses` stored; `twoPass` app |
 | `suction_mode` (`carpet_boost`, `vac_high`) | `carpetBoost`, `vacHigh` | [more suction](#choose-passes-and-suction) | seen | `vacHigh` stored; `carpetBoost` app |
-| `suction_power` (`suction_level`), `scrub`, `pad_wetness` | `suctionLevel`, `swScrub`, `padWetness` | as in [commands.md](commands.md#choose-how-to-clean); what a room says wins over them. `pad_wetness` reads as `PadWetnessParam`, and both forms can be written | seen | app; `padWetness.padPlate` only |
+| `suction_power` (`suction_level`), `scrub`, `mop_wetness` (`pad_wetness`) | `suctionLevel`, `swScrub`, `padWetness` | as in [commands.md](commands.md#choose-how-to-clean); what a room says wins over them. `pad_wetness` has the numbers, as a `PadWetnessParam`, and can be written, too | seen | app; `padWetness.padPlate` only |
 | `audio_volume` | `audio.volume` | volume in percent; read inside `audio` | seen | app |
 | `bin_emptying`, `bin_emptying_square_feet` (`autoevac_freq`) | `autoevacFreq` | [when the dock empties the bin](#values) | seen | stored |
 | `pad_washing` (`pad_wash_return`) | `pwReturn` | [when the pad is washed](#values) | seen | stored |
@@ -383,7 +383,7 @@ somebody saw the robot report it back, *written* that Roomba+ writes it.
 | `schedules_on_hold` | `schedHold` | no schedule starts a cleaning; the app does not show it | seen | written; the firmware asks for it before a scheduled start |
 | `gentle_mode` | `gentle` on an i7, `gentleMode` on an S9+ | less suction and brush; the library writes the name this robot uses | seen | written |
 | `lane_overlap` | `rankOverlap` | how far the lanes overlap: 15 seen on vacuums, 85 on a Braava; Roomba+ offers 25, 67 and 85 there | seen | written |
-| `pad_wetness` | `padWetness` | a word for both pads, or `PadWetnessParam(disposable=, reusable=)` with 1 to 3; both go out. For a robot that reports only `padPlate` a word, or `pad_plate=` | seen | written, but `padPlate` is not tried |
+| `mop_wetness` (`pad_wetness`) | `padWetness` | `"damp"`, `"moderate"` or `"wet"` for both pads; None when they differ. `pad_wetness` has each by itself: `PadWetnessParam(disposable=, reusable=)` with 1 to 3, both go out. For a robot that reports only `padPlate` it takes `pad_plate=` | seen | written, but `padPlate` is not tried |
 | `obstacle_avoidance` | `odoaMode` | avoiding things: `"auto"` 0, `"docks_only"` 1, `"off"` 2 | Roomba+ | written |
 | `charge_light` | `chrgLrPtrn` | the light ring: `"docking_and_charging"` 0, `"docking"` 1, `"off"` 2 | seen | written |
 

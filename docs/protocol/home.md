@@ -117,7 +117,7 @@ learned one; `list_rooms()` is empty then. A robot of an unknown model is a plai
 from roombapy_prime import SmartRobot
 
 for robot in home.robots:
-    if not robot.has_history:
+    if not robot.has_cloud_data:
         continue
     missions = await robot.list_missions(limit=3)
     for mission in missions:
@@ -125,13 +125,13 @@ for robot in home.robots:
     if isinstance(robot, SmartRobot):
         for room in await robot.list_rooms():
             print(robot.name, room.map_name, room.name)
-    parts = await robot.get_parts()
-    print(robot.name, len(parts.parts), "parts")
+    for part in await robot.list_parts():
+        print(robot.name, "part", part.part_id, part.percent_used, "% used")
 ```
 
 The answers are the same objects for every robot. They come from iRobot's cloud, so the
 robot may be switched off. One that is not [on the account](#a-robot-without-an-account), and one
-of an unknown model, has none: `has_history` is False and these calls raise `NotSupportedError`.
+of an unknown model, has none: `has_cloud_data` is False and these calls raise `NotSupportedError`.
 
 ## Control a robot
 
@@ -291,8 +291,8 @@ async with open_home() as home:
         print(report.robot.name, "online:", report.is_online)
 ```
 
-**What comes from iRobot's cloud is missing**: `list_missions()`, `get_parts()`, `list_maps()`,
-`list_rooms()` and `clean_rooms()` raise `NotSupportedError`. `robot.has_history` says so before.
+**What comes from iRobot's cloud is missing**: `list_missions()`, `list_parts()`, `list_maps()`,
+`list_rooms()` and `clean_rooms()` raise `NotSupportedError`. `robot.has_cloud_data` says so before.
 `robot.on_account` says whether the account has this robot, and `home.has_account` whether the home
 has an account at all.
 
@@ -395,7 +395,7 @@ A missing extra, such as `roombapy-prime[local]`, is an `ImportError` that names
 | `ShadowConnectionError` with `NOT_CONNECTED`, "was closed" | the home was closed, or the robot got another address, while the call was busy | call it again on an open home |
 | a Classic robot takes the room command, and `error` is 224 | the map has changed since it was last saved in the app | save the map in the app once |
 | `kind` is `unknown`, and every call raises `NotSupportedError` | the model is not in the library's tables | [tell us the model](https://github.com/johnnyh1975/roombapy-prime/issues) |
-| `NotSupportedError` "reads iRobot's cloud" | the robot was added with `add_local()` and is not on the account | open the home with its account; `robot.has_history` says so before |
+| `NotSupportedError` "reads iRobot's cloud" | the robot was added with `add_local()` and is not on the account | open the home with its account; `robot.has_cloud_data` says so before |
 | `ShadowError` with `TIMEOUT` from `add_local()` | something answers at the address and does not say what it is | check the address and the id |
 | `InvalidArgumentError` with `ROOM_UNKNOWN` | no map of this robot has a room of this name; or the rooms come from `list_rooms()` of another robot | the message lists the names; ask this robot for its rooms |
 | `ShadowError` with `TIMEOUT` right after the start, and another program uses the account | both have the same `app_id`, and the cloud keeps one of them | `open_home(..., app_id="my_program")` |

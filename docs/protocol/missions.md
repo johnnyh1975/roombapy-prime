@@ -62,9 +62,9 @@ errors = [event.error.value for event in mission.timeline if event.error]
 ```
 
 `result` says how it ended, None for an ending the library does not know.
-`done_code` and `done_raw` have what was sent. The errors are in the timeline. `end_error_code` is the error that ended the mission, and `error_text` [iRobot's text](error-texts.md#show-the-text-of-a-state) for it; it is 0 when there was
-none, and was 0 on some missions that got stuck too. Do not read `error_code`: the
-robots leave it out, and it goes with 2.0. All values:
+`done_code` and `done_raw` have what was sent. `error_code` is the error that ended the mission, and
+`error_text` [iRobot's text](error-texts.md#show-the-text-of-a-state) for it. It is None when there was
+none, and on some missions that got stuck, too: the errors are in the timeline. All values:
 [below](#how-a-mission-ended).
 
 ## Rooms of a mission
@@ -145,7 +145,7 @@ from iRobot's app and not seen on a robot.
 | `docked_at_start`, `ended_on_dock` | `dockedAtStart`, `eDock` | on the dock at the start and at the end, True or False | seen |
 | `command` | `cmd` | the command it was started with | seen |
 | `timeline` | `timeline.finEvents` | [events](#timeline-events) | seen |
-| `end_error_code` | `pauseId` | number of the error that ended the mission, 0 for none | 0 seen on both; errors on Classic |
+| `error_code`, `end_error_code` | `pauseId` | number of the error that ended the mission; for none the first is None and the second 0 | 0 seen on both; errors on Classic |
 | `number_of_recharges` | `chrgs` | how often it charged and went on | seen |
 | `initiator` | `initiator` | [who started it](#who-started-it); None when the robot did not say (it sends `none`) | seen |
 | `wifi_bars_percent` | `wlBars` | share of time for each number of bars, 4 to 0, in percent; on very short missions they do not add up to 100. Sent as a list, strongest first | seen |

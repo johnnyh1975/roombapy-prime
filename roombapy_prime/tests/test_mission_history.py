@@ -125,11 +125,13 @@ def test_a_map_version_that_is_no_text_is_none() -> None:
     assert _entry(pmaps=[{"A": 5}]).maps == [MissionMap("A", None)]
 
 
-def test_the_error_of_the_mission_is_not_its_error_code() -> None:
-    """`pauseId` is 0 on normal missions; a caller that takes `error_code`
-    for a found error would store 0 instead of the error of the timeline."""
-    assert (_entry(pauseId=42).end_error_code, _entry(pauseId=42).error_code) == (42, None)
-    assert _entry(pauseId=0).end_error_code == 0
+def test_the_error_code_is_there_only_when_an_error_was_sent() -> None:
+    """`pauseId` is 0 on normal missions, and on some that got stuck; a caller that takes
+    `error_code` for a found error would store 0 instead of the error of the timeline."""
+    assert (_entry(pauseId=42).end_error_code, _entry(pauseId=42).error_code) == (42, 42)
+    assert (_entry(pauseId=0).end_error_code, _entry(pauseId=0).error_code) == (0, None)
+    assert _entry(pauseId=42, errorCode=7).error_code == 7
+    assert _entry(done="ok").error_code is None
 
 
 def test_what_was_not_sent_is_none_and_not_zero() -> None:

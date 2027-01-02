@@ -35,10 +35,10 @@ async def main() -> int:
     async with open_home(username, password, country) as home:
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
         robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"))
-        info = await robot.get_parts()
-        print(f"{info.num_parts} part(s):\n")
+        parts = await robot.list_parts()
+        print(f"{len(parts)} part(s):\n")
 
-        for part in info.parts:
+        for part in parts:
             # `count_type` is NOT always minutes. Field captures show
             # `evacs`, `combo_missions` and `pad_washes_used` on one
             # robot alongside `minutes` — so a value cannot be
@@ -58,7 +58,7 @@ async def main() -> int:
             print("\nPass --reset ID to reset one of them.")
             return 0
 
-        if reset_id not in {part.part_id for part in info.parts}:
+        if reset_id not in {part.part_id for part in parts}:
             print(f"\nThis robot has no part {reset_id}.")
             return 1
 

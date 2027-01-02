@@ -484,7 +484,7 @@ async def test_a_home_without_an_account_has_the_robots_that_are_added(
 
         assert type(garage) is ClassicEphemeralRobot
         assert home.robots == [garage] == [home.robot("Roomba")]
-        assert garage.has_history is False
+        assert garage.has_cloud_data is False
         assert (garage.sku, garage.kind, garage.connection, garage.on_account) == (
             "R980040", "classic_ephemeral", "local", False)
         assert (robots[0].address, robots[0].blid, robots[0].password) == (
@@ -495,7 +495,7 @@ async def test_a_home_without_an_account_has_the_robots_that_are_added(
         await garage.start(wait=1)
 
         # Everything from the cloud says that there is none.
-        for call in (garage.list_missions, garage.get_parts):
+        for call in (garage.list_missions, garage.list_parts):
             with pytest.raises(NotSupportedError, match="is not on an account"):
                 await call()
         with pytest.raises(NotSupportedError, match="no iRobot account"):

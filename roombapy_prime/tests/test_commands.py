@@ -34,6 +34,7 @@ from roombapy_prime.models import (
     FavoriteV1,
     MissionCommandType,
     P2MapVersion,
+    MopWetness,
     PadWetnessParam,
     RegionType,
     RobotActivity,
@@ -644,7 +645,7 @@ async def test_a_wait_that_is_no_time_sends_nothing(fake: _Robot, wait: Any) -> 
 @pytest.mark.asyncio
 async def test_change_settings_sends_the_keys_of_the_wire_together(fake: _Robot) -> None:
     answer = await fake.robot.change_settings(
-        child_lock=True, pad_drying_hours=3, pad_wetness="moderate", suction_power="low", scrub=True,
+        child_lock=True, pad_drying_hours=3, mop_wetness="moderate", suction_power="low", scrub=True,
         pad_washing="by_area", pad_washing_square_feet=80, bin_emptying="by_area",
         bin_emptying_square_feet=150)
 
@@ -704,7 +705,7 @@ async def test_a_setting_the_robot_does_not_report_is_an_error(fake: _Robot) -> 
     ({"childLock": True}, "'childLock' cannot be changed. These can: .*child_lock"),
     ({"child_lock": None}, "child_lock=None is no value"),
     ({"passes": "both"}, "passes takes 'auto', 'one' or 'two', not 'both'"),
-    ({"pad_wetness": 2}, "takes 'damp', 'moderate' or 'wet', not 2"),
+    ({"mop_wetness": 2}, "takes 'damp', 'moderate' or 'wet', not 2"),
     ({"child_lock": "yes"}, "child_lock takes True or False, not 'yes'"),
     ({"child_lock": 1}, "takes True or False"),
     ({"suction_level": 3}, "'suction_level' cannot be changed. These can: .*suction_power"),
@@ -745,7 +746,7 @@ async def test_a_setting_of_the_other_kind_is_not_supported(
 
 
 _SAMPLES: dict[str, list[Any]] = {
-    "name": ["x"], "timezone": ["x"], "pad_wetness": [PadWetnessParam(pad_plate=3)],
+    "name": ["x"], "timezone": ["x"], "mop_wetness": [*MopWetness], "pad_wetness": [PadWetnessParam(pad_plate=3)],
     "bin_emptying_square_feet": [100, 150], "pad_washing_square_feet": [60, 200],
 }
 
@@ -773,6 +774,14 @@ def test_each_setting_is_read_where_it_is_written(name: str) -> None:
     ({}, "suction_power", None), ({}, "pad_washing_square_feet", None),
     ({}, "pad_washing_allowed", None), ({"padDryAllowed": 0}, "pad_drying_allowed", False),
     ({"swScrub": 2}, "scrub", 2), ({}, "scrub", None),
+    # Reported: an m6, an Essential. SYNTHETIC: two pads that differ, one pad alone, a strange
+    # number, and the Braava that reports a plate beside its pads.
+    ({"padWetness": {"disposable": 2, "reusable": 2}}, "mop_wetness", "moderate"),
+    ({"padWetness": {"padPlate": 3}}, "mop_wetness", "wet"),
+    ({"padWetness": {"disposable": 1, "reusable": 2}}, "mop_wetness", None),
+    ({"padWetness": {"disposable": 1}}, "mop_wetness", "damp"),
+    ({"padWetness": {"reusable": 1, "disposable": 1, "padPlate": 3}}, "mop_wetness", "damp"),
+    ({"padWetness": {"padPlate": 0}}, "mop_wetness", 0), ({}, "mop_wetness", None),
 ])
 def test_what_is_no_choice_stays_as_it_was_sent(
     sent: dict[str, Any], name: str, read: object

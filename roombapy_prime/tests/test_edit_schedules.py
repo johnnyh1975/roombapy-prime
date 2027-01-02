@@ -578,7 +578,7 @@ async def test_quiet_times_are_those_of_the_household_of_the_robot(
     prime: Any, cloud: _Cloud
 ) -> None:
     """The form of the app; no account was seen to take it."""
-    await prime.set_quiet_times(time(22), time(7, 30))
+    await prime._rest.set_quiet_times(time(22), time(7, 30), await prime.get_household_id())
 
     assert cloud.sent == [("PUT", "/v1/households/HOME/settings/dnd")]
     quiet = await prime.get_quiet_times()
@@ -594,7 +594,7 @@ async def test_quiet_times_need_two_times_of_day(
     prime: Any, cloud: _Cloud, times: Any, says: str
 ) -> None:
     with pytest.raises(InvalidArgumentError, match=says):
-        await prime.set_quiet_times(*times)
+        await prime._rest.set_quiet_times(*times, "HOME")
     assert cloud.sent == []
 
 

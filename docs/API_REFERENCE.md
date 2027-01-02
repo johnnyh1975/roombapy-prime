@@ -50,7 +50,7 @@ For both kinds of robots; the place to start. Examples: [home.md](protocol/home.
 | `async with open_home(username, password, country_code) as home` | logs in, and closes everything at the end | yes, with a 980 |
 | `async with open_home() as home`, `await home.add_local(address, blid=blid, password=password)` | a [home without an account](protocol/home.md#a-robot-without-an-account), and a Classic robot for it | yes, with a 980 |
 | `home.robots`, `home.robot("Downstairs")`, `home.robot("Downstairs", PrimeRobot)` | all robots, or one by name or id, and of this [kind](protocol/home.md#which-kind-of-robot); `robot.kind` says it as a text | no |
-| `await robot.list_missions()`, `get_parts()` | history and parts of any robot | yes, with a 980 |
+| `await robot.list_missions()`, `list_parts()` | history and parts of any robot | yes, with a 980 |
 | `await robot.list_maps()`, `get_floor_plan()`, `list_rooms()`, `clean_rooms()` | the [maps](protocol/maps.md#list-maps-and-rooms), the outlines of their rooms and the rooms, for a `SmartRobot` | the reads and the command behind them, yes |
 | `await robot.start()` and the other [commands](#commands) | the same for every robot, where `robot.can_control` | yes, with a 980; on Prime the commands they send |
 | `await robot.get_current_settings()`, `watch_current_settings()`, `change_settings(...)` | the [settings](protocol/settings.md) of any robot, where `robot.can_control` | on Prime, yes; on Classic no |
@@ -156,7 +156,7 @@ chime, and nothing is known to answer `robot.send_umi_get_request()`.
 | favorites | `list_favorites()` | `create_favorite()`, `update_favorite()`, `delete_favorite()`, `order_favorite()` | [favorites.md](protocol/favorites.md) |
 | suggestions and times | `get_default_routines()`, `get_room_times()`, `get_cleaning_profiles()` (untyped) | | [favorites.md](protocol/favorites.md#read-the-suggestions) |
 | schedules | `list_schedules()`; `get_schedules()` in groups | `set_schedule_enabled()`, `create_schedules()`, `update_schedules()`, `delete_schedule()` | [settings.md](protocol/settings.md#read-the-schedule) |
-| quiet times (also `get_quiet_times()` and `set_quiet_times()` at a `PrimeRobot`) | `get_dnd_settings()` | `set_quiet_times()`, the one attempt was refused | [settings.md](protocol/settings.md) |
+| quiet times (also `get_quiet_times()` at a `PrimeRobot`) | `get_dnd_settings()` | `set_quiet_times()`, the one attempt was refused | [settings.md](protocol/settings.md) |
 | parts | `get_robot_parts()`, `get_parts_catalog()` | `reset_robot_parts()` | [parts.md](protocol/parts.md) |
 | device | `get_serial_number_data()`, `get_notifications()` | `reset_robot()`: may erase the robot, never tried | [parts.md](protocol/parts.md#other-calls) |
 | firmware | `get_firmware()` | | [status.md](protocol/status.md#look-for-new-firmware) |

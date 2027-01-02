@@ -687,7 +687,7 @@ async def test_read_any_robot(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     rest, _ = _map_rest(monkeypatch, {
-        "/missionhistory": [{"startTime": 1000, "done": "ok"}], "/parts": {"parts": []},
+        "/missionhistory": [{"startTime": 1000, "done": "ok"}], "/parts": {"parts": [{"part_id": "35", "counter": 12}]},
         "/v1/p2maps": _MAPS, "/p2maps/MAP1": _MAPS[0],
     })
     home = _home_with()
@@ -695,7 +695,7 @@ async def test_read_any_robot(
     await _run("Read any robot", "home.md", home=home)
     assert capsys.readouterr().out.splitlines() == [
         "Downstairs 1970-01-01 00:16:40+00:00 completed",
-        "Downstairs Home Kitchen", "Downstairs Home Hall", "Downstairs 0 parts",
+        "Downstairs Home Kitchen", "Downstairs Home Hall", "Downstairs part 35 12 % used",
     ]
 
 
@@ -1021,9 +1021,15 @@ def _parts_rest() -> MagicMock:
     return rest
 
 
+def _robot_with_parts(rest: MagicMock) -> PrimeRobot:
+    robot = _home_with().robot("Downstairs", PrimeRobot)
+    robot._rest = rest
+    return robot
+
+
 @pytest.mark.asyncio
 async def test_read_the_part_counters(capsys: pytest.CaptureFixture[str]) -> None:
-    await _run("Read the counters", "parts.md", rest=_parts_rest(), blid=_BLID)
+    await _run("Read the counters", "parts.md", robot=_robot_with_parts(_parts_rest()))
     assert capsys.readouterr().out.splitlines()[0] == "139 60 % used, 720 minutes left"
 
 
@@ -1032,8 +1038,8 @@ async def test_name_the_parts_keeps_a_part_without_a_name(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     rest = _parts_rest()
-    await _run("Name the parts", "parts.md", rest=rest, blid=_BLID, sku="i355840")
-    rest.get_parts_catalog.assert_awaited_once_with("i355840", "de-DE", "DE")
+    await _run("Name the parts", "parts.md", rest=rest, robot=_robot_with_parts(rest))
+    rest.get_parts_catalog.assert_awaited_once_with("G185020", "de-DE", "DE")
     assert capsys.readouterr().out.splitlines()[:2] == ["139 60", "Filter 43"]
 
 

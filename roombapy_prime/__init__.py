@@ -67,7 +67,18 @@ from .errors import (
 )
 from .classic_robot import ClassicEphemeralRobot, ClassicRobot, ClassicSmartRobot
 from .home import Home, RobotReport, open_home
-from .models import MissionResult, RobotActivity
+from .models import (
+    CleaningOptions,
+    FloorPlan,
+    MissionHistoryEntry,
+    MissionResult,
+    QuietTimes,
+    RobotActivity,
+    RobotPart,
+    RobotSettings,
+    RobotState,
+    Schedule,
+)
 from .robots import Favorite, Robot, RobotKind, RobotMap, Room, SmartRobot
 from .rest import (
     ClassicRestClient,
@@ -100,6 +111,14 @@ __all__ = [
     "AuthRateLimitedError",
     "AuthSSLError",
     "AuthTimeoutError",
+    "CleaningOptions",
+    "FloorPlan",
+    "MissionHistoryEntry",
+    "QuietTimes",
+    "RobotPart",
+    "RobotSettings",
+    "RobotState",
+    "Schedule",
     "ClassicEphemeralRobot",
     "ClassicRobot",
     "ClassicRestClient",

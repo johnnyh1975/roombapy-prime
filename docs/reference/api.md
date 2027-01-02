@@ -25,6 +25,7 @@ docstring and the README; the guide with examples is
 | `ClassicRestClient` | class | The cloud calls of Classic robots (900, i, s and j series). |
 | `ClassicRobot` | class | A Classic robot: history and parts from the cloud, state and commands on the local network. |
 | `ClassicSmartRobot` | class | A Classic robot that keeps maps of rooms: the i, j and s series, the Braava m6 and the Combos of the j series. |
+| `CleaningOptions` | dataclass | How to clean: `CleaningOptions(mode="mop", passes="two")`. |
 | `CloudAccount` | class | An iRobot account after login, for Prime and Classic robots. |
 | `CloudCredentials` | dataclass | AWS keys from the login that sign the REST requests of both generations. |
 | `CloudError` | exception | `RoombaError`, by its name in 1.2. |
@@ -37,6 +38,7 @@ docstring and the README; the guide with examples is
 | `DiscoveredRobot` | dataclass | A robot that answered on the local network. |
 | `ErrorReason` | enum | Why a RoombaError was raised. |
 | `Favorite` | dataclass | A favorite of the app that is for one robot. |
+| `FloorPlan` | dataclass | The rooms of a map to draw. |
 | `Home` | class | The robots of an iRobot account, and those added with `add_local()`. |
 | `id_problem` | function | What is wrong with an id of a mission or deployment, None if nothing is. |
 | `InvalidArgumentError` | exception | An argument cannot be used, and nothing was sent. |
@@ -45,6 +47,7 @@ docstring and the README; the guide with examples is
 | `is_valid_id` | function | True if `value` is a well-formed id of a mission or deployment. |
 | `login` | async function | Log in and return what the cloud says about the account. |
 | `LoginResult` | dataclass | What a login returned: the robots, their MQTT tokens, the keys for REST and the addresses. |
+| `MissionHistoryEntry` | dataclass | One mission of the history, from a Prime or a Classic robot. |
 | `MissionResult` | enum | How a mission ended, in one word: `MissionHistoryEntry.result`. |
 | `normalise_id` | function | The id in capitals, as robots send it, for comparing. |
 | `NotSupportedError` | exception | This kind of robot does not have what was asked for. |
@@ -53,6 +56,7 @@ docstring and the README; the guide with examples is
 | `PrimeFactory` | class | Deprecated: use `CloudAccount.login()` and `account.prime_robot()`. |
 | `PrimeRestClient` | class | The cloud calls of Prime robots. |
 | `PrimeRobot` | class | A Prime robot, over the cloud. |
+| `QuietTimes` | dataclass | When the robots of a household stay quiet every day, on the clock of the robots. |
 | `RestClientError` | exception | 4xx other than 429: the request was refused, for example not found or not allowed. |
 | `RestConnectionError` | exception | There was no connection, or, with the reason CONNECTION_BROKEN, it broke off before the answer was complete. |
 | `RestError` | exception | A REST call failed. |
@@ -67,9 +71,13 @@ docstring and the README; the guide with examples is
 | `RobotLoginEntry` | dataclass | One robot of the account, from `LoginResult.robots`. |
 | `RobotMap` | dataclass | A map of a robot with its rooms, in the same form for both kinds. |
 | `RobotNotReadyError` | exception | The login did not give what this call needs, usually the topic prefix. |
+| `RobotPart` | dataclass | How worn a part is: `percent_used` and `minutes_left`. |
 | `RobotReport` | dataclass | What one robot of a home reports: its state, or why there is none. |
+| `RobotSettings` | dataclass | The settings of a robot. |
+| `RobotState` | dataclass | Battery, dock, bin and mission (shadow `ro-currentstate`). |
 | `Room` | dataclass | A room or a zone. |
 | `RoombaError` | exception | Base of every error of this library, also for a robot on the local network. |
+| `Schedule` | dataclass | A schedule, as `robot.list_schedules()` and `rest.list_schedules()` give it. |
 | `ShadowConnectionError` | exception | No connection could be made. |
 | `ShadowError` | exception | A connection, a shadow read or write, or a publish failed. |
 | `ShadowResponse` | dataclass | A message: the topic it came on, and its content as an object, or as text when it is not a JSON object. |
@@ -124,11 +132,13 @@ One robot, with what all of them can.
 | `.on_account -> bool` (property) | Whether the account of the home has this robot. |
 | `.name -> str` (property) | As in the app; the id for a robot without a name. |
 | `.sku -> str \| None` (property) | The model, such as "G185020". |
+| `.software_version -> str \| None` (property) | The software of the robot, as the newest login or the robot itself has said it. |
+| `.supported_modes -> list[OperatingMode] \| None` (property) | What `CleaningOptions(mode=...)` can be for it. |
 | `.can_control -> bool` (property) | Whether this robot's state and commands work here. |
 | `.connection -> Literal['local', 'cloud'] \| None` (property) | The way state and commands take, None where there is none. |
-| `.has_history -> bool` (property) | Whether the history, the parts and the rooms can be read here. |
+| `.has_cloud_data -> bool` (property) | Whether what iRobot's cloud keeps can be read here: past missions, parts, favorites, maps and the rooms to clean. |
 | `await .list_missions(*, limit: int \| None=None, before: datetime \| int \| None=None, include_cancelled: bool=False) -> list[MissionHistoryEntry]` | The past missions, newest first. |
-| `await .get_parts() -> RobotPartsInfo` | How worn the parts are. |
+| `await .list_parts() -> list[RobotPart]` | Its parts, and how worn each is. |
 | `await .list_favorites() -> list[Favorite]` | The favorites of the app that are for this robot. |
 | `await .get_current_state() -> RobotState` | Battery, dock and what the robot is doing. |
 | `async for … in .watch_current_state() -> AsyncGenerator[RobotState, None]` | The state: as it is now, and again whenever something in it changes. |
@@ -180,7 +190,6 @@ Inherits: `SmartRobot`.
 | `await .change_settings(*, wait: float \| None=None, **changes: Unpack[PrimeSettingsChanges]) -> RobotSettings \| None` | Changes settings, by their names in RobotSettings: `change_settings(child_lock=True)`. |
 | `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, options: CleaningOptions \| Sequence[CleaningOptions \| None] \| None=None) -> RobotState \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `list_rooms()` for a room without a name and where two maps have the same names. |
 | `await .get_quiet_times() -> QuietTimes` | When the robots of its household stay quiet, for all of them together: `start` and `end` are None when no time is set. |
-| `await .set_quiet_times(start: time, end: time) -> None` | Keeps all robots of its household quiet every day from `start` to `end`: `set_quiet_times(time(22), time(7, 30))`. |
 | `await .run_favorite(favorite: str \| Favorite \| FavoriteV1, *, wait: float \| None=None) -> RobotState \| None` | Runs a favorite: one of `list_favorites()`, or its name or id, or a FavoriteV1 of `rest.list_favorites()`. |
 | `async for … in .watch_current_state() -> AsyncGenerator[RobotState, None]` | Battery, dock and what the robot is doing: as it is now, and again whenever something in it changes. |
 | `async for … in .watch_current_settings() -> AsyncGenerator[RobotSettings, None]` | The settings: as they are now, and again whenever one changes, also from the app. |
@@ -240,8 +249,8 @@ Inherits: `SmartRobot`.
 | `await .update_schedules(household_id: str, household_schedule_id: str, schedules: list[HouseholdSchedule]) -> dict[str, Any]` | **Deprecated:** use robot.change_schedule(...), or account.prime_rest().update_schedules(...). |
 | `await .delete_schedule(household_id: str, household_schedule_id: str) -> dict[str, Any]` | **Deprecated:** use robot.remove_schedule(schedule), or account.prime_rest().delete_schedule(...). |
 | `await .get_dnd_settings(household_id: str) -> DNDStatusResponse` | **Deprecated:** use robot.get_quiet_times(), or account.prime_rest().get_dnd_settings(household_id). |
-| `await .set_dnd_settings(household_id: str, settings: dict[str, Any]) -> dict[str, Any]` | **Deprecated:** use robot.set_quiet_times(start, end), or account.prime_rest().set_dnd_settings(...). |
-| `await .get_robot_parts() -> RobotPartsInfo` | **Deprecated:** use robot.get_parts(), or account.prime_rest().get_robot_parts(blid). |
+| `await .set_dnd_settings(household_id: str, settings: dict[str, Any]) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().set_quiet_times(start, end), or its set_dnd_settings(...). |
+| `await .get_robot_parts() -> RobotPartsInfo` | **Deprecated:** use robot.list_parts(), or account.prime_rest().get_robot_parts(blid). |
 | `await .reset_robot_parts(part_ids: Sequence[str], counters: Mapping[str, int] \| None=None) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().reset_robot_parts(blid, part_ids). |
 | `await .get_serial_number_data() -> RobotSerialInfo` | **Deprecated:** use account.prime_rest().get_serial_number_data(blid). |
 | `await .get_time_estimates(smart_map_id: str \| None=None, region_id: str \| None=None, zone_id: str \| None=None) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().get_time_estimates(blid, ...). |
@@ -490,7 +499,7 @@ A robot that answered on the local network.
 | `.address: str` |  |
 | `.name: str \| None` |  |
 | `.sku: str \| None` |  |
-| `.firmware: str \| None` |  |
+| `.software_version: str \| None` |  |
 | `.kind: RobotKind` |  |
 
 ### `RobotState`
@@ -588,7 +597,7 @@ One mission of the history, from a Prime or a Classic robot.
 | `.minutes_done: int \| None` |  |
 | `.done_code: DoneCode \| str \| None` |  |
 | `.done_raw: str \| None` |  |
-| `.error_code: int \| None` | Not what you want: robots leave it out. Read `end_error_code`. It goes with 2.0. |
+| `.error_code: int \| None` | The number of the error that ended the mission. None without one, and for a few missions that ended `stuck`. |
 | `.square_feet_covered: int \| None` |  |
 | `.o_mode_stats: dict[str, Any] \| None` | `oModeStats`: minutes and area for each mode, such as `{"vac": {"nMin": 10, "sqft": 90}}`. Kept as sent. |
 | `.number_of_evacuations: int \| None` |  |
@@ -604,7 +613,7 @@ One mission of the history, from a Prime or a Classic robot.
 | `.mission_number: int \| None` | The robot's own counter (`nMssn`); the obstacle photos of a mission are asked for by it. |
 | `.odoa_features: OdoaFeatures \| None` | A value for each kind of obstacle, not a count (see `models.obstacle_review`). None without a camera. |
 | `.raw: dict[str, Any]` | The unchanged answer for this mission. |
-| `.end_error_code: int \| None` | The number of the error that ended the mission (`pauseId`); 0 for none. It can be 0 although the mission ended `stuck`. Not `error_code`, which robots leave out. |
+| `.end_error_code: int \| None` | The number of the error that ended the mission (`pauseId`); 0 for none. It can be 0 although the mission ended `stuck`. `error_code` is the same, and None instead of 0. |
 | `.number_of_recharges: int \| None` | How often the robot charged during the mission and went on. |
 | `.initiator: str \| None` | Who started the mission; `Initiator` has the names. None when the robot did not say. |
 | `.wifi_bars_percent: dict[int, int] \| None` | How the Wi-Fi was during the mission: for each number of bars, 4 to 0, the share of time in percent, such as `{4: 0, 3: 0, 2: 75, 1: 25, 0: 0}`. |
@@ -665,7 +674,7 @@ The settings of a robot.
 | `.pad_wash_time_interval: int \| None` |  |
 | `.pad_wetness: PadWetnessParam \| None` |  |
 | `.sched_hold: bool \| None` |  |
-| `.scrub: int \| None` |  |
+| `.scrub: bool \| None` |  |
 | `.suction_level: int \| None` |  |
 | `.svc_deployment_id: str \| None` |  |
 | `.timezone: str \| None` |  |
@@ -688,6 +697,7 @@ The settings of a robot.
 | `.charge_light: ChargeLight \| int \| None` |  |
 | `.passes -> Passes \| None` (property) | How often it goes over the floor, from `no_auto_passes` and `two_pass`. |
 | `.suction_mode -> SuctionMode \| None` (property) | When it sucks more, from `carpet_boost` and `vac_high`. |
+| `.mop_wetness -> MopWetness \| int \| None` (property) | How wet it mops, from `pad_wetness`; as sent when it is none of the three. |
 | `.schedules_on_hold -> bool \| None` (property) | `sched_hold`: no schedule starts a cleaning. |
 | `.suction_power -> SuctionPower \| int \| None` (property) | From `suction_level`, as sent when it is none of the four. |
 | `.bin_emptying -> BinEmptying \| int \| None` (property) | When the dock empties the bin, from `autoevac_freq`. |
@@ -920,8 +930,8 @@ Classes: `ClassicSettingsChanges`, `CommonSettingsChanges`,
 Dataclasses: `CapabilityFlags`, `CutHeightStatus`, `DigiCap`,
 `FilterPackStatus`, `Langs2Status`, `PrecheckStatus`, `RobotSettings`.
 
-Enums: `BinEmptying`, `ChargeLight`, `ObstacleAvoidance`, `PadWashing`,
-`PadWashingHeat`, `PadWetness`, `Passes`, `StainMode`, `SuctionMode`,
+Enums: `BinEmptying`, `ChargeLight`, `MopWetness`, `ObstacleAvoidance`,
+`PadWashing`, `PadWashingHeat`, `Passes`, `StainMode`, `SuctionMode`,
 `SuctionPower`.
 
 ### `robot_status`

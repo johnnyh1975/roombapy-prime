@@ -241,7 +241,7 @@ async def test_history_parts_and_rooms_read_the_same_for_both_kinds(home: Home) 
 
     assert [(await one.list_missions())[0].result for one in (downstairs, upstairs)] == [
         MissionResult.COMPLETED, MissionResult.COMPLETED]
-    assert [len((await one.get_parts()).parts) for one in (downstairs, upstairs)] == [0, 4]
+    assert [len(await one.list_parts()) for one in (downstairs, upstairs)] == [0, 4]
     assert await downstairs.list_rooms() == [
         Room("5", "Hall", False, "M1", "Home"), Room("5", "Rug", True, "M1", "Home")]
     classic = await upstairs.list_rooms()
@@ -331,7 +331,7 @@ async def test_what_a_robot_cannot_do_says_so(home: Home, call: str) -> None:
         for watch in ("watch_current_state", "watch_online"):
             with pytest.raises(NotSupportedError, match=rf"^{watch}\(\) "):
                 await anext(getattr(robot, watch)())
-    for read in ("list_missions", "get_parts"):
+    for read in ("list_missions", "list_parts"):
         with pytest.raises(NotSupportedError, match=rf"^{read}\(\) .*unknown"):
             await getattr(home.robot(UNKNOWN), read)()
 
@@ -573,7 +573,7 @@ async def test_a_closed_home_says_so_also_for_what_the_cloud_keeps(home: Home, n
     robot = home.robot(name, SmartRobot)
     await home.close()
 
-    for call in (robot.list_missions, robot.get_parts, robot.list_rooms):
+    for call in (robot.list_missions, robot.list_parts, robot.list_rooms):
         with pytest.raises(ShadowConnectionError, match="This home was closed"):
             await call()
 
@@ -588,7 +588,7 @@ async def test_a_closed_home_looks_up_no_household(home: Home) -> None:
 
 
 def test_a_robot_says_whether_it_has_a_history(home: Home) -> None:
-    assert [(one.kind, one.has_history) for one in home.robots] == [
+    assert [(one.kind, one.has_cloud_data) for one in home.robots] == [
         ("prime", True), ("classic_smart", True), ("unknown", False)]
 
 
@@ -1044,3 +1044,10 @@ async def test_a_session_of_the_caller_stays_open_and_an_own_one_never_leaks() -
         async with open_home("user@example.com", "pw", "DE"):
             pass
     assert made[0].closed
+
+
+@pytest.mark.parametrize(("said", "version"), [("lewis+24.29.5", "lewis+24.29.5"), (None, None), (7, None)])
+def test_the_software_of_a_robot_is_that_of_the_login(said: Any, version: str | None) -> None:
+    home = _home_of(RobotLoginEntry.from_json({"sku": "i355640", "softwareVer": said}))
+
+    assert home.robots[0].software_version == version

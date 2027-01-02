@@ -103,7 +103,7 @@ class ClassicRobot(Robot):
         return "local" if self._local is not None else None
 
     @property
-    def has_history(self) -> bool:
+    def has_cloud_data(self) -> bool:
         return self._rest is not None and self.on_account
 
     def _cloud(self, what: str) -> ClassicRestClient:

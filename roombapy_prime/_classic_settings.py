@@ -9,8 +9,8 @@ from typing import Any
 
 from ._commands import check_setting
 from .errors import InvalidArgumentError, NotSupportedError
-from .models import ClassicSettingsChanges, PadWetness, PadWetnessParam, PrimeSettingsChanges
-from .models.robot_settings import PAD_WETNESS_LEVELS, SETTING_CHOICES
+from .models import ClassicSettingsChanges, MopWetness, PadWetnessParam, PrimeSettingsChanges
+from .models.robot_settings import MOP_WETNESS_LEVELS, SETTING_CHOICES
 
 #: The key for each name in ClassicSettingsChanges whose value goes out as it is.
 _KEYS = {
@@ -30,12 +30,12 @@ def _wetness(value: str | PadWetnessParam, reported: Mapping[str, Any]) -> dict[
     # A Combo Essential has a pad plate only. A Braava reports one, too, and has none.
     pads = _PADS if not now or any(pad in now for pad in _PADS) else ("padPlate",)
     if not isinstance(value, PadWetnessParam):
-        return dict.fromkeys(pads, PAD_WETNESS_LEVELS[PadWetness(value)])
+        return dict.fromkeys(pads, MOP_WETNESS_LEVELS[MopWetness(value)])
     levels = value.to_json()
     if not levels or not set(levels) <= set(pads):
         takes = "disposable=..., reusable=..." if pads == _PADS else "pad_plate=..."
         raise InvalidArgumentError(
-            f"pad_wetness of this robot takes a word or PadWetnessParam({takes})")
+            f"pad_wetness of this robot takes PadWetnessParam({takes})")
     both = {**now, **levels}
     return {pad: both[pad] for pad in pads if both.get(pad) is not None}
 
@@ -46,7 +46,7 @@ def _wire(name: str, value: Any, reported: Mapping[str, Any]) -> dict[str, Any]:
         return dict(SETTING_CHOICES[name][value])
     if name == "clean_edges":
         return {"openOnly": not value}
-    if name == "pad_wetness":
+    if name in ("mop_wetness", "pad_wetness"):
         return {"padWetness": _wetness(value, reported)}
     if name == "gentle_mode":
         key = "gentleMode" if "gentleMode" in reported else "gentle"

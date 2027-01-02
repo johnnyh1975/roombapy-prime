@@ -8,9 +8,9 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from .robot_settings import (
-    PAD_WETNESS_LEVELS,
+    MOP_WETNESS_LEVELS,
     SETTING_CHOICES,
-    PadWetness,
+    MopWetness,
     Passes,
     SuctionPower,
 )
@@ -41,8 +41,8 @@ class CleaningOptions:
     passes: Passes | Literal["auto", "one", "two"] | None = None
     #: Prime only.
     suction_power: SuctionPower | Literal["low", "medium", "high", "turbo"] | None = None
-    #: For the pad that is on the robot.
-    pad_wetness: PadWetness | Literal["damp", "moderate", "wet"] | None = None
+    #: With whatever pad is on the robot.
+    mop_wetness: MopWetness | Literal["damp", "moderate", "wet"] | None = None
     scrub: bool | None = None
     #: Classic only: less suction and brush.
     gentle_mode: bool | None = None
@@ -73,7 +73,7 @@ def _passes(params: dict[str, Any], *, prime: bool) -> Passes | None:
     return next((one for one in Passes if SETTING_CHOICES["passes"][one] == sent), None)
 
 
-def _wetness(pads: object, *, prime: bool) -> PadWetness | None:
+def _wetness(pads: object, *, prime: bool) -> MopWetness | None:
     if not isinstance(pads, dict):
         return None
     level = _number(pads.get("padPlate")) if prime else None
@@ -81,7 +81,7 @@ def _wetness(pads: object, *, prime: bool) -> PadWetness | None:
         # The pads of a Prime robot start at 0.
         level = next((number + prime for key in ("disposable", "reusable")
                       if (number := _number(pads.get(key))) is not None), None)
-    return next((one for one in PadWetness if PAD_WETNESS_LEVELS[one] == level), None)
+    return next((one for one in MopWetness if MOP_WETNESS_LEVELS[one] == level), None)
 
 
 def read_options(params: object, *, prime: bool) -> CleaningOptions:
@@ -96,7 +96,7 @@ def read_options(params: object, *, prime: bool) -> CleaningOptions:
         suction_power=next(
             (one for one in SuctionPower
              if SETTING_CHOICES["suction_power"][one] == {"suctionLevel": suction}), None),
-        pad_wetness=_wetness(params.get("padWetness"), prime=prime),
+        mop_wetness=_wetness(params.get("padWetness"), prime=prime),
         scrub=_switch(params.get("swScrub")),
         gentle_mode=None if prime else _switch(params.get("gentleMode")),
     )

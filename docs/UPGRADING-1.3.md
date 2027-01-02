@@ -62,7 +62,7 @@ On the robot. The old calls stay, for what the new ones leave out.
 | `watch_named_shadows_updates()` | `watch_current_state()`, `watch_current_settings()`, `watch_shadow(name)` | begins with the state now, and each step has all of it |
 | one loop for each robot | `home.watch_current_states()` | all robots, and which of them is offline |
 | `watch_mission_timeline()`, `watch_dock_reports()` | `watch_mission()`, `watch_dock()` | objects |
-| `rest.get_mission_history(blid)`, `rest.get_robot_parts(blid)` | `robot.list_missions()`, `robot.get_parts()` | the same for both kinds of robots |
+| `rest.get_mission_history(blid)`, `rest.get_robot_parts(blid)` | `robot.list_missions()`, `robot.list_parts()` | the same for both kinds of robots |
 | a guess from the age of the state | `is_online()`, `watch_online()` | |
 
 Names of 1.2 with a clearer one beside them. The old ones stay valid, as the same class or the same
@@ -85,6 +85,9 @@ value:
 | `operating_mode`, `expire_time`, `recharge_time` of the mission now | `mode`, `pause_ends_at`, `continues_at` |
 | `start_time`, `end_time` of an event in the timeline | `started_at`, `ended_at` |
 | `last_updated_ts` of a part | `last_updated_at`, a `datetime` |
+| `counter`, `minutes_remaining` of a part: -1 when it is not counted | `percent_used`, `minutes_left`: None |
+| `settings.pad_wetness`, a `PadWetnessParam` with numbers | `settings.mop_wetness`: `"damp"`, `"moderate"`, `"wet"` |
+| `end_error_code` of a mission in the history: 0 without an error | `error_code`: None |
 | `duration_m` of a mission in the history | `duration_minutes` |
 | `rest.get_missions(blid, include_canceled=True)` | `rest.list_missions(blid, include_cancelled=True)` |
 
@@ -94,7 +97,7 @@ On `account.prime_rest()`:
 |---|---|
 | `get_schedules()`, and writing back a whole group to turn one off | `robot.list_schedules()`, `robot.change_schedule(schedule, enabled=False)`, and there for both kinds |
 | `create_schedules()`, `update_schedules()`, `delete_schedule()` | on the robot `add_schedule()`, `change_schedule()`, `remove_schedule()` |
-| `set_dnd_settings()` with minutes | `set_quiet_times()` with times of day, on the robot too |
+| `set_dnd_settings()` with minutes | `set_quiet_times()` with times of day |
 | `get_active_map_versions()`, `get_map_metadata()` and `get_map_version()` for the rooms | `robot.list_maps()` |
 | `get_map_link()` and `parse_map_bundle()` for the outlines of the rooms | `robot.get_floor_plan()` |
 | `get_favorites()` | `list_favorites()`, for Classic accounts too |
@@ -109,6 +112,12 @@ These names of 1.3.0b1 and 1.3.0b2 are others now. Nothing of 1.2 went.
 | `robot.get_rooms()`, `robot.get_missions()` | `robot.list_rooms()`, `robot.list_missions()` |
 | `rest.get_map_rooms(map_id)` | `rest.list_rooms(map_id)` |
 | `report.online` | `report.is_online` |
+| `robot.get_parts()`, with `.parts` | `robot.list_parts()`, the list itself |
+| `robot.has_history` | `robot.has_cloud_data`: it is also for parts, favorites, maps and rooms |
+| `robot.set_quiet_times(start, end)` | `account.prime_rest().set_quiet_times(start, end)`, while nobody has seen it work |
+| `schedule.options`, in the form of the cloud, and `schedule.raw` of a Classic robot | `schedule.stored`; `schedule.rooms` and `schedule.options` say what it cleans and how |
+| `pad_wetness="wet"` in `change_settings()`, `PadWetness` | `mop_wetness="wet"`, `MopWetness` |
+| `firmware` of a `DiscoveredRobot` | `software_version` |
 | `text.content` of an error text | `text.advice` |
 | `change_settings(no_auto_passes=…, two_pass=…)` | `change_settings(passes="two")` |
 | `change_settings(carpet_boost=…, vac_high=…)` | `change_settings(suction_mode="carpet")` |

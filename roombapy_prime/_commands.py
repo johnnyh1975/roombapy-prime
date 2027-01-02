@@ -19,7 +19,7 @@ from .models import (
     ErrorText,
     FavoriteV1,
     MissionCommandType,
-    PadWetness,
+    MopWetness,
     PadWetnessParam,
     P2MapVersion,
     Region,
@@ -31,7 +31,7 @@ from .models import (
     PrimeSettingsChanges,
 )
 from .models._shape import _as_list
-from .models.robot_settings import PAD_WETNESS_LEVELS, SETTING_CHOICES
+from .models.robot_settings import MOP_WETNESS_LEVELS, SETTING_CHOICES
 from .models.shadow_state import OPEN_CYCLES
 
 #: Whether the robot has done it, from the state before the command and the one now.
@@ -501,8 +501,13 @@ def check_setting(name: str, value: object, changes: type) -> None:
         raise InvalidArgumentError(f"{name}=None is no value. For off use False or 0.")
     if name in SETTING_CHOICES:
         return check_choice(name, value, SETTING_CHOICES[name])
+    if name == "mop_wetness":
+        return check_choice(name, value, MopWetness)
     if name == "pad_wetness":
-        return None if isinstance(value, PadWetnessParam) else check_choice(name, value, PadWetness)
+        if not isinstance(value, PadWetnessParam):
+            raise InvalidArgumentError(
+                f"pad_wetness takes a PadWetnessParam, not {value!r}. mop_wetness takes a word.")
+        return None
     kind = get_type_hints(changes)[name]
     if not isinstance(value, kind) or (kind is int and isinstance(value, bool)):
         raise InvalidArgumentError(
@@ -523,15 +528,13 @@ def _prime_wire(name: str, value: Any) -> dict[str, Any]:
         return {_SETTING_AREAS[name][0]: value // 10}
     if name in _SETTING_SWITCHES:
         return {_SETTING_SWITCHES[name]: int(value)}
+    if name == "mop_wetness":
+        return {"padWetness.padPlate": MOP_WETNESS_LEVELS[value]}
     if name == "pad_wetness":
-        if isinstance(value, PadWetnessParam):
-            if set(value.to_json()) != {"padPlate"}:
-                raise InvalidArgumentError(
-                    "pad_wetness takes \"damp\", \"moderate\", \"wet\" or "
-                    "PadWetnessParam(pad_plate=...) and no other pad"
-                )
-            return {"padWetness.padPlate": value.pad_plate}
-        return {"padWetness.padPlate": PAD_WETNESS_LEVELS[value]}
+        if set(value.to_json()) != {"padPlate"}:
+            raise InvalidArgumentError(
+                "pad_wetness of a Prime robot takes PadWetnessParam(pad_plate=...) and no other pad")
+        return {"padWetness.padPlate": value.pad_plate}
     return {_SETTING_KEYS[name]: value}
 
 
@@ -573,8 +576,7 @@ def settings_not_in(settings: RobotSettings, changes: Mapping[str, Any]) -> list
     for name, value in changes.items():
         now = getattr(settings, name)
         if name == "pad_wetness":
-            now = now.pad_plate if now is not None else None
-            (value,) = _prime_wire(name, value).values()
+            now, value = now.pad_plate if now is not None else None, value.pad_plate
         if now != value:
             missing.append(name)
     return missing
