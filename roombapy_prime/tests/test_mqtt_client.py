@@ -331,6 +331,30 @@ async def test_a_refusal_shows_no_robot_id_and_no_secret(request_name: str) -> N
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("request_name", ["get", "update"])
+@pytest.mark.parametrize(("code", "reason", "says"), [
+    (429, ErrorReason.RATE_LIMITED, "too many requests"),
+    (500, ErrorReason.SERVER_ERROR, "has a problem"),
+    (400, ErrorReason.SHADOW_REJECTED, "refused"),
+    ("429", ErrorReason.SHADOW_REJECTED, "refused"),
+])
+async def test_a_busy_cloud_is_no_mistake_of_the_caller(
+    request_name: str, code: Any, reason: ErrorReason, says: str
+) -> None:
+    """The codes of AWS IoT's error documents."""
+    client, fake = _connected_client()
+    fake.on_publish_react = _react_with(client, request_name, "rejected", {"code": code})
+
+    with pytest.raises(ShadowError, match=says) as refused:
+        if request_name == "get":
+            await client.get_shadow(timeout=1.0)
+        else:
+            await client.update_shadow({"binPause": False}, timeout=1.0)
+
+    assert refused.value.reason is reason
+
+
+@pytest.mark.asyncio
 async def test_update_shadow_rejected_and_unanswered() -> None:
     client, fake = _connected_client()
     fake.on_publish_react = _react_with(client, "update", "rejected", {"code": 400, "message": "no"})

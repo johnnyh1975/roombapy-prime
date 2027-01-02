@@ -54,6 +54,11 @@ async def use(home: Home) -> None:
             print(f"Last mission: {missions[0].result if missions else 'none'}")
 
 
+def may_work_later(err: AuthError) -> bool:
+    return isinstance(err, (AuthTimeoutError, AuthConnectionError)) or err.reason in (
+        ErrorReason.RATE_LIMITED, ErrorReason.SERVER_ERROR)
+
+
 def advice(err: AuthError) -> str:
     """What to tell the user about a login that no second attempt helps."""
     if isinstance(err, AuthCredentialsError):
@@ -87,22 +92,20 @@ async def main() -> int:
                 await use(home)
                 return 0
 
-        # THE ONE DISTINCTION THAT MATTERS. These two never arrived or never came back
-        # and may work a moment later. A rejected login fails again, and each attempt
-        # makes a lock last longer, so it is not repeated.
-        except (AuthTimeoutError, AuthConnectionError) as err:
+        # THE ONE DISTINCTION THAT MATTERS. Some logins never arrived, or the service was
+        # busy; they may work a moment later. A rejected login fails again, and each
+        # attempt makes a lock last longer, so it is not repeated.
+        except AuthError as err:
+            if not may_work_later(err):
+                print(advice(err))
+                return 1
             if attempt == ATTEMPTS:
                 print(f"Giving up after {ATTEMPTS} attempts: {err}")
                 return 1
-            wait = 2 ** attempt
+            # The server may say how long.
+            wait = err.retry_after or 2 ** attempt
             print(f"Attempt {attempt} failed ({err}); retrying in {wait}s")
             await asyncio.sleep(wait)
-
-        # Every other login error. It must come LAST: listed first it would catch the
-        # two above as well.
-        except AuthError as err:
-            print(advice(err))
-            return 1
 
     return 1
 

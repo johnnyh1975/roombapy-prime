@@ -22,7 +22,7 @@ from typing import Any, NamedTuple, NoReturn
 import aiohttp
 
 from ._redact import mask_id, redact_secrets
-from .errors import RoombaError, ErrorReason, reason_for_status
+from .errors import RoombaError, ErrorReason, reason_for_status, retry_after_seconds
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -60,13 +60,14 @@ async def _get_discovery(
                     raise AuthError(
                         f"Endpoint discovery failed: HTTP {resp.status}",
                         reason=reason_for_status(resp.status),
+                        retry_after=_retry_after(resp),
                     )
                 disc = await resp.json()
     except aiohttp.ContentTypeError as exc:
         raise AuthError(f"Endpoint discovery answered with {exc.message!r}, not JSON") from exc
     except JSONDecodeError as exc:
         raise AuthError("Endpoint discovery answered with invalid JSON") from exc
-    except (aiohttp.ClientError, TimeoutError) as exc:
+    except (aiohttp.ClientError, TimeoutError, RuntimeError) as exc:
         _raise_transport_error(exc)
 
     # Checked before it is cached, or a bad answer would fail every login of
@@ -82,15 +83,18 @@ class AuthError(RoombaError):
     application usually treats differently.
 
     A plain AuthError means that an answer had an unexpected shape.
-    `raw_response` is that answer, with passwords and tokens removed."""
+    `raw_response` is that answer, with passwords and tokens removed. `retry_after` is the
+    wait in seconds, None if the server named none."""
 
     reason: ErrorReason = ErrorReason.RESPONSE_MALFORMED
 
     def __init__(
-        self, message: str, raw_response: Any = None, *, reason: ErrorReason | None = None
+        self, message: str, raw_response: Any = None, *, reason: ErrorReason | None = None,
+        retry_after: float | None = None,
     ) -> None:
         super().__init__(message, reason=reason)
         self.raw_response = redact_secrets(raw_response)
+        self.retry_after = retry_after
 
 
 class AuthCredentialsError(AuthError):
@@ -133,6 +137,13 @@ def _raise_transport_error(exc: BaseException) -> NoReturn:
 
     The order matters: ClientSSLError is a ClientConnectorError, and aiohttp's
     ServerTimeoutError is a TimeoutError."""
+    if type(exc) is RuntimeError:
+        # What aiohttp raises for a session that its owner has closed.
+        if "closed" not in str(exc):
+            raise exc
+        raise AuthConnectionError(
+            "The aiohttp session was closed; log in again with an open one.",
+            reason=ErrorReason.NOT_CONNECTED) from None
     if isinstance(exc, aiohttp.ClientSSLError):
         _raise_clear_ssl_error(exc)
     if isinstance(exc, TimeoutError):
@@ -979,10 +990,11 @@ async def _login_gigya(
                 allow_redirects=False,
             ) as resp:
                 text, status = await resp.text(), resp.status
-    except (aiohttp.ClientError, TimeoutError) as exc:
+                retry_after = _retry_after(resp)
+    except (aiohttp.ClientError, TimeoutError, RuntimeError) as exc:
         _raise_transport_error(exc)
 
-    _raise_for_busy_server(status, text)
+    _raise_for_status(status, text, retry_after)
     try:
         result = json.loads(text)
     except (JSONDecodeError, RecursionError) as exc:
@@ -1026,16 +1038,25 @@ async def _login_gigya(
         raise AuthError(f"Gigya login response is missing {exc}", result) from exc
 
 
-def _raise_for_busy_server(status: int, text: str) -> None:
-    """Raise AuthError for HTTP 429 and 5xx, which say nothing about the login. An answer with
-    an `errorCode` does, whatever its status."""
-    if (status != 429 and status < 500) or '"errorCode"' in text:
+def _retry_after(resp: aiohttp.ClientResponse) -> float | None:
+    # Test doubles may have none.
+    return retry_after_seconds((getattr(resp, "headers", None) or {}).get("Retry-After"))
+
+
+def _raise_for_status(status: int, text: str, retry_after: float | None) -> None:
+    """Raise AuthError for HTTP 400 and above: that says nothing about the user name and the
+    password. An answer with an `errorCode` does, whatever its status."""
+    if status < 400 or '"errorCode"' in text:
         return
     reason = reason_for_status(status)
-    why = "asks for fewer requests" if status == 429 else "has a problem of its own"
+    why, then = {
+        ErrorReason.RATE_LIMITED: ("asks for fewer requests", "Try again in a few minutes."),
+        ErrorReason.SERVER_ERROR: ("has a problem of its own", "Try again in a few minutes."),
+    }.get(reason, ("refused the request itself", "Trying again does not help; a newer version "
+                   "of roombapy-prime may."))
     raise AuthError(
         f"iRobot's login service {why} (HTTP {status}). The user name and the password were not "
-        "refused. Try again in a few minutes.", reason=reason)
+        f"refused. {then}", reason=reason, retry_after=retry_after)
 
 
 def _refusal(result: dict[str, Any]) -> str:
@@ -1088,10 +1109,11 @@ async def _login_irobot(
                 allow_redirects=False,
             ) as resp:
                 text, status = await resp.text(), resp.status
-    except (aiohttp.ClientError, TimeoutError) as exc:
+                retry_after = _retry_after(resp)
+    except (aiohttp.ClientError, TimeoutError, RuntimeError) as exc:
         _raise_transport_error(exc)
 
-    _raise_for_busy_server(status, text)
+    _raise_for_status(status, text, retry_after)
     try:
         result = json.loads(text)
     except (JSONDecodeError, RecursionError) as exc:

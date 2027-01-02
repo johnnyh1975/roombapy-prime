@@ -34,10 +34,13 @@ from roombapy_prime.auth import (
     AuthRateLimitedError,
     AuthSSLError,
     AuthTimeoutError,
+    CloudCredentials,
     ConnectionToken,
     LoginResult,
     login,
 )
+from roombapy_prime.rest import PrimeRestClient
+from roombapy_prime.rest.errors import RestConnectionError
 
 
 def _load(fixtures_dir: Path, name: str) -> dict:
@@ -2354,6 +2357,8 @@ async def test_a_gigya_answer_it_cannot_use(body, kind, named, keeps) -> None:
 @pytest.mark.parametrize(("status", "reason", "says"), [
     (429, ErrorReason.RATE_LIMITED, "fewer requests"),
     (503, ErrorReason.SERVER_ERROR, "problem of its own"),
+    (400, ErrorReason.REQUEST_REFUSED, "refused the request itself"),
+    (403, ErrorReason.REQUEST_REFUSED, "refused the request itself"),
 ])
 @pytest.mark.parametrize("body", ["", "<html>", '{"message": "x"}'])
 @pytest.mark.parametrize("step", ["gigya", "irobot"])
@@ -2369,6 +2374,38 @@ async def test_a_busy_login_service_is_not_a_malformed_answer(
         await login(session, "user@example.com", "hunter2", "US")
 
     assert (type(caught.value), caught.value.reason) == (AuthError, reason)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("step", [0, 1, 2])
+@pytest.mark.parametrize(("headers", "wait"), [({"Retry-After": "30"}, 30.0), ({}, None)])
+async def test_a_busy_login_service_can_say_how_long(
+    step: int, headers: dict[str, str], wait: float | None
+) -> None:
+    answers = [_FakeResp(200, json_body=_DISCOVERY_RESPONSE),
+               _FakeResp(200, text_body=json.dumps(_GIGYA_RESPONSE))]
+    busy = _FakeResp(429, text_body="")
+    busy.headers = headers
+    session = _FakeSequentialSession([*answers[:step], busy])
+
+    with pytest.raises(AuthError) as caught:
+        await login(session, "user@example.com", "hunter2", "US")
+
+    assert (caught.value.reason, caught.value.retry_after) == (ErrorReason.RATE_LIMITED, wait)
+
+
+@pytest.mark.asyncio
+async def test_a_session_that_was_closed_is_an_error_of_the_library() -> None:
+    session = aiohttp.ClientSession()
+    await session.close()
+    credentials = CloudCredentials("key", "secret", "token", "identity")
+
+    with pytest.raises(AuthConnectionError, match="session was closed") as at_login:
+        await login(session, "user@example.com", "hunter2", "US")
+    with pytest.raises(RestConnectionError, match="session was closed") as at_a_call:
+        await PrimeRestClient(session, "https://example.com", credentials).get_user_households()
+
+    assert at_login.value.reason is at_a_call.value.reason is ErrorReason.NOT_CONNECTED
 
 
 @pytest.mark.asyncio

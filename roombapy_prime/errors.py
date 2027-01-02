@@ -8,6 +8,8 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection
 """
 from __future__ import annotations
 
+import datetime
+import email.utils
 from enum import StrEnum
 from typing import TYPE_CHECKING, TypeVar
 
@@ -114,6 +116,24 @@ def reason_for_status(status: int) -> ErrorReason:
     if status >= 500:
         return ErrorReason.SERVER_ERROR
     return ErrorReason.RESPONSE_MALFORMED
+
+
+def retry_after_seconds(value: str | None) -> float | None:
+    """The header Retry-After, a number or a date, as seconds from now. None if missing
+    or unreadable, never negative."""
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    try:
+        when = email.utils.parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.UTC)
+    return max(0.0, (when - datetime.datetime.now(datetime.UTC)).total_seconds())
 
 
 class RoombaError(Exception):

@@ -193,7 +193,7 @@ class Robot:
         include_cancelled: bool = False,
     ) -> list[MissionHistoryEntry]:
         """The past missions, newest first. `before` is the `started_at` of one: only
-        older ones come back. Raises RestError, and NotSupportedError without
+        older ones come back. Raises RestError, AuthError, and NotSupportedError without
         `on_account`."""
         return await self._cloud("list_missions()").list_missions(
             self.blid, limit=limit, before=before, include_cancelled=include_cancelled)
@@ -215,7 +215,8 @@ class Robot:
         self._closed = True
 
     async def get_current_state(self) -> RobotState:
-        """Battery, dock and what the robot is doing. Raises ShadowError."""
+        """Battery, dock and what the robot is doing. Raises ShadowError, and AuthError when
+        a login has to be renewed and is not."""
         raise self._not_supported("get_current_state()")
 
     async def watch_current_state(self) -> AsyncGenerator[RobotState, None]:
@@ -231,7 +232,7 @@ class Robot:
 
     async def get_current_settings(self) -> RobotSettings:
         """The settings of the robot; None for one that it does not have. Raises
-        ShadowError.
+        as `get_current_state()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#read-the-settings"""
         raise self._not_supported("get_current_settings()")
 
@@ -316,7 +317,8 @@ class Robot:
 
     async def is_online(self) -> bool | None:
         """Whether the robot can be reached: a Prime robot by iRobot's cloud, a Classic
-        robot at its address. None when the cloud does not know. Raises ShadowError.
+        robot at its address. None when the cloud does not know. Raises
+        as `get_current_state()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#know-whether-it-is-online"""
         raise self._not_supported("is_online()")
 

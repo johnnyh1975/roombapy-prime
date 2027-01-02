@@ -186,6 +186,17 @@ async def test_a_robot_stops_on_its_way_home(model: str) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_setting_for_a_robot_that_is_offline_says_so() -> None:
+    sim = SimulatedHome(["max"])
+    async with at_home(sim) as home:
+        sim.robots[0].offline = True
+        await asyncio.sleep(0.3)
+        with pytest.raises(CommandError, match="is offline") as caught:
+            await home.robots[0].change_settings(eco_charge=True, wait=0.2)
+    assert caught.value.reason is ErrorReason.ROBOT_OFFLINE
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("model", ["max", "i7"])
 async def test_a_robot_that_is_switched_off_says_so_and_does_nothing(model: str) -> None:
     sim = SimulatedHome([model])

@@ -362,7 +362,8 @@ except RoombaError as err:
     print("Try again later:", err.reason)
 ```
 
-Every error of the library is a `RoombaError`, also for a robot on the local network. The text is for
+Every error of the library is a `RoombaError`, also for a robot on the local network. Any call to a Prime
+robot can need a new login, and then raise an `AuthError`. The text is for
 people and can change; a program asks for the class or for `err.reason`, an `ErrorReason`.
 
 | Class | What happened | What a program does |
@@ -370,8 +371,9 @@ people and can change; a program asks for the class or for `err.reason`, an `Err
 | `InvalidArgumentError`, `NotSupportedError` | the call cannot work like this; nothing was sent | tells the user what to change |
 | `CommandError` | the command went out, and the robot did not do it; `err.state` is what it reports instead | shows the reason, such as a robot that is stuck |
 | `AuthCredentialsError` | the login was refused | asks for the password; does **not** try again, each attempt counts towards a lock |
-| another `AuthError` | the login did not arrive, or a login service is busy | tries again after minutes |
+| another `AuthError` | the login did not arrive, or a login service is busy | tries again after minutes, or after `retry_after` |
 | `ShadowError`, `RestError` and their kinds | the cloud or the robot could not be reached | tries again later; `RestRateLimitedError` has `retry_after` |
+| `SubscriptionRejectedError`, `RobotNotReadyError` | the login does not cover this robot, or said too little about it | opens the home again |
 
 A missing extra, such as `roombapy-prime[local]`, is an `ImportError` that names the command to install it.
 

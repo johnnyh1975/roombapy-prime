@@ -25,6 +25,7 @@ from .rest.content import (
     fetch_help_catalog_raw,
     fetch_parts_catalog_raw,
 )
+from .errors import retry_after_seconds as _retry_after_seconds
 from .rest.errors import (
     RestClientError,
     RestConnectionError,
@@ -35,7 +36,6 @@ from .rest.errors import (
     RestSSLError,
     RestTimeoutError,
     _http_error,
-    _retry_after_seconds,
 )
 from .rest.prime import PrimeRestClient
 
