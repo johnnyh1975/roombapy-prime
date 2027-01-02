@@ -9115,7 +9115,7 @@ def test_a_dock_state_that_nobody_knows_stays_a_number() -> None:
     ({"counter": "60", "minutes_remaining": True}, None, None),
 ])
 def test_a_part_that_is_not_counted_says_so(
-    sent: dict[str, Any], percent: int | None, minutes: int | None
+    sent: dict[str, object], percent: int | None, minutes: int | None
 ) -> None:
     from roombapy_prime.models import RobotPart
 
