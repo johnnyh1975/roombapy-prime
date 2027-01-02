@@ -221,7 +221,11 @@ deprecated with a `DeprecationWarning` at least one minor release
 before. The public API is `roombapy_prime.__all__`,
 `roombapy_prime.models.__all__`, `roombapy_prime.content` and the
 lookup functions of `roombapy_prime.vendor_errors` and
-`roombapy_prime.vendor_errors_classic`. Anything else may change in any release,
+`roombapy_prime.vendor_errors_classic`. Two calls are provisional, because nobody has seen them work yet:
+`set_quiet_times()` on a robot and on the REST client may change in a minor release.
+Lists of values grow in minor releases, too: `CloudErrorReason`, `RobotActivity`, `MissionResult`,
+`RobotKind`, `OperatingMode` and what `robot.connection` says. Keep a branch for one you do not know.
+Anything else may change in any release,
 including where a name lives inside the package and how the robots of a home are
 built: get those from `home.robots`.
 

@@ -226,7 +226,7 @@ are in the documents.
 |---|---|---|
 | a mission, its timeline | `MissionHistoryEntry` | [missions.md](protocol/missions.md#reference) |
 | battery, dock, counters, firmware | `CurrentStateShadow`, `StatsShadow`, `SoftwareStatusShadow` | [status.md](protocol/status.md#reference) |
-| settings, schedules, quiet times | `RobotSettings`, `Schedule`, `DNDStatusResponse` | [settings.md](protocol/settings.md#reference) |
+| settings, schedules, quiet times | `RobotSettings`, `Schedule`, `QuietTimes` | [settings.md](protocol/settings.md#reference) |
 | a command | `RoutineCommand`, `Region`, `CommandParams` | [commands.md](protocol/commands.md#reference) |
 | maps, floor plan, live map | `P2MapData`, the classes ending in `Feature`, `PositionUpdateMessage` | [maps.md](protocol/maps.md#reference) |
 | favorites, suggestions | `FavoriteV1`, `ClassicFavorite`, `RoutinesDefaultsResponse` | [favorites.md](protocol/favorites.md#reference) |
