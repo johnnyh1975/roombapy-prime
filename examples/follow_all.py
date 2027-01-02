@@ -38,7 +38,7 @@ async def main() -> None:
         sys.exit(1)
 
     async with open_home(username, password, country_code) as home:
-        await home.find_local()  # the Classic ones, on the local network
+        await home.discover_local()  # the Classic ones, on the local network
         async for report in home.watch_current_states():
             print(shown(report))
 

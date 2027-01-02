@@ -15,10 +15,10 @@ from roombapy_prime import (
     PrimeRobot,
     Robot,
     Room,
-    RoomRobot,
+    SmartRobot,
 )
 from roombapy_prime._commands import favorite_command
-from roombapy_prime.models import CurrentStateShadow, FavoriteV1
+from roombapy_prime.models import RobotState, FavoriteV1
 
 from ._checks import CheckError, Checks, shown
 from ._stop import ask
@@ -100,7 +100,7 @@ async def choose_favorite(checks: Checks, home: Home, robot: Robot) -> FavoriteV
 
 async def choose_room(checks: Checks, robot: Robot) -> Room | None:
     """The room the person picks from the list; None without one."""
-    if not isinstance(robot, RoomRobot) or not robot.on_account:
+    if not isinstance(robot, SmartRobot) or not robot.on_account:
         checks.add("Clean one room", "SKIPPED", "precondition missing: no rooms known")
         return None
     rooms = await checks.run("Rooms to choose from", robot.list_rooms, lambda found: f"{len(found)}")
@@ -142,7 +142,7 @@ async def check_connection(checks: Checks, home: Home, robot: Robot) -> None:
                     problems.append("offline")
                 online = one.online
 
-    async def hold() -> CurrentStateShadow:
+    async def hold() -> RobotState:
         known = len(robot.reconnect_log) if isinstance(robot, PrimeRobot) else 0
         drop = _last_drop(robot)
         try:

@@ -493,7 +493,7 @@ async def test_a_home_without_an_account_has_the_robots_that_are_added(
         await garage.start(wait=1)
 
         # Everything from the cloud says that there is none.
-        for call in (garage.get_missions, garage.get_parts):
+        for call in (garage.list_missions, garage.get_parts):
             with pytest.raises(NotSupportedError, match="is not on an account"):
                 await call()
         with pytest.raises(NotSupportedError, match="no iRobot account"):
@@ -531,7 +531,7 @@ async def test_a_robot_of_the_account_that_is_added_stays_one_robot(
     assert home.robots[-1] is other
     assert (other.on_account, len(home.robots)) == (False, 4)
     with pytest.raises(NotSupportedError, match="is not on an account"):
-        await other.get_missions()
+        await other.list_missions()
     with pytest.raises(NotSupportedError, match="'Downstairs'"):
         await home.add_local(ADDRESS, blid=home.robot("Downstairs").blid, password="pw")
 
@@ -545,7 +545,7 @@ async def test_a_robot_that_joins_the_account_before_or_after_is_the_same_one(
     added = await home.add_local(ADDRESS, blid=CLASSIC, password="pw", sku="i355640")
     on_account[CLASSIC] = entry
     assert home.robot(CLASSIC) is added
-    assert len(await added.get_missions()) > 0
+    assert len(await added.list_missions()) > 0
 
     # New on the account, and nobody has asked the home for its robots since.
     on_account["0123456789ABCDEF"] = RobotLoginEntry(name="Attic", sku="i355640", password="pw")
@@ -917,7 +917,7 @@ async def test_a_robot_that_left_the_account_stays_while_it_is_controlled_here(
     assert home.robot("Upstairs") is upstairs
     await upstairs.start(wait=1)
     with pytest.raises(NotSupportedError, match="is not on an account"):
-        await upstairs.get_missions()
+        await upstairs.list_missions()
 
 
 # --- robots that are switched off or come later -------------------------------

@@ -2908,9 +2908,9 @@ def test_current_state_shadow_from_real_live_capture() -> None:
     idle, charging on dock at 72%), not placeholder values -- exercises
     the full nested structure (BinStatus/CleanMissionStatus/DockStatus/
     RuntimeStatsSummary/P2MapRef) in one shot."""
-    from roombapy_prime.models import CurrentStateShadow, P2MapRef
+    from roombapy_prime.models import RobotState, P2MapRef
 
-    state = CurrentStateShadow.from_json(
+    state = RobotState.from_json(
         {
             "batPct": 72,
             "cleanMissionStatus": {
@@ -3213,9 +3213,9 @@ def test_raas_and_odoa_lite_parse_when_present():
     """Both confirmed to exist with their own deserializers, but absent
     from every capture this project has -- so which shadow carries them
     is a best guess. Parsing is harmless if the guess is wrong."""
-    from roombapy_prime.models import CurrentStateShadow
+    from roombapy_prime.models import RobotState
 
-    state = CurrentStateShadow.from_json({
+    state = RobotState.from_json({
         "raas": {"enabled": True, "exp": 1784831254},
         "odoaLite": {"enabled": False},
     })
@@ -3227,9 +3227,9 @@ def test_raas_and_odoa_lite_parse_when_present():
 
 def test_raas_and_odoa_lite_are_none_when_absent():
     """The normal case for every real capture so far."""
-    from roombapy_prime.models import CurrentStateShadow
+    from roombapy_prime.models import RobotState
 
-    state = CurrentStateShadow.from_json({"batPct": 100})
+    state = RobotState.from_json({"batPct": 100})
 
     assert state.raas is None
     assert state.odoa_lite is None
@@ -3446,9 +3446,9 @@ class TestCurrentStateShadowFromRealCaptures:
     def _modelled(self) -> set[str]:
         import dataclasses
 
-        from roombapy_prime.models.robot_info import CurrentStateShadow
+        from roombapy_prime.models.robot_info import RobotState
 
-        return {f.name for f in dataclasses.fields(CurrentStateShadow)}
+        return {f.name for f in dataclasses.fields(RobotState)}
 
     @staticmethod
     def _snake(key: str) -> str:
@@ -3474,18 +3474,18 @@ class TestCurrentStateShadowFromRealCaptures:
 
     def test_google_control_survives_parsing(self):
         """The specific field this test class was written for."""
-        from roombapy_prime.models.robot_info import CurrentStateShadow
+        from roombapy_prime.models.robot_info import RobotState
 
-        shadow = CurrentStateShadow.from_json({"googleControl": {"linked": True}})
+        shadow = RobotState.from_json({"googleControl": {"linked": True}})
 
         assert shadow.google_control == {"linked": True}
 
     def test_an_absent_key_stays_none(self):
         """Not every robot reports every key -- absent must not become a
         default that reads like a real answer."""
-        from roombapy_prime.models.robot_info import CurrentStateShadow
+        from roombapy_prime.models.robot_info import RobotState
 
-        shadow = CurrentStateShadow.from_json({"batPct": 90})
+        shadow = RobotState.from_json({"batPct": 90})
 
         assert shadow.google_control is None
         assert shadow.tank_present is None
@@ -5007,11 +5007,11 @@ class TestTheModelsNameTheirOwnErrors:
             assert (text and text["label"]) == label, sent
 
     def test_the_model_decides_what_a_classic_error_is_called(self):
-        from roombapy_prime.models import CurrentStateShadow
+        from roombapy_prime.models import RobotState
 
         sent = {"cleanMissionStatus": {"error": 2}}
         names = [
-            CurrentStateShadow.from_json({**sent, "sku": sku}, from_classic=True)
+            RobotState.from_json({**sent, "sku": sku}, from_classic=True)
             .clean_mission_status.error_text["label"]
             for sku in ("R694020", "i355640", 7)
         ]
@@ -5340,9 +5340,9 @@ class TestDetergentIsReadWhereItArrives:
     """
 
     def test_detergent_is_read_from_the_top_level(self):
-        from roombapy_prime.models.robot_info import CurrentStateShadow
+        from roombapy_prime.models.robot_info import RobotState
 
-        state = CurrentStateShadow.from_json({"batPct": 90, "detergent": 2})
+        state = RobotState.from_json({"batPct": 90, "detergent": 2})
 
         assert state.detergent == 2
 
@@ -5350,18 +5350,18 @@ class TestDetergentIsReadWhereItArrives:
         """Had it been modelled where it is built rather than where it
         is sent, it would have stayed None against every real payload —
         the quiet failure mode this library keeps finding."""
-        from roombapy_prime.models.robot_info import CurrentStateShadow
+        from roombapy_prime.models.robot_info import RobotState
 
-        state = CurrentStateShadow.from_json({"dock": {"cap": {"detergent": 2}}})
+        state = RobotState.from_json({"dock": {"cap": {"detergent": 2}}})
 
         assert state.detergent is None
 
     def test_an_integer_level_survives_zero(self):
         """Capability values are levels, not flags. Zero is a real
         answer and must not read as absent."""
-        from roombapy_prime.models.robot_info import CurrentStateShadow
+        from roombapy_prime.models.robot_info import RobotState
 
-        assert CurrentStateShadow.from_json({"detergent": 0}).detergent == 0
+        assert RobotState.from_json({"detergent": 0}).detergent == 0
 
 
 class TestPadCategoryIsOneEnumNotTwo:
@@ -5602,10 +5602,10 @@ class TestPlacementConfirmedShadowAdditions:
         """Two vendor sources put `detergent` in different places and
         nothing here settles it. Reading one and being wrong costs a
         permanent None; reading both costs a lookup."""
-        from roombapy_prime.models.robot_info import CurrentStateShadow
+        from roombapy_prime.models.robot_info import RobotState
 
-        top = CurrentStateShadow.from_json({"detergent": 2})
-        nested = CurrentStateShadow.from_json({"dock": {"detergent": 3}})
+        top = RobotState.from_json({"detergent": 2})
+        nested = RobotState.from_json({"dock": {"detergent": 3}})
 
         assert top.detergent == 2
         assert nested.dock is not None
@@ -5671,18 +5671,18 @@ class TestTheFifteenPlacementConfirmedProperties:
         assert settings.languages_raw == {"sLang": 3, "packId": "p"}
 
     def test_teaming_status_is_read(self):
-        from roombapy_prime.models.robot_info import CurrentStateShadow
+        from roombapy_prime.models.robot_info import RobotState
 
-        state = CurrentStateShadow.from_json({"teaming": {"teamId": "t1", "nMssn": 4}})
+        state = RobotState.from_json({"teaming": {"teamId": "t1", "nMssn": 4}})
 
         assert state.teaming is not None
         assert state.teaming.team_id == "t1"
         assert state.teaming.n_missions == 4
 
     def test_the_other_three_current_state_objects_are_read(self):
-        from roombapy_prime.models.robot_info import CurrentStateShadow
+        from roombapy_prime.models.robot_info import RobotState
 
-        state = CurrentStateShadow.from_json(
+        state = RobotState.from_json(
             {
                 "pmapShare": {"share": True},
                 "hwdbgr": {"swVer": "1.2"},
@@ -7353,10 +7353,12 @@ def test_robot_info_still_holds_every_name_after_the_split() -> None:
         module = importlib.import_module(f"roombapy_prime.models.{part}")
         for name in module.__all__:
             homes.setdefault(name, []).append(part)
-    assert len(robot_info.__all__) == 98
+    assert len(robot_info.__all__) == 99
     for name in robot_info.__all__:
         assert getattr(robot_info, name) is getattr(models, name), name
         assert len(homes.get(name, [])) == 1, (name, homes.get(name))
+    # Its name since 1.3; the one of 1.2 is the same class.
+    assert models.RobotState is robot_info.CurrentStateShadow
     assert set(homes) == set(robot_info.__all__)
 
 
@@ -7785,7 +7787,7 @@ from roombapy_prime.models.shadow_state import (  # noqa: E402
     ClassicShadowState,
     CleanMissionStatus,
     ConnectionStatusShadow,
-    CurrentStateShadow,
+    RobotState,
     DockCapabilities,
     DockStatus,
     HwDebugStatus,
@@ -7897,15 +7899,15 @@ _SHADOW_KEYS = [
     (HwDebugStatus, 'swVer', 'sw_version'),
     (StreamingVideoStatus, 'channel', 'channel'),
     (StreamingVideoStatus, 'code', 'code'),
-    (CurrentStateShadow, 'batPct', 'bat_pct'),
-    (CurrentStateShadow, 'detectedPad', 'detected_pad'),
-    (CurrentStateShadow, 'lastDisconnect', 'last_disconnect'),
-    (CurrentStateShadow, 'regDate', 'reg_date'),
-    (CurrentStateShadow, 'tankPresent', 'tank_present'),
-    (CurrentStateShadow, 'googleControl', 'google_control'),
-    (CurrentStateShadow, 'tz', 'tz'),
-    (CurrentStateShadow, 'svcEndpoints', 'svc_endpoints'),
-    (CurrentStateShadow, 'detergent', 'detergent'),
+    (RobotState, 'batPct', 'bat_pct'),
+    (RobotState, 'detectedPad', 'detected_pad'),
+    (RobotState, 'lastDisconnect', 'last_disconnect'),
+    (RobotState, 'regDate', 'reg_date'),
+    (RobotState, 'tankPresent', 'tank_present'),
+    (RobotState, 'googleControl', 'google_control'),
+    (RobotState, 'tz', 'tz'),
+    (RobotState, 'svcEndpoints', 'svc_endpoints'),
+    (RobotState, 'detergent', 'detergent'),
 ]
 
 
@@ -7923,17 +7925,17 @@ def test_a_shadow_key_fills_its_field(row) -> None:
 # left out rather than parsed: None, or no maps for "p2maps".
 _SHADOW_PARTS = [
     (SoftwareStatusShadow, "subModSwVer", "sub_module_versions", SubModuleSwVersions, "aoa"),
-    (CurrentStateShadow, "bin", "bin", BinStatus, "present"),
-    (CurrentStateShadow, "cleanMissionStatus", "clean_mission_status",
+    (RobotState, "bin", "bin", BinStatus, "present"),
+    (RobotState, "cleanMissionStatus", "clean_mission_status",
      CleanMissionStatus, "phase"),
-    (CurrentStateShadow, "dock", "dock", DockStatus, "error"),
-    (CurrentStateShadow, "runtimeStats", "runtime_stats", RuntimeStatsSummary, "hr"),
-    (CurrentStateShadow, "raas", "raas", RaasStatus, "enabled"),
-    (CurrentStateShadow, "odoaLite", "odoa_lite", OdoaLiteStatus, "enabled"),
-    (CurrentStateShadow, "teaming", "teaming", TeamingStatus, "nMssn"),
-    (CurrentStateShadow, "pmapShare", "pmap_share", PmapShareStatus, "copy"),
-    (CurrentStateShadow, "hwdbgr", "hw_debugger", HwDebugStatus, "hw"),
-    (CurrentStateShadow, "streamingVideoStatus", "streaming_video",
+    (RobotState, "dock", "dock", DockStatus, "error"),
+    (RobotState, "runtimeStats", "runtime_stats", RuntimeStatsSummary, "hr"),
+    (RobotState, "raas", "raas", RaasStatus, "enabled"),
+    (RobotState, "odoaLite", "odoa_lite", OdoaLiteStatus, "enabled"),
+    (RobotState, "teaming", "teaming", TeamingStatus, "nMssn"),
+    (RobotState, "pmapShare", "pmap_share", PmapShareStatus, "copy"),
+    (RobotState, "hwdbgr", "hw_debugger", HwDebugStatus, "hw"),
+    (RobotState, "streamingVideoStatus", "streaming_video",
      StreamingVideoStatus, "channel"),
 ]
 
@@ -7950,22 +7952,22 @@ def test_a_shadow_part_is_parsed_by_its_class(cls, key, field, part, inner) -> N
 
 @pytest.mark.parametrize("value", [0, 7, "text", [1, 2]])
 def test_a_shadow_part_that_is_not_an_object_is_left_out(value) -> None:
-    state = CurrentStateShadow.from_json(
-        {key: value for _c, key, _f, _p, _i in _SHADOW_PARTS if _c is CurrentStateShadow}
+    state = RobotState.from_json(
+        {key: value for _c, key, _f, _p, _i in _SHADOW_PARTS if _c is RobotState}
         | {"p2maps": value if not isinstance(value, list) else 5},
     )
     for _c, _k, field, _p, _i in _SHADOW_PARTS:
-        if _c is CurrentStateShadow:
+        if _c is RobotState:
             assert getattr(state, field) is None, field
     assert state.p2maps == []
     assert SoftwareStatusShadow.from_json({"subModSwVer": value}).sub_module_versions is None
 
 
 def test_the_shadow_lists_its_maps() -> None:
-    state = CurrentStateShadow.from_json(
+    state = RobotState.from_json(
         {"p2maps": [{"p2map_id": "m1"}, {"p2map_id": "m2"}]})
     assert [m.p2map_id for m in state.p2maps] == ["m1", "m2"]
-    assert CurrentStateShadow.from_json({}).p2maps == []
+    assert RobotState.from_json({}).p2maps == []
 
 
 @pytest.mark.parametrize("value", [3, "1,2", {"a": 1}, True])
@@ -7994,7 +7996,7 @@ def test_a_shadow_parser_takes_any_value(cls, data) -> None:
                        max_size=len(_SHADOW_ANY_KEYS)))
 def test_a_current_state_takes_any_value_in_any_part(data) -> None:
     nested = {key: data for _c, key, _f, _p, _i in _SHADOW_PARTS}
-    assert isinstance(CurrentStateShadow.from_json(data | nested), CurrentStateShadow)
+    assert isinstance(RobotState.from_json(data | nested), RobotState)
     assert isinstance(SoftwareStatusShadow.from_json(nested), SoftwareStatusShadow)
 
 
@@ -9060,13 +9062,13 @@ def test_a_classic_room_has_its_id_under_either_key(
 ])
 def test_what_a_robot_is_doing(phase: object, cycle: object, activity: str | None) -> None:
     """The phases of docs/protocol/missions.md, Status now."""
-    state = CurrentStateShadow.from_json({"cleanMissionStatus": {"phase": phase, "cycle": cycle}})
+    state = RobotState.from_json({"cleanMissionStatus": {"phase": phase, "cycle": cycle}})
 
     assert state.activity == activity
 
 
 def test_without_a_mission_status_it_is_not_known_what_a_robot_does() -> None:
-    assert CurrentStateShadow.from_json({"batPct": 80}).activity is None
+    assert RobotState.from_json({"batPct": 80}).activity is None
 
 
 def test_the_times_of_a_recorded_mission_know_their_zone() -> None:

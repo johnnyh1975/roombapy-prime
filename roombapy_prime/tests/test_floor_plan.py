@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from roombapy_prime import Home, InvalidArgumentError, RoomRobot
+from roombapy_prime import Home, InvalidArgumentError, SmartRobot
 from roombapy_prime.models import FloorPlan, RoomOutline
 from roombapy_prime.rest import CloudRestClient, RestError
 from roombapy_prime.tests.test_home import _ANSWERS, CLASSIC
@@ -133,7 +133,7 @@ async def test_every_robot_with_maps_gives_its_floor_plan(
 
     monkeypatch.setattr(CloudRestClient, "_request", staticmethod(answer))
     monkeypatch.setattr(CloudRestClient, "_download_unsigned", download)
-    downstairs, upstairs = (home.robot(one, RoomRobot) for one in ("Downstairs", "Upstairs"))
+    downstairs, upstairs = (home.robot(one, SmartRobot) for one in ("Downstairs", "Upstairs"))
     (prime,), (classic,) = await downstairs.list_maps(), await upstairs.list_maps()
 
     assert (await downstairs.get_floor_plan(prime)).rooms[0] == RoomOutline("5", "Hall", _CORNERS)

@@ -58,13 +58,13 @@ from roombapy_prime import (
     Robot,
     RobotActivity,
     RobotNotReadyError,
-    RoomRobot,
+    SmartRobot,
     ShadowConnectionError,
     __version__,
     discover_robots,
     open_home,
 )
-from roombapy_prime.models import CurrentStateShadow
+from roombapy_prime.models import RobotState
 
 from ._check_advanced import (
     check_connection,
@@ -107,7 +107,7 @@ async def _first(states: Any) -> Any:
     raise RuntimeError("it ended without a state")
 
 
-async def check_reads(checks: Checks, home: Home, robot: Robot) -> CurrentStateShadow | None:
+async def check_reads(checks: Checks, home: Home, robot: Robot) -> RobotState | None:
     """What the library can read about the robot. Returns its state."""
     state = None
     if robot.can_control:
@@ -130,11 +130,11 @@ async def check_reads(checks: Checks, home: Home, robot: Robot) -> CurrentStateS
         checks.add("History, parts and rooms", "SKIPPED", "they need the account")
         return state
     await checks.run(
-        "History", lambda: robot.get_missions(limit=10),
+        "History", lambda: robot.list_missions(limit=10),
         lambda found: f"{len(found)} missions, the newest "
         f"{found[0].result if found else 'does not exist'}")
     await checks.run("Parts", robot.get_parts, lambda found: f"{len(found.parts)} parts")
-    if isinstance(robot, RoomRobot):
+    if isinstance(robot, SmartRobot):
         rooms = await checks.run(
             "Rooms", robot.list_rooms,
             lambda found: f"{sum(not one.is_zone for one in found)} rooms, "
@@ -188,7 +188,7 @@ async def _done(work: Awaitable[object]) -> bool:
     return True
 
 
-_Steps = list[tuple[str, Callable[[], Awaitable[CurrentStateShadow]]]]
+_Steps = list[tuple[str, Callable[[], Awaitable[RobotState]]]]
 
 
 async def check_commands(checks: Checks, robot: Robot) -> None:
@@ -203,7 +203,7 @@ async def check_commands(checks: Checks, robot: Robot) -> None:
 
 async def _drive_chosen(
     checks: Checks, robot: Robot, name: str, choose: Callable[[], Awaitable[_T | None]],
-    start: Callable[[_T], Awaitable[CurrentStateShadow]],
+    start: Callable[[_T], Awaitable[RobotState]],
 ) -> None:
     """What the person chooses, and home from the middle of it."""
     why = await why_not(checks, robot, LOWEST_BATTERY)
@@ -220,7 +220,7 @@ async def check_chosen(checks: Checks, home: Home, robot: Robot) -> None:
     """One room and one favorite."""
     await _drive_chosen(
         checks, robot, "Clean one room", lambda: choose_room(checks, robot),
-        lambda room: cast(RoomRobot, robot).clean_rooms([room], wait=WAIT))
+        lambda room: cast(SmartRobot, robot).clean_rooms([room], wait=WAIT))
     if home.has_account:
         await _drive_chosen(
             checks, robot, "Run a favorite", lambda: choose_favorite(checks, home, robot),
@@ -251,7 +251,7 @@ async def _go_home(checks: Checks, robot: Robot, begun: bool) -> None:
     seen to begin can still do it, and says until then that it is on its dock."""
     until = time.monotonic() + WAY_HOME
 
-    async def again(work: Callable[[], Awaitable[CurrentStateShadow]]) -> CurrentStateShadow:
+    async def again(work: Callable[[], Awaitable[RobotState]]) -> RobotState:
         ignored = 0
         while True:
             try:
@@ -265,7 +265,7 @@ async def _go_home(checks: Checks, robot: Robot, begun: bool) -> None:
                     raise
             await asyncio.sleep(RETRY)
 
-    async def arrive() -> CurrentStateShadow:
+    async def arrive() -> RobotState:
         async with aclosing(robot.watch_current_state()) as states:
             async for state in states:
                 if state.activity is RobotActivity.DOCKED:

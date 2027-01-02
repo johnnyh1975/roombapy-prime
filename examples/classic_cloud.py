@@ -17,18 +17,18 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import ClassicRobot, CloudError, RoomRobot, open_home
+from roombapy_prime import ClassicRobot, CloudError, SmartRobot, open_home
 
 
 async def show(robot: ClassicRobot) -> None:
     # A 600 or 900 keeps no map, so there are no rooms to ask for.
-    rooms = await robot.list_rooms() if isinstance(robot, RoomRobot) else []
+    rooms = await robot.list_rooms() if isinstance(robot, SmartRobot) else []
     print(f"  {len({room.map_id for room in rooms})} saved map(s) with rooms")
     for room in rooms:
         kind = "zone" if room.is_zone else "room"
         print(f"    {kind} {room.name or room.room_id} on {room.map_name or room.map_id}")
 
-    missions = await robot.get_missions(limit=5)
+    missions = await robot.list_missions(limit=5)
     print(f"  last {len(missions)} mission(s)")
     for mission in missions:
         when = mission.started_at.isoformat(timespec="minutes") if mission.started_at else "?"

@@ -20,6 +20,7 @@ __all__ = [
     "ClassicShadowState",
     "CleanMissionStatus",
     "ConnectionStatusShadow",
+    "RobotState",
     "CurrentStateShadow",
     "DockCapabilities",
     "DockDetergent",
@@ -866,7 +867,7 @@ class StreamingVideoStatus:
 
 
 @dataclass(frozen=True)
-class CurrentStateShadow:
+class RobotState:
     """Battery, dock, bin and mission (shadow `ro-currentstate`).
 
     `activity` says what the robot is doing. There is no field for charging: on the
@@ -907,7 +908,7 @@ class CurrentStateShadow:
     @classmethod
     def from_json(
         cls, data: dict[str, Any], *, from_classic: bool = False
-    ) -> CurrentStateShadow:
+    ) -> RobotState:
         """`from_classic` says that a Classic robot reported it: its error numbers mean
         something else."""
         if not isinstance(data, dict):
@@ -967,3 +968,7 @@ class CurrentStateShadow:
                 else None
             ),
         )
+
+
+#: Its name in 1.2, and valid throughout 1.x.
+CurrentStateShadow = RobotState

@@ -154,7 +154,7 @@ Saturday. `(weekday + 1) % 7` makes one of Python's number.
 ```python
 for schedule in await robot.list_schedules():
     if 5 in schedule.weekdays:  # Saturday
-        await robot.set_schedule_enabled(schedule, False)
+        await robot.change_schedule(schedule, enabled=False)
 ```
 
 Nothing else about the schedule changes. The cloud and a Classic robot take schedules only
@@ -194,7 +194,7 @@ recorded states, not yet on a robot.
 
 ## Change a schedule
 
-Other days, another time, another name or other rooms:
+Other days, another time, another name or other rooms, together with `enabled` if you like:
 
 ```python
 from datetime import time
@@ -242,7 +242,7 @@ await robot.remove_schedule(saturday)
 
 What the robot cannot keep raises `NotSupportedError`, and what has no place on it
 `InvalidArgumentError`. Nothing is sent then. `rooms` and what goes with it exist only on a robot
-with rooms (`RoomRobot`).
+with rooms (`SmartRobot`).
 
 **Tried:** the form for Prime is one that the cloud took on a Y351020, in three rounds of create,
 read and delete. There each room had its `params`; whether the cloud takes rooms without them is

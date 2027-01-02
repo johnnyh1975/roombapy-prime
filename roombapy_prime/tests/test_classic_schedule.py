@@ -79,15 +79,45 @@ async def test_a_day_goes_off_and_on_again_at_its_time(
     _keeps(monkeypatch, cleanSchedule=_WEEK)
     monday, _ = await classic.list_schedules()
 
-    await classic.set_schedule_enabled(monday, False)
+    await classic.change_schedule(monday, enabled=False)
 
     off = {**_WEEK, "cycle": ["none", "none", "none", "start", "none", "none", "none"]}
     assert _SettingsRobot.written == [{"cleanSchedule": off}]
     # The robot does not say of a day whether it was on before.
     assert [one.weekdays for one in await classic.list_schedules()] == [[2]]
 
-    await classic.set_schedule_enabled(monday, True)
+    await classic.change_schedule(monday, enabled=True)
     assert _SettingsRobot.written[1] == {"cleanSchedule": _WEEK}
+
+
+@pytest.mark.asyncio
+async def test_off_and_another_time_go_in_one_write(
+    classic: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    _keeps(monkeypatch, cleanSchedule2=[_ROOMS])
+    (weekly,) = await classic.list_schedules()
+
+    made = await classic.change_schedule(weekly, start=time(7, 15), enabled=False)
+
+    assert (made.start, made.enabled) == (time(7, 15), False)
+    ((entry,),) = [one["cleanSchedule2"] for one in _SettingsRobot.written]
+    assert entry == {**_ROOMS, "enabled": False,
+                     "start": {**_ROOMS["start"], "hour": 7, "min": 15}}
+
+
+@pytest.mark.asyncio
+async def test_a_day_goes_off_and_gets_another_time(
+    classic: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    _keeps(monkeypatch, cleanSchedule=_WEEK)
+    monday, _ = await classic.list_schedules()
+
+    await classic.change_schedule(monday, start=time(7, 15), enabled=False)
+
+    (written,) = _SettingsRobot.written
+    week = written["cleanSchedule"]
+    assert week["cycle"] == ["none", "none", "none", "start", "none", "none", "none"]
+    assert (week["h"][1], week["m"][1]) == (7, 15)
 
 
 @pytest.mark.asyncio
@@ -98,8 +128,8 @@ async def test_an_entry_is_switched_and_the_others_stay_as_they_are(
     _keeps(monkeypatch, cleanSchedule2=[_ONCE, odd, _ROOMS])
     weekly, once = await classic.list_schedules()
 
-    await classic.set_schedule_enabled(once, True)
-    await classic.set_schedule_enabled(weekly, False)
+    await classic.change_schedule(once, enabled=True)
+    await classic.change_schedule(weekly, enabled=False)
 
     assert _SettingsRobot.written == [
         {"cleanSchedule2": [{**_ONCE, "enabled": True}, odd, _ROOMS]},
@@ -114,7 +144,7 @@ async def test_of_two_alike_one_is_switched(
     _keeps(monkeypatch, cleanSchedule2=[{**_ROOMS, "enabled": False}, _ROOMS])
     one, _ = await classic.list_schedules()
 
-    await classic.set_schedule_enabled(one, False)
+    await classic.change_schedule(one, enabled=False)
 
     assert _SettingsRobot.written == [{"cleanSchedule2": [{**_ROOMS, "enabled": False}] * 2}]
 
@@ -132,7 +162,7 @@ async def test_one_that_was_changed_meanwhile_is_not_written_back(
     robots[-1].report(now)
 
     with pytest.raises(InvalidArgumentError, match=r"'wed-sun-0755' any more.*list_schedules\(\)"):
-        await classic.set_schedule_enabled(weekly, False)
+        await classic.change_schedule(weekly, enabled=False)
 
     assert _SettingsRobot.written == []
 
@@ -146,7 +176,7 @@ async def test_a_day_with_another_time_is_another_schedule(
     robots[-1].report({"cleanSchedule": {**_WEEK, "h": [9, 10, 9, 17, 9, 9, 9]}})
 
     with pytest.raises(InvalidArgumentError, match="'mon-0830' any more"):
-        await classic.set_schedule_enabled(monday, False)
+        await classic.change_schedule(monday, enabled=False)
 
 
 @pytest.mark.asyncio
@@ -161,7 +191,7 @@ async def test_a_robot_that_keeps_its_old_schedule_is_an_error(
     first, _ = await classic.list_schedules()
 
     with pytest.raises(CommandError, match="did not report it within 0.05 s") as caught:
-        await classic.set_schedule_enabled(first, False)
+        await classic.change_schedule(first, enabled=False)
 
     assert caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
 
@@ -182,7 +212,7 @@ async def test_an_entry_added_during_a_lost_connection_stays(
     robot.report({key: _STATE[key] for key in ("batPct", "cleanMissionStatus")})
     asyncio.get_running_loop().call_later(late, robot.report, {"cleanSchedule2": [_ROOMS, _ONCE]})
 
-    await classic.set_schedule_enabled(weekly, False)
+    await classic.change_schedule(weekly, enabled=False)
 
     assert _SettingsRobot.written == [{"cleanSchedule2": [{**_ROOMS, "enabled": False}, _ONCE]}]
 
@@ -196,7 +226,7 @@ async def test_switches_at_the_same_time_all_last(
     weekly, once = await classic.list_schedules()
 
     await asyncio.gather(
-        classic.set_schedule_enabled(weekly, False), classic.set_schedule_enabled(once, True))
+        classic.change_schedule(weekly, enabled=False), classic.change_schedule(once, enabled=True))
 
     assert [one.enabled for one in await classic.list_schedules()] == [False, True]
 
@@ -210,9 +240,9 @@ async def test_a_switch_that_was_cancelled_is_not_undone_by_the_next(
     monkeypatch.setattr(_SettingsRobot, "echo", 0.1)
     with pytest.raises(TimeoutError):
         async with asyncio.timeout(0.05):
-            await classic.set_schedule_enabled(weekly, False)
+            await classic.change_schedule(weekly, enabled=False)
 
-    await classic.set_schedule_enabled(once, True)
+    await classic.change_schedule(once, enabled=True)
 
     assert [one.enabled for one in await classic.list_schedules()] == [False, True]
 
@@ -231,7 +261,7 @@ async def test_what_is_no_schedule_of_this_robot_is_refused(
     ]
     for schedule, enabled, says in wrong:
         with pytest.raises(InvalidArgumentError, match=says):
-            await classic.set_schedule_enabled(schedule, enabled)
+            await classic.change_schedule(schedule, enabled=enabled)
     assert _SettingsRobot.written == []
 
 
@@ -244,7 +274,7 @@ async def test_what_this_library_does_not_know_stays_in_the_schedule(
     _keeps(monkeypatch, cleanSchedule=odd)
     monday, _wednesday = await classic.list_schedules()
 
-    await classic.set_schedule_enabled(monday, False)
+    await classic.change_schedule(monday, enabled=False)
 
     ((_key, sent),) = _SettingsRobot.written[0].items()
     assert sent == {**odd, "cycle": ["pause", "none", *_WEEK["cycle"][2:]]}

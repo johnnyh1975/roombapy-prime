@@ -80,8 +80,8 @@ def test_the_calls_of_a_prime_robot_are_in_groups(ref):
     daily, rest = section.split("**For special cases:**")
     special, deprecated = rest.split("**Deprecated**, gone in 2.0:")
     assert ".get_current_settings(" in daily and ".watch_live_map(" in daily
-    assert ".get_settings(" in special and ".get_settings(" not in daily
-    assert ".get_favorites(" in deprecated
+    assert ".watch_state(" in special and ".watch_state(" not in daily
+    assert ".get_favorites(" in deprecated and ".get_settings(" in deprecated
     assert "**Deprecated:**" not in daily + special
     # A name that is gone from the class does not stay in the list.
     import roombapy_prime

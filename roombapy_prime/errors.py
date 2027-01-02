@@ -12,7 +12,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
-    from .models import CurrentStateShadow
+    from .models import RobotState
 
 
 class CloudErrorReason(StrEnum):
@@ -214,7 +214,7 @@ class CommandError(CloudError):
 
     def __init__(
         self, *args: object, reason: CloudErrorReason | None = None,
-        state: CurrentStateShadow | None = None,
+        state: RobotState | None = None,
     ) -> None:
         super().__init__(*args, reason=reason)
         self.state = state

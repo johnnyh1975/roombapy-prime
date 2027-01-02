@@ -16,7 +16,7 @@ import os
 import sys
 from datetime import time
 
-from roombapy_prime import InvalidArgumentError, NotSupportedError, Robot, RoomRobot, open_home
+from roombapy_prime import InvalidArgumentError, NotSupportedError, Robot, SmartRobot, open_home
 from roombapy_prime.models import Schedule
 
 _DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -32,7 +32,7 @@ async def add(robot: Robot, days: str, start: str, rooms: list[str]) -> Schedule
     weekdays, at = [_DAYS.index(day) for day in days.split(",")], time.fromisoformat(start)
     if not rooms:
         return await robot.add_schedule(weekdays, at)
-    if not isinstance(robot, RoomRobot):
+    if not isinstance(robot, SmartRobot):
         raise NotSupportedError(f"{robot.name} keeps no maps, so it cannot clean single rooms")
     return await robot.add_schedule(weekdays, at, rooms=rooms)
 
@@ -50,7 +50,7 @@ async def main() -> None:
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
         robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"))
         if not robot.can_control:  # a Classic robot, which has to be found on the local network
-            await home.find_local()
+            await home.discover_local()
 
         if flag == "--add" and len(values) >= 2:
             try:
@@ -71,7 +71,7 @@ async def main() -> None:
                 if flag == "--remove":
                     await robot.remove_schedule(schedule)
                 else:
-                    await robot.set_schedule_enabled(schedule, flag == "--enable")
+                    await robot.change_schedule(schedule, enabled=flag == "--enable")
                 print(f"\nDone: {flag} {values[0]}")
                 return
         print(f"\nNo schedule with the id {values[0]}.")

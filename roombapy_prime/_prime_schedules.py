@@ -39,7 +39,7 @@ def new_options(
 
 def changed_options(
     options: dict[str, Any], weekdays: Sequence[int] | None, start: time | None,
-    name: str | None, command: RoutineCommand | None, *, keep_params: bool,
+    name: str | None, enabled: bool | None, command: RoutineCommand | None, *, keep_params: bool,
 ) -> dict[str, Any]:
     """The same with these changes; what is None stays as it was sent. With `keep_params` a
     room that it has already is cleaned as before. Raises NotSupportedError for the time of
@@ -57,6 +57,8 @@ def changed_options(
         }
     if name is not None:
         changed["name"] = name
+    if enabled is not None:
+        changed["enabled"] = enabled
     if command is not None:
         new = command.to_json()
         if keep_params:

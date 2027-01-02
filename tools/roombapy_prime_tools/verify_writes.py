@@ -543,7 +543,7 @@ def _reported_settings(raw: Any) -> dict[str, Any] | None:
 
 async def _settings_roundtrip(robot: Any, _args: argparse.Namespace) -> Any:
     """Send each setting back with the value it has, and read it again."""
-    current = _reported_settings(await robot.get_settings())
+    current = _reported_settings(await robot.get_named_shadow("rw-settings"))
     if current is None:
         return NoResult("the settings (rw-settings) of this robot could not be read")
     print("   rw-settings keys on this robot:")
@@ -571,7 +571,7 @@ async def _resend_setting(robot: Any, key: str, value: Any) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 - the next setting may work
         print(f"      write FAILED: {_failure_detail(exc)}")
         return {"key": key, "write": "failed"}
-    after = _find_setting(_reported_settings(await robot.get_settings()) or {}, key)
+    after = _find_setting(_reported_settings(await robot.get_named_shadow("rw-settings")) or {}, key)
     agreed = after == value
     print(
         f"      write accepted; read back {'nothing' if after is _ABSENT else repr(after)} "

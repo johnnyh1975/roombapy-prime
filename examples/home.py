@@ -12,7 +12,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import AuthError, RoomRobot, open_home
+from roombapy_prime import AuthError, SmartRobot, open_home
 
 
 async def main() -> None:
@@ -29,12 +29,12 @@ async def main() -> None:
                 print(f"\n{robot.name} ({robot.sku}, {robot.kind})")
                 if not robot.has_history:  # a model this library does not know
                     continue
-                if isinstance(robot, RoomRobot):  # one that keeps maps
+                if isinstance(robot, SmartRobot):  # one that keeps maps
                     for room in await robot.list_rooms():
                         kind = "zone" if room.is_zone else "room"
                         print(f"  {kind} {room.name or '(unnamed)'} "
                               f"on {room.map_name or 'its map'}")
-                for mission in await robot.get_missions(limit=3):
+                for mission in await robot.list_missions(limit=3):
                     print(f"  {mission.started_at}: {mission.result or mission.done_code}")
 
             print("\nNow:")

@@ -10,7 +10,7 @@ from pathlib import PurePath
 from typing import TypeVar
 
 from roombapy_prime import CloudError, CloudErrorReason, CommandError
-from roombapy_prime.models import CurrentStateShadow
+from roombapy_prime.models import RobotState
 
 from ._stop import Stopper
 from .diagnostics import Report
@@ -104,7 +104,7 @@ class Checks:
             return None
 
 
-def shown(state: CurrentStateShadow) -> str:
+def shown(state: RobotState) -> str:
     mission = state.clean_mission_status
     return (
         f"{state.activity or 'unknown'}, battery {state.bat_pct} %, "

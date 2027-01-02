@@ -366,7 +366,7 @@ class PrimeRestClient(CloudRestClient):
             query["insert_after"] = insert_after
         return await self._request_object("PUT", url, query=query)
 
-    async def get_missions(
+    async def list_missions(
         self, blid: str, *, limit: int | None = None, before: int | None = None,
         include_canceled: bool = False,
     ) -> list[MissionHistoryEntry]:
@@ -387,6 +387,14 @@ class PrimeRestClient(CloudRestClient):
             from_classic=False,
         )
 
+    async def get_missions(
+        self, blid: str, *, limit: int | None = None, before: int | None = None,
+        include_canceled: bool = False,
+    ) -> list[MissionHistoryEntry]:
+        """The same as `list_missions()`, by its name in 1.2."""
+        return await self.list_missions(
+            blid, limit=limit, before=before, include_canceled=include_canceled)
+
     async def get_mission_history(
         self,
         blid: str,
@@ -398,7 +406,7 @@ class PrimeRestClient(CloudRestClient):
         supported_done_codes: list[str] | None = None,
     ) -> Any:
         """The missions of a Prime robot, as the list iRobot sends.
-        `get_missions()` has them as objects.
+        `list_missions()` has them as objects.
 
         `max_reports` limits the number of missions,
         `exclusive_start_timestamp` returns only those that started before it

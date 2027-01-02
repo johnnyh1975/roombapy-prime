@@ -13,7 +13,7 @@ from roombapy import RoombaConnectionError
 
 from roombapy_prime import AuthCredentialsError, AuthTimeoutError, CloudAccount, Home, Room
 from roombapy_prime.models import (
-    CurrentStateShadow,
+    RobotState,
     P2MapVersion,
     RobotSettings,
 )
@@ -41,18 +41,18 @@ async def _run(name: str, monkeypatch: pytest.MonkeyPatch, *args: str) -> Any:
 def robot(home: Home, monkeypatch: pytest.MonkeyPatch) -> MagicMock:  # noqa: F811
     """Downstairs, a Prime robot, behind a login that always works."""
     async def states() -> Any:
-        yield CurrentStateShadow(bat_pct=80)
+        yield RobotState(bat_pct=80)
 
     async def nothing() -> Any:
         return
         yield
 
     downstairs = _prime_mock()
-    downstairs.get_current_state.return_value = CurrentStateShadow(bat_pct=80)
+    downstairs.get_current_state.return_value = RobotState(bat_pct=80)
     downstairs.get_current_settings.return_value = RobotSettings(child_lock=False)
     downstairs.is_online.return_value = False
     downstairs.kind, downstairs.sku = "prime", "G185020"
-    downstairs.get_missions.return_value = []
+    downstairs.list_missions.return_value = []
     downstairs.list_rooms.return_value = [Room("5", "Hall", False, "M1", "Home")]
     downstairs.watch_current_state = states
     downstairs.watch_live_map = downstairs.watch_dock = nothing

@@ -29,7 +29,7 @@ from roombapy_prime import (
 from roombapy_prime._commands import _SETTING_KEYS
 from roombapy_prime.models import (
     CommandParams,
-    CurrentStateShadow,
+    RobotState,
     FavoriteV1,
     MissionCommandType,
     OperatingMode,
@@ -570,9 +570,9 @@ async def test_a_caller_who_gives_up_right_after_the_time_gets_no_other_error() 
     """The generator it read from still ends then, and cannot be closed yet."""
     left = []
 
-    async def states() -> AsyncGenerator[CurrentStateShadow, None]:
+    async def states() -> AsyncGenerator[RobotState, None]:
         try:
-            yield CurrentStateShadow()
+            yield RobotState()
             await asyncio.Event().wait()
         finally:
             await asyncio.sleep(0.02)
@@ -796,6 +796,6 @@ def test_each_setting_is_read_where_it_is_written(name: str) -> None:
 ])
 def test_what_each_phase_means(phase: str, cycle: str, activity: str | None) -> None:
     """The phases seen on robots, in docs/protocol/missions.md."""
-    state = CurrentStateShadow.from_json({"cleanMissionStatus": {"phase": phase, "cycle": cycle}})
+    state = RobotState.from_json({"cleanMissionStatus": {"phase": phase, "cycle": cycle}})
 
     assert state.activity == activity

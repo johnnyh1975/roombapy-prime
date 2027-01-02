@@ -170,7 +170,7 @@ iRobot's app and not seen on a robot.
 
 ### Current state
 
-The attributes of `CurrentStateShadow`, shadow `ro-currentstate`.
+The attributes of `RobotState`, shadow `ro-currentstate`.
 
 | Attribute | Key | Is | Known from |
 |---|---|---|---|
@@ -332,7 +332,7 @@ answer as it was sent. `DockFirmware` is the same for a dock; no answer has been
 
 `RobotStatusV2` and `parse_robot_status_v2()` describe an object the app builds
 for its own screen out of the shadows above. No robot sends it. Use
-`CurrentStateShadow`.
+`RobotState`.
 
 `ResolvedMissionStatus` is the app's own list of 49 states for that screen. No
 key with these numbers has been found.

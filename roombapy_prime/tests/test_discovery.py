@@ -157,7 +157,7 @@ async def test_a_search_that_cannot_start_says_why(
         taken.bind(("127.0.0.1", 0))
         monkeypatch.setattr(roombapy, "RoombaDiscovery", partial(
             roombapy.RoombaDiscovery, port=taken.getsockname()[1]))
-        for call in (discover_robots(wait=0.1), home.find_local(wait=0.1)):
+        for call in (discover_robots(wait=0.1), home.discover_local(wait=0.1)):
             with pytest.raises(ShadowConnectionError, match="holds UDP port 5678") as caught:
                 await call
             assert caught.value.reason is CloudErrorReason.CONNECTION_FAILED
@@ -186,7 +186,7 @@ async def test_a_home_finds_its_robots_and_ends_when_all_are_there(
     network.has("SOMEBODYELSES", "192.0.2.77")
 
     async with asyncio.timeout(5):
-        found = await home.find_local(wait=60)
+        found = await home.discover_local(wait=60)
 
     assert found == [upstairs]
     assert robots == []  # Nothing is connected yet.
@@ -202,18 +202,18 @@ async def test_a_new_address_is_taken_only_without_a_connection(
     way = upstairs._source()
     network.has(CLASSIC, "192.0.2.99")
 
-    assert await home.find_local(wait=1) == [upstairs]
+    assert await home.discover_local(wait=1) == [upstairs]
     assert upstairs._source() is way
 
     await robots[0].disconnect()
-    await home.find_local(wait=1)
+    await home.discover_local(wait=1)
     await upstairs.get_current_state()
     assert [one.address for one in robots] == [ADDRESS, "192.0.2.99"]
 
     # Where it is already, nothing changes either.
     await robots[1].disconnect()
     way = upstairs._source()
-    await home.find_local(wait=1)
+    await home.discover_local(wait=1)
     assert upstairs._source() is way
 
 
@@ -226,7 +226,7 @@ async def test_a_new_password_is_taken_at_the_same_address(
         upstairs._entry, password="newer")
     network.has(CLASSIC)
 
-    await home.find_local(wait=1)
+    await home.discover_local(wait=1)
     await upstairs.get_current_state()
 
     assert [one.password for one in robots] == ["newer"]
@@ -236,7 +236,7 @@ async def test_a_new_password_is_taken_at_the_same_address(
 async def test_a_home_that_closes_ends_the_search(
     home: Home, upstairs: Any, network: _Network  # noqa: F811
 ) -> None:
-    searching = asyncio.ensure_future(home.find_local(wait=60))
+    searching = asyncio.ensure_future(home.discover_local(wait=60))
     await asyncio.sleep(0.02)
 
     await home.close()
@@ -253,7 +253,7 @@ async def test_a_client_of_the_caller_stays(
     await upstairs.use_local(client=client)
     network.has(CLASSIC)
 
-    await home.find_local(wait=1)
+    await home.discover_local(wait=1)
 
     with pytest.raises(ShadowError, match="call its connect"):
         await upstairs.get_current_state()
@@ -266,7 +266,7 @@ async def test_a_robot_without_a_password_is_not_looked_for(
     caplog.set_level("INFO")
     home.account._login_result.robots[CLASSIC] = replace(upstairs._entry, password=None)
 
-    assert await home.find_local(wait=60) == []
+    assert await home.discover_local(wait=60) == []
     assert network.asked == 0
     assert "local password is not known" in caplog.text
     assert CLASSIC not in caplog.text
@@ -277,7 +277,7 @@ async def test_a_closed_home_does_not_search(home: Home, network: _Network) -> N
     await home.close()
 
     with pytest.raises(ShadowError, match="was closed"):
-        await home.find_local()
+        await home.discover_local()
     assert network.asked == 0
 
 

@@ -93,16 +93,16 @@ Each robot is an object of its kind, and has only the calls that fit this kind:
 
 `kind` is a text (`RobotKind`), for a program that stores or shows it.
 
-Two more classes stand for several of them: `RoomRobot` for every robot that knows rooms,
+Two more classes stand for several of them: `SmartRobot` for every robot that knows rooms,
 `ClassicRobot` for both Classic ones. Ask for the one you need, and your editor and the
 type checker know its calls:
 
 ```python
-from roombapy_prime import RoomRobot
+from roombapy_prime import SmartRobot
 
-robot = home.robot("Downstairs", RoomRobot)
+robot = home.robot("Downstairs", SmartRobot)
 for robot in home.robots:
-    if isinstance(robot, RoomRobot):
+    if isinstance(robot, SmartRobot):
         print(robot.name, "can be sent to a room")
 ```
 
@@ -114,15 +114,15 @@ learned one; `list_rooms()` is empty then. A robot of an unknown model is a plai
 ## Read any robot
 
 ```python
-from roombapy_prime import RoomRobot
+from roombapy_prime import SmartRobot
 
 for robot in home.robots:
     if not robot.has_history:
         continue
-    missions = await robot.get_missions(limit=3)
+    missions = await robot.list_missions(limit=3)
     for mission in missions:
         print(robot.name, mission.started_at, mission.result)
-    if isinstance(robot, RoomRobot):
+    if isinstance(robot, SmartRobot):
         for room in await robot.list_rooms():
             print(robot.name, room.map_name, room.name)
     parts = await robot.get_parts()
@@ -136,9 +136,9 @@ of an unknown model, has none: `has_history` is False and these calls raise `Not
 ## Control a robot
 
 ```python
-from roombapy_prime import RoomRobot
+from roombapy_prime import SmartRobot
 
-robot = home.robot("Downstairs", RoomRobot)
+robot = home.robot("Downstairs", SmartRobot)
 state = await robot.get_current_state()
 print(state.bat_pct, state.activity)
 
@@ -148,7 +148,7 @@ await robot.dock(wait=30)
 
 The connection is made at the first such call and kept until the home is closed. There
 are `start()`, `pause()`, `resume()`, `stop()`, `dock()` and `find()`, and `clean_rooms()`
-for a `RoomRobot`; `wait` and the errors are explained in
+for a `SmartRobot`; `wait` and the errors are explained in
 [commands.md](commands.md#know-whether-it-worked).
 
 `get_current_settings()`, `watch_current_settings()` and `change_settings()` work on every
@@ -206,7 +206,7 @@ Both ways need the extra `[local]`, as [above](#control-a-classic-robot).
 **The robots of your home.** Afterwards those that answered can be controlled:
 
 ```python
-found = await home.find_local()
+found = await home.discover_local()
 for robot in home.robots:
     if not robot.can_control:
         print(robot.name, "cannot be controlled")
@@ -218,7 +218,7 @@ others are taken where they answer now. A robot whose local password is not know
 [`add_local()`](#a-robot-without-an-account) takes one that you have.
 
 **In a home without an account** there are no robots to look for yet: add them with
-[`home.add_local()`](#a-robot-without-an-account). Afterwards `find_local()` finds them at a new
+[`home.add_local()`](#a-robot-without-an-account). Afterwards `discover_local()` finds them at a new
 address, too.
 
 **Whatever is there.** This needs no account and no password, for example to let somebody choose:
@@ -291,7 +291,7 @@ async with open_home() as home:
         print(report.robot.name, "online:", report.online)
 ```
 
-**What comes from iRobot's cloud is missing**: `get_missions()`, `get_parts()`, `list_maps()`,
+**What comes from iRobot's cloud is missing**: `list_missions()`, `get_parts()`, `list_maps()`,
 `list_rooms()` and `clean_rooms()` raise `NotSupportedError`. `robot.has_history` says so before.
 `robot.on_account` says whether the account has this robot, and `home.has_account` whether the home
 has an account at all.
@@ -348,7 +348,7 @@ change maps and favorites. Do not log in a second time for them.
 from roombapy_prime import AuthError, CloudError, CommandError, InvalidArgumentError, NotSupportedError
 
 try:
-    await home.robot("Downstairs", RoomRobot).clean_rooms(["Kitchen"], wait=60)
+    await home.robot("Downstairs", SmartRobot).clean_rooms(["Kitchen"], wait=60)
 except (InvalidArgumentError, NotSupportedError) as err:
     print("Nothing was sent:", err)
 except CommandError as err:
@@ -377,9 +377,9 @@ A missing extra, such as `roombapy-prime[local]`, is an `ImportError` that names
 | What you see | Why | What to do |
 |---|---|---|
 | `AuthError` from `open_home()` | the login was refused or did not arrive | look at `reason`, see [Log in](connection.md#log-in) |
-| `NotSupportedError` | a Classic robot has no address yet, or `home.robot()` was asked for [another kind](#which-kind-of-robot) | ask `can_control`; [`find_local()`](#find-robots-on-your-network) or [`use_local()`](#control-a-classic-robot) |
-| `find_local()` does not find a robot that is there | it is in another network, or the program runs in a container without the network of the host; or its local password is not known, which the log says | `use_local()` with its address; without a known password `add_local()` |
-| `AttributeError` for `clean_rooms` or `use_local` | this [kind of robot](#which-kind-of-robot) cannot do it | `isinstance(robot, RoomRobot)` before the call |
+| `NotSupportedError` | a Classic robot has no address yet, or `home.robot()` was asked for [another kind](#which-kind-of-robot) | ask `can_control`; [`discover_local()`](#find-robots-on-your-network) or [`use_local()`](#control-a-classic-robot) |
+| `discover_local()` does not find a robot that is there | it is in another network, or the program runs in a container without the network of the host; or its local password is not known, which the log says | `use_local()` with its address; without a known password `add_local()` |
+| `AttributeError` for `clean_rooms` or `use_local` | this [kind of robot](#which-kind-of-robot) cannot do it | `isinstance(robot, SmartRobot)` before the call |
 | `ShadowConnectionError` from a Classic robot | it does not answer at this address, or another program took the connection | check the address; close the other program |
 | `ShadowError` with `LOCAL_PASSWORD_REJECTED` from a Classic robot | its local password is another one, for example after a factory reset | open the home again, the account has the new one |
 | `ShadowConnectionError` with `NOT_CONNECTED`, "was closed" | the home was closed, or the robot got another address, while the call was busy | call it again on an open home |
