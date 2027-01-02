@@ -14,6 +14,8 @@ from __future__ import annotations
 import re
 from typing import Any, Final
 
+__all__ = ["VENDOR_ERROR_TEXTS", "prime_help_id", "vendor_error"]
+
 #: What replaces a field of the app's text on the way out, by code and
 #: language. The table below stays as iRobot ships it;
 #: `vendor_error(..., as_shipped=True)` returns it unchanged. The reasons
@@ -3104,7 +3106,7 @@ def vendor_error(
     return {key: _tidy(value) for key, value in found.items()}
 
 
-def labelled_error(code: Any) -> dict[str, str] | None:
+def _labelled_error(code: Any) -> dict[str, str] | None:
     """`vendor_error(code)` with its title also as `label`, the field that the texts for a
     Classic robot and its dock always have."""
     found = vendor_error(code)

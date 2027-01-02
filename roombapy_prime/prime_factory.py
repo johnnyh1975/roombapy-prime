@@ -27,7 +27,6 @@ async def build_prime_robot(
     mqtt_client: PrimeMqttClient | RobotChannel | None = None,
     app_id: str = _APP_ID,
     request_timeout: float | None = DEFAULT_REQUEST_TIMEOUT,
-    from_classic: bool = False,
 ) -> PrimeRobot:
     """A robot, not connected yet. `CloudAccount.prime_robot()` calls this.
 
@@ -35,8 +34,7 @@ async def build_prime_robot(
     the login; whether it is still fresh is the caller's business. `relogin` renews
     the login, for MQTT and for REST on HTTP 403. Without it, `auto_refresh=True`
     logs in with the given credentials, which stay in memory. `mqtt_client` is a
-    connection to share. `from_classic` is for a Classic robot, whose error numbers
-    mean something else.
+    connection to share.
 
     Raises AuthError."""
     if login_result is None:
@@ -65,7 +63,7 @@ async def build_prime_robot(
 
     return assemble_prime_robot(
         session, login_result, target_blid, mqtt_client=mqtt_client, relogin=relogin,
-        request_timeout=request_timeout, from_classic=from_classic,
+        request_timeout=request_timeout,
     )
 
 
@@ -75,7 +73,7 @@ def assemble_prime_robot(
     request_timeout: float | None, from_classic: bool = False,
     listed: Listed | None = None, open_channel: Callable[[], RobotChannel] | None = None,
 ) -> PrimeRobot:
-    """The robot from a login. `listed` and `open_channel` as in `PrimeRobot`."""
+    """The robot from a login. The last three are described in `PrimeRobot.__init__()`."""
     rest_client = PrimeRestClient(
         session=session,
         http_base_auth=login_result.http_base_auth,
@@ -95,9 +93,9 @@ def assemble_prime_robot(
         svc_deployment_id=getattr(
             login_result.robots.get(blid), "svc_deployment_id", None
         ),
-        from_classic=from_classic,
-        listed=listed or (lambda: login_result.robots),
-        open_channel=open_channel,
+        _from_classic=from_classic,
+        _listed=listed or (lambda: login_result.robots),
+        _open_channel=open_channel,
     )
     # Renewals by REST alone notice a new topic prefix too.
     rest_client._relogin = robot._session.relogin

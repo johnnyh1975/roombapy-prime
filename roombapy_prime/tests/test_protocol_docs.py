@@ -655,7 +655,7 @@ async def test_keep_it_open() -> None:
     assert login.await_args is not None and login.await_args.args[0] is session
     account.close.assert_awaited_once_with()
     with pytest.raises(ShadowConnectionError, match="This home was closed"):
-        await scope["home"].add_local("192.0.2.20", "0123456789ABCDEF", "pw")
+        await scope["home"].add_local("192.0.2.20", blid="0123456789ABCDEF", password="pw")
 
 
 @pytest.mark.asyncio
@@ -770,7 +770,7 @@ async def test_go_deeper_changes_a_setting_and_reads_the_maps() -> None:
     robot = _prime_mock(_BLID)
     scope, _ = await _run("Go deeper", "home.md", home=_home_with(robot))
     robot.change_settings.assert_awaited_once_with(eco_charge=True, wait=10)
-    assert scope["maps"] is robot.get_maps.return_value
+    assert scope["maps"] is robot.list_maps.return_value
 
 
 @pytest.mark.asyncio

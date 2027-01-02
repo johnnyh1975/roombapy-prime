@@ -176,8 +176,8 @@ keeps its schedule itself, in one of two forms:
 | a schedule here | one day | one entry |
 | one that is off | is not listed, and the robot does not say what it was | stays listed with `enabled` False |
 
-- **`schedule.stored` is the entry as the robot has it**; `stored["cmd"]` says what it cleans, on
-  some robots (j7, j9, m6 and S9+) as JSON text in `stored["cmdStr"]`. `schedule.options`, which
+- **`schedule.raw` is the entry as the robot has it**; `raw["cmd"]` says what it cleans, on
+  some robots (j7, j9, m6 and S9+) as JSON text in `raw["cmdStr"]`. `schedule.options`, which
   is the form of the cloud, stays empty.
 - **On the 600 and 900 series keep the schedule that you turn off.** With it you can turn the
   day on again at its old time; it is not in the list any more.
@@ -356,7 +356,7 @@ somebody saw the robot report it back, *written* that Roomba+ writes it.
 | `open_only` | `openOnly` | leaves out the edges | seen | works, on an i3 |
 | `child_lock`, `eco_charge` | `childLock`, `ecoCharge` | child lock, save energy on the dock | seen | written |
 | `sched_hold` | `schedHold` | no schedule starts a cleaning; the app does not show it | seen | written; the firmware asks for it before a scheduled start |
-| `gentle` | `gentle` on an i7, `gentleMode` on an S9+ | less suction and brush; the library writes the name this robot uses | seen | written |
+| `gentle_mode` | `gentle` on an i7, `gentleMode` on an S9+ | less suction and brush; the library writes the name this robot uses | seen | written |
 | `rank_overlap` | `rankOverlap` | how far the lanes overlap: 15 seen on vacuums, 85 on a Braava; Roomba+ offers 25, 67 and 85 there | seen | written |
 | `pad_wetness` | `padWetness` | `PadWetnessParam(disposable=, reusable=)`; both go out. A robot that reports only `padPlate` takes `pad_plate=` | seen | written, but `padPlate` is not tried |
 | `odoa_mode` | `odoaMode` | avoiding things: 0 automatic, 1 only docks, 2 off | Roomba+ | written |

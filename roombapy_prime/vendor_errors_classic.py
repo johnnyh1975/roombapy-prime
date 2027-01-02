@@ -28,6 +28,11 @@ from functools import cache
 from pathlib import Path
 from typing import Any, Final, cast
 
+__all__ = [
+    "LANGUAGES", "classic_dock_text", "classic_help_id", "classic_not_ready_text",
+    "classic_vendor_error",
+]
+
 _TABLE: Final = Path(__file__).with_name("vendor_errors_classic.json")
 
 #: The languages of the table. Any other gives English.

@@ -15,32 +15,42 @@ if TYPE_CHECKING:
     from .prime import PrimeRestClient
 
 
+def _ids(schedule: Schedule) -> tuple[str, str]:
+    """Its household and its group. A schedule of a Classic robot has neither."""
+    if not schedule.household_id or not schedule.household_schedule_id:
+        raise InvalidArgumentError(
+            f"The schedule {schedule.name!r} is not one of the cloud: it names no household. Use "
+            "one from list_schedules() of this robot.")
+    return schedule.household_id, schedule.household_schedule_id
+
+
 async def change_entry(
     rest: PrimeRestClient, schedule: Schedule, change: Callable[[dict[str, Any]], dict[str, Any]]
 ) -> Schedule:
     """`change` makes the new options of this one from those it has now; the others of its
     group stay. Raises InvalidArgumentError and sends nothing when it is gone."""
+    ids = _ids(schedule)
     async with rest._schedule_lock:
         entries = await _group_of(rest, schedule)
         for entry in entries:
             if entry["schedule_id"] == schedule.schedule_id:
                 entry["options"] = change(entry["options"])
                 changed = HouseholdSchedule.from_json(entry)
-        await rest._put_schedules(schedule.household_id, schedule.household_schedule_id, entries)
-    return Schedule.from_entry(schedule.household_id, schedule.household_schedule_id, changed)
+        await rest._put_schedules(*ids, entries)
+    return Schedule.from_entry(*ids, changed)
 
 
 async def remove_entry(rest: PrimeRestClient, schedule: Schedule) -> None:
     """Deletes this one, and its group when nothing else is in it. Raises as
     `change_entry()`."""
+    ids = _ids(schedule)
     async with rest._schedule_lock:
         entries = await _group_of(rest, schedule)
         others = [one for one in entries if one["schedule_id"] != schedule.schedule_id]
         if others:
-            await rest._put_schedules(
-                schedule.household_id, schedule.household_schedule_id, others)
+            await rest._put_schedules(*ids, others)
         else:
-            await rest.delete_schedule(schedule.household_id, schedule.household_schedule_id)
+            await rest.delete_schedule(*ids)
 
 
 async def add_entry(
@@ -66,7 +76,7 @@ async def add_entry(
 async def _group_of(rest: PrimeRestClient, schedule: Schedule) -> list[dict[str, Any]]:
     """The entries of its group, as they were sent, so that nothing this library does not know
     gets lost."""
-    response = await rest.get_schedules(schedule.household_id)
+    response = await rest.get_schedules(_ids(schedule)[0])
     entries = next((
         group.schedules for group in response.household_schedules
         if group.household_schedule_id == schedule.household_schedule_id

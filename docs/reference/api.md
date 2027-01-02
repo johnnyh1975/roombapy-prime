@@ -104,7 +104,7 @@ The robots of an iRobot account, and those added with `add_local()`.
 | `.has_account -> bool` (property) | Whether `account` is there. |
 | `.account -> CloudAccount` (property) | For everything that is not here: the REST clients, maps, quiet times. |
 | `.robots -> list[Robot]` (property) | All robots: those of the account first, then those only known locally. |
-| `await .add_local(address: str='', blid: str='', password: str='', *, client: RoombaClient \| None=None, sku: str \| None=None, name: str \| None=None) -> ClassicRobot` | Add a Classic robot on the local network. |
+| `await .add_local(address: str='', *, blid: str='', password: str='', client: RoombaClient \| None=None, sku: str \| None=None, name: str \| None=None) -> ClassicRobot` | Add a Classic robot on the local network. |
 | `await .find_local(*, wait: float=5.0) -> list[ClassicRobot]` | Look for the Classic robots of this home on the local network, and control those that answer there, as after `use_local()`. |
 | `.robot(name: str \| None=None, of_type: type[Robot]=Robot) -> Robot` | The robot with this name or id; without one the only robot there is. |
 | `await .get_current_states() -> list[RobotReport]` | The state of every robot that `can_control`, asked for at the same time. |
@@ -154,10 +154,10 @@ Inherits: `Robot`.
 
 | Call | What it does |
 |---|---|
-| `await .get_rooms() -> list[Room]` | The rooms and zones of all its maps; empty while it has no map. |
-| `await .get_maps() -> list[RobotMap]` | Its maps, each with its rooms and zones; empty while it has none. |
-| `await .get_floor_plan(one: RobotMap) -> FloorPlan` | The outlines of the rooms of one of `get_maps()`, in metres: x to the right, y upwards. |
-| `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> CurrentStateShadow \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `get_rooms()`. |
+| `await .list_rooms() -> list[Room]` | The rooms and zones of all its maps; empty while it has no map. |
+| `await .list_maps() -> list[RobotMap]` | Its maps, each with its rooms and zones; empty while it has none. |
+| `await .get_floor_plan(robot_map: RobotMap) -> FloorPlan` | The outlines of the rooms of one of `list_maps()`, in metres: x to the right, y upwards. |
+| `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> CurrentStateShadow \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `list_rooms()`. |
 | `await .add_schedule(weekdays: Iterable[int], start: time, *, name: str \| None=None, enabled: bool=True, rooms: Sequence[str \| Room] \| None=None, ordered: bool=False, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> Schedule` | Plans a cleaning for every week: `add_schedule([0, 3], time(9, 30), rooms=["Hall"])` is each Monday and Thursday, on the robot's clock. |
 | `await .change_schedule(schedule: Schedule, *, weekdays: Iterable[int] \| None=None, start: time \| None=None, name: str \| None=None, rooms: Sequence[str \| Room] \| None=None, ordered: bool=False, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> Schedule` | Gives one of `list_schedules()` other days, another time, another name or other rooms; what is not given stays. |
 
@@ -186,11 +186,11 @@ Inherits: `RoomRobot`.
 | `await .get_state(timeout: float=8.0) -> ShadowResponse` | Read the unnamed shadow: identity and capabilities of the robot. |
 | `await .get_settings(timeout: float=8.0) -> ShadowResponse` | Read the shadow `rw-settings` as it was sent. |
 | `await .get_named_shadow(name: str, timeout: float=8.0) -> ShadowResponse` | Read a shadow by name, see `NamedShadow`. |
-| `await .change_settings(*, wait: float \| None=None, **changes: Unpack[SettingsChanges]) -> RobotSettings \| None` | Changes settings, by their names in RobotSettings: `change_settings(child_lock=True)`. |
+| `await .change_settings(*, wait: float \| None=None, **changes: Unpack[PrimeSettingsChanges]) -> RobotSettings \| None` | Changes settings, by their names in RobotSettings: `change_settings(child_lock=True)`. |
 | `await .set_setting(key: str, value: object, timeout: float=8.0) -> ShadowResponse` | Changes one setting by its key on the wire, for what `change_settings()` does not know. |
 | `await .trigger_echo_via_shadow(value: object=True, timeout: float=8.0) -> ShadowResponse` | Writes `echo` to the shadow `rw-constatus`. |
 | `await .send_simple_command(command: str, initiator: str='localApp') -> bool` | Sends any command by its name, see `MissionCommandType`; it can move the robot. |
-| `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> CurrentStateShadow \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `get_rooms()` for a room without a name and where two maps have the same names. |
+| `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> CurrentStateShadow \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `list_rooms()` for a room without a name and where two maps have the same names. |
 | `await .get_quiet_times() -> DNDStatusResponse` | When the robots of its household stay quiet, for all of them together: `start` and `end` are None when no time is set. |
 | `await .set_quiet_times(start: time, end: time) -> None` | Keeps all robots of its household quiet every day from `start` to `end`: `set_quiet_times(time(22), time(7, 30))`. |
 | `await .run_favorite(favorite: str \| Favorite \| FavoriteV1, *, wait: float \| None=None) -> CurrentStateShadow \| None` | Runs a favorite: one of `list_favorites()`, or its name or id, or a FavoriteV1 of `rest.list_favorites()`. |
@@ -409,7 +409,6 @@ Catalogues that need no login.
 
 | Call | What it does |
 |---|---|
-| `labelled_error(code: Any) -> dict[str, str] \| None` | `vendor_error(code)` with its title also as `label`, the field that the texts for a Classic robot and its dock always have. |
 | `prime_help_id(code: Any) -> str \| None` | The `id` of a Prime robot's error in iRobot's help catalogue. |
 | `vendor_error(code: Any, language: str='en', *, as_shipped: bool=False) -> dict[str, str] \| None` | The title and explanation of an error code, or None. |
 
@@ -564,7 +563,8 @@ Dataclasses: `CatalogPart`, `PartsCatalog`, `RobotPart`, `RobotPartsInfo`,
 
 ### `robot_settings`
 
-Classes: `ClassicSettingsChanges`, `CommonSettingsChanges`, `SettingsChanges`.
+Classes: `ClassicSettingsChanges`, `CommonSettingsChanges`,
+`PrimeSettingsChanges`.
 
 Dataclasses: `CapabilityFlags`, `CutHeightStatus`, `DigiCap`,
 `FilterPackStatus`, `Langs2Status`, `PrecheckStatus`, `RobotSettings`.

@@ -233,9 +233,9 @@ async def test_history_parts_and_rooms_read_the_same_for_both_kinds(home: Home) 
     assert [(await one.get_missions())[0].result for one in (downstairs, upstairs)] == [
         MissionResult.COMPLETED, MissionResult.COMPLETED]
     assert [len((await one.get_parts()).parts) for one in (downstairs, upstairs)] == [0, 4]
-    assert await downstairs.get_rooms() == [
+    assert await downstairs.list_rooms() == [
         Room("5", "Hall", False, "M1", "Home"), Room("5", "Rug", True, "M1", "Home")]
-    classic = await upstairs.get_rooms()
+    classic = await upstairs.list_rooms()
     assert [(one.room_id, one.name, one.is_zone, one.map_name) for one in classic] == [
         ("1", "Salon", False, "Dom"), ("4", "Kuchnia", False, "Dom"), ("5", "Hol", False, "Dom")]
     assert {one.map_id for one in classic} == {_ANSWERS[f"/v1/{CLASSIC}/pmaps"][0]["pmap_id"]}
@@ -251,7 +251,7 @@ async def test_maps_read_the_same_for_both_kinds(
     (recorded,) = _ANSWERS[f"/v1/{CLASSIC}/pmaps"]
     downstairs, upstairs = (home.robot(one, RoomRobot) for one in ("Downstairs", "Upstairs"))
 
-    (prime,), (classic,) = await downstairs.get_maps(), await upstairs.get_maps()
+    (prime,), (classic,) = await downstairs.list_maps(), await upstairs.list_maps()
 
     assert (prime.map_id, prime.name, prime.version) == ("M1", "Home", "V2")
     assert prime.rooms == [Room("5", "Hall", False, "M1", "Home")]
@@ -277,7 +277,7 @@ async def test_what_was_never_named_has_no_name(
     monkeypatch.setitem(_ANSWERS, "/v1/p2maps/M1", {"p2map_id": "M1", "name": "", "rooms_metadata": [room]})
 
     for robot in (home.robot(one, RoomRobot) for one in ("Downstairs", "Upstairs")):
-        (one,) = await robot.get_maps()
+        (one,) = await robot.list_maps()
         assert (one.name, one.rooms[0].name, one.rooms[0].map_name) == (None, None, None)
 
 
@@ -295,7 +295,7 @@ async def test_what_a_caller_asks_for_reaches_the_cloud(
     downstairs = home.robot("Downstairs")
     await downstairs.get_missions()
     await downstairs.get_missions(limit=7, before=1787562322, include_canceled=True)
-    await downstairs.get_rooms()
+    await downstairs.list_rooms()
 
     plain, chosen, maps = asked
     assert "7" in chosen.values() and "1787562322" in chosen.values()
@@ -367,7 +367,7 @@ async def test_rooms_are_cleaned_by_name_or_entry(home: Home) -> None:
     _broker_of(home).on_publish = (
         lambda _conn, _topic, payload: sent.append(json.loads(payload)))
     downstairs = home.robot("Downstairs", RoomRobot)
-    _hall, rug = await downstairs.get_rooms()
+    _hall, rug = await downstairs.list_rooms()
 
     await downstairs.clean_rooms([rug], ordered=True)
     await downstairs.clean_rooms(["Hall", rug])
@@ -396,7 +396,7 @@ async def test_a_room_goes_to_its_own_map_when_two_maps_have_one_like_it(
     downstairs = home.robot("Downstairs", RoomRobot)
 
     for map_id in ("M1", "M2"):
-        (hall,) = [one for one in await downstairs.get_rooms()
+        (hall,) = [one for one in await downstairs.list_rooms()
                    if (one.map_id, one.name) == (map_id, "Hall")]
         await downstairs.clean_rooms([hall])
 
@@ -564,7 +564,7 @@ async def test_a_closed_home_says_so_also_for_what_the_cloud_keeps(home: Home, n
     robot = home.robot(name, RoomRobot)
     await home.close()
 
-    for call in (robot.get_missions, robot.get_parts, robot.get_rooms):
+    for call in (robot.get_missions, robot.get_parts, robot.list_rooms):
         with pytest.raises(ShadowConnectionError, match="This home was closed"):
             await call()
 

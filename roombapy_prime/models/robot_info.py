@@ -85,7 +85,7 @@ __all__ = [
     "RobotPartsInfo",
     "RobotSerialInfo",
     "RobotSettings",
-    "SettingsChanges",
+    "PrimeSettingsChanges",
     "RobotStatusButton",
     "RobotStatusError",
     "RobotStatusV2",

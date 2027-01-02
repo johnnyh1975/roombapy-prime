@@ -427,20 +427,20 @@ class RoomRobot(Robot):
     """A robot that keeps maps and can be sent to a room: every Prime robot, and a Classic
     robot with Smart Maps."""
 
-    async def get_rooms(self) -> list[Room]:
+    async def list_rooms(self) -> list[Room]:
         """The rooms and zones of all its maps; empty while it has no map. Raises as
         `get_missions()`."""
         return [
-            room for one in await self._maps("get_rooms()") for room in (*one.rooms, *one.zones)]
+            room for one in await self._maps("list_rooms()") for room in (*one.rooms, *one.zones)]
 
-    async def get_maps(self) -> list[RobotMap]:
+    async def list_maps(self) -> list[RobotMap]:
         """Its maps, each with its rooms and zones; empty while it has none. Raises as
         `get_missions()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#list-maps-and-rooms"""
-        return await self._maps("get_maps()")
+        return await self._maps("list_maps()")
 
-    async def get_floor_plan(self, one: RobotMap) -> FloorPlan:
-        """The outlines of the rooms of one of `get_maps()`, in metres: x to the right, y
+    async def get_floor_plan(self, robot_map: RobotMap) -> FloorPlan:
+        """The outlines of the rooms of one of `list_maps()`, in metres: x to the right, y
         upwards. Raises RestError, also when the cloud has none for this map, and
         InvalidArgumentError for a map without a version.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#read-the-floor-plan"""
@@ -456,7 +456,7 @@ class RoomRobot(Robot):
     def _plan_of(self, one: object) -> tuple[str, str]:
         if not isinstance(one, RobotMap):
             raise InvalidArgumentError(
-                f"A map is an entry of get_maps(), not a {type(one).__name__}")
+                f"A map is an entry of list_maps(), not a {type(one).__name__}")
         if not one.version:
             raise InvalidArgumentError("This map has no version yet, so there is nothing to draw")
         return one.map_id, one.version
@@ -481,7 +481,7 @@ class RoomRobot(Robot):
         params: CommandParams | Sequence[CommandParams | None] | None = None,
     ) -> CurrentStateShadow | None:
         """Cleans these rooms or zones, and no others: names as in the app, or entries of
-        `get_rooms()`. `ordered=True` keeps this order. `params` says how to clean: one for
+        `list_rooms()`. `ordered=True` keeps this order. `params` says how to clean: one for
         all, or a list with one for each room; without it the robot decides. `wait` as in
         `start()`.
 
@@ -551,7 +551,7 @@ def as_entries(rooms: Sequence[str | Room]) -> list[str | RoomMetadataEntry]:
     for room in rooms:
         if not isinstance(room, (str, Room)):
             raise InvalidArgumentError(
-                f"A room is a name or an entry of get_rooms(), not a {type(room).__name__}")
+                f"A room is a name or an entry of list_rooms(), not a {type(room).__name__}")
     return [
         room if isinstance(room, str) else RoomMetadataEntry(
             room_id=room.room_id, name=room.name,

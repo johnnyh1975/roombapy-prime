@@ -253,7 +253,7 @@ async def test_errors_are_named_as_for_a_classic_robot(
 async def test_rooms_go_out_as_the_app_sends_them(upstairs: Any, robots: list[_Robot]) -> None:
     """The keys are those of a j7 in a recording of Roomba+: map, version, type and passes."""
     await upstairs.use_local(ADDRESS)
-    salon, *_ = await upstairs.get_rooms()
+    salon, *_ = await upstairs.list_rooms()
 
     await upstairs.clean_rooms(["Kuchnia", salon], ordered=True, wait=1)
 
@@ -287,7 +287,7 @@ async def test_a_zone_of_a_classic_robot_goes_out_as_one_and_is_waited_for(
             "regions": [{"id": "5", "name": "Hall"}], "zones": [{"id": "5", "name": "Rug"}]},
     }])
     await upstairs.use_local(ADDRESS)
-    hall, rug = await upstairs.get_rooms()
+    hall, rug = await upstairs.list_rooms()
     assert (hall.is_zone, rug.is_zone) == (False, True)
 
     state = await upstairs.clean_rooms([rug], wait=1)
@@ -478,7 +478,7 @@ async def test_a_home_without_an_account_has_the_robots_that_are_added(
     """A 980 from its recording."""
     async with open_home() as home:
         assert (home.has_account, home.robots) == (False, [])
-        garage = await home.add_local(ADDRESS, CLASSIC, "local")
+        garage = await home.add_local(ADDRESS, blid=CLASSIC, password="local")
 
         assert type(garage) is ClassicEphemeralRobot
         assert home.robots == [garage] == [home.robot("Roomba")]
@@ -509,11 +509,11 @@ async def test_an_added_robot_with_maps_knows_its_rooms_only_with_an_account(
 ) -> None:
     monkeypatch.setattr(_Robot, "first", {**_STATE, "cap": {"pmaps": 10}, "sku": "i755640"})
     async with open_home() as home:
-        seven = await home.add_local(ADDRESS, CLASSIC, "local")
+        seven = await home.add_local(ADDRESS, blid=CLASSIC, password="local")
 
         assert type(seven) is ClassicSmartRobot
-        with pytest.raises(NotSupportedError, match=r"get_rooms\(\) reads iRobot's cloud"):
-            await seven.get_rooms()
+        with pytest.raises(NotSupportedError, match=r"list_rooms\(\) reads iRobot's cloud"):
+            await seven.list_rooms()
         with pytest.raises(NotSupportedError, match=r"clean_rooms\(\) reads iRobot's cloud"):
             await seven.clean_rooms(["Salon"])
 
@@ -522,18 +522,18 @@ async def test_an_added_robot_with_maps_knows_its_rooms_only_with_an_account(
 async def test_a_robot_of_the_account_that_is_added_stays_one_robot(
     home: Home, upstairs: Any, robots: list[_Robot]  # noqa: F811
 ) -> None:
-    assert await home.add_local(ADDRESS, CLASSIC) is upstairs
+    assert await home.add_local(ADDRESS, blid=CLASSIC) is upstairs
     assert (len(home.robots), upstairs.name, upstairs.connection) == (3, "Upstairs", "local")
     assert robots[0].password == "local"
-    assert (upstairs.on_account, len(await upstairs.get_rooms())) == (True, 3)
+    assert (upstairs.on_account, len(await upstairs.list_rooms())) == (True, 3)
 
-    other = await home.add_local("192.0.2.21", "0123456789ABCDEF", "pw")
+    other = await home.add_local("192.0.2.21", blid="0123456789ABCDEF", password="pw")
     assert home.robots[-1] is other
     assert (other.on_account, len(home.robots)) == (False, 4)
     with pytest.raises(NotSupportedError, match="is not on an account"):
         await other.get_missions()
     with pytest.raises(NotSupportedError, match="'Downstairs'"):
-        await home.add_local(ADDRESS, home.robot("Downstairs").blid, "pw")
+        await home.add_local(ADDRESS, blid=home.robot("Downstairs").blid, password="pw")
 
 
 @pytest.mark.asyncio
@@ -542,14 +542,14 @@ async def test_a_robot_that_joins_the_account_before_or_after_is_the_same_one(
 ) -> None:
     on_account = home.account._login_result.robots
     entry = on_account.pop(CLASSIC)
-    added = await home.add_local(ADDRESS, CLASSIC, "pw", sku="i355640")
+    added = await home.add_local(ADDRESS, blid=CLASSIC, password="pw", sku="i355640")
     on_account[CLASSIC] = entry
     assert home.robot(CLASSIC) is added
     assert len(await added.get_missions()) > 0
 
     # New on the account, and nobody has asked the home for its robots since.
     on_account["0123456789ABCDEF"] = RobotLoginEntry(name="Attic", sku="i355640", password="pw")
-    attic = await home.add_local("192.0.2.21", "0123456789ABCDEF")
+    attic = await home.add_local("192.0.2.21", blid="0123456789ABCDEF")
     assert (attic.name, attic.on_account) == ("Attic", True)
 
 
@@ -558,7 +558,7 @@ async def test_a_robot_of_an_unknown_model_that_is_added_is_a_classic_one(
     home: Home  # noqa: F811
 ) -> None:
     """A model that is not in the tables, on the account."""
-    added = await home.add_local(ADDRESS, UNKNOWN, "pw")
+    added = await home.add_local(ADDRESS, blid=UNKNOWN, password="pw")
 
     assert home.robot(UNKNOWN) is added
     assert (len(home.robots), added.kind, added.on_account) == (3, "classic_ephemeral", True)
@@ -569,8 +569,8 @@ async def test_a_robot_added_again_has_the_new_address_and_password(
     robots: list[_Robot]
 ) -> None:
     async with open_home() as home:
-        garage = await home.add_local(ADDRESS, CLASSIC, "old")
-        assert await home.add_local("192.0.2.21", CLASSIC, "new") is garage
+        garage = await home.add_local(ADDRESS, blid=CLASSIC, password="old")
+        assert await home.add_local("192.0.2.21", blid=CLASSIC, password="new") is garage
         await garage.use_local("192.0.2.22")
         await garage.find()
 
@@ -592,7 +592,7 @@ async def test_an_added_robot_is_known_only_when_it_has_said_all(
     monkeypatch.setattr(_Robot, "first", {
         **{key: value for key, value in said.items() if key != last}, **_MORE, last: said[last]})
     async with open_home() as home:
-        three = await home.add_local(ADDRESS, CLASSIC, "local")
+        three = await home.add_local(ADDRESS, blid=CLASSIC, password="local")
 
         assert (type(three), three.sku) == (ClassicEphemeralRobot, "i355640")
 
@@ -632,19 +632,19 @@ async def test_a_robot_that_cannot_be_added_leaves_nothing_behind(
     async with open_home() as home:
         for access in ((ADDRESS, "", "pw"), (ADDRESS, CLASSIC, ""), ("", CLASSIC, "pw")):
             with pytest.raises(InvalidArgumentError):
-                await home.add_local(*access)
+                await home.add_local(access[0], blid=access[1], password=access[2])
         assert robots == []
 
         monkeypatch.setattr(_classic_local, "_KEYS_TIMEOUT", 0.02)
         monkeypatch.setattr(_Robot, "first", {"batPct": 80})
         with pytest.raises(ShadowError, match="what it is") as caught:
-            await home.add_local(ADDRESS, CLASSIC, "pw")
+            await home.add_local(ADDRESS, blid=CLASSIC, password="pw")
         assert caught.value.reason is CloudErrorReason.TIMEOUT
         assert (home.robots, robots[0].connected) == ([], False)
 
         # Seen on a 600: it has no abilities to tell. The model is enough.
         monkeypatch.setattr(_Robot, "first", {"batPct": 80, "sku": "R694020", "name": "Six"})
-        assert type(await home.add_local(ADDRESS, CLASSIC, "pw")) is ClassicEphemeralRobot
+        assert type(await home.add_local(ADDRESS, blid=CLASSIC, password="pw")) is ClassicEphemeralRobot
 
 
 @pytest.mark.asyncio
@@ -731,8 +731,8 @@ async def test_an_older_way_does_not_connect_again(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("call", [
     lambda home: home.robot("Upstairs").start(), lambda home: home.robot("Upstairs").get_current_state(),
-    lambda home: home.add_local(ADDRESS, CLASSIC, "pw"),
-    lambda home: home.add_local(ADDRESS, "0123456789ABCDEF", "pw"),
+    lambda home: home.add_local(ADDRESS, blid=CLASSIC, password="pw"),
+    lambda home: home.add_local(ADDRESS, blid="0123456789ABCDEF", password="pw"),
 ], ids=["start", "state", "add-known", "add-new"])
 async def test_closing_does_not_wait_for_a_robot_that_does_not_answer(
     home: Home, upstairs: Any, robots: list[_Robot],  # noqa: F811
@@ -828,7 +828,7 @@ async def test_a_robot_that_left_the_account_is_added_as_the_same_object(
     monkeypatch.setattr(robots[0], "disconnect", slowly)
     change = asyncio.ensure_future(upstairs.use_local("192.0.2.21"))
     await going.wait()
-    adding = asyncio.ensure_future(home.add_local("192.0.2.22", CLASSIC, "local"))
+    adding = asyncio.ensure_future(home.add_local("192.0.2.22", blid=CLASSIC, password="local"))
     await asyncio.sleep(0)
     go.set()
 
@@ -845,9 +845,9 @@ async def test_a_robot_added_twice_at_once_has_one_connection(
 ) -> None:
     async with open_home() as home:
         if known:
-            await home.add_local(ADDRESS, CLASSIC, "pw")
+            await home.add_local(ADDRESS, blid=CLASSIC, password="pw")
         first, second = await asyncio.gather(
-            *(home.add_local(ADDRESS, CLASSIC, "pw") for _ in range(2)))
+            *(home.add_local(ADDRESS, blid=CLASSIC, password="pw") for _ in range(2)))
 
         assert first is second
         assert home.robots == [first]
@@ -869,7 +869,7 @@ async def test_a_failed_add_leaves_the_robot_as_it_was(
         monkeypatch.setattr(_Robot, "refuse", RoombaConnectionError("nobody there"))
 
     with pytest.raises((ShadowConnectionError, TimeoutError)):
-        await asyncio.wait_for(home.add_local("192.0.2.99", CLASSIC, "pw"), 0.05)
+        await asyncio.wait_for(home.add_local("192.0.2.99", blid=CLASSIC, password="pw"), 0.05)
 
     monkeypatch.setattr(_Robot, "gate", None)
     monkeypatch.setattr(_Robot, "refuse", None)
@@ -886,7 +886,7 @@ async def test_a_first_address_that_is_wrong_says_so_and_changes_nothing(
     monkeypatch.setattr(_Robot, "refuse", RoombaConnectionError("nobody there"))
 
     with pytest.raises(ShadowConnectionError, match="nobody there"):
-        await home.add_local("192.0.2.99", CLASSIC, "pw")
+        await home.add_local("192.0.2.99", blid=CLASSIC, password="pw")
 
     assert upstairs.connection is None
 
@@ -899,7 +899,7 @@ async def test_a_prime_robot_is_not_added(
     async with open_home() as home:
         for known in ({}, {"sku": "G185020"}):
             with pytest.raises(NotSupportedError, match="is a Prime robot"):
-                await home.add_local(ADDRESS, CLASSIC, "pw", **known)  # type: ignore[arg-type]
+                await home.add_local(ADDRESS, blid=CLASSIC, password="pw", **known)  # type: ignore[arg-type]
         assert home.robots == []
     assert [one.connected for one in robots] == [False]
 
@@ -930,7 +930,7 @@ async def test_a_failed_add_leaves_the_client_of_the_caller_in_use(
         garage = await home.add_local(client=mine)
         monkeypatch.setattr(_Robot, "refuse", RoombaConnectionError("nobody there"))
         with pytest.raises(ShadowConnectionError):
-            await home.add_local("192.0.2.99", CLASSIC, "pw")
+            await home.add_local("192.0.2.99", blid=CLASSIC, password="pw")
 
         await garage.find()
     assert mine.verbs == ["find"]
@@ -944,7 +944,7 @@ async def test_a_robot_that_is_known_is_added_while_it_is_switched_off(
     monkeypatch.setattr(_classic_local, "RETRY_FIRST", 0.01)
     monkeypatch.setattr(_Robot, "refuse", RoombaConnectionError("switched off"))
     async with open_home() as home:
-        seven = await home.add_local(ADDRESS, CLASSIC, "pw", sku="i755640", name="Seven")
+        seven = await home.add_local(ADDRESS, blid=CLASSIC, password="pw", sku="i755640", name="Seven")
 
         assert robots == []
         assert (type(seven), seven.name, seven.sku) == (ClassicSmartRobot, "Seven", "i755640")
@@ -959,7 +959,7 @@ async def test_a_robot_that_is_known_is_added_while_it_is_switched_off(
         assert (off.online, off.error is None) == (False, False)
         assert (on.online, on.error, on.state and on.state.bat_pct) == (True, None, 80)
 
-        again = await home.add_local("192.0.2.21", CLASSIC, "pw", sku="i755640", name="Nr. 7")
+        again = await home.add_local("192.0.2.21", blid=CLASSIC, password="pw", sku="i755640", name="Nr. 7")
         assert (again is seven, seven.name) == (True, "Nr. 7")
 
 
@@ -995,7 +995,7 @@ async def test_watching_all_robots_follows_a_new_address_and_a_new_robot(
             coming = asyncio.ensure_future(anext(reports))
             await asyncio.sleep(0.01)
             assert not coming.done()
-            garage = await home.add_local(ADDRESS, CLASSIC, "pw")
+            garage = await home.add_local(ADDRESS, blid=CLASSIC, password="pw")
             assert (await coming).robot is garage
 
             await garage.use_local("192.0.2.21")

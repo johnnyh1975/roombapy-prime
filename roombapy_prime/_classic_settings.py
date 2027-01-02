@@ -11,7 +11,7 @@ from ._commands import check_setting
 from .errors import InvalidArgumentError, NotSupportedError
 from .models import ClassicSettingsChanges, PadWetnessParam
 
-#: The key for each name in ClassicSettingsChanges; `gentle` and `pad_wetness` are apart.
+#: The key for each name in ClassicSettingsChanges; `gentle_mode` and `pad_wetness` are apart.
 _KEYS = {
     "bin_pause": "binPause",
     "carpet_boost": "carpetBoost",
@@ -33,7 +33,7 @@ _PADS = ("disposable", "reusable")
 
 
 def _key_of(name: str, reported: Mapping[str, Any]) -> str:
-    if name == "gentle":
+    if name == "gentle_mode":
         return "gentleMode" if "gentleMode" in reported else "gentle"
     return "padWetness" if name == "pad_wetness" else _KEYS[name]
 
@@ -78,10 +78,10 @@ def to_wire(changes: Mapping[str, Any], reported: Mapping[str, Any]) -> dict[str
         raise InvalidArgumentError("No setting was given")
     desired: dict[str, Any] = {}
     for name, value in changes.items():
-        if name not in _KEYS and name not in ("gentle", "pad_wetness"):
+        if name not in _KEYS and name not in ("gentle_mode", "pad_wetness"):
             raise InvalidArgumentError(
                 f"{name!r} cannot be changed on a Classic robot. These can: "
-                f"{', '.join(sorted([*_KEYS, 'gentle', 'pad_wetness']))}.")
+                f"{', '.join(sorted([*_KEYS, 'gentle_mode', 'pad_wetness']))}.")
         check_setting(name, value, ClassicSettingsChanges)
         key = _key_of(name, reported)
         if key not in reported:
@@ -89,7 +89,7 @@ def to_wire(changes: Mapping[str, Any], reported: Mapping[str, Any]) -> dict[str
                 f"This robot does not report {name}, so it does not have that setting")
         if name == "pad_wetness":
             value = _wetness(value, reported)
-        elif name == "gentle" and type(reported[key]) is int:
+        elif name == "gentle_mode" and type(reported[key]) is int:
             value = int(value)
         desired[key] = value
     return _in_pairs(desired, reported)

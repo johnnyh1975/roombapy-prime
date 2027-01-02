@@ -136,7 +136,7 @@ async def check_reads(checks: Checks, home: Home, robot: Robot) -> CurrentStateS
     await checks.run("Parts", robot.get_parts, lambda found: f"{len(found.parts)} parts")
     if isinstance(robot, RoomRobot):
         rooms = await checks.run(
-            "Rooms", robot.get_rooms,
+            "Rooms", robot.list_rooms,
             lambda found: f"{sum(not one.is_zone for one in found)} rooms, "
             f"{sum(one.is_zone for one in found)} zones, "
             f"{len({one.map_id for one in found})} maps")
@@ -351,7 +351,7 @@ async def _home_with_robot(
     username, password = secrets
     if args.no_account:
         async with open_home() as home:
-            robot: Robot = await home.add_local(args.address, args.blid, password)
+            robot: Robot = await home.add_local(args.address, blid=args.blid, password=password)
             checks.hide(robot.name)
             yield home, robot
         return

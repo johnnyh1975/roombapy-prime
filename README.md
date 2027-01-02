@@ -141,7 +141,7 @@ await robot.change_settings(eco_charge=True, wait=10)
 await robot.run_favorite("Evening", wait=60)  # a favorite of the app
 for schedule in await robot.list_schedules():
     print(schedule.weekdays, schedule.start, schedule.enabled)
-for one in await robot.get_maps():  # a robot that keeps maps
+for one in await robot.list_maps():  # a robot that keeps maps
     print(one.name, [room.name for room in one.rooms])
 
 rest = home.account.prime_rest()  # what changes maps and favorites
@@ -152,7 +152,7 @@ A Classic robot works without an iRobot account, too. Where its id and its passw
 
 ```python
 async with open_home() as home:
-    robot = await home.add_local("192.0.2.20", blid, password)
+    robot = await home.add_local("192.0.2.20", blid=blid, password=password)
     print((await robot.get_current_state()).bat_pct)
 ```
 

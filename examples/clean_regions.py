@@ -10,7 +10,7 @@ stops.
 
 Rooms go by their names in the app. An id alone is not enough: two maps can both have a
 room 5, and one map a room 5 and a zone 5. For a room without a name pass its entry from
-`get_rooms()`, which carries all of that.
+`list_rooms()`, which carries all of that.
 """
 
 import asyncio
@@ -40,7 +40,7 @@ async def main() -> None:
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
         robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"), PrimeRobot)
 
-        rooms = await robot.get_rooms()
+        rooms = await robot.list_rooms()
         if not rooms:
             print("No rooms. Has the robot mapped your home?")
             return

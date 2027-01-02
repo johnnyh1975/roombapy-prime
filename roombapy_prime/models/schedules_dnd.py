@@ -318,11 +318,11 @@ class Schedule:
 
     schedule_id: str
     #: The group it is in, for `delete_schedule()` and `update_schedules()`. This and the
-    #: next are empty for a Classic robot.
-    household_schedule_id: str
-    household_id: str
+    #: next are None for a Classic robot.
+    household_schedule_id: str | None = field(default=None, repr=False)
+    household_id: str | None = field(default=None, repr=False)
     #: The `blid` of the robot it is for.
-    robot_id: str | None = None
+    robot_id: str | None = field(default=None, repr=False)
     name: str | None = None
     enabled: bool | None = None
     frequency: ScheduleFrequency | str | None = None
@@ -331,9 +331,9 @@ class Schedule:
     #: On the robot's clock.
     start: time | None = None
     #: Everything, as the cloud sent it; here 0 is Sunday. Empty for a Classic robot.
-    options: ScheduleOptions = field(default_factory=ScheduleOptions)
+    options: ScheduleOptions = field(default_factory=ScheduleOptions, repr=False)
     #: What a Classic robot holds for it, as it sent it. None for a Prime robot.
-    stored: dict[str, Any] | None = None
+    raw: dict[str, Any] | None = field(default=None, repr=False)
 
     @classmethod
     def from_entry(
