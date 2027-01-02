@@ -7,6 +7,7 @@ from ..vendor_errors import _labelled_error
 from ..vendor_errors_classic import classic_dock_text, classic_not_ready_text, classic_vendor_error
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import IntEnum, StrEnum
 from typing import Any
 
@@ -14,7 +15,7 @@ from .enums_common import _enum_or_none
 from .error_texts import ErrorText, _as_text
 from .robot_settings import CapabilityFlags, DigiCap
 
-from ._shape import _as_list
+from ._shape import _as_list, _moment
 __all__ = [
     "BinStatus",
     "ClassicShadowState",
@@ -389,6 +390,26 @@ class CleanMissionStatus:
         return known
 
     @property
+    def started_at(self) -> datetime | None:
+        """`mission_start_time` as a time in UTC, None when there is none."""
+        return _moment(self.mission_start_time)
+
+    @property
+    def square_feet_covered(self) -> int | None:
+        """`sqft`: cleaned so far, in square feet."""
+        return self.sqft
+
+    @property
+    def error_code(self) -> int | None:
+        """`error`: the number of the error now, 0 for none."""
+        return self.error
+
+    @property
+    def mission_number(self) -> int | None:
+        """`n_missions`: the robot's own counter."""
+        return self.n_missions
+
+    @property
     def error_text(self) -> ErrorText | None:
         """iRobot's text for `error`, or None for a number it does not document: its `label`
         says what it is, its `content` what to do."""
@@ -699,6 +720,31 @@ class DockStatus:
     from_classic: bool = field(default=False, kw_only=True, repr=False, compare=False)
 
     @property
+    def error_code(self) -> int | None:
+        """`error`: the number of a fault, 0 for none."""
+        return self.error
+
+    @property
+    def washing_state(self) -> DockState | None:
+        """`pw_state`: washing the pad."""
+        return self.pw_state
+
+    @property
+    def drying_state(self) -> DockState | None:
+        """`pd_state`: drying the pad."""
+        return self.pd_state
+
+    @property
+    def refill_state(self) -> int | None:
+        """`fr_state`: filling up with water; a plain number of `DockState`."""
+        return self.fr_state
+
+    @property
+    def tank_level(self) -> int | None:
+        """`tank_lvl`: the clean water. Not every dock sends it."""
+        return self.tank_lvl
+
+    @property
     def error_text(self) -> ErrorText | None:
         """iRobot's text for `error`, or None for a number it does not document: its `label`
         says what it is, its `content` what to do. The dock of a Classic robot has its faults
@@ -898,6 +944,16 @@ class RobotState:
     pmap_share: PmapShareStatus | None = None
     hw_debugger: HwDebugStatus | None = None
     streaming_video: StreamingVideoStatus | None = None
+
+    @property
+    def battery_percent(self) -> int | None:
+        """`bat_pct`: how full the battery is."""
+        return self.bat_pct
+
+    @property
+    def mission(self) -> CleanMissionStatus | None:
+        """`clean_mission_status`: the mission now, its error and what keeps it from starting."""
+        return self.clean_mission_status
 
     @property
     def activity(self) -> RobotActivity | None:

@@ -1,6 +1,6 @@
 """The errors: login, REST and MQTT of iRobot's cloud, and robots on the local network.
 
-All derive from `CloudError`. The class says which part failed, `reason` says
+All derive from `RoombaError`. The class says which part failed, `reason` says
 why: a fixed name an application can translate. The message is English and
 meant for logs. The names are part of the interface; new ones may come, none
 is changed.
@@ -15,8 +15,8 @@ if TYPE_CHECKING:
     from .models import RobotState
 
 
-class CloudErrorReason(StrEnum):
-    """Why a CloudError was raised. One name per cause a person would be
+class ErrorReason(StrEnum):
+    """Why a RoombaError was raised. One name per cause a person would be
     told something different about."""
 
     # ── getting there ─────────────────────────────────────────────────
@@ -100,52 +100,60 @@ class CloudErrorReason(StrEnum):
     reason."""
 
 
-def reason_for_status(status: int) -> CloudErrorReason:
+#: Its name in 1.2, and valid throughout 1.x.
+CloudErrorReason = ErrorReason
+
+
+def reason_for_status(status: int) -> ErrorReason:
     """The reason for an HTTP answer with this status, the same way for
     login and REST. Below 400 an answer arrived, but not a usable one."""
     if status == 429:
-        return CloudErrorReason.RATE_LIMITED
+        return ErrorReason.RATE_LIMITED
     if 400 <= status < 500:
-        return CloudErrorReason.REQUEST_REFUSED
+        return ErrorReason.REQUEST_REFUSED
     if status >= 500:
-        return CloudErrorReason.SERVER_ERROR
-    return CloudErrorReason.RESPONSE_MALFORMED
+        return ErrorReason.SERVER_ERROR
+    return ErrorReason.RESPONSE_MALFORMED
 
 
-class CloudError(Exception):
+class RoombaError(Exception):
     """Base of every error of this library, also for a robot on the local network.
 
-    `reason` says why, as a name from CloudErrorReason. Each subclass
+    `reason` says why, as a name from ErrorReason. Each subclass
     carries the reason its name implies; a raise with a more specific
     cause passes `reason=`."""
 
-    reason: CloudErrorReason = CloudErrorReason.UNKNOWN
+    reason: ErrorReason = ErrorReason.UNKNOWN
 
-    def __init__(self, *args: object, reason: CloudErrorReason | None = None) -> None:
+    def __init__(self, *args: object, reason: ErrorReason | None = None) -> None:
         super().__init__(*args)
         if reason is not None:
             self.reason = reason
 
 
-class ShadowError(CloudError):
+#: Its name in 1.2, and valid throughout 1.x.
+CloudError = RoombaError
+
+
+class ShadowError(RoombaError):
     """A connection, a shadow read or write, or a publish failed. `reason`
     says why; every raise names one."""
 
 
-class SubscriptionRejectedError(CloudError):
+class SubscriptionRejectedError(RoombaError):
     """A subscription failed. `reason` is SUBSCRIPTION_REJECTED when the
     cloud refused the topic, SUBSCRIPTION_NOT_SENT when the request never left.
 
     Not a ShadowError: every `watch_*()` call can raise it."""
 
-    reason: CloudErrorReason = CloudErrorReason.SUBSCRIPTION_REJECTED
+    reason: ErrorReason = ErrorReason.SUBSCRIPTION_REJECTED
 
 
 class ShadowSSLError(ShadowError):
     """iRobot's certificate could not be checked. `reason` tells a problem of
     this computer from an expired certificate."""
 
-    reason: CloudErrorReason = CloudErrorReason.SSL_UNVERIFIED
+    reason: ErrorReason = ErrorReason.SSL_UNVERIFIED
 
 
 class ShadowConnectionError(ShadowError):
@@ -153,7 +161,7 @@ class ShadowConnectionError(ShadowError):
     local network. A broker that does not answer is a ShadowError with the
     reason TIMEOUT."""
 
-    reason: CloudErrorReason = CloudErrorReason.CONNECTION_FAILED
+    reason: ErrorReason = ErrorReason.CONNECTION_FAILED
 
 
 _ErrorT = TypeVar("_ErrorT", bound=BaseException)
@@ -173,47 +181,47 @@ def copy_of(error: _ErrorT) -> _ErrorT:
 
 def closed_error(what: str) -> ShadowConnectionError:
     return ShadowConnectionError(
-        f"{what} was closed; call again on an open home", reason=CloudErrorReason.NOT_CONNECTED)
+        f"{what} was closed; call again on an open home", reason=ErrorReason.NOT_CONNECTED)
 
 
-class RobotNotReadyError(CloudError, RuntimeError, ValueError):
+class RobotNotReadyError(RoombaError, RuntimeError, ValueError):
     """The login did not give what this call needs, usually the topic prefix.
     Also a RuntimeError and a ValueError, for callers that catch those."""
 
-    reason = CloudErrorReason.RESPONSE_MALFORMED
+    reason = ErrorReason.RESPONSE_MALFORMED
 
 
-class UnknownRobotError(CloudError, KeyError):
+class UnknownRobotError(RoombaError, KeyError):
     """The account has no robot with this id. Also a KeyError."""
 
-    reason = CloudErrorReason.ROBOT_UNKNOWN
+    reason = ErrorReason.ROBOT_UNKNOWN
 
     #: KeyError would show the message in quotes.
     __str__ = Exception.__str__
 
 
-class InvalidArgumentError(CloudError, ValueError):
+class InvalidArgumentError(RoombaError, ValueError):
     """An argument cannot be used, and nothing was sent. Also a ValueError."""
 
-    reason = CloudErrorReason.INVALID_ARGUMENT
+    reason = ErrorReason.INVALID_ARGUMENT
 
 
-class NotSupportedError(CloudError):
+class NotSupportedError(RoombaError):
     """This kind of robot does not have what was asked for."""
 
-    reason = CloudErrorReason.NOT_SUPPORTED
+    reason = ErrorReason.NOT_SUPPORTED
 
 
-class CommandError(CloudError):
+class CommandError(RoombaError):
     """A command was not confirmed (PUBLISH_NOT_DELIVERED), the robot is offline
     (ROBOT_OFFLINE), or it did not do in time what it was told (ROBOT_DID_NOT_REACT).
     `state` is for the last two the one it reported last: what it does instead, and why it is
     not ready."""
 
-    reason = CloudErrorReason.ROBOT_DID_NOT_REACT
+    reason = ErrorReason.ROBOT_DID_NOT_REACT
 
     def __init__(
-        self, *args: object, reason: CloudErrorReason | None = None,
+        self, *args: object, reason: ErrorReason | None = None,
         state: RobotState | None = None,
     ) -> None:
         super().__init__(*args, reason=reason)

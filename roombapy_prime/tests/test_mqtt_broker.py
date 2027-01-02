@@ -36,7 +36,7 @@ import pytest
 from roombapy_prime._prime_repair import ConnectionRepair
 from roombapy_prime import ClassicEphemeralRobot, RobotActivity, open_home
 from roombapy_prime.auth import ConnectionToken, LoginResult
-from roombapy_prime.errors import CloudErrorReason
+from roombapy_prime.errors import ErrorReason
 from roombapy_prime.mqtt_client import PrimeMqttClient, SubscriptionRejectedError
 from roombapy_prime.prime_robot import PrimeRobot
 
@@ -355,7 +355,7 @@ async def test_a_refused_subscription_is_named_and_leaves_the_connection_alone(
     with pytest.raises(SubscriptionRejectedError) as refused:
         async with asyncio.timeout(15):
             await anext(robot.watch_raw_topic(REFUSED_TOPIC))
-    assert refused.value.reason is CloudErrorReason.SUBSCRIPTION_REJECTED
+    assert refused.value.reason is ErrorReason.SUBSCRIPTION_REJECTED
 
     await broker.publish(STATE_TOPIC, {"message": 2})
     await _until(lambda: watch.got == [{"message": 1}, {"message": 2}], broker)

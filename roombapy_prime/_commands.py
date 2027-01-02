@@ -10,7 +10,7 @@ from datetime import time
 from typing import Any, get_args, get_type_hints
 
 from ._tasks import end
-from .errors import CloudError, CloudErrorReason, CommandError, InvalidArgumentError
+from .errors import RoombaError, ErrorReason, CommandError, InvalidArgumentError
 from .models import (
     CommandParams,
     RobotState,
@@ -147,7 +147,7 @@ async def send_and_wait(
             raise CommandError(
                 f"{name}() was not confirmed; the robot may not have got it. Check the "
                 "connection before you send it again.",
-                reason=CloudErrorReason.PUBLISH_NOT_DELIVERED,
+                reason=ErrorReason.PUBLISH_NOT_DELIVERED,
             )
 
     if wait is None:
@@ -163,7 +163,7 @@ async def send_and_wait(
     # Nothing came from the robot itself: it may be switched off.
     online = None
     if is_online is not None and now is before:
-        with contextlib.suppress(CloudError, TimeoutError):
+        with contextlib.suppress(RoombaError, TimeoutError):
             async with asyncio.timeout(_ONLINE_ANSWER):
                 online = await is_online()
     if it_did and online is not False:
@@ -171,14 +171,14 @@ async def send_and_wait(
     if online is False:
         raise CommandError(
             f"{name}() was sent, and the robot is offline. {_report(now)}",
-            reason=CloudErrorReason.ROBOT_OFFLINE, state=now)
+            reason=ErrorReason.ROBOT_OFFLINE, state=now)
     why = f"did not do it within {wait:g} s"
     if done in _BEGINS and _mission_is_open(before) and _mission_is_open(now):
         why = ("is still busy with the mission from before; end that with stop() first, or go "
                "on with it with resume()")
     raise CommandError(
         f"{name}() was sent, and the robot {why}. {_report(now)}",
-        reason=CloudErrorReason.ROBOT_DID_NOT_REACT, state=now)
+        reason=ErrorReason.ROBOT_DID_NOT_REACT, state=now)
 
 
 async def _last_state(
@@ -285,7 +285,7 @@ def map_with(
         (f"No map of this robot has {' or '.join(map(_shown, missing))}. " if missing else
          "These rooms are on different maps; a robot cleans one map at a time. ")
         + f"The names it knows: {', '.join(map(repr, known)) or 'none'}.",
-        reason=CloudErrorReason.ROOM_UNKNOWN if missing else None,
+        reason=ErrorReason.ROOM_UNKNOWN if missing else None,
     )
 
 

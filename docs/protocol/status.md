@@ -32,7 +32,7 @@ async with open_home(username, password, "DE") as home:
 
 ```python
 state = await robot.get_current_state()
-print(state.bat_pct, "%", state.activity)
+print(state.battery_percent, "%", state.activity)
 ```
 
 `activity` is a [`RobotActivity`](missions.md#status-now), such as `cleaning`,
@@ -60,7 +60,7 @@ network.
 
 ```python
 async for state in robot.watch_current_state():
-    print(state.bat_pct, "%", state.activity)
+    print(state.battery_percent, "%", state.activity)
 ```
 
 The first state comes at once, the next whenever something changed. Each one is
@@ -77,7 +77,7 @@ from roombapy_prime.vendor_errors import vendor_error
 
 dock = (await robot.get_current_state()).dock
 if dock is not None:
-    for part in (dock.state, dock.pw_state, dock.pd_state, dock.fr_state):
+    for part in (dock.state, dock.washing_state, dock.drying_state, dock.refill_state):
         if part is None:
             continue
         text = vendor_error(part)
@@ -87,13 +87,13 @@ if dock is not None:
 
 The four numbers are about emptying, washing the pad, drying it and filling
 up water. **A fault shows only in its own number.** With the clean water tank
-taken out `pw_state` became 671, while `state` and `error` stayed as they were.
+taken out `washing_state` became 671, while `state` and `error` stayed as they were.
 
 **Expect numbers without a name.** Robots send some that iRobot's app does not
 list, 671 among them; the attribute is then a plain number. `vendor_error()`
 knows iRobot's text for some of them.
 
-`dock.error` is a second place for a fault; `dock.error_text` is its text. On a Classic
+`dock.error_code` is a second place for a fault; `dock.error_text` is its text. On a Classic
 robot `error_text` covers the faults in `state` too, which is where its dock has them.
 
 ## Ask what a dock can do
@@ -158,7 +158,7 @@ The library cannot start an update.
 | the parts of `bbmssn` do not add up to `n_mssn` | a mission is running, or it is a Roomba Mini | do not calculate one from the others |
 | `n_mssn` differs between `ro-stats` and `ro-currentstate` | they are two counters; on a Mini they are 10 apart | use one of them throughout |
 | `hours_on_dock` rises while the robot cleans | on Prime it does not hold hours; its unit is not known | do not show it |
-| `tank_lvl` is None although the dock has a tank | only some docks send it | show it only when it is there |
+| `tank_level` is None although the dock has a tank | only some docks send it | show it only when it is there |
 | a dock state is a number instead of a `DockState` | the robot is newer than iRobot's list | `vendor_error()`, or show the number |
 | a dock state is 300, 400, 600 or 700 | "unknown"; robots send it during normal cleaning | wait for the next one |
 
@@ -174,8 +174,8 @@ The attributes of `RobotState`, shadow `ro-currentstate`.
 
 | Attribute | Key | Is | Known from |
 |---|---|---|---|
-| `bat_pct` | `batPct` | battery in percent | seen |
-| `clean_mission_status` | `cleanMissionStatus` | [what the robot does](missions.md#status-now) | seen |
+| `battery_percent` (`bat_pct`) | `batPct` | battery in percent | seen |
+| `mission` (`clean_mission_status`) | `cleanMissionStatus` | [what the robot does](missions.md#status-now) | seen |
 | `dock` | `dock` | [the dock](#dock) | seen |
 | `bin.present` | `bin.present` | the bin is in | seen |
 | `bin.full` | `bin.full` | the bin is full | Classic |
@@ -200,12 +200,12 @@ The attributes of `DockStatus`.
 | Attribute | Key | Is | Known from |
 |---|---|---|---|
 | `state` | `state` | the dock and its emptying, `DockState` 300 to 365 | seen |
-| `fr_state` | `frState` | filling up water, 400 to 464; a plain number | seen |
-| `pw_state` | `pwState` | washing the pad, 600 to 672 | seen |
-| `pd_state` | `pdState` | drying the pad, 700 to 757 | seen |
+| `refill_state` (`fr_state`) | `frState` | filling up water, 400 to 464; a plain number | seen |
+| `washing_state` (`pw_state`) | `pwState` | washing the pad, 600 to 672 | seen |
+| `drying_state` (`pd_state`) | `pdState` | drying the pad, 700 to 757 | seen |
 | `error`, `error_text` | `error` | a fault, and iRobot's text | seen |
 | `cap` | `cap` | [what the dock can do](#what-a-dock-can-do) | seen |
-| `tank_lvl` | `tankLvl` | level of the clean water, 100 seen; not from every dock | seen |
+| `tank_level` (`tank_lvl`) | `tankLvl` | level of the clean water, 100 seen; not from every dock | seen |
 | `fw_version` | `fwVer` | firmware of the dock; empty on a Mini | seen |
 | `known` | `known` | not known | seen |
 | `part_number`, `hardware_revision`, `fw_version_secondary` | `pn`, `hwRev`, `fwVerSec` | part number, revision, second firmware | Classic |
@@ -356,7 +356,7 @@ key with these numbers has been found.
 - **`hours_on_dock`:** on the X1 it rose by 3,447 within 12.5 minutes of
   cleaning.
 - **671:** a dock with firmware 20, tank taken out and put back.
-- **`tank_lvl`:** a dock with firmware 24 sends it, one with 20 does not, not
+- **`tank_level`:** a dock with firmware 24 sends it, one with 20 does not, not
   even when water is missing. The app has no rule for it. `gwTankLvl` (grey
   water) is a name in the app only.
 - **`detergent`:** the app looks for it at the top and lists it in `dock`; the

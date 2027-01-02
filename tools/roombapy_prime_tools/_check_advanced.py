@@ -138,9 +138,9 @@ async def check_connection(checks: Checks, home: Home, robot: Robot) -> None:
                 states += one.state is not None
                 if one.error is not None:
                     problems.append(str(one.error.reason))
-                elif online is not False and one.online is False:
+                elif online is not False and one.is_online is False:
                     problems.append("offline")
-                online = one.online
+                online = one.is_online
 
     async def hold() -> RobotState:
         known = len(robot.reconnect_log) if isinstance(robot, PrimeRobot) else 0
@@ -207,7 +207,7 @@ async def noted_states(checks: Checks, robot: Robot) -> AsyncIterator[None]:
         begun = time.monotonic()
         async with aclosing(robot.watch_current_state()) as states:
             async for state in states:
-                mission = state.clean_mission_status
+                mission = state.mission
                 now = f"{mission and mission.phase}/{mission and mission.cycle} {state.activity}"
                 if not seen or not seen[-1].endswith(now):
                     seen.append(f"{time.monotonic() - begun:.0f} s {now}")

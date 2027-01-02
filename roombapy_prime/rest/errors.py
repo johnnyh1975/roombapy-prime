@@ -8,16 +8,16 @@ from collections.abc import Mapping
 
 
 from .._redact import redact_text
-from ..errors import CloudError, CloudErrorReason, reason_for_status
+from ..errors import RoombaError, ErrorReason, reason_for_status
 
 
-class RestError(CloudError):
+class RestError(RoombaError):
     """A REST call failed. Raised itself when the answer had another form than expected.
 
     `status` is the HTTP status. `raw_response` is the text of the answer, where there is
     one; passwords, tokens and the signatures of addresses are blanked in it."""
 
-    reason: CloudErrorReason = CloudErrorReason.RESPONSE_MALFORMED
+    reason: ErrorReason = ErrorReason.RESPONSE_MALFORMED
 
     def __init__(
         self,
@@ -25,13 +25,13 @@ class RestError(CloudError):
         status: int | None = None,
         raw_response: str | None = None,
         *,
-        reason: CloudErrorReason | None = None,
+        reason: ErrorReason | None = None,
     ) -> None:
         if (
             reason is None
             and status is not None
             and status >= 400
-            and type(self).reason is CloudErrorReason.RESPONSE_MALFORMED
+            and type(self).reason is ErrorReason.RESPONSE_MALFORMED
         ):
             reason = reason_for_status(status)
         super().__init__(message, reason=reason)
@@ -42,20 +42,20 @@ class RestError(CloudError):
 class RestSSLError(RestError):
     """iRobot's certificate could not be checked. `reason` says which of three causes."""
 
-    reason: CloudErrorReason = CloudErrorReason.SSL_UNVERIFIED
+    reason: ErrorReason = ErrorReason.SSL_UNVERIFIED
 
 
 class RestConnectionError(RestError):
     """There was no connection, or, with the reason CONNECTION_BROKEN, it broke off
     before the answer was complete."""
 
-    reason: CloudErrorReason = CloudErrorReason.CONNECTION_FAILED
+    reason: ErrorReason = ErrorReason.CONNECTION_FAILED
 
 
 class RestTimeoutError(RestError):
     """No answer in time."""
 
-    reason: CloudErrorReason = CloudErrorReason.TIMEOUT
+    reason: ErrorReason = ErrorReason.TIMEOUT
 
 
 class RestHTTPError(RestError):
@@ -73,13 +73,13 @@ class RestClientError(RestHTTPError):
     """4xx other than 429: the request was refused, for example not found or not
     allowed. Do not repeat it unchanged. A 403 comes only after a new login did not help."""
 
-    reason: CloudErrorReason = CloudErrorReason.REQUEST_REFUSED
+    reason: ErrorReason = ErrorReason.REQUEST_REFUSED
 
 
 class RestRateLimitedError(RestHTTPError):
     """429: too many requests. `retry_after` is the wait in seconds, None if the server named none."""
 
-    reason: CloudErrorReason = CloudErrorReason.RATE_LIMITED
+    reason: ErrorReason = ErrorReason.RATE_LIMITED
 
     def __init__(
         self,
@@ -95,7 +95,7 @@ class RestRateLimitedError(RestHTTPError):
 class RestServerError(RestHTTPError):
     """5xx: the problem is on iRobot's side. Usually temporary."""
 
-    reason: CloudErrorReason = CloudErrorReason.SERVER_ERROR
+    reason: ErrorReason = ErrorReason.SERVER_ERROR
 
 
 def _retry_after_seconds(value: str | None) -> float | None:

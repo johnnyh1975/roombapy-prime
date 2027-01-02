@@ -27,14 +27,15 @@ docstring and the README; the guide with examples is
 | `ClassicSmartRobot` | class | A Classic robot that keeps maps of rooms: the i, j and s series, the Braava m6 and the Combos of the j series. |
 | `CloudAccount` | class | An iRobot account after login, for Prime and Classic robots. |
 | `CloudCredentials` | dataclass | AWS keys from the login that sign the REST requests of both generations. |
-| `CloudError` | exception | Base of every error of this library, also for a robot on the local network. |
-| `CloudErrorReason` | enum | Why a CloudError was raised. |
+| `CloudError` | exception | `RoombaError`, by its name in 1.2. |
+| `CloudErrorReason` | enum | `ErrorReason`, by its name in 1.2. |
 | `CloudRestClient` | class | What the clients of both kinds of robots share. |
 | `CommandError` | exception | A command was not confirmed (PUBLISH_NOT_DELIVERED), the robot is offline (ROBOT_OFFLINE), or it did not do in time what it was told (ROBOT_DID_NOT_REACT). |
 | `ConnectionToken` | dataclass | What opens an MQTT connection, for the robots in `devices`. |
 | `count_associated_robots` | function | How many robots an answer of `get_associated_robots_raw()` lists. |
 | `discover_robots` | async function | The robots that answer on the local network within `wait` seconds, by name. |
 | `DiscoveredRobot` | dataclass | A robot that answered on the local network. |
+| `ErrorReason` | enum | Why a RoombaError was raised. |
 | `Favorite` | dataclass | A favorite of the app that is for one robot. |
 | `Home` | class | The robots of an iRobot account, and those added with `add_local()`. |
 | `id_problem` | function | What is wrong with an id of a mission or deployment, None if nothing is. |
@@ -68,6 +69,7 @@ docstring and the README; the guide with examples is
 | `RobotNotReadyError` | exception | The login did not give what this call needs, usually the topic prefix. |
 | `RobotReport` | dataclass | What one robot of a home reports: its state, or why there is none. |
 | `Room` | dataclass | A room or a zone. |
+| `RoombaError` | exception | Base of every error of this library, also for a robot on the local network. |
 | `ShadowConnectionError` | exception | No connection could be made. |
 | `ShadowError` | exception | A connection, a shadow read or write, or a publish failed. |
 | `ShadowResponse` | dataclass | A message: the topic it came on, and its content as an object, or as text when it is not a JSON object. |
@@ -125,7 +127,7 @@ One robot, with what all of them can.
 | `.can_control -> bool` (property) | Whether this robot's state and commands work here. |
 | `.connection -> Literal['local', 'cloud'] \| None` (property) | The way state and commands take, None where there is none. |
 | `.has_history -> bool` (property) | Whether the history, the parts and the rooms can be read here. |
-| `await .list_missions(*, limit: int \| None=None, before: int \| None=None, include_canceled: bool=False) -> list[MissionHistoryEntry]` | The past missions, newest first. |
+| `await .list_missions(*, limit: int \| None=None, before: int \| None=None, include_cancelled: bool=False) -> list[MissionHistoryEntry]` | The past missions, newest first. |
 | `await .get_parts() -> RobotPartsInfo` | How worn the parts are. |
 | `await .list_favorites() -> list[Favorite]` | The favorites of the app that are for this robot. |
 | `await .get_current_state() -> RobotState` | Battery, dock and what the robot is doing. |
@@ -317,7 +319,7 @@ Inherits: `CloudRestClient`.
 | `await .get_map_link(map_id: str, map_version: str) -> MapLink` | The link to the floor plan, for `download_map_bundle()`. |
 | `await .get_floor_plan(map_id: str, map_version: str) -> FloorPlan` | The outlines of the rooms of a map version, in metres. |
 | `await .list_maps(blid: str) -> list[P2MapVersion]` | The maps of a robot. |
-| `await .get_map_rooms(map_id: str) -> list[RoomMetadataEntry]` | The rooms and zones a map has now, by the names of the app. |
+| `await .list_rooms(map_id: str) -> list[RoomMetadataEntry]` | The rooms and zones a map has now, by the names of the app. |
 | `await .get_map_raw_link(map_id: str, map_version: str, response_type: str \| None='link') -> dict[str, Any]` | The link to a map version in iRobot's own format. |
 | `await .download_map_bundle(url: str \| SignedUrl) -> bytes` | The floor plan behind a link, as bytes for `parse_map_bundle()`. |
 | `await .set_map_name(p2map_id: str, name: str) -> dict[str, Any]` | Renames a map. |
@@ -332,7 +334,7 @@ Inherits: `CloudRestClient`.
 | `await .update_favorite(favorite_id: str, favorite: FavoriteV1) -> dict[str, Any]` | Replace a favorite. |
 | `await .delete_favorite(favorite_id: str) -> dict[str, Any]` | Delete a favorite. |
 | `await .order_favorite(favorite_id: str, *, insert_at: int \| None=None, insert_before: str \| None=None, insert_after: str \| None=None) -> dict[str, Any]` | Move a favorite in the list. |
-| `await .list_missions(blid: str, *, limit: int \| None=None, before: int \| None=None, include_canceled: bool=False) -> list[MissionHistoryEntry]` | The missions of a Prime robot as objects, in the order of the answer. |
+| `await .list_missions(blid: str, *, limit: int \| None=None, before: int \| None=None, include_cancelled: bool=False) -> list[MissionHistoryEntry]` | The missions of a Prime robot as objects, in the order of the answer. |
 | `await .get_missions(blid: str, *, limit: int \| None=None, before: int \| None=None, include_canceled: bool=False) -> list[MissionHistoryEntry]` | The same as `list_missions()`, by its name in 1.2. |
 | `await .get_mission_history(blid: str, *, max_reports: int \| None=None, max_age: int \| None=None, filter_type: str \| None=None, exclusive_start_timestamp: int \| None=None, supported_done_codes: list[str] \| None=None) -> Any` | The missions of a Prime robot, as the list iRobot sends. |
 | `await .list_schedules(household_id: str \| None=None) -> list[Schedule]` | The schedules of a household: of the only one on the account, or of `household_id`. |
@@ -370,7 +372,7 @@ Inherits: `CloudRestClient`.
 
 | Call | What it does |
 |---|---|
-| `await .list_missions(blid: str, *, limit: int \| None=None, before: int \| None=None, include_canceled: bool=False) -> list[MissionHistoryEntry]` | The missions of a Classic robot as objects, newest first. |
+| `await .list_missions(blid: str, *, limit: int \| None=None, before: int \| None=None, include_cancelled: bool=False) -> list[MissionHistoryEntry]` | The missions of a Classic robot as objects, newest first. |
 | `await .get_missions(blid: str, *, limit: int \| None=None, before: int \| None=None, include_canceled: bool=False) -> list[MissionHistoryEntry]` | The same as `list_missions()`, by its name in 1.2. |
 | `await .get_mission_history(blid: str, *, app_id: str \| None=None, filter_type: str \| None=MISSION_HISTORY_FILTER, supported_done_codes: Sequence[str] \| None=MISSION_HISTORY_DONE_CODES, count: int \| None=MISSION_HISTORY_COUNT, before: int \| None=None) -> Any` | The recent missions of a Classic robot, as the list iRobot sends. |
 | `await .get_mission_history_page(blid: str, *, before: int \| None=None, page_size: int \| None=MISSION_HISTORY_COUNT, filter_type: str \| None=MISSION_HISTORY_FILTER, supported_done_codes: Sequence[str] \| None=MISSION_HISTORY_DONE_CODES) -> Any` | One page of the missions of a Classic robot, newest first, as the list iRobot sends. |
@@ -472,8 +474,8 @@ What one robot of a home reports: its state, or why there is none.
 |---|---|
 | `.robot: Robot` |  |
 | `.state: RobotState \| None` |  |
-| `.error: CloudError \| None` |  |
-| `.online: bool \| None` | As `Robot.is_online()`; None when that is not known. The state of a robot that is not online is its last one. |
+| `.error: RoombaError \| None` |  |
+| `.is_online: bool \| None` | As `Robot.is_online()`; None when that is not known. The state of a robot that is not online is its last one. |
 
 ### `DiscoveredRobot`
 
@@ -514,6 +516,8 @@ Battery, dock, bin and mission (shadow `ro-currentstate`).
 | `.pmap_share: PmapShareStatus \| None` |  |
 | `.hw_debugger: HwDebugStatus \| None` |  |
 | `.streaming_video: StreamingVideoStatus \| None` |  |
+| `.battery_percent -> int \| None` (property) | `bat_pct`: how full the battery is. |
+| `.mission -> CleanMissionStatus \| None` (property) | `clean_mission_status`: the mission now, its error and what keeps it from starting. |
 | `.activity -> RobotActivity \| None` (property) | What the robot is doing, None when that is not known. |
 | `RobotState.from_json(data: dict[str, Any], *, from_classic: bool=False) -> RobotState` | `from_classic` says that a Classic robot reported it: its error numbers mean something else. |
 
@@ -540,6 +544,10 @@ What the robot is doing now (`cleanMissionStatus`).
 | `.phase: str \| None` |  |
 | `.sqft: int \| None` | Cleaned so far, in square feet. |
 | `.activity -> RobotActivity \| None` (property) | What the robot is doing, from `phase` and `cycle`. |
+| `.started_at -> datetime \| None` (property) | `mission_start_time` as a time in UTC, None when there is none. |
+| `.square_feet_covered -> int \| None` (property) | `sqft`: cleaned so far, in square feet. |
+| `.error_code -> int \| None` (property) | `error`: the number of the error now, 0 for none. |
+| `.mission_number -> int \| None` (property) | `n_missions`: the robot's own counter. |
 | `.error_text -> ErrorText \| None` (property) | iRobot's text for `error`, or None for a number it does not document: its `label` says what it is, its `content` what to do. |
 | `.not_ready_text -> ErrorText \| None` (property) | Why a Classic robot does not start, from `not_ready`, as `error_text`. |
 | `CleanMissionStatus.from_json(data: dict[str, Any], *, from_classic: bool=False, sku: str \| None=None) -> CleanMissionStatus` |  |
@@ -597,6 +605,7 @@ One mission of the history, from a Prime or a Classic robot.
 | `.maps: list[MissionMap]` | The maps the mission ran on. Room ids only count within one map. |
 | `.started_at -> datetime \| None` (property) | `start_time` as a time in UTC; `.astimezone()` makes it local. |
 | `.ended_at -> datetime \| None` (property) | `timestamp` as a time in UTC. |
+| `.duration_minutes -> int \| None` (property) | `duration_m`: the minutes from start to end. |
 | `.error_text -> ErrorText \| None` (property) | iRobot's English text for `end_error_code`, or None without an error, for a number without a text, and when `from_classic` is None. |
 | `.result -> MissionResult \| None` (property) | How the mission ended. |
 | `MissionHistoryEntry.from_json(data: dict[str, Any], *, from_classic: bool \| None=None) -> MissionHistoryEntry` | Reads one entry of the answer. |

@@ -26,8 +26,8 @@ import pytest
 
 from roombapy_prime import (
     AuthCredentialsError,
-    CloudError,
-    CloudErrorReason,
+    RoombaError,
+    ErrorReason,
     CommandError,
     Home,
     PrimeRobot,
@@ -288,8 +288,8 @@ async def test_a_classic_robot_with_an_old_map_version_stays_on_its_dock() -> No
         simulated.map_version = "270101T000000"
         with pytest.raises(CommandError) as caught:
             await robot.clean_rooms(rooms[:1], wait=1)  # type: ignore[attr-defined]
-    assert caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
-    assert caught.value.state is not None and caught.value.state.clean_mission_status.error == 224
+    assert caught.value.reason is ErrorReason.ROBOT_DID_NOT_REACT
+    assert caught.value.state is not None and caught.value.state.mission.error_code == 224
 
 
 @pytest.mark.asyncio
@@ -300,7 +300,7 @@ async def test_a_robot_that_hangs_ignores_everything() -> None:
         sim.robots[0].hangs = True
         with pytest.raises(CommandError) as caught:
             await home.robots[0].stop(wait=1)
-    assert caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
+    assert caught.value.reason is ErrorReason.ROBOT_DID_NOT_REACT
 
 
 @pytest.mark.asyncio
@@ -322,7 +322,7 @@ async def test_a_wrong_local_password_is_refused() -> None:
         with pytest.raises(ShadowError) as caught:
             robot = await home.add_local(sim.address(sim.robots[0]), blid=sim.robots[0].blid, password="wrong")
             await robot.get_current_state()
-    assert caught.value.reason is CloudErrorReason.LOCAL_PASSWORD_REJECTED
+    assert caught.value.reason is ErrorReason.LOCAL_PASSWORD_REJECTED
 
 
 @pytest.mark.asyncio
@@ -461,7 +461,7 @@ async def test_a_stuck_robot_that_is_freed_goes_on_as_the_recorded_one() -> None
                     simulated.get_stuck(error)
                     status = (await robot.get_current_state()).clean_mission_status
                     assert status is not None
-                    reported.append((status.phase, status.cycle, status.error, status.not_ready))
+                    reported.append((status.phase, status.cycle, status.error_code, status.not_ready))
                 resumed = (await robot.resume(wait=10)).clean_mission_status
                 reports = [await first, *[await anext(timeline) for _ in range(3)]]
             after = await counters(robot)
@@ -494,8 +494,8 @@ async def test_only_some_robots_tell_the_area_while_they_clean() -> None:
             await robot.start(wait=10)
             await asyncio.sleep(0.5)
             state = await robot.get_current_state()
-            assert state.clean_mission_status is not None
-            assert bool(state.clean_mission_status.sqft) is told, robot.sku
+            assert state.mission is not None
+            assert bool(state.mission.sqft) is told, robot.sku
 
 
 # -- the cloud and AWS IoT ----------------------------------------------------------------------
@@ -511,7 +511,7 @@ async def test_a_wrong_password_five_times_locks_the_account() -> None:
                 async with open_home(sim.username, "wrong", "DE"):
                     pass
             reasons.append(caught.value.reason)
-    assert reasons == [CloudErrorReason.CREDENTIALS_REJECTED] * 5 + [CloudErrorReason.ACCOUNT_LOCKED]
+    assert reasons == [ErrorReason.CREDENTIALS_REJECTED] * 5 + [ErrorReason.ACCOUNT_LOCKED]
 
 
 @pytest.mark.asyncio
@@ -533,7 +533,7 @@ async def test_a_command_gets_through_after_the_cloud_refused_the_login() -> Non
         sim.cloud.expire_logins()
         sim.cloud.aws.drop_all()
         for _ in range(3):
-            with contextlib.suppress(CloudError):
+            with contextlib.suppress(RoombaError):
                 await robot.get_state()
         assert (await robot.start(wait=10)).activity is RobotActivity.CLEANING
     assert sim.cloud.logins == 2
@@ -549,7 +549,7 @@ async def test_a_watch_goes_on_after_the_cloud_refused_the_login() -> None:
         sim.robots[0].say({"batPct": 42})
         async with asyncio.timeout(20):
             async for report in watch:
-                if report.state and report.state.bat_pct == 42:
+                if report.state and report.state.battery_percent == 42:
                     break
     assert sim.cloud.logins == 2
 
@@ -573,7 +573,7 @@ async def test_the_cloud_allows_fifty_subscriptions() -> None:
         mqtt = home.robots[0]._session.mqtt  # type: ignore[attr-defined]
         await home.robots[0].get_current_state()
         for number in range(60):
-            with contextlib.suppress(CloudError):
+            with contextlib.suppress(RoombaError):
                 await mqtt.subscribe(mqtt.shadow_topic(f"test{number}"), lambda _message: None)
     assert sim.cloud.aws.counts.most_subscriptions == 50
     assert sim.cloud.aws.counts.refused_subscriptions > 0
@@ -678,7 +678,7 @@ async def test_nothing_hangs_while_connections_break_and_logins_expire(
                     lambda: robot.get_named_shadow(chance.choice(["ro-stats", "rw-software"])),
                 ])
                 async with asyncio.timeout(60):  # Longer than the library may take for anything.
-                    with contextlib.suppress(CloudError):  # What was broken may fail.
+                    with contextlib.suppress(RoombaError):  # What was broken may fail.
                         await call()
                         read += 1
                 await asyncio.sleep(chance.random() / 50)
@@ -707,7 +707,7 @@ async def test_nothing_hangs_while_connections_break_and_logins_expire(
             async with asyncio.timeout(60):
                 for robot in home.robots:
                     while True:  # A login can end at the moment it was renewed.
-                        with contextlib.suppress(CloudError):
+                        with contextlib.suppress(RoombaError):
                             await robot.get_current_state()
                             break
                         await asyncio.sleep(0.1)

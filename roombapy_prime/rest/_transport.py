@@ -13,7 +13,7 @@ import aiohttp
 
 from ..auth import _ssl_diagnosis
 from .._redact import redact_url
-from ..errors import CloudErrorReason, InvalidArgumentError
+from ..errors import ErrorReason, InvalidArgumentError
 
 from .errors import (
     RestConnectionError,
@@ -83,7 +83,7 @@ def _raise_transport_error(exc: BaseException) -> NoReturn:
         "The connection to iRobot's cloud broke off mid-request "
         f"({type(exc).__name__}). This is usually temporary -- please try "
         "again in a few minutes.",
-        reason=CloudErrorReason.CONNECTION_BROKEN,
+        reason=ErrorReason.CONNECTION_BROKEN,
     ) from (None if isinstance(exc, aiohttp.InvalidURL) else exc)
 
 

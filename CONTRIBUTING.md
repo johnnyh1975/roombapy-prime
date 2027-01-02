@@ -23,7 +23,7 @@ Everything new follows them. Existing names, texts and docs follow step by step.
 
 ### Clear
 
-5. **Every error names the cause and the next step.** An error from the cloud or for a wrong argument is a `CloudError` with a `reason`; the message says what to do where the caller can do something. The library speaks to developers: it names arguments and methods, never the options of a command-line tool.
+5. **Every error names the cause and the next step.** An error from the cloud or for a wrong argument is a `RoombaError` with a `reason`; the message says what to do where the caller can do something. The library speaks to developers: it names arguments and methods, never the options of a command-line tool.
 6. **One name per thing**, the same in arguments, attributes, errors and docs. Where iRobot has several names for it, the library picks one and translates in the parser.
 7. **Everyday words at the surface.** Attributes have readable names (`minutes_charging`, not `chrgM`); the wire key stands in the parser. Tools explain their output without protocol names.
 8. **Say it before something is final.** A call that deletes, resets or replaces a whole list says so in its first sentence. A tool that moves a robot or writes something needs an explicit flag.

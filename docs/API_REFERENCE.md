@@ -149,7 +149,7 @@ chime, and nothing is known to answer `robot.send_umi_get_request()`.
 | Topic | Read | Change | Examples |
 |---|---|---|---|
 | missions | `list_missions()` | | [missions.md](protocol/missions.md) |
-| maps | `list_maps()`, `get_map_rooms()`, `get_map_metadata()`, `get_map_region_names()`, `get_map_region_ids()` | `set_map_name()`, `set_map_orientation()`, `delete_map()` | [maps.md](protocol/maps.md) |
+| maps | `list_maps()`, `list_rooms()`, `get_map_metadata()`, `get_map_region_names()`, `get_map_region_ids()` | `set_map_name()`, `set_map_orientation()`, `delete_map()` | [maps.md](protocol/maps.md) |
 | floor plan | `get_map_link()`, `download_map_bundle()` with `parse_map_bundle()` | | [maps.md](protocol/maps.md#read-the-floor-plan) |
 | rooms, zones, furniture | | `edit_map_checked()` with a command ending in `V1` | [maps.md](protocol/maps.md#edit-commands) |
 | dirt per room | `get_clean_score()` | | [maps.md](protocol/maps.md#find-dirty-rooms) |
@@ -193,15 +193,15 @@ Many models have the answer they were read from in `raw`.
 
 ## Errors
 
-Everything the cloud can do wrong is a `CloudError`:
+Every error of this library is a `RoombaError` (in 1.2 `CloudError`, which stays valid):
 
 ```python
-from roombapy_prime import CloudError, CloudErrorReason
+from roombapy_prime import ErrorReason, RoombaError
 
 try:
     maps = await rest.list_maps(blid)
-except CloudError as err:
-    if err.reason is CloudErrorReason.RATE_LIMITED:
+except RoombaError as err:
+    if err.reason is ErrorReason.RATE_LIMITED:
         wait = getattr(err, "retry_after", None) or 60
     print(err.reason)       # a fixed name, made for translating
 ```

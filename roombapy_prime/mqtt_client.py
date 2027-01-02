@@ -31,8 +31,8 @@ from ._redact import mask_id as mask_id
 from ._redact import redact_topic as redact_topic
 from ._redact import redact_topics as redact_topics
 from .auth import ConnectionToken
-from .errors import CloudError as CloudError
-from .errors import CloudErrorReason
+from .errors import RoombaError as RoombaError
+from .errors import ErrorReason
 from .errors import ShadowConnectionError as ShadowConnectionError
 from .errors import ShadowError as ShadowError
 from .errors import ShadowSSLError as ShadowSSLError
@@ -318,7 +318,7 @@ class PrimeMqttClient:
         if self._connection.client is None:
             raise ShadowError(
                 "Not connected. Call connect() first; a robot of open_home() connects by itself.",
-                reason=CloudErrorReason.NOT_CONNECTED,
+                reason=ErrorReason.NOT_CONNECTED,
             )
         await self._connection.publish(topic, payload)
         return True
@@ -349,7 +349,7 @@ class PrimeMqttClient:
         if self._connection.client is None:
             raise ShadowError(
                 "Not connected. Call connect() first; a robot of open_home() connects by itself.",
-                reason=CloudErrorReason.NOT_CONNECTED,
+                reason=ErrorReason.NOT_CONNECTED,
             )
         # Without a turn: a stop() must not wait for the answer to a read.
         if not self._connection.connected:

@@ -54,7 +54,7 @@ _TOOL = "tools/roombapy_prime_tools/x.py"
     (_TEST, "files = folder.glob('*.py')\n", "reads source"),
     (_LIBRARY, 'raise ShadowError("x")\n', "error without a reason"),
     (_LIBRARY, 'raise mqtt_client.ShadowError("x") from exc\n', "error without a reason"),
-    (_LIBRARY, 'raise ShadowError("x", reason=CloudErrorReason.UNKNOWN)\n', "error without a reason"),
+    (_LIBRARY, 'raise ShadowError("x", reason=ErrorReason.UNKNOWN)\n', "error without a reason"),
     (_LIBRARY, 'raise ValueError("x")\n', "plain error"),
     (_LIBRARY, "from roombapy_prime_tools import diagnostics\n", "layers"),
     (_LIBRARY, "def f():\n    import roombapy_prime_tools.diagnostics\n", "layers"),

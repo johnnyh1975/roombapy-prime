@@ -17,7 +17,7 @@ import pytest_asyncio
 from roombapy import RoombaConnectionError
 
 from roombapy_prime import (
-    CloudErrorReason,
+    ErrorReason,
     CommandError,
     Home,
     InvalidArgumentError,
@@ -260,7 +260,7 @@ async def test_a_change_that_the_robot_drops_is_an_error_only_with_wait(
     assert await classic.change_settings(bin_pause=True) is None
     with pytest.raises(CommandError, match="within 0.05 s: bin_pause") as caught:
         await classic.change_settings(wait=0.05, bin_pause=True, open_only=False)
-    assert caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
+    assert caught.value.reason is ErrorReason.ROBOT_DID_NOT_REACT
     with pytest.raises(InvalidArgumentError):
         await classic.change_settings(wait="30", bin_pause=True)
 
@@ -277,7 +277,7 @@ async def test_a_change_during_a_lost_connection_is_an_error(
     monkeypatch.setattr(robots[0], "_publish", gone)
     with pytest.raises(ShadowConnectionError, match="Try again") as caught:
         await classic.change_settings(bin_pause=True)
-    assert caught.value.reason is CloudErrorReason.PUBLISH_NOT_DELIVERED
+    assert caught.value.reason is ErrorReason.PUBLISH_NOT_DELIVERED
 
 
 @pytest.mark.asyncio
@@ -305,7 +305,7 @@ async def test_a_home_that_closes_ends_the_first_reading(
 
     with pytest.raises(ShadowConnectionError) as caught:
         await asyncio.wait_for(reading, 1)
-    assert caught.value.reason is CloudErrorReason.NOT_CONNECTED
+    assert caught.value.reason is ErrorReason.NOT_CONNECTED
 
 
 def test_the_keys_are_those_of_a_recorded_robot() -> None:

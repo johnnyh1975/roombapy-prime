@@ -15,7 +15,7 @@ from ._mqtt_topics import shadow_base
 from ._mqtt_turns import Turns
 from ._redact import redact_ids, redact_secrets, redact_topic
 from .errors import (
-    CloudErrorReason,
+    ErrorReason,
     ShadowConnectionError,
     ShadowError,
     SubscriptionRejectedError,
@@ -56,7 +56,7 @@ class ShadowRequests:
                 raise ShadowError(
                     f"iRobot's cloud refused to read {named or 'the state'}; this robot may not "
                     f"have it. (GET rejected: {_refusal(response)})",
-                    reason=CloudErrorReason.SHADOW_REJECTED,
+                    reason=ErrorReason.SHADOW_REJECTED,
                 )
             return response
 
@@ -73,7 +73,7 @@ class ShadowRequests:
                 raise ShadowError(
                     f"iRobot's cloud refused the change to {named or 'the state'}. Check the names "
                     f"and values you sent. (UPDATE rejected: {_refusal(response)})",
-                    reason=CloudErrorReason.SHADOW_REJECTED,
+                    reason=ErrorReason.SHADOW_REJECTED,
                 )
             return response
 
@@ -115,7 +115,7 @@ class ShadowRequests:
                 raise ShadowConnectionError(
                     "The connection to iRobot's cloud dropped before the answer. Ask again; the "
                     f"next call reconnects. ({request.upper()} on {redact_topic(base)})",
-                    reason=CloudErrorReason.CONNECTION_BROKEN,
+                    reason=ErrorReason.CONNECTION_BROKEN,
                 )
             # Perhaps the subscription is gone; the next request makes it anew.
             held = self._subscriptions.answers
@@ -124,7 +124,7 @@ class ShadowRequests:
                 f"iRobot's cloud did not answer within {timeout:g} s: the answer was lost, or this "
                 "robot does not have what was asked for. Ask once more, then go on without it. "
                 f"({request.upper()} on {redact_topic(base)})",
-                reason=CloudErrorReason.TIMEOUT,
+                reason=ErrorReason.TIMEOUT,
             )
         finally:
             for topic in topics:

@@ -57,9 +57,9 @@ map_id, version = one.map_id, one.version
 `one.stored` has what only one kind knows: a `P2MapData` or a `ClassicMap`, with the fields of
 [the reference](#fields-of-a-map).
 
-**With the REST client** use `get_map_rooms()`, not `rooms_metadata` of the map. The list on the
+**With the REST client** use `list_rooms()`, not `rooms_metadata` of the map. The list on the
 map can miss rooms, and keep rooms that were merged in the app. The document of the map's version
-has the rooms there are, but no zones. `get_map_rooms()` and `robot.list_maps()` read both. Robots
+has the rooms there are, but no zones. `list_rooms()` and `robot.list_maps()` read both. Robots
 differ in which of three fields they fill with the version; `current_map_version` takes the right one.
 
 ## Read the maps of a Classic robot
@@ -217,7 +217,7 @@ server gives none. An empty list was never tried.
 
 | What you see | Why | What to do |
 |---|---|---|
-| a room or zone has no name | it was never named, or `rooms_metadata` is behind | ask `get_map_rooms()`; for zones also the layer `cleanZones` |
+| a room or zone has no name | it was never named, or `rooms_metadata` is behind | ask `list_rooms()`; for zones also the layer `cleanZones` |
 | a keep-out or no-mop zone has no name | they have none, in the app neither | show its kind, `zone.category` |
 | a new zone is missing in the floor plan | the address was asked for an old version | use `current_map_version`, or `map_version_id` of your edit |
 | `KeyError: 'policyZones'` | this map has no such layer | `layers.get("policyZones")` |

@@ -306,11 +306,11 @@ does not cost a login each time.
 
 ## Errors
 
-What goes wrong with iRobot's cloud is a `CloudError` with a `reason` from
-the fixed set `CloudErrorReason`. The class says which part failed: login
+What goes wrong with iRobot's cloud is a `RoombaError` with a `reason` from
+the fixed set `ErrorReason`. The class says which part failed: login
 (`AuthError`), REST (`RestError`) or MQTT (`ShadowError`,
 `SubscriptionRejectedError`). A command that nobody took, or that the robot did not do, is a
-`CommandError`. The local network uses the same classes, so one `except CloudError` is enough
+`CommandError`. The local network uses the same classes, so one `except RoombaError` is enough
 for both kinds of robot. The library states the reason; the
 application says it in its user's language. A failed request becomes
 its `RestError` in `rest/_transport.py`, whichever client sent it.
@@ -326,7 +326,7 @@ have a `NotSupportedError`. Nothing was sent then.
 | A REST call | `rest/prime.py` or `rest/classic.py`, `rest/cloud.py` if both have it; it returns a model |
 | A call for every robot | `robots.py`, then each kind; a kind that cannot do it inherits the refusal |
 | An MQTT topic | the topic in `_mqtt_topics.py`, publishing in `mqtt_client.py`, the method for callers in `prime_robot.py` |
-| A cause of failure | `CloudErrorReason`; names are added, never changed |
+| A cause of failure | `ErrorReason`; names are added, never changed |
 | A command-line check | `tools/` |
 
 ## Known weaknesses

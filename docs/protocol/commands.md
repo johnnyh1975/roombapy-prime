@@ -161,23 +161,23 @@ whole house; rooms follow the recorded room cleanings of the app.
 ## Know whether it worked
 
 ```python
-from roombapy_prime import CloudError, CloudErrorReason, CommandError
+from roombapy_prime import CommandError, ErrorReason, RoombaError
 
 try:
     state = await robot.dock(wait=30)
     print("the robot is", state.activity)
 except CommandError as err:
-    if err.reason is CloudErrorReason.PUBLISH_NOT_DELIVERED:
+    if err.reason is ErrorReason.PUBLISH_NOT_DELIVERED:
         print("nobody took it")
     else:
         print("the robot did not react, it is", err.state.activity if err.state else "unknown")
-except CloudError as err:
+except RoombaError as err:
     print("the robot cannot be reached:", err)
 ```
 
 `CommandError` is about the command. Before it is sent, connecting and reading the state can
 fail, with a `ShadowError`, or with an `AuthError` when the login has to be renewed. Both are
-a `CloudError`, and then nothing was sent.
+a `RoombaError`, and then nothing was sent.
 
 `wait` is the longest time in seconds. The call ends earlier, as soon as the state shows
 what was asked for:

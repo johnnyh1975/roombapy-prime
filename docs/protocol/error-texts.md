@@ -29,14 +29,14 @@ see [connection.md](connection.md#errors).
 
 ```python
 state = await robot.get_current_state()
-status = state.clean_mission_status
-if status is not None and status.error:
+status = state.mission
+if status is not None and status.error_code:
     text = status.error_text
-    print(text.for_robot(robot.name).label if text else f"Error {status.error}")
+    print(text.for_robot(robot.name).label if text else f"Error {status.error_code}")
 ```
 
 `error_text` is there for a fault of the robot, `not_ready_text` for the reason why a Classic robot
-does not start, both at `state.clean_mission_status`; `state.dock` and a mission from
+does not start, both at `state.mission`; `state.dock` and a mission from
 `list_missions()` have an `error_text` too. Each is an `ErrorText`:
 
 | | |
@@ -98,7 +98,7 @@ text = classic_not_ready_text(15, "en")
 print(text["label"])
 ```
 
-`state.clean_mission_status.not_ready_text` is the same text for a state from
+`state.mission.not_ready_text` is the same text for a state from
 `home.robot()`.
 
 These numbers are no error codes: 15 is a low battery here, and a robot that

@@ -5,7 +5,7 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.m
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import IntEnum, StrEnum
 from typing import Any
 
@@ -57,7 +57,7 @@ class DoneCode(StrEnum):
 
 from .mission_control import CommandParams, PadCategory, Region
 
-from ._shape import _as_dict, _as_list, _first
+from ._shape import _as_dict, _as_list, _first, _moment
 __all__ = [
     "CommandEvent",
     "CoverageStrategy",
@@ -359,16 +359,6 @@ class MissionCommandRecord:
         )
 
 
-def _moment(seconds: Any) -> datetime | None:
-    """Seconds since 1970 as a time in UTC, None for what is none."""
-    if type(seconds) is not int or seconds <= 0:
-        return None
-    try:
-        return datetime.fromtimestamp(seconds, UTC)
-    except (OverflowError, OSError, ValueError):
-        return None
-
-
 @dataclass(frozen=True)
 class MissionHistoryEntry:
     """One mission of the history, from a Prime or a Classic robot.
@@ -446,6 +436,11 @@ class MissionHistoryEntry:
     def ended_at(self) -> datetime | None:
         """`timestamp` as a time in UTC."""
         return _moment(self.timestamp)
+
+    @property
+    def duration_minutes(self) -> int | None:
+        """`duration_m`: the minutes from start to end."""
+        return self.duration_m
 
     @property
     def error_text(self) -> ErrorText | None:

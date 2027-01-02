@@ -54,7 +54,7 @@ from ._prime_watch import TopicWatch
 from ._robot_rest_calls import DeprecatedRestCalls
 from ._shadow_view import ShadowView, reported_of
 from .errors import (
-    CloudErrorReason,
+    ErrorReason,
     CommandError,
     InvalidArgumentError,
     NotSupportedError,
@@ -359,7 +359,7 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
                 raise CommandError(
                     f"The cloud took the change, and the robot did not report it within "
                     f"{wait:g} s: {', '.join(missing)}.",
-                    reason=CloudErrorReason.ROBOT_DID_NOT_REACT,
+                    reason=ErrorReason.ROBOT_DID_NOT_REACT,
                 ) from None
             return now
 

@@ -17,7 +17,7 @@ import pytest_asyncio
 import roombapy
 
 from roombapy_prime import (
-    CloudErrorReason,
+    ErrorReason,
     Home,
     InvalidArgumentError,
     RobotKind,
@@ -160,7 +160,7 @@ async def test_a_search_that_cannot_start_says_why(
         for call in (discover_robots(wait=0.1), home.discover_local(wait=0.1)):
             with pytest.raises(ShadowConnectionError, match="holds UDP port 5678") as caught:
                 await call
-            assert caught.value.reason is CloudErrorReason.CONNECTION_FAILED
+            assert caught.value.reason is ErrorReason.CONNECTION_FAILED
 
 
 @pytest.mark.asyncio

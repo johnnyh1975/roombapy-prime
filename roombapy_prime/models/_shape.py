@@ -10,6 +10,7 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/API_REFERENCE.md#tw
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 #: Private helpers only; nothing here is part of the models namespace.
@@ -33,3 +34,13 @@ def _first(data: dict[str, Any], *keys: str) -> Any:
 def _as_dict(value: Any) -> dict[str, Any]:
     """The value if it is an object, else an empty one."""
     return value if isinstance(value, dict) else {}
+
+
+def _moment(seconds: Any) -> datetime | None:
+    """Seconds since 1970 as a time in UTC, None for what is none."""
+    if type(seconds) is not int or seconds <= 0:
+        return None
+    try:
+        return datetime.fromtimestamp(seconds, UTC)
+    except (OverflowError, OSError, ValueError):
+        return None

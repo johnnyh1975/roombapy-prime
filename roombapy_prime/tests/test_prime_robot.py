@@ -21,7 +21,7 @@ from roombapy_prime._redact import mask_id
 
 import pytest
 
-from roombapy_prime.errors import CloudErrorReason, ShadowError
+from roombapy_prime.errors import ErrorReason, ShadowError
 from roombapy_prime.models import MapUpdateMessage, PositionUpdateMessage
 from roombapy_prime.mqtt_client import ShadowResponse
 from roombapy_prime.prime_robot import PrimeRobot
@@ -2469,7 +2469,7 @@ async def test_refresh_loop_takes_the_token_of_its_own_robot() -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("error", "timed_out"), [
     (TimeoutError(), True),
-    (ShadowError("no answer", reason=CloudErrorReason.TIMEOUT), True),
+    (ShadowError("no answer", reason=ErrorReason.TIMEOUT), True),
     (RuntimeError("refused"), False),
 ])
 async def test_refresh_loop_tells_a_timeout_from_a_failure(caplog, error, timed_out) -> None:

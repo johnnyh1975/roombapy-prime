@@ -273,7 +273,7 @@ def parse_map_version_region_ids(data: dict[str, Any] | None) -> list[str]:
 
 
 def rooms_of_map(details: P2MapData, document: dict[str, Any] | None) -> list[RoomMetadataEntry]:
-    """The rooms and zones a map has now, from its two sources. `rest.get_map_rooms()` asks
+    """The rooms and zones a map has now, from its two sources. `rest.list_rooms()` asks
     for both.
 
     The document of the version lists the rooms there are and no zones. So a room that

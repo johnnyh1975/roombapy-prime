@@ -21,7 +21,7 @@ from roombapy import RoombaAuthError, RoombaClient, RoombaConnectionError
 from roombapy_prime import (
     ClassicEphemeralRobot,
     ClassicSmartRobot,
-    CloudErrorReason,
+    ErrorReason,
     CommandError,
     Home,
     Room,
@@ -190,7 +190,7 @@ async def test_a_connect_that_never_ends_is_an_error(
     with pytest.raises(ShadowConnectionError, match="No local connection .* Check its address") as caught:
         await asyncio.wait_for(upstairs.get_current_state(), 2)
 
-    assert caught.value.reason is CloudErrorReason.TIMEOUT
+    assert caught.value.reason is ErrorReason.TIMEOUT
 
 
 @pytest.mark.asyncio
@@ -202,7 +202,7 @@ async def test_a_robot_that_does_nothing_is_an_error(upstairs: Any, robots: list
     with pytest.raises(CommandError, match=r"not ready: 15 \(Low battery\)") as caught:
         await upstairs.start(wait=0.02)
 
-    assert caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
+    assert caught.value.reason is ErrorReason.ROBOT_DID_NOT_REACT
 
 
 @pytest.mark.asyncio
@@ -346,7 +346,7 @@ async def test_the_state_is_followed_and_each_one_stays_as_it_was(
         await robots[0].disconnect()
         with pytest.raises(ShadowConnectionError) as caught:
             await anext(states)
-    assert caught.value.reason is CloudErrorReason.NOT_CONNECTED
+    assert caught.value.reason is ErrorReason.NOT_CONNECTED
 
 
 @pytest.mark.asyncio
@@ -388,7 +388,7 @@ async def test_a_password_refused_later_ends_the_watch_and_is_tried_anew(
         with contextlib.suppress(StopAsyncIteration), pytest.raises(ShadowError) as caught:
             while True:
                 await asyncio.wait_for(anext(states), 1)
-    assert caught.value.reason is CloudErrorReason.LOCAL_PASSWORD_REJECTED
+    assert caught.value.reason is ErrorReason.LOCAL_PASSWORD_REJECTED
 
     await upstairs.get_current_state()
     assert len(robots) == 2
@@ -396,12 +396,12 @@ async def test_a_password_refused_later_ends_the_watch_and_is_tried_anew(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("refusal", "error", "reason"), [
-    (RoombaAuthError("no"), ShadowError, CloudErrorReason.LOCAL_PASSWORD_REJECTED),
-    (RoombaConnectionError("no"), ShadowConnectionError, CloudErrorReason.CONNECTION_FAILED),
+    (RoombaAuthError("no"), ShadowError, ErrorReason.LOCAL_PASSWORD_REJECTED),
+    (RoombaConnectionError("no"), ShadowConnectionError, ErrorReason.CONNECTION_FAILED),
 ])
 async def test_a_robot_out_of_reach_is_an_error_of_this_library(
     upstairs: Any, monkeypatch: pytest.MonkeyPatch,
-    refusal: Exception, error: type[Exception], reason: CloudErrorReason,
+    refusal: Exception, error: type[Exception], reason: ErrorReason,
 ) -> None:
     monkeypatch.setattr(_Robot, "refuse", refusal)
     await upstairs.use_local(ADDRESS)
@@ -423,7 +423,7 @@ async def test_a_silent_robot_and_a_lost_connection(
     await upstairs.use_local(ADDRESS)
     with pytest.raises(ShadowError, match="did not send its state .* Try again") as caught:
         await upstairs.get_current_state()
-    assert caught.value.reason is CloudErrorReason.TIMEOUT
+    assert caught.value.reason is ErrorReason.TIMEOUT
 
     robots[0]._connected = False
     with pytest.raises(ShadowConnectionError, match="down"):
@@ -436,7 +436,7 @@ async def test_a_silent_robot_and_a_lost_connection(
     monkeypatch.setattr(robots[0], "_publish", gone)
     with pytest.raises(CommandError) as not_sent:
         await upstairs.find()
-    assert not_sent.value.reason is CloudErrorReason.PUBLISH_NOT_DELIVERED
+    assert not_sent.value.reason is ErrorReason.PUBLISH_NOT_DELIVERED
 
 
 @pytest.mark.asyncio
@@ -447,7 +447,7 @@ async def test_a_client_of_the_caller_is_used_and_left_alone(
     await upstairs.use_local(client=mine)
     with pytest.raises(ShadowConnectionError, match="call its connect") as caught:
         await upstairs.find()
-    assert caught.value.reason is CloudErrorReason.NOT_CONNECTED
+    assert caught.value.reason is ErrorReason.NOT_CONNECTED
 
     await mine.connect()
     await upstairs.find()
@@ -489,7 +489,7 @@ async def test_a_home_without_an_account_has_the_robots_that_are_added(
             ADDRESS, CLASSIC, "local")
         (report,) = await home.get_current_states()
         assert report.state is not None
-        assert (report.robot, report.state.bat_pct, report.online) == (garage, 80, True)
+        assert (report.robot, report.state.bat_pct, report.is_online) == (garage, 80, True)
         await garage.start(wait=1)
 
         # Everything from the cloud says that there is none.
@@ -639,7 +639,7 @@ async def test_a_robot_that_cannot_be_added_leaves_nothing_behind(
         monkeypatch.setattr(_Robot, "first", {"batPct": 80})
         with pytest.raises(ShadowError, match="what it is") as caught:
             await home.add_local(ADDRESS, blid=CLASSIC, password="pw")
-        assert caught.value.reason is CloudErrorReason.TIMEOUT
+        assert caught.value.reason is ErrorReason.TIMEOUT
         assert (home.robots, robots[0].connected) == ([], False)
 
         # Seen on a 600: it has no abilities to tell. The model is enough.
@@ -751,7 +751,7 @@ async def test_closing_does_not_wait_for_a_robot_that_does_not_answer(
 
     for ended in await asyncio.gather(*calls, return_exceptions=True):
         assert isinstance(ended, ShadowConnectionError)
-        assert ended.reason is CloudErrorReason.NOT_CONNECTED
+        assert ended.reason is ErrorReason.NOT_CONNECTED
     assert len(robots) == 1
     for later in (upstairs.start(), upstairs.use_local(ADDRESS), call(home)):
         with pytest.raises(ShadowConnectionError, match="was closed"):
@@ -952,15 +952,15 @@ async def test_a_robot_that_is_known_is_added_while_it_is_switched_off(
         assert robots == []
         assert (type(seven), seven.name, seven.sku) == (ClassicSmartRobot, "Seven", "i755640")
         (report,) = await home.get_current_states()
-        assert (report.state, report.online) == (None, False)
+        assert (report.state, report.is_online) == (None, False)
         assert isinstance(report.error, ShadowConnectionError)
 
         async with asyncio.timeout(2), aclosing(home.watch_current_states()) as reports:
             off = await anext(reports)
             monkeypatch.setattr(_Robot, "refuse", None)
             on = await anext(reports)
-        assert (off.online, off.error is None) == (False, False)
-        assert (on.online, on.error, on.state and on.state.bat_pct) == (True, None, 80)
+        assert (off.is_online, off.error is None) == (False, False)
+        assert (on.is_online, on.error, on.state and on.state.bat_pct) == (True, None, 80)
 
         again = await home.add_local("192.0.2.21", blid=CLASSIC, password="pw", sku="i755640", name="Nr. 7")
         assert (again is seven, seven.name) == (True, "Nr. 7")

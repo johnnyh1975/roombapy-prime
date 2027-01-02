@@ -24,7 +24,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from roombapy_prime import obstacle_images as oi
 from roombapy_prime.auth import GigyaSession, LoginResult, RobotLoginEntry
-from roombapy_prime.errors import CloudError, CloudErrorReason, InvalidArgumentError, UnknownRobotError
+from roombapy_prime.errors import RoombaError, ErrorReason, InvalidArgumentError, UnknownRobotError
 from roombapy_prime.models import MissionImageReview
 from roombapy_prime.rest_client import RestHTTPError
 
@@ -138,7 +138,7 @@ class TestRequests:
     def test_the_certificate_is_read_from_the_reply(self) -> None:
         assert oi.certificate_from_reply({"certification": "PEM"}) == "PEM"
         for bad in ({}, {"certification": {}}, [], {"certification": ""}):
-            with pytest.raises(CloudError):
+            with pytest.raises(RoombaError):
                 oi.certificate_from_reply(bad)
 
 
@@ -205,12 +205,12 @@ class TestRegisterDevice:
         self, key: oi.DeviceKey, user_cert: bool | None,
     ) -> None:
         session = _Session()
-        with pytest.raises(CloudError) as err:
+        with pytest.raises(RoombaError) as err:
             await oi.register_device(
                 session, _login(user_cert=user_cert), BLID,  # type: ignore[arg-type]
                 app_id=APP_ID, cloud_env="prod", key=key,
             )
-        assert err.value.reason is CloudErrorReason.NOT_SUPPORTED
+        assert err.value.reason is ErrorReason.NOT_SUPPORTED
         assert session.posts == []
 
     @pytest.mark.asyncio
@@ -235,7 +235,7 @@ class TestRegisterDevice:
 
     @pytest.mark.asyncio
     async def test_no_json_answer_is_an_error(self, key: oi.DeviceKey) -> None:
-        with pytest.raises(CloudError, match="no JSON"):
+        with pytest.raises(RoombaError, match="no JSON"):
             await oi.register_device(
                 _Session(_Resp(200, "<html>")), _login(), BLID,  # type: ignore[arg-type]
                 app_id=APP_ID, cloud_env="prod", key=key,
@@ -250,7 +250,7 @@ class TestRegisterDevice:
         with pytest.raises(InvalidArgumentError):
             await oi.register_device(_Session(), no_gigya, BLID, app_id=APP_ID,  # type: ignore[arg-type]
                                      cloud_env="prod")
-        with pytest.raises(CloudError, match="httpProdSecBaseAuth"):
+        with pytest.raises(RoombaError, match="httpProdSecBaseAuth"):
             await oi.register_device(_Session(), _login(httpProdSecBaseAuth=""), BLID,  # type: ignore[arg-type]
                                      app_id=APP_ID, cloud_env="prod")
 
@@ -564,12 +564,12 @@ def test_base64_that_is_not_strictly_base64_raises(text) -> None:
     (["x"], "list"),
 ])
 def test_a_certificate_answer_without_one_names_what_came(answer, keys) -> None:
-    from roombapy_prime.errors import CloudErrorReason
+    from roombapy_prime.errors import ErrorReason
 
-    with pytest.raises(CloudError) as caught:
+    with pytest.raises(RoombaError) as caught:
         oi.certificate_from_reply(answer)
     assert keys in str(caught.value)
-    assert caught.value.reason is CloudErrorReason.RESPONSE_MALFORMED
+    assert caught.value.reason is ErrorReason.RESPONSE_MALFORMED
 
 
 # --- How the edek_list and the manifest are found ----------------------------
@@ -671,10 +671,10 @@ class TestTheCertificateServiceExactly:
 
     @pytest.mark.asyncio
     async def test_an_answer_that_is_not_json_is_malformed(self) -> None:
-        with pytest.raises(CloudError) as excinfo:
+        with pytest.raises(RoombaError) as excinfo:
             await oi._post_cca(_Session(_Resp(200, "<html>")), "https://c.example.invalid/X", {}, 5.0)  # type: ignore[arg-type]
 
-        assert excinfo.value.reason is CloudErrorReason.RESPONSE_MALFORMED
+        assert excinfo.value.reason is ErrorReason.RESPONSE_MALFORMED
 
     @pytest.mark.asyncio
     async def test_the_request_keeps_the_callers_timeout(
@@ -706,12 +706,12 @@ class TestTheCertificateServiceExactly:
             await oi.register_device(  # type: ignore[arg-type]
                 _Session(), no_gigya, BLID, app_id=APP_ID, cloud_env="prod", key=key,
             )
-        with pytest.raises(CloudError) as excinfo:
+        with pytest.raises(RoombaError) as excinfo:
             await oi.register_device(
                 _Session(), _login(httpProdSecBaseAuth=""), BLID, app_id=APP_ID,  # type: ignore[arg-type]
                 cloud_env="prod", key=key,
             )
-        assert excinfo.value.reason is CloudErrorReason.RESPONSE_MALFORMED
+        assert excinfo.value.reason is ErrorReason.RESPONSE_MALFORMED
 
 
 class TestTheImagesExactly:

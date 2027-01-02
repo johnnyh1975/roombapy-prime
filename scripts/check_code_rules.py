@@ -9,7 +9,7 @@
 - Imports follow the layers of docs/ARCHITECTURE.md.
 - `PrimeRobot` gets no new method that only calls the REST client.
 - Each module of `models/` names what it exports in `__all__`.
-- A `ShadowError` names its `reason`, `CloudErrorReason.UNKNOWN` stays in errors.py,
+- A `ShadowError` names its `reason`, `ErrorReason.UNKNOWN` stays in errors.py,
   and nothing outside the parsers raises a plain RuntimeError or ValueError.
 - The tools read wire data with `field()`, not `getattr()`: on a dict that gives the
   default without a word. A tool that talks over MQTT asks for the connection, and
@@ -235,14 +235,14 @@ def unnamed_exports(tree: ast.Module) -> Iterator[Finding]:
 
 def unclear_errors(tree: ast.Module, part: str) -> Iterator[Finding]:
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and ast.unparse(node).endswith("CloudErrorReason.UNKNOWN"):
-            yield node.lineno, "error without a reason", "CloudErrorReason.UNKNOWN"
+        if isinstance(node, ast.Attribute) and ast.unparse(node).endswith("ErrorReason.UNKNOWN"):
+            yield node.lineno, "error without a reason", "ErrorReason.UNKNOWN"
         if (isinstance(node, ast.Call) and _name_of(node.func) == "ShadowError"
                 and not any(one.arg == "reason" for one in node.keywords)):
             yield node.lineno, "error without a reason", "ShadowError(...) without reason="
         if (part not in _PLAIN_ERRORS and isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call)
                 and _name_of(node.exc.func) in ("RuntimeError", "ValueError")):
-            yield node.lineno, "plain error", "raise a CloudError, such as InvalidArgumentError"
+            yield node.lineno, "plain error", "raise a RoombaError, such as InvalidArgumentError"
 
 
 def tool_habits(tree: ast.Module) -> Iterator[Finding]:

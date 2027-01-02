@@ -5,8 +5,9 @@ from __future__ import annotations
 
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
-from ._shape import _as_list
+from ._shape import _as_list, _moment
 
 
 __all__ = [
@@ -74,6 +75,11 @@ class RobotPart:
     count_used: int | None = None
     counter_category: str | None = None
     reset_by: str | None = None
+
+    @property
+    def last_updated_at(self) -> datetime | None:
+        """`last_updated_ts` as a time in UTC."""
+        return _moment(self.last_updated_ts)
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> RobotPart:

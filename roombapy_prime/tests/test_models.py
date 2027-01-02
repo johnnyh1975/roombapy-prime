@@ -9082,6 +9082,48 @@ def test_the_times_of_a_recorded_mission_know_their_zone() -> None:
 
     assert mission.started_at == datetime(2026, 8, 24, 9, 5, 22, tzinfo=UTC)
     assert mission.ended_at == datetime(2026, 8, 24, 9, 15, 45, tzinfo=UTC)
+    assert mission.duration_minutes == recorded[0]["durationM"]
+
+
+def test_the_dock_has_a_name_for_each_of_its_works() -> None:
+    from roombapy_prime.models import DockState, DockStatus
+
+    dock = DockStatus.from_json(
+        {"error": 224, "pwState": 601, "pdState": 701, "frState": 400, "tankLvl": 100})
+
+    assert (dock.error_code, dock.refill_state, dock.tank_level) == (224, 400, 100)
+    assert dock.washing_state is DockState.PAD_WASH_OKAY
+    assert dock.drying_state is DockState.PAD_DRY_OKAY
+
+
+def test_a_part_knows_when_it_was_updated() -> None:
+    from datetime import UTC, datetime
+
+    from roombapy_prime.models import RobotPart
+
+    part = RobotPart.from_json({"part_id": "1", "last_updated_ts": 1798806070})
+    assert part.last_updated_at == datetime(2027, 1, 1, 12, 21, 10, tzinfo=UTC)
+
+
+def test_the_state_of_a_recorded_robot_has_the_names_of_the_history() -> None:
+    from datetime import UTC, datetime
+    from pathlib import Path
+
+    recorded = json.loads(
+        (Path(__file__).parent / "fixtures" / "prime_mission_775.json").read_text(encoding="utf-8"))
+    sent: dict[str, object] = {}
+    for step in next(value for value in recorded.values() if isinstance(value, list)):
+        sent |= step["reported"]
+        if (sent.get("cleanMissionStatus") or {}).get("sqft") and "batPct" in sent:
+            break
+    state = RobotState.from_json(sent)
+
+    assert state.battery_percent == sent["batPct"]
+    assert state.mission is state.clean_mission_status
+    assert state.mission.started_at == datetime(2027, 1, 1, 12, 21, 10, tzinfo=UTC)
+    assert state.mission.square_feet_covered == 21
+    assert (state.mission.error_code, state.mission.mission_number) == (0, 18)
+    assert RobotState().mission is None
 
 
 @pytest.mark.parametrize("value", [None, 0, -5, True, "1787562322", 10**18, [1]])

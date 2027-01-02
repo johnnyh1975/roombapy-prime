@@ -33,7 +33,7 @@ from aiomqtt.exceptions import MqttConnectError
 from roombapy_prime._mqtt_subscriptions import _suback_is_failure
 from roombapy_prime._mqtt_topics import shadow_base
 from roombapy_prime.auth import ConnectionToken
-from roombapy_prime.errors import CloudError, CloudErrorReason
+from roombapy_prime.errors import RoombaError, ErrorReason
 from roombapy_prime.mqtt_client import (
     CLOUD_IDLE_LIMIT_SEC,
     PrimeMqttClient,
@@ -270,7 +270,7 @@ async def test_get_shadow_named_times_out_on_ephemeral() -> None:
     with pytest.raises(ShadowError, match="Ask once more, then go on without it. .GET on") as excinfo:
         await client.get_shadow(named="rw-settings", timeout=0.1)
 
-    assert excinfo.value.reason is CloudErrorReason.TIMEOUT
+    assert excinfo.value.reason is ErrorReason.TIMEOUT
 
 
 @pytest.mark.asyncio
@@ -294,7 +294,7 @@ async def test_get_shadow_rejected() -> None:
     with pytest.raises(ShadowError, match="rejected") as excinfo:
         await client.get_shadow(timeout=1.0)
 
-    assert excinfo.value.reason is CloudErrorReason.SHADOW_REJECTED
+    assert excinfo.value.reason is ErrorReason.SHADOW_REJECTED
 
 
 @pytest.mark.asyncio
@@ -341,8 +341,8 @@ async def test_update_shadow_rejected_and_unanswered() -> None:
     with pytest.raises(ShadowError, match="did not answer within 0.1 s: .*UPDATE on") as unanswered:
         await client.update_shadow({"binPause": False}, timeout=0.1)
 
-    assert rejected.value.reason is CloudErrorReason.SHADOW_REJECTED
-    assert unanswered.value.reason is CloudErrorReason.TIMEOUT
+    assert rejected.value.reason is ErrorReason.SHADOW_REJECTED
+    assert unanswered.value.reason is ErrorReason.TIMEOUT
 
 
 @pytest.mark.asyncio
@@ -355,7 +355,7 @@ async def test_get_shadow_before_connect_raises_a_readable_error() -> None:
     with pytest.raises(ShadowError, match="Not connected") as excinfo:
         await client.get_shadow(timeout=0.1)
 
-    assert excinfo.value.reason is CloudErrorReason.NOT_CONNECTED
+    assert excinfo.value.reason is ErrorReason.NOT_CONNECTED
     assert "Call connect() first" in str(excinfo.value)
 
 
@@ -374,7 +374,7 @@ class TestAShadowGetIsActuallySent:
             await client.get_shadow(timeout=1.0)
 
         assert "rc=4" in str(excinfo.value)
-        assert excinfo.value.reason is CloudErrorReason.PUBLISH_NOT_DELIVERED
+        assert excinfo.value.reason is ErrorReason.PUBLISH_NOT_DELIVERED
 
     @pytest.mark.asyncio
     async def test_a_publish_without_puback_is_caught(self) -> None:
@@ -386,7 +386,7 @@ class TestAShadowGetIsActuallySent:
         with pytest.raises(ShadowError, match="did not confirm the message within .* before you send it again") as excinfo:
             await client.get_shadow(timeout=1.0)
 
-        assert excinfo.value.reason is CloudErrorReason.PUBLISH_NOT_DELIVERED
+        assert excinfo.value.reason is ErrorReason.PUBLISH_NOT_DELIVERED
 
     @pytest.mark.asyncio
     async def test_an_answer_that_arrived_anyway_wins(self, fixtures_dir: Path) -> None:
@@ -861,7 +861,7 @@ class TestSubscribeAndWaitOutcomes:
             await client.subscribe("restricted/topic", lambda msg: None)
 
         assert "restricted/topic" in str(exc_info.value)
-        assert exc_info.value.reason is CloudErrorReason.SUBSCRIPTION_REJECTED
+        assert exc_info.value.reason is ErrorReason.SUBSCRIPTION_REJECTED
 
     @pytest.mark.asyncio
     async def test_only_the_rejected_topic_is_named(self) -> None:
@@ -901,7 +901,7 @@ class TestSubscribeAndWaitOutcomes:
         with pytest.raises(SubscriptionRejectedError, match="had just dropped. Try again") as excinfo:
             await client._subscriptions.request(["p/things/0123456789ABCDEF/cmd"], timeout=0.2)
 
-        assert excinfo.value.reason is CloudErrorReason.SUBSCRIPTION_NOT_SENT
+        assert excinfo.value.reason is ErrorReason.SUBSCRIPTION_NOT_SENT
         assert "p/things/…CDEF/cmd" in str(excinfo.value)
         assert "0123456789ABCDEF" not in str(excinfo.value)
 
@@ -1004,15 +1004,15 @@ class TestALateSubackIsStillASuback:
 
 @pytest.mark.asyncio
 async def test_no_client_after_reconnect_is_a_cloud_error() -> None:
-    """Was a builtin ConnectionError, past every `except CloudError`."""
+    """Was a builtin ConnectionError, past every `except RoombaError`."""
     client = PrimeMqttClient(token=_dummy_token(), endpoint="e", blid="x")
     client._connection.reconnect = AsyncMock()  # type: ignore[method-assign]  # leaves no client
 
-    with pytest.raises(CloudError) as excinfo:
+    with pytest.raises(RoombaError) as excinfo:
         await client._subscriptions.request(["some/topic"], timeout=0.2)
 
     assert isinstance(excinfo.value, ShadowError)
-    assert excinfo.value.reason is CloudErrorReason.CONNECTION_FAILED
+    assert excinfo.value.reason is ErrorReason.CONNECTION_FAILED
 
 
 class TestSubackReasonCodeHandling:
@@ -1199,8 +1199,8 @@ async def test_publishing_before_connect_is_not_connected() -> None:
     with pytest.raises(ShadowError) as command:
         await client.publish_cmd_payload("irbt-prefix", {"command": "start"})
 
-    assert timeline.value.reason is CloudErrorReason.NOT_CONNECTED
-    assert command.value.reason is CloudErrorReason.NOT_CONNECTED
+    assert timeline.value.reason is ErrorReason.NOT_CONNECTED
+    assert command.value.reason is ErrorReason.NOT_CONNECTED
 
 
 @pytest.mark.asyncio
@@ -1211,7 +1211,7 @@ async def test_a_publish_on_a_dead_connection_says_so() -> None:
     with pytest.raises(ShadowError, match="Not sent: .* is down. Try again") as excinfo:
         await client.request_mission_timeline("irbt-prefix", 1)
 
-    assert excinfo.value.reason is CloudErrorReason.PUBLISH_NOT_DELIVERED
+    assert excinfo.value.reason is ErrorReason.PUBLISH_NOT_DELIVERED
     assert fake.published == []
 
 
@@ -1304,7 +1304,7 @@ async def test_reconnect_and_replace_token_before_connect_raise_readably() -> No
         await client.replace_token(_dummy_token("new"))
 
     assert "Not connected" in str(reconnect.value)
-    assert reconnect.value.reason is CloudErrorReason.NOT_CONNECTED
+    assert reconnect.value.reason is ErrorReason.NOT_CONNECTED
 
 
 @pytest.mark.asyncio
@@ -1702,15 +1702,15 @@ def _aiomqtt_style_failure(original: BaseException) -> MqttError:
 @pytest.mark.parametrize(
     ("openssl_says", "reason"),
     [
-        ("unable to get local issuer certificate", CloudErrorReason.SSL_LOCAL_TRUST_STORE),
-        ("certificate has expired", CloudErrorReason.SSL_CERTIFICATE_EXPIRED),
-        ("some unfamiliar TLS failure", CloudErrorReason.SSL_UNVERIFIED),
+        ("unable to get local issuer certificate", ErrorReason.SSL_LOCAL_TRUST_STORE),
+        ("certificate has expired", ErrorReason.SSL_CERTIFICATE_EXPIRED),
+        ("some unfamiliar TLS failure", ErrorReason.SSL_UNVERIFIED),
     ],
     ids=["local-trust-store", "expired", "unknown"],
 )
 @pytest.mark.asyncio
 async def test_connect_certificate_failure_is_diagnosed_as_login_diagnoses_it(
-    monkeypatch: pytest.MonkeyPatch, openssl_says: str, reason: CloudErrorReason
+    monkeypatch: pytest.MonkeyPatch, openssl_says: str, reason: ErrorReason
 ) -> None:
     """aiomqtt drops the original error from the chain (`from None`);
     the certificate diagnosis needs it, and finds it as __context__."""
@@ -1736,7 +1736,7 @@ async def test_connect_without_any_connection_is_connection_failed(
     with pytest.raises(ShadowConnectionError) as excinfo:
         await _live_client(monkeypatch, fake)
 
-    assert excinfo.value.reason is CloudErrorReason.CONNECTION_FAILED
+    assert excinfo.value.reason is ErrorReason.CONNECTION_FAILED
     assert isinstance(excinfo.value.__cause__, OSError)
 
 
@@ -1752,7 +1752,7 @@ async def test_a_refused_connack_is_connect_refused(monkeypatch: pytest.MonkeyPa
         await _live_client(monkeypatch, fake)
 
     assert "Not authorized" in str(excinfo.value)
-    assert excinfo.value.reason is CloudErrorReason.CONNECT_REFUSED
+    assert excinfo.value.reason is ErrorReason.CONNECT_REFUSED
 
 
 @pytest.mark.asyncio
@@ -1762,7 +1762,7 @@ async def test_no_connack_in_time_is_a_timeout(monkeypatch: pytest.MonkeyPatch) 
     with pytest.raises(ShadowError, match="did not answer the connection within 1 s. Try again") as excinfo:
         await _live_client(monkeypatch, fake)
 
-    assert excinfo.value.reason is CloudErrorReason.TIMEOUT
+    assert excinfo.value.reason is ErrorReason.TIMEOUT
 
 
 @pytest.mark.asyncio
@@ -1772,7 +1772,7 @@ async def test_any_other_connect_failure_is_still_a_shadow_error(monkeypatch: py
     with pytest.raises(ShadowError) as excinfo:
         await _live_client(monkeypatch, fake)
 
-    assert excinfo.value.reason is CloudErrorReason.CONNECTION_FAILED
+    assert excinfo.value.reason is ErrorReason.CONNECTION_FAILED
 
 
 # --- what goes on the wire -----------------------------------------------
@@ -1878,7 +1878,7 @@ async def test_a_connack_timeout_as_aiomqtt_raises_it_is_a_timeout(monkeypatch: 
     with pytest.raises(ShadowError) as excinfo:
         await _live_client(monkeypatch, fake)
 
-    assert excinfo.value.reason is CloudErrorReason.TIMEOUT
+    assert excinfo.value.reason is ErrorReason.TIMEOUT
     assert "did not answer the connection" in str(excinfo.value)
     assert not isinstance(excinfo.value, ShadowConnectionError)
 
@@ -2200,7 +2200,7 @@ async def test_a_shared_failure_keeps_nobody_alive_and_is_its_own_for_each(
 
     assert len({id(one) for one in errors}) == 3
     assert {str(one) for one in errors} == {str(errors[0])}
-    assert {one.reason for one in errors} == {CloudErrorReason.TIMEOUT}
+    assert {one.reason for one in errors} == {ErrorReason.TIMEOUT}
     del errors, caller
     await asyncio.sleep(0)  # The event loop still holds the results.
     gc.collect()
@@ -2298,7 +2298,7 @@ async def test_a_closed_connection_is_not_reconnected(monkeypatch: pytest.Monkey
     with pytest.raises(ShadowError) as caught:
         await client.reconnect(timeout=1.0)
 
-    assert caught.value.reason is CloudErrorReason.NOT_CONNECTED
+    assert caught.value.reason is ErrorReason.NOT_CONNECTED
 
 
 @pytest.mark.asyncio
@@ -2964,7 +2964,7 @@ async def test_a_publish_before_connect_says_so(call) -> None:
     client = PrimeMqttClient(token=_dummy_token(), endpoint="e", blid="B")
     with pytest.raises(ShadowError) as caught:
         await call(client)
-    assert caught.value.reason is CloudErrorReason.NOT_CONNECTED
+    assert caught.value.reason is ErrorReason.NOT_CONNECTED
 
 
 @pytest.mark.asyncio
@@ -3064,7 +3064,7 @@ class TestSubscribeExactly:
 
         with pytest.raises(ShadowError) as excinfo:
             await client._subscriptions.request(["a/topic"], timeout=0.1)
-        assert excinfo.value.reason is CloudErrorReason.CONNECTION_FAILED
+        assert excinfo.value.reason is ErrorReason.CONNECTION_FAILED
 
     @pytest.mark.asyncio
     async def test_every_topic_of_a_batch_gets_its_own_outcome(
@@ -3236,7 +3236,7 @@ class TestReleasingAnswerTopics:
         active.clear()
         with pytest.raises(ShadowError) as caught:
             await client.get_shadow("x", timeout=0.05)
-        assert caught.value.reason is CloudErrorReason.TIMEOUT
+        assert caught.value.reason is ErrorReason.TIMEOUT
         assert (await client.get_shadow("x", timeout=0.2)).topic.endswith("x/get/accepted")
 
     @pytest.mark.asyncio
@@ -3421,7 +3421,7 @@ class TestOpeningAndClosingExactly:
         with pytest.raises(ShadowError) as excinfo:
             await client.reconnect(timeout=1.0)
 
-        assert excinfo.value.reason is CloudErrorReason.NOT_CONNECTED
+        assert excinfo.value.reason is ErrorReason.NOT_CONNECTED
 
     @pytest.mark.asyncio
     async def test_connect_on_a_connected_client_reopens_only_without_a_disconnect_meanwhile(
@@ -3729,7 +3729,7 @@ class TestMessagesAndEndsExactly:
 
         with pytest.raises(ShadowError, match="odd") as excinfo:
             _raise_connect_error(MqttError("odd"), 1.0)
-        assert excinfo.value.reason is CloudErrorReason.CONNECTION_FAILED
+        assert excinfo.value.reason is ErrorReason.CONNECTION_FAILED
 
         with pytest.raises(ShadowError, match="^Could not connect to iRobot's cloud servers"):
             _raise_connect_error(_aiomqtt_style_failure(OSError("no route")), 1.0)

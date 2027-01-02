@@ -24,7 +24,7 @@ from roombapy_prime import (
     AuthRateLimitedError,
     CloudAccount,
     CloudCredentials,
-    CloudErrorReason,
+    ErrorReason,
     CommandError,
     ConnectionToken,
     DiscoveredRobot,
@@ -36,7 +36,7 @@ from roombapy_prime import (
     ShadowConnectionError,
     ShadowError,
     open_home,
-    CloudError,
+    RoombaError,
     InvalidArgumentError,
     RestServerError,
     SmartRobot,
@@ -105,7 +105,7 @@ async def _run(
     )
     rest = MagicMock(spec=PrimeRestClient)
     rest.list_maps = AsyncMock(return_value=parse_active_map_versions(_MAPS))
-    rest._rooms_to_clean = rest.get_map_rooms = AsyncMock(
+    rest._rooms_to_clean = rest.list_rooms = AsyncMock(
         return_value=rest.list_maps.return_value[0].rooms_metadata)
     rest._map_and_rooms = AsyncMock(return_value=(
         P2MapData.from_json(_MAPS[0]), rest.list_maps.return_value[0].rooms_metadata))
@@ -170,7 +170,7 @@ async def test_know_whether_it_worked(capsys: pytest.CaptureFixture[str]) -> Non
     docked = RobotState.from_json({"cleanMissionStatus": {"phase": "charge"}})
     robot.dock = AsyncMock(side_effect=[
         docked, CommandError("busy", state=docked),
-        CommandError("no", reason=CloudErrorReason.PUBLISH_NOT_DELIVERED),
+        CommandError("no", reason=ErrorReason.PUBLISH_NOT_DELIVERED),
         ShadowError("away"),
     ])
     for _ in range(4):
@@ -277,7 +277,7 @@ _LOGIN = {"session": None, "username": "user@example.com", "password": "secret"}
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("error", "advice"), [
-    (AuthCredentialsError("x", reason=CloudErrorReason.ACCOUNT_LOCKED), "wait ten minutes"),
+    (AuthCredentialsError("x", reason=ErrorReason.ACCOUNT_LOCKED), "wait ten minutes"),
     (AuthCredentialsError("x"), "check user name"),
     (AuthRateLimitedError("x"), "close the iRobot app"),
     (AuthConnectionError("x"), "try again later"),
@@ -696,7 +696,7 @@ async def test_read_any_robot(
     (RestServerError("busy", status=503), "Try again later: server_error"),
 ])
 async def test_handle_errors(
-    capsys: pytest.CaptureFixture[str], error: CloudError, says: str
+    capsys: pytest.CaptureFixture[str], error: RoombaError, says: str
 ) -> None:
     robot = _prime_mock(_BLID)
     robot.clean_rooms.side_effect = error

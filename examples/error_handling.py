@@ -21,7 +21,7 @@ from roombapy_prime import (
     AuthRateLimitedError,
     AuthSSLError,
     AuthTimeoutError,
-    CloudErrorReason,
+    ErrorReason,
     Home,
     RestError,
     open_home,
@@ -37,7 +37,7 @@ async def use(home: Home) -> None:
         if report.error is not None:
             # A ShadowError: no connection, or no answer in time.
             print(f"{name} did not answer: {report.error}")
-        elif report.online is False:
+        elif report.is_online is False:
             # Normal for a robot that is switched off, not a bug. The cloud still has
             # its last state.
             print(f"{name} is offline")
@@ -59,7 +59,7 @@ def advice(err: AuthError) -> str:
     if isinstance(err, AuthCredentialsError):
         # The reason decides: a locked account needs ten quiet minutes, and a new
         # password does not help.
-        if err.reason is CloudErrorReason.ACCOUNT_LOCKED:
+        if err.reason is ErrorReason.ACCOUNT_LOCKED:
             return "Account locked after too many attempts: wait ten minutes."
         return "Login rejected: check the username and password."
     if isinstance(err, AuthRateLimitedError):

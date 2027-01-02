@@ -105,7 +105,7 @@ async def main():
                     print("  ", mission.started_at, mission.result)
             if robot.can_control:
                 state = await robot.get_current_state()
-                print("  ", state.bat_pct, state.activity)
+                print("  ", state.battery_percent, state.activity)
 
 asyncio.run(main())
 ```
@@ -131,7 +131,7 @@ await robot.dock(wait=30)
 
 async for report in home.watch_current_states():  # all robots, until cancelled
     if report.state:
-        print(report.robot.name, report.state.bat_pct, report.state.activity)
+        print(report.robot.name, report.state.battery_percent, report.state.activity)
 ```
 
 Settings, favorites, schedules and maps are at the robot, too, for both kinds:
@@ -153,7 +153,7 @@ A Classic robot works without an iRobot account, too. Where its id and its passw
 ```python
 async with open_home() as home:
     robot = await home.add_local("192.0.2.20", blid=blid, password=password)
-    print((await robot.get_current_state()).bat_pct)
+    print((await robot.get_current_state()).battery_percent)
 ```
 
 Does another program use the same account? Give each one a name of its own: `open_home(app_id="my_program")`.
@@ -227,7 +227,7 @@ before. The public API is `roombapy_prime.__all__`,
 lookup functions of `roombapy_prime.vendor_errors` and
 `roombapy_prime.vendor_errors_classic`. Two calls are provisional, because nobody has seen them work yet:
 `set_quiet_times()` on a robot and on the REST client may change in a minor release.
-Lists of values grow in minor releases, too: `CloudErrorReason`, `RobotActivity`, `MissionResult`,
+Lists of values grow in minor releases, too: `ErrorReason`, `RobotActivity`, `MissionResult`,
 `RobotKind`, `OperatingMode` and what `robot.connection` says. Keep a branch for one you do not know.
 Anything else may change in any release,
 including where a name lives inside the package and how the robots of a home are

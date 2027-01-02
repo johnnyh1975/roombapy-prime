@@ -107,7 +107,7 @@ app and not seen in an answer.
 | | `missions`, `sqft`, `battery` | app |
 | `count_used`, `count_remaining` | used and left, in `count_type` | seen |
 | `minutes_remaining` | minutes left; -1 when it is not counted by time | seen |
-| `last_updated_ts` | last change, seconds since 1970; not for every part | seen |
+| `last_updated_at` | last change, a `datetime` in UTC; `last_updated_ts` has it in seconds since 1970; not for every part | seen |
 | `counter_category` | `replacement` (change it) or `maintenance` (clean it) | seen: `replacement` |
 | `reset_by` | who reset it last: `user` or `auto` | seen: `user` |
 

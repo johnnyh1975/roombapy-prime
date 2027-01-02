@@ -162,7 +162,7 @@ class PrimeRestClient(CloudRestClient):
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#list-maps-and-rooms"""
         return parse_active_map_versions(await self.get_active_map_versions(blid))
 
-    async def get_map_rooms(self, map_id: str) -> list[RoomMetadataEntry]:
+    async def list_rooms(self, map_id: str) -> list[RoomMetadataEntry]:
         """The rooms and zones a map has now, by the names of the app. Two requests: the
         list on the map alone can miss rooms, and keep some that were merged.
 
@@ -188,7 +188,7 @@ class PrimeRestClient(CloudRestClient):
         return rooms_of_map(details, await self.get_map_version(map_id, version))
 
     async def _rooms_to_clean(self, map_id: str) -> list[RoomMetadataEntry]:
-        """`get_map_rooms()` for a command: an id from a list that is out of date can be
+        """`list_rooms()` for a command: an id from a list that is out of date can be
         another room by now, so this raises RestError instead."""
         return await self._rooms_now(map_id, await self.get_map_metadata(map_id))
 
@@ -368,7 +368,7 @@ class PrimeRestClient(CloudRestClient):
 
     async def list_missions(
         self, blid: str, *, limit: int | None = None, before: int | None = None,
-        include_canceled: bool = False,
+        include_cancelled: bool = False,
     ) -> list[MissionHistoryEntry]:
         """The missions of a Prime robot as objects, in the order of the answer.
 
@@ -376,12 +376,12 @@ class PrimeRestClient(CloudRestClient):
         older ones come back.
 
         Missions cancelled right after the start are left out, as in the app,
-        unless a schedule started them. `include_canceled=True` asks for them too.
+        unless a schedule started them. `include_cancelled=True` asks for them too.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#read-the-history"""
         return parse_mission_history(
             await self.get_mission_history(
                 blid, max_reports=limit, exclusive_start_timestamp=before,
-                filter_type=None if include_canceled else MISSION_HISTORY_FILTER,
+                filter_type=None if include_cancelled else MISSION_HISTORY_FILTER,
                 supported_done_codes=list(MISSION_HISTORY_DONE_CODES),
             ),
             from_classic=False,
@@ -393,7 +393,7 @@ class PrimeRestClient(CloudRestClient):
     ) -> list[MissionHistoryEntry]:
         """The same as `list_missions()`, by its name in 1.2."""
         return await self.list_missions(
-            blid, limit=limit, before=before, include_canceled=include_canceled)
+            blid, limit=limit, before=before, include_cancelled=include_canceled)
 
     async def get_mission_history(
         self,

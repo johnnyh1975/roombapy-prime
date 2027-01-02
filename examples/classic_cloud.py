@@ -17,7 +17,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import ClassicRobot, CloudError, SmartRobot, open_home
+from roombapy_prime import ClassicRobot, RoombaError, SmartRobot, open_home
 
 
 async def show(robot: ClassicRobot) -> None:
@@ -55,7 +55,7 @@ async def main() -> None:
         sys.exit(1)
 
     # Every failure from iRobot's cloud -- wrong password, rate limit, network,
-    # timeout -- is a CloudError. error_handling.py tells them apart.
+    # timeout -- is a RoombaError. error_handling.py tells them apart.
     try:
         async with open_home(username, password, country_code) as home:
             for robot in home.robots:
@@ -64,7 +64,7 @@ async def main() -> None:
                       f"kind={robot.kind}")
                 if isinstance(robot, ClassicRobot):
                     await show(robot)
-    except CloudError as exc:
+    except RoombaError as exc:
         print(f"iRobot's cloud refused or did not answer: {exc}", file=sys.stderr)
         sys.exit(1)
 

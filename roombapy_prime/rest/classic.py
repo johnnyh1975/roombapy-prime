@@ -57,7 +57,7 @@ class ClassicRestClient(CloudRestClient):
 
     async def list_missions(
         self, blid: str, *, limit: int | None = None, before: int | None = None,
-        include_canceled: bool = False,
+        include_cancelled: bool = False,
     ) -> list[MissionHistoryEntry]:
         """The missions of a Classic robot as objects, newest first.
 
@@ -67,9 +67,9 @@ class ClassicRestClient(CloudRestClient):
         `before` as "no more missions".
 
         Missions cancelled right after the start are left out, as in the app,
-        unless a schedule started them. `include_canceled=True` asks for them too.
+        unless a schedule started them. `include_cancelled=True` asks for them too.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#read-the-history"""
-        filter_type = None if include_canceled else self.MISSION_HISTORY_FILTER
+        filter_type = None if include_cancelled else self.MISSION_HISTORY_FILTER
         if limit is None and before is None:
             answer = await self.get_mission_history(blid, filter_type=filter_type)
         else:
@@ -86,7 +86,7 @@ class ClassicRestClient(CloudRestClient):
     ) -> list[MissionHistoryEntry]:
         """The same as `list_missions()`, by its name in 1.2."""
         return await self.list_missions(
-            blid, limit=limit, before=before, include_canceled=include_canceled)
+            blid, limit=limit, before=before, include_cancelled=include_canceled)
 
     async def get_mission_history(
         self,

@@ -26,7 +26,7 @@ from typing import Any
 import aiohttp
 import pytest
 
-from roombapy_prime.errors import CloudErrorReason
+from roombapy_prime.errors import ErrorReason
 from roombapy_prime.auth import (
     AuthConnectionError,
     AuthCredentialsError,
@@ -490,13 +490,13 @@ async def test_login_discovery_http_error_raises() -> None:
     with pytest.raises(AuthError, match="Endpoint discovery failed") as excinfo:
         await login(session, "user@example.com", "hunter2", "US")
 
-    assert excinfo.value.reason is CloudErrorReason.REQUEST_REFUSED
+    assert excinfo.value.reason is ErrorReason.REQUEST_REFUSED
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("status", "reason"),
-    [(429, CloudErrorReason.RATE_LIMITED), (503, CloudErrorReason.SERVER_ERROR)],
+    [(429, ErrorReason.RATE_LIMITED), (503, ErrorReason.SERVER_ERROR)],
 )
 async def test_a_discovery_error_status_says_whose_side_it_is(status, reason) -> None:
     """A plain AuthError is otherwise "the answer was malformed"; an
@@ -549,7 +549,7 @@ async def test_login_gigya_error_code_raises() -> None:
     with pytest.raises(AuthCredentialsError, match="password .* is wrong.*country code") as excinfo:
         await login(session, "user@example.com", "hunter2", "US")
 
-    assert excinfo.value.reason is CloudErrorReason.CREDENTIALS_REJECTED
+    assert excinfo.value.reason is ErrorReason.CREDENTIALS_REJECTED
     assert "(Invalid login)" in str(excinfo.value)
 
 
@@ -604,7 +604,7 @@ async def test_a_gigya_lockout_is_account_locked_not_credentials_rejected() -> N
     with pytest.raises(AuthCredentialsError, match="Do not re-enter your password") as excinfo:
         await login(session, "user@example.com", "hunter2", "US")
 
-    assert excinfo.value.reason is CloudErrorReason.ACCOUNT_LOCKED
+    assert excinfo.value.reason is ErrorReason.ACCOUNT_LOCKED
 
 
 @pytest.mark.asyncio
@@ -693,7 +693,7 @@ async def test_login_irobot_mqtt_slot_rate_limit_gets_friendlier_message() -> No
     with pytest.raises(AuthRateLimitedError, match="rate-limited") as excinfo:
         await login(session, "user@example.com", "hunter2", "US")
 
-    assert excinfo.value.reason is CloudErrorReason.TOO_MANY_SESSIONS
+    assert excinfo.value.reason is ErrorReason.TOO_MANY_SESSIONS
 
 
 @pytest.mark.asyncio
@@ -840,7 +840,7 @@ async def test_login_discovery_ssl_error_gets_clear_message() -> None:
     # SERVER-side cause, so the message must point there rather than
     # sending the user hunting through their own setup.
     assert "their end" in str(excinfo.value).lower()
-    assert excinfo.value.reason is CloudErrorReason.SSL_CERTIFICATE_EXPIRED
+    assert excinfo.value.reason is ErrorReason.SSL_CERTIFICATE_EXPIRED
     assert isinstance(excinfo.value.__cause__, aiohttp.ClientSSLError)
 
 
@@ -974,7 +974,7 @@ async def test_login_irobot_timeout_error_gets_clear_message() -> None:
 # Each stage used to catch three aiohttp errors and let the rest escape.
 # Measured against a local server: a dropped connection came through as
 # aiohttp.ServerDisconnectedError, a session timeout as a bare
-# TimeoutError -- neither an AuthError, so neither a CloudError.
+# TimeoutError -- neither an AuthError, so neither a RoombaError.
 
 _STAGE_RESPONSES = [
     [],
@@ -988,20 +988,20 @@ _STAGE_RESPONSES = [
 @pytest.mark.parametrize(
     ("make_exc", "expected", "reason"),
     [
-        (aiohttp.ServerDisconnectedError, AuthConnectionError, CloudErrorReason.CONNECTION_BROKEN),
+        (aiohttp.ServerDisconnectedError, AuthConnectionError, ErrorReason.CONNECTION_BROKEN),
         (lambda: aiohttp.ClientOSError(104, "Connection reset by peer"), AuthConnectionError,
-         CloudErrorReason.CONNECTION_BROKEN),
-        (_connector_error, AuthConnectionError, CloudErrorReason.CONNECTION_FAILED),
-        (TimeoutError, AuthTimeoutError, CloudErrorReason.TIMEOUT),
+         ErrorReason.CONNECTION_BROKEN),
+        (_connector_error, AuthConnectionError, ErrorReason.CONNECTION_FAILED),
+        (TimeoutError, AuthTimeoutError, ErrorReason.TIMEOUT),
         (lambda: aiohttp.ClientResponseError(None, (), status=502, message="Bad Gateway"), AuthError,
-         CloudErrorReason.SERVER_ERROR),
+         ErrorReason.SERVER_ERROR),
     ],
     ids=["server-disconnected", "connection-reset", "no-connection", "bare-timeout", "502"],
 )
 async def test_every_transport_failure_at_every_stage_is_an_auth_error(
     stage, make_exc, expected, reason
 ) -> None:
-    from roombapy_prime.errors import CloudError
+    from roombapy_prime.errors import RoombaError
 
     exc = make_exc()
     session = _NetworkFailingSession(
@@ -1012,7 +1012,7 @@ async def test_every_transport_failure_at_every_stage_is_an_auth_error(
         await login(session, "user@example.com", "hunter2", "US")
 
     assert type(excinfo.value) is expected
-    assert isinstance(excinfo.value, CloudError)
+    assert isinstance(excinfo.value, RoombaError)
     assert excinfo.value.__cause__ is exc
     assert excinfo.value.reason is reason
 
@@ -1032,7 +1032,7 @@ async def test_a_stage_that_takes_too_long_is_a_timeout(stage) -> None:
     with pytest.raises(AuthTimeoutError) as excinfo:
         await login(session, "user@example.com", "hunter2", "US", request_timeout=0.05)
 
-    assert excinfo.value.reason is CloudErrorReason.TIMEOUT
+    assert excinfo.value.reason is ErrorReason.TIMEOUT
 
 
 class _NotJsonResp(_FakeResp):
@@ -1049,7 +1049,7 @@ async def test_a_discovery_answer_that_is_not_json_is_a_response_error() -> None
         await login(session, "user@example.com", "hunter2", "US")
 
     assert type(excinfo.value) is AuthError
-    assert excinfo.value.reason is CloudErrorReason.RESPONSE_MALFORMED
+    assert excinfo.value.reason is ErrorReason.RESPONSE_MALFORMED
 
 
 @pytest.mark.asyncio
@@ -1083,7 +1083,7 @@ async def test_ssl_error_with_missing_local_issuer_blames_the_local_trust_store(
     with pytest.raises(AuthSSLError) as excinfo:
         await login(session, "user@example.com", "hunter2", "US")
 
-    assert excinfo.value.reason is CloudErrorReason.SSL_LOCAL_TRUST_STORE
+    assert excinfo.value.reason is ErrorReason.SSL_LOCAL_TRUST_STORE
     message = str(excinfo.value)
     assert "LOCAL setup problem" in message
     assert "waiting will not fix it" in message.lower()
@@ -1114,7 +1114,7 @@ async def test_ssl_error_with_an_unrecognised_reason_offers_both_causes() -> Non
     with pytest.raises(AuthSSLError) as excinfo:
         await login(session, "user@example.com", "hunter2", "US")
 
-    assert excinfo.value.reason is CloudErrorReason.SSL_UNVERIFIED
+    assert excinfo.value.reason is ErrorReason.SSL_UNVERIFIED
     message = str(excinfo.value)
     assert "trusted-root store" in message
     assert "iRobot's servers" in message
@@ -1157,7 +1157,7 @@ class TestPrimaryBlidRefusesToGuess:
         with pytest.raises(AuthError) as exc:
             self._result(ID_FIRST="Roomba 505", ID_SECOND="Roomba 980").primary_blid()
 
-        assert exc.value.reason is CloudErrorReason.ROBOT_AMBIGUOUS
+        assert exc.value.reason is ErrorReason.ROBOT_AMBIGUOUS
         message = str(exc.value)
         assert "2 robots" in message
         assert "Roomba 505" in message and "Roomba 980" in message
@@ -1177,7 +1177,7 @@ class TestPrimaryBlidRefusesToGuess:
 
         with pytest.raises(AuthError, match="no robots") as exc:
             self._result().primary_blid()
-        assert exc.value.reason is CloudErrorReason.NO_ROBOTS
+        assert exc.value.reason is ErrorReason.NO_ROBOTS
 
 
 class TestPrimeSkuDetection:
@@ -1549,7 +1549,7 @@ async def test_no_secret_from_a_real_login_appears_in_any_repr(fixtures_dir: Pat
 # The chain read keys it never checked: a discovery without `httpBase`, a
 # gigya block without its api key, a Gigya answer without `UID`, an answer
 # that is a list -- each failed with a bare KeyError, TypeError or
-# AttributeError, past `except AuthError` and `except CloudError`.
+# AttributeError, past `except AuthError` and `except RoombaError`.
 
 
 def _with(base: dict, **changes: Any) -> dict:
@@ -1753,7 +1753,7 @@ class TestOwnershipConflictFields:
         with pytest.raises(AuthError) as exc:
             result.primary_blid()
         message = str(exc.value)
-        assert exc.value.reason is CloudErrorReason.NO_ROBOTS
+        assert exc.value.reason is ErrorReason.NO_ROBOTS
         assert "ownership conflict" in message
         assert "1 robot(s) listed as owned by another account" in message
         assert "0123456789ABCDEF" not in message
@@ -2008,7 +2008,7 @@ def test_ssl_diagnosis_tells_the_three_causes_apart(openssl_says, reason, phrase
     error = ssl.SSLCertVerificationError(1, "verify failed")
     error.verify_message = openssl_says
     got, message = _ssl_diagnosis(error)
-    assert got is getattr(CloudErrorReason, reason)
+    assert got is getattr(ErrorReason, reason)
     assert phrase in message
     assert message.endswith(f"\n\nOpenSSL reported: {openssl_says}")
 
@@ -2017,7 +2017,7 @@ def test_ssl_diagnosis_without_a_reason_says_nothing_of_openssl() -> None:
     from roombapy_prime.auth import _ssl_diagnosis
 
     got, message = _ssl_diagnosis(RuntimeError())
-    assert got is CloudErrorReason.SSL_UNVERIFIED
+    assert got is ErrorReason.SSL_UNVERIFIED
     assert "OpenSSL reported" not in message
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
     assert f"/Applications/Python {version}/Install Certificates.command" in message
@@ -2119,7 +2119,7 @@ def test_primary_blid_lists_every_robot_with_name_and_sku() -> None:
 def test_primary_blid_without_robots_names_an_ownership_conflict() -> None:
     with pytest.raises(AuthError) as caught:
         _login_result(conflicted=("0123456789ABCDEF",), users=2).primary_blid()
-    assert caught.value.reason is CloudErrorReason.NO_ROBOTS
+    assert caught.value.reason is ErrorReason.NO_ROBOTS
     assert caught.value.raw_response == {"answer": 1}
     assert "ownership conflict" in str(caught.value)
 
@@ -2352,8 +2352,8 @@ async def test_a_gigya_answer_it_cannot_use(body, kind, named, keeps) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("status", "reason", "says"), [
-    (429, CloudErrorReason.RATE_LIMITED, "fewer requests"),
-    (503, CloudErrorReason.SERVER_ERROR, "problem of its own"),
+    (429, ErrorReason.RATE_LIMITED, "fewer requests"),
+    (503, ErrorReason.SERVER_ERROR, "problem of its own"),
 ])
 @pytest.mark.parametrize("body", ["", "<html>", '{"message": "x"}'])
 @pytest.mark.parametrize("step", ["gigya", "irobot"])
@@ -2652,4 +2652,4 @@ def test_openssl_3_spells_self_signed_with_a_hyphen() -> None:
     error = ssl.SSLCertVerificationError(1, "certificate verify failed")
     error.verify_message = "self-signed certificate in certificate chain"
     reason, _ = _ssl_diagnosis(error)
-    assert reason is CloudErrorReason.SSL_LOCAL_TRUST_STORE
+    assert reason is ErrorReason.SSL_LOCAL_TRUST_STORE

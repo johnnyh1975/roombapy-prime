@@ -28,13 +28,13 @@ robot. A complete program is
 ```python
 missions = await rest.list_missions(blid, limit=10)
 for mission in missions:
-    print(mission.started_at, mission.result, mission.duration_m, "min",
+    print(mission.started_at, mission.result, mission.duration_minutes, "min",
           mission.square_feet_covered, "sq ft")
 ```
 
 `started_at` and `ended_at` are times in UTC; `.astimezone()` makes them local. With `before=missions[-1].start_time`, the same in seconds since 1970, you
 get older ones. Missions cancelled right after the start are left out, as in
-the app, unless a schedule started them; `include_canceled=True` asks for them
+the app, unless a schedule started them; `include_cancelled=True` asks for them
 too. The list as iRobot sends it is `get_mission_history()`;
 `parse_mission_history()` turns it into the same objects.
 
@@ -114,7 +114,7 @@ For the state at one moment read `ro-currentstate`, as in
 |---|---|---|
 | every attribute is missing | the untyped list was used | `list_missions()` |
 | `mission_id` is None | some Combo robots leave it out (seen on p25 firmware 10.7.1) | `mission.raw["timeline"]["mission_id"]` has it |
-| the minutes do not add up | time for washing pads, emptying the bin and driving is not in `minutes_running`; it can be far shorter than `duration_m` | show `duration_m` as the length of the mission |
+| the minutes do not add up | time for washing pads, emptying the bin and driving is not in `minutes_running`; it can be far shorter than `duration_minutes` | show `duration_minutes` as the length of the mission |
 | a mission of 0 minutes with an area | only the bin was emptied: `command.command` is `evac`, and a Roomba Mini repeats the area of the mission before | leave it out of statistics |
 | a room of 10 sq ft that cleaned 129 | `area` is not reliable as the size of a room; a Roomba Mini sends 10 for all | use `total_area` for what was cleaned |
 | a room with an area of millions | seen once on a cancelled visit | ignore a `total_area` far above the mission's own area |
@@ -122,7 +122,7 @@ For the state at one moment read `ro-currentstate`, as in
 | `number_of_dirt_detects` is None | Prime robots do not send it; Classic robots do | show "unknown", not 0 |
 | a room has no `total_area` on a Classic robot | it sends `pass_area` instead | add up `pass_area` of the room's visits |
 | the same room id means two rooms | ids only count within one map | compare `room.map_id`, or `mission.maps` |
-| a mission is missing, or the history is empty | it was cancelled right after the start, or no mission is recent enough | `list_missions(blid, include_canceled=True)` |
+| a mission is missing, or the history is empty | it was cancelled right after the start, or no mission is recent enough | `list_missions(blid, include_cancelled=True)` |
 
 ## Reference
 
@@ -136,7 +136,7 @@ from iRobot's app and not seen on a robot.
 | `mission_id` | `missionId` | id; its first 10 characters hold the start time (ULID) | seen |
 | `mission_number` | `nMssn` | the robot's own counter | seen |
 | `start_time`, `timestamp` | `startTime`, `timestamp` | start and end, seconds since 1970; `started_at` and `ended_at` are the same as a `datetime` in UTC | seen |
-| `duration_m` | `durationM` | minutes from start to end | seen |
+| `duration_minutes` (`duration_m`) | `durationM` | minutes from start to end | seen |
 | `minutes_running`, `minutes_paused`, `minutes_charging` | `runM`, `pauseM`, `chrgM` | minutes cleaning, paused, charging | seen |
 | `minutes_done` | `doneM` | always 0 so far | seen |
 | `square_feet_covered` | `sqft` | cleaned area, square feet | seen |
@@ -256,7 +256,7 @@ app (`TravelStatus`).
 
 ### Status now
 
-`clean_mission_status` in `ro-currentstate`. `activity` is the same as
+`state.mission`, from `cleanMissionStatus` in `ro-currentstate`. `activity` is the same as
 `state.activity`:
 
 | `activity` | `phase` | Means | Known from |
@@ -283,7 +283,10 @@ it stood on its dock.
 
 | Attribute | Is |
 |---|---|
-| `error`, `error_text` | the number, and iRobot's text for it; None when iRobot has none |
+| `started_at` | when the mission started, a `datetime` in UTC; None without a mission |
+| `square_feet_covered` | cleaned so far, in square feet |
+| `mission_number` | the robot's own counter |
+| `error_code`, `error_text` | the number, and iRobot's text for it; None when iRobot has none |
 | `not_ready`, `cond_not_ready` | [why it refuses to start](commands.md#why-a-robot-refuses-to-start) |
 | `operating_mode` | [what it is doing](commands.md#operating-mode-in-answers) |
 | `expire_time`, `recharge_time` | when a pause ends, when it continues after charging; seconds since 1970, 0 for none. Seen on Classic, not on Prime |

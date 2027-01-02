@@ -57,6 +57,8 @@ from .account import CloudAccount
 from .errors import (
     CloudError,
     CloudErrorReason,
+    RoombaError,
+    ErrorReason,
     CommandError,
     InvalidArgumentError,
     NotSupportedError,
@@ -105,6 +107,8 @@ __all__ = [
     "CloudAccount",
     "CloudError",
     "CloudErrorReason",
+    "RoombaError",
+    "ErrorReason",
     "CloudRestClient",
     "CommandError",
     "Favorite",

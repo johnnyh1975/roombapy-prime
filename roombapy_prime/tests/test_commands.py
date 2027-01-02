@@ -19,7 +19,7 @@ import pytest
 import pytest_asyncio
 
 from roombapy_prime import (
-    CloudErrorReason,
+    ErrorReason,
     CommandError,
     InvalidArgumentError,
     Room,
@@ -152,7 +152,7 @@ async def test_a_robot_that_does_not_react_is_an_error(
     with pytest.raises(CommandError, match="not ready: 15") as caught:
         await getattr(fake.robot, command)(wait=0.05)
 
-    assert caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
+    assert caught.value.reason is ErrorReason.ROBOT_DID_NOT_REACT
     assert len(fake.commands) == 1
 
 
@@ -187,7 +187,7 @@ async def test_rooms_need_a_mission_of_their_own(fake: _Robot) -> None:
     with pytest.raises(CommandError, match="still busy with the mission from before.*stop()") as caught:
         await fake.robot.clean_rooms(["Kitchen"], wait=0.1)
 
-    assert caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
+    assert caught.value.reason is ErrorReason.ROBOT_DID_NOT_REACT
 
 
 @pytest.mark.asyncio
@@ -246,7 +246,7 @@ async def test_the_last_state_of_a_robot_that_is_offline_confirms_nothing(
             CommandError, match="offline") as caught:
         await fake.robot.dock(wait=0.05)
 
-    assert caught is None or caught.value.reason is CloudErrorReason.ROBOT_OFFLINE
+    assert caught is None or caught.value.reason is ErrorReason.ROBOT_OFFLINE
 
 
 @pytest.mark.asyncio
@@ -317,7 +317,7 @@ async def test_a_command_the_cloud_did_not_take_is_an_error(
     with pytest.raises(CommandError, match="dock") as caught:
         await fake.robot.dock(wait=wait)
 
-    assert caught.value.reason is CloudErrorReason.PUBLISH_NOT_DELIVERED
+    assert caught.value.reason is ErrorReason.PUBLISH_NOT_DELIVERED
 
 
 @pytest.mark.asyncio
@@ -462,7 +462,7 @@ async def test_clean_rooms_sends_nothing_without_one_map_for_all(
     with pytest.raises(InvalidArgumentError, match=says) as caught:
         await fake.robot.clean_rooms(rooms)
 
-    assert (caught.value.reason is CloudErrorReason.ROOM_UNKNOWN) is (
+    assert (caught.value.reason is ErrorReason.ROOM_UNKNOWN) is (
         caught.value.args[0].startswith("No map"))
     assert fake.commands == []
 
@@ -535,7 +535,7 @@ async def test_parameters_that_no_robot_takes_are_refused(
     with pytest.raises(InvalidArgumentError, match=says) as caught:
         await fake.robot.clean_rooms(["Kitchen"], params=params)
 
-    assert caught.value.reason is CloudErrorReason.INVALID_ARGUMENT
+    assert caught.value.reason is ErrorReason.INVALID_ARGUMENT
     assert fake.commands == []
 
 
@@ -736,7 +736,7 @@ async def test_a_setting_the_robot_does_not_report_is_an_error(fake: _Robot) -> 
         await fake.robot.change_settings(
             child_lock=True, pad_wetness=PadWetnessParam(pad_plate=2), wait=0.05)
 
-    assert caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
+    assert caught.value.reason is ErrorReason.ROBOT_DID_NOT_REACT
 
 
 @pytest.mark.asyncio

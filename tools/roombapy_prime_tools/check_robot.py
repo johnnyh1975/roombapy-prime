@@ -48,8 +48,8 @@ from typing import Any, TextIO, TypeVar, cast
 
 from roombapy_prime import (
     ClassicRobot,
-    CloudError,
-    CloudErrorReason,
+    RoombaError,
+    ErrorReason,
     CommandError,
     Home,
     InvalidArgumentError,
@@ -164,8 +164,8 @@ async def why_not(checks: Checks, robot: Robot, lowest_battery: int = 0) -> str 
         return ("precondition missing: it has to be on its dock without a mission, and is "
                 f"{state.activity or 'unknown'}")
     if lowest_battery and not (
-            isinstance(state.bat_pct, int) and state.bat_pct >= lowest_battery):
-        return (f"precondition missing: its battery is at {state.bat_pct} %, it needs "
+            isinstance(state.battery_percent, int) and state.battery_percent >= lowest_battery):
+        return (f"precondition missing: its battery is at {state.battery_percent} %, it needs "
                 f"{lowest_battery} %")
     return None
 
@@ -259,7 +259,7 @@ async def _go_home(checks: Checks, robot: Robot, begun: bool) -> None:
                     return await work()
             except Exception as err:  # noqa: BLE001 - whatever it was, it still has to go home
                 ignored += (isinstance(err, CommandError)
-                            and err.reason is CloudErrorReason.ROBOT_DID_NOT_REACT)
+                            and err.reason is ErrorReason.ROBOT_DID_NOT_REACT)
                 if (isinstance(err, _NOTHING_SENT) or ignored >= TRIES_HOME
                         or time.monotonic() + RETRY >= until):
                     raise
@@ -273,7 +273,7 @@ async def _go_home(checks: Checks, robot: Robot, begun: bool) -> None:
         raise CheckError("the robot's state ended before it was home")
 
     async def left_after_all() -> bool:
-        with contextlib.suppress(TimeoutError, CloudError):
+        with contextlib.suppress(TimeoutError, RoombaError):
             async with asyncio.timeout(LINGER), aclosing(robot.watch_current_state()) as states:
                 async for state in states:
                     if state.activity is not RobotActivity.DOCKED:
