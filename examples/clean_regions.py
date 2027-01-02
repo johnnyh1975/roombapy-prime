@@ -21,7 +21,7 @@ import os
 import sys
 
 from roombapy_prime import CommandError, InvalidArgumentError, NotSupportedError, SmartRobot, open_home
-from roombapy_prime.models import CommandParams, OperatingMode
+from roombapy_prime.models import CleaningOptions
 
 
 async def main() -> None:
@@ -57,11 +57,11 @@ async def main() -> None:
             return
         if not robot.can_control:  # a Classic robot, which has to be found on the local network
             await home.discover_local()
-        # Without params the robot decides how it cleans.
-        mop = CommandParams(operating_mode=OperatingMode.MOP) if "--mop" in sys.argv else None
+        # Without options the robot decides how it cleans.
+        mop = CleaningOptions(mode="mop") if "--mop" in sys.argv else None
         try:
             print("\nSending, and waiting up to a minute for the robot ...")
-            state = await robot.clean_rooms(wanted, params=mop, wait=60)
+            state = await robot.clean_rooms(wanted, options=mop, wait=60)
             print(f"The robot has started: {state.activity}.")
         except (InvalidArgumentError, NotSupportedError) as err:
             print(f"Nothing sent: {err}")

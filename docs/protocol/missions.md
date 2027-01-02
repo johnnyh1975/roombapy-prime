@@ -139,10 +139,10 @@ from iRobot's app and not seen on a robot.
 | `duration_minutes` (`duration_m`) | `durationM` | minutes from start to end | seen |
 | `minutes_running`, `minutes_paused`, `minutes_charging` | `runM`, `pauseM`, `chrgM` | minutes cleaning, paused, charging | seen |
 | `minutes_done` | `doneM` | always 0 so far | seen |
-| `square_feet_covered` | `sqft` | cleaned area, square feet | seen |
+| `square_feet_covered`, `square_metres_covered` | `sqft` | cleaned area; the robots count in square feet | seen |
 | `o_mode_stats` | `oModeStats` | minutes and area per mode, `vac` or `vacmop`; the area was 0 on Combo robots | seen on Prime |
 | `number_of_evacuations` | `evacs` | how often the bin was emptied | seen |
-| `docked_at_start`, `ended_on_dock` | `dockedAtStart`, `eDock` | on the dock at the start (yes/no) and at the end (0 or 1) | seen |
+| `docked_at_start`, `ended_on_dock` | `dockedAtStart`, `eDock` | on the dock at the start and at the end, True or False | seen |
 | `command` | `cmd` | the command it was started with | seen |
 | `timeline` | `timeline.finEvents` | [events](#timeline-events) | seen |
 | `end_error_code` | `pauseId` | number of the error that ended the mission, 0 for none | 0 seen on both; errors on Classic |
@@ -185,8 +185,8 @@ and `dockBtn`; most are known from the app only.
 ### Timeline events
 
 `event_type` says which attribute is set. An event without an attribute only
-has its time. `start_time` is when it began, `end_time` when it ended; an open
-event has none. Events can overlap.
+has its time. `started_at` is when it began, `ended_at` when it ended, as a `datetime` in UTC
+(`start_time` and `end_time` in seconds since 1970); an open event has no end. Events can overlap.
 
 | `event_type` | Attribute | Is | Known from |
 |---|---|---|---|
@@ -284,12 +284,12 @@ it stood on its dock.
 | Attribute | Is |
 |---|---|
 | `started_at` | when the mission started, a `datetime` in UTC; None without a mission |
-| `square_feet_covered` | cleaned so far, in square feet |
+| `square_feet_covered`, `square_metres_covered` | cleaned so far |
 | `mission_number` | the robot's own counter |
 | `error_code`, `error_text` | the number, and iRobot's text for it; None when iRobot has none |
 | `not_ready`, `cond_not_ready` | [why it refuses to start](commands.md#why-a-robot-refuses-to-start) |
-| `operating_mode` | [what it is doing](commands.md#operating-mode-in-answers) |
-| `expire_time`, `recharge_time` | when a pause ends, when it continues after charging; seconds since 1970, 0 for none. Seen on Classic, not on Prime |
+| `mode` (`operating_mode`) | `"vacuum"`, `"mop"` or `"vacuum_and_mop"`; [look at `activity` first](commands.md#operating-mode-in-answers) |
+| `pause_ends_at`, `continues_at` (`expire_time`, `recharge_time`) | when a pause ends, when it continues after charging; a `datetime` in UTC or None. Seen on Classic, not on Prime |
 | `mission_minutes`, `expire_minutes`, `recharge_minutes` | the same as minutes; always 0 on Classic, not seen on Prime |
 
 The app shows an error differently for each task, for example washing or

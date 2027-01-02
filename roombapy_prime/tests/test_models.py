@@ -7353,7 +7353,7 @@ def test_robot_info_still_holds_every_name_after_the_split() -> None:
         module = importlib.import_module(f"roombapy_prime.models.{part}")
         for name in module.__all__:
             homes.setdefault(name, []).append(part)
-    assert len(robot_info.__all__) == 103
+    assert len(robot_info.__all__) == 109
     for name in robot_info.__all__:
         assert getattr(robot_info, name) is getattr(models, name), name
         assert len(homes.get(name, [])) == 1, (name, homes.get(name))
@@ -7374,7 +7374,7 @@ def test_models_all_is_every_submodules_all_and_each_name_resolves():
     for part in (
         "error_texts", "geometry", "floor_plan", "classic_maps", "links", "enums_common", "livemap", "map_bundle",
         "map_editing", "mission_control", "favorites", "schedules_dnd",
-        "obstacle_review", "mission_history", "robot_info", "time_estimates",
+        "obstacle_review", "mission_history", "robot_info", "cleaning_options", "time_estimates",
     ):
         expected += importlib.import_module(f"roombapy_prime.models.{part}").__all__
     assert models.__all__ == expected
@@ -9092,6 +9092,7 @@ def test_the_dock_has_a_name_for_each_of_its_works() -> None:
         {"error": 224, "pwState": 601, "pdState": 701, "frState": 400, "tankLvl": 100})
 
     assert (dock.error_code, dock.refill_state, dock.tank_level) == (224, 400, 100)
+    assert isinstance(dock.refill_state, DockState)
     assert dock.washing_state is DockState.PAD_WASH_OKAY
     assert dock.drying_state is DockState.PAD_DRY_OKAY
 
@@ -9123,7 +9124,31 @@ def test_the_state_of_a_recorded_robot_has_the_names_of_the_history() -> None:
     assert state.mission.started_at == datetime(2027, 1, 1, 12, 21, 10, tzinfo=UTC)
     assert state.mission.square_feet_covered == 21
     assert (state.mission.error_code, state.mission.mission_number) == (0, 18)
+    assert state.mission.square_metres_covered == 2.0
     assert RobotState().mission is None
+
+
+@pytest.mark.parametrize(("sent", "mode"), [
+    ({"operatingMode": 2}, "vacuum"), ({"operatingMode": 4}, "mop"),
+    ({"operatingMode": 6}, "vacuum_and_mop"),
+    # A bit mask in `cap.oMode`, and nothing that a robot sent as what it does.
+    ({"operatingMode": 550}, None), ({"operatingMode": True}, None), ({}, None),
+])
+def test_the_mission_now_says_its_mode_in_words(sent: dict[str, object], mode: str | None) -> None:
+    from roombapy_prime.models import CleanMissionStatus
+
+    assert CleanMissionStatus.from_json(sent).mode == mode
+
+
+def test_a_pause_and_a_recharge_say_when_they_end() -> None:
+    from datetime import UTC, datetime
+
+    from roombapy_prime.models import CleanMissionStatus
+
+    waits = CleanMissionStatus.from_json({"expireTm": 1798806070, "rechrgTm": 0})
+
+    assert waits.pause_ends_at == datetime(2027, 1, 1, 12, 21, 10, tzinfo=UTC)
+    assert waits.continues_at is None
 
 
 @pytest.mark.parametrize("value", [None, 0, -5, True, "1787562322", 10**18, [1]])

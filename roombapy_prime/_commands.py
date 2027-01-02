@@ -7,17 +7,18 @@ import unicodedata
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import time
-from typing import Any, get_args, get_type_hints
+from typing import Any, get_type_hints
 
 from ._tasks import end
 from .errors import RoombaError, ErrorReason, CommandError, InvalidArgumentError
 from .models import (
+    BinEmptying,
     CommandParams,
     RobotState,
     ErrorText,
     FavoriteV1,
     MissionCommandType,
-    OperatingMode,
+    PadWetness,
     PadWetnessParam,
     P2MapVersion,
     Region,
@@ -29,7 +30,7 @@ from .models import (
     PrimeSettingsChanges,
 )
 from .models._shape import _as_list
-from .models.robot_settings import SETTING_CHOICES
+from .models.robot_settings import PAD_WETNESS_LEVELS, SETTING_CHOICES
 from .models.shadow_state import OPEN_CYCLES
 
 #: Whether the robot has done it, from the state before the command and the one now.
@@ -345,58 +346,6 @@ def check_time(name: str, value: object) -> None:
             f"{name} is a datetime.time on the robot's clock, without a time zone; not {value!r}")
 
 
-def params_by_room(
-    rooms: Sequence[str | RoomMetadataEntry],
-    params: CommandParams | Sequence[CommandParams | None] | None,
-) -> Sequence[CommandParams | None]:
-    """The parameters for each room. Raises InvalidArgumentError without a room, and when
-    the two lists do not fit."""
-    if not rooms:
-        raise InvalidArgumentError(
-            "No room was given, and the robot would clean the whole house. For "
-            "that use start()."
-        )
-    if params is None or isinstance(params, CommandParams):
-        return [params] * len(rooms)
-    if not isinstance(params, Sequence) or not all(
-            isinstance(one, CommandParams | None) for one in params):
-        raise InvalidArgumentError(
-            "params is a CommandParams, such as CommandParams(operating_mode=OperatingMode.MOP), "
-            f"or a list with one for each room; not {params!r}")
-    if len(params) != len(rooms):
-        raise InvalidArgumentError(
-            f"params has {len(params)} entries for {len(rooms)} rooms. Give one for each, "
-            "None for the robot's own, or a single one for all."
-        )
-    return params
-
-
-def check_params(how: CommandParams | None) -> None:
-    """Raise InvalidArgumentError for a value that no robot can take. The cloud drops what it
-    does not know without a word."""
-    if how is None:
-        return
-    for name, kinds in get_type_hints(CommandParams).items():
-        value, (kind, _none) = getattr(how, name), get_args(kinds)
-        # 1 counts as True: that is how Python and some robots see it.
-        if value is None or isinstance(value, kind) or (
-                kind is bool and isinstance(value, int) and value in (0, 1)):
-            continue
-        raise InvalidArgumentError(f"{name} takes {_kind_text(kind)}, not {value!r}")
-    mode = how.operating_mode
-    # 6 is how the app says VACUUM_AND_MOP.
-    if mode is not None and mode != 6 and mode not in set(OperatingMode):
-        raise InvalidArgumentError(no_mode(mode))
-    if how.suction_level is not None and not 1 <= how.suction_level <= 4:
-        raise InvalidArgumentError(
-            f"suction_level takes 1 (low) to 4 (turbo), not {how.suction_level!r}")
-
-
-def no_mode(wanted: object) -> str:
-    return (f"operating_mode={wanted!r} is none of OperatingMode: "
-            f"{', '.join(f'{one.name} ({one.value})' for one in OperatingMode)}")
-
-
 def room_command(
     blid: str, home: P2MapVersion, rooms: Sequence[str | RoomMetadataEntry],
     *, ordered: bool, params: Sequence[CommandParams | None],
@@ -462,35 +411,46 @@ def favorite_command(blid: str, favorite: FavoriteV1) -> RoutineCommand:
     return replace(command, asset_id=blid, favorite_id=favorite.favorite_id)
 
 
-#: The key on the wire for each name in PrimeSettingsChanges; `pad_wetness` is apart.
+#: The key on the wire for each name in PrimeSettingsChanges whose value goes out as it is.
 _SETTING_KEYS = {
     "audio_volume": "audio.volume",
-    "bin_emptying": "autoevacFreq",
     "child_lock": "childLock",
-    "dry_debris_mode": "dryDMode",
     "eco_charge": "ecoCharge",
     "map_upload_allowed": "mapUploadAllowed",
     "name": "name",
-    "pad_dry_allowed": "padDryAllowed",
-    "pad_dry_duration": "padDryDur",
-    "pad_wash_allowed": "padWashAllowed",
-    "pad_wash_area_interval": "pwAreaInterval",
-    "pad_wash_heat": "pwHeat",
-    "pad_wash_return": "pwReturn",
-    "pad_wash_time_interval": "pwTimeInterval",
-    "sanitization_mode": "sanitizationMode",
-    "scrub": "swScrub",
-    "spray_mode": "sprayMode",
-    "suction_level": "suctionLevel",
+    "pad_drying_allowed": "padDryAllowed",
+    "pad_drying_hours": "padDryDur",
+    "pad_washing_allowed": "padWashAllowed",
+    "pad_washing_minutes": "pwTimeInterval",
     "timezone": "timezone",
+}
+#: Yes or no here, 1 or 0 on the wire.
+_SETTING_SWITCHES = {
+    "boost_on_dirt": "dryDMode",
+    "sanitize_next_mission": "sanitizationMode",
+    "scrub": "swScrub",
+}
+#: Areas go out in tens of square feet. Each with the least that is one: below 10 the number for
+#: the bin means something else.
+_SETTING_AREAS = {
+    "bin_emptying_square_feet": ("autoevacFreq", 100),
+    "pad_washing_square_feet": ("pwAreaInterval", 10),
 }
 
 
 _TAKES = {bool: "True or False", int: "a whole number", str: "a text"}
 
 
-def _kind_text(kind: type) -> str:
-    return _TAKES.get(kind, f"a {kind.__name__}")
+def check_choice(name: str, value: object, choices: Iterable[str]) -> None:
+    """Raise InvalidArgumentError for a value that is none of these words."""
+    if not isinstance(value, str) or value not in tuple(choices):
+        *others, last = (repr(str(choice)) for choice in choices)
+        raise InvalidArgumentError(f"{name} takes {', '.join(others)} or {last}, not {value!r}")
+
+
+def check_switch(name: str, value: object) -> None:
+    if not isinstance(value, bool):
+        raise InvalidArgumentError(f"{name} takes True or False, not {value!r}")
 
 
 def check_setting(name: str, value: object, changes: type) -> None:
@@ -499,15 +459,39 @@ def check_setting(name: str, value: object, changes: type) -> None:
     if value is None:
         raise InvalidArgumentError(f"{name}=None is no value. For off use False or 0.")
     if name in SETTING_CHOICES:
-        if value not in tuple(SETTING_CHOICES[name]):
-            *others, last = (repr(str(choice)) for choice in SETTING_CHOICES[name])
-            raise InvalidArgumentError(
-                f"{name} takes {', '.join(others)} or {last}, not {value!r}")
-        return
+        return check_choice(name, value, SETTING_CHOICES[name])
+    if name == "pad_wetness":
+        return None if isinstance(value, PadWetnessParam) else check_choice(name, value, PadWetness)
     kind = get_type_hints(changes)[name]
     if not isinstance(value, kind) or (kind is int and isinstance(value, bool)):
         raise InvalidArgumentError(
-            f"{name} takes {_kind_text(kind)}, not {value!r}")
+            f"{name} takes {_TAKES[kind]}, not {value!r}")
+    if name in _SETTING_AREAS and isinstance(value, int):
+        least = _SETTING_AREAS[name][1]
+        if value < least or value % 10:
+            raise InvalidArgumentError(
+                f"{name} takes square feet in steps of 10, from {least} on; not {value!r}")
+    return None
+
+
+def _prime_wire(name: str, value: Any) -> dict[str, Any]:
+    """One setting by its keys on the wire."""
+    if name in SETTING_CHOICES:
+        return dict(SETTING_CHOICES[name][value])
+    if name in _SETTING_AREAS:
+        return {_SETTING_AREAS[name][0]: value // 10}
+    if name in _SETTING_SWITCHES:
+        return {_SETTING_SWITCHES[name]: int(value)}
+    if name == "pad_wetness":
+        if isinstance(value, PadWetnessParam):
+            if set(value.to_json()) != {"padPlate"}:
+                raise InvalidArgumentError(
+                    "pad_wetness takes \"damp\", \"moderate\", \"wet\" or "
+                    "PadWetnessParam(pad_plate=...) and no other pad"
+                )
+            return {"padWetness.padPlate": value.pad_plate}
+        return {"padWetness.padPlate": PAD_WETNESS_LEVELS[value]}
+    return {_SETTING_KEYS[name]: value}
 
 
 def settings_to_wire(changes: Mapping[str, Any]) -> dict[str, Any]:
@@ -516,28 +500,26 @@ def settings_to_wire(changes: Mapping[str, Any]) -> dict[str, Any]:
         raise InvalidArgumentError("No setting was given")
     desired: dict[str, Any] = {}
     for name, value in changes.items():
-        if name in PrimeSettingsChanges.__annotations__:
-            check_setting(name, value, PrimeSettingsChanges)
-        if name == "pad_wetness":
-            if set(value.to_json()) != {"padPlate"}:
-                raise InvalidArgumentError(
-                    "pad_wetness takes PadWetnessParam(pad_plate=...) and no other pad"
-                )
-            desired["padWetness.padPlate"] = value.pad_plate
-        elif name == "schedules_on_hold":
+        if name == "schedules_on_hold":
             raise InvalidArgumentError(
                 "A Prime robot ignores schedules_on_hold. Turn each schedule off with "
                 "change_schedule(schedule, enabled=False)."
             )
-        elif name in PrimeSettingsChanges.__annotations__ and name in SETTING_CHOICES:
-            desired |= SETTING_CHOICES[name][value]
-        elif name in _SETTING_KEYS:
-            desired[_SETTING_KEYS[name]] = value
-        else:
+        if name not in PrimeSettingsChanges.__annotations__:
             raise InvalidArgumentError(
                 f"{name!r} cannot be changed. These can: "
                 f"{', '.join(sorted(PrimeSettingsChanges.__annotations__))}."
             )
+        if name == "bin_emptying" and value == BinEmptying.BY_AREA:
+            if "bin_emptying_square_feet" not in changes:
+                raise InvalidArgumentError(
+                    "bin_emptying=\"by_area\" needs bin_emptying_square_feet, which also goes alone")
+            continue  # The area says it.
+        check_setting(name, value, PrimeSettingsChanges)
+        wire = _prime_wire(name, value)
+        if desired.keys() & wire.keys():
+            raise InvalidArgumentError(f"{name} and another setting here replace each other")
+        desired |= wire
     return desired
 
 
@@ -546,8 +528,9 @@ def settings_not_in(settings: RobotSettings, changes: Mapping[str, Any]) -> list
     missing = []
     for name, value in changes.items():
         now = getattr(settings, name)
-        if isinstance(value, PadWetnessParam):
-            now, value = now.pad_plate if now is not None else None, value.pad_plate
+        if name == "pad_wetness":
+            now = now.pad_plate if now is not None else None
+            (value,) = _prime_wire(name, value).values()
         if now != value:
             missing.append(name)
     return missing

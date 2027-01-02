@@ -17,14 +17,14 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from . import _classic_schedule
 from ._classic_heard import Heard
-from ._classic_params import classic_params
+from ._cleaning_options import classic_params
 from ._classic_settings import missing, to_wire
 from ._commands import room_on
 from .errors import ErrorReason, CommandError, InvalidArgumentError
 from .models import (
     ClassicFavorite,
     ClassicMap,
-    CommandParams,
+    CleaningOptions,
     RobotState,
     P2MapVersion,
     RegionType,
@@ -436,19 +436,19 @@ class ClassicLocal:
                 reason=ErrorReason.PUBLISH_NOT_DELIVERED) from err
 
     async def room_params(
-        self, params: Sequence[CommandParams | None]
+        self, options: Sequence[CleaningOptions | None]
     ) -> list[dict[str, Any]]:
         """How to clean each room, as its command carries it. Where it is not said, the passes
         of the robot; nothing for a robot that does not report them. Raises
         InvalidArgumentError, NotSupportedError and ShadowError."""
         # What it can do decides whether a mode is refused.
-        modes = any(how is not None and how.operating_mode is not None for how in params)
+        modes = any(how is not None and how.mode is not None for how in options)
         reported = await self._reported("noAutoPasses", "twoPass", *(["cap"] if modes else []))
         found = {key: reported.get(key) for key in ("noAutoPasses", "twoPass")}
         passes = {key: value for key, value in found.items() if isinstance(value, bool)}
         cap = reported.get("cap")
         able = cap.get("oMode") if isinstance(cap, dict) else None
-        return [classic_params(how, passes if len(passes) == 2 else {}, able) for how in params]
+        return [classic_params(how, passes if len(passes) == 2 else {}, able) for how in options]
 
     async def who(self) -> dict[str, Any]:
         """What a login says about a robot, under the same keys, from the robot itself.

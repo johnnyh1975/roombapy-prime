@@ -36,13 +36,18 @@ What changed for a user of the library. What robots and the cloud send is in
 - `PrimeRobot.get_quiet_times()` and `set_quiet_times()` find the household of the robot themselves.
   The first returns `QuietTimes` with a `start` and an `end`. The second is provisional: nobody has
   seen it work yet.
-- `clean_rooms()` takes `params` on every robot that knows rooms, also on a Classic one: the mode, one
-  or two passes, gentle mode, scrubbing and how wet the pad is. `OperatingMode` has names for the
-  modes. A mode that the robot does not have is refused.
+- `clean_rooms()` takes `options=CleaningOptions(mode="mop", passes="two")` on every robot that knows
+  rooms, one for all or one for each room, and the schedules do, too. The words are the same for both
+  kinds and the same as in the settings. What the robot does not take is refused.
   [`commands.md`](docs/protocol/commands.md#choose-how-to-clean)
 - `RobotSettings` has six settings of Classic robots: `stop_when_bin_full`, `clean_edges`,
   `gentle_mode`, `lane_overlap`, `obstacle_avoidance` and `charge_light`; and `passes`, `suction_mode`,
-  `schedules_on_hold` and `bin_emptying` beside the names of 1.2.
+  `schedules_on_hold` beside the names of 1.2.
+- Settings of a Prime robot in words, not numbers: `suction_power="high"`, `bin_emptying="every_mission"`,
+  `pad_washing="by_area"`, `pad_washing_heat`; areas in square feet, times with their unit in the name.
+  [`settings.md`](docs/protocol/settings.md#values)
+- `square_metres_covered` for a mission, now or in the history; `mode`, `pause_ends_at` and
+  `continues_at` for the mission now; `started_at` and `ended_at` for an event of the timeline.
 - `error_text` and `not_ready_text` are an `ErrorText`: `print(text)` shows what it is, `text.advice`
   what to do, and `text.for_robot("Downstairs")` puts the name in. It is still the dictionary of 1.2.
   [`error-texts.md`](docs/protocol/error-texts.md#show-the-text-of-a-state)
@@ -70,10 +75,7 @@ What changed for a user of the library. What robots and the cloud send is in
   `SERVER_ERROR`. Before, it was `RESPONSE_MALFORMED`.
 - `start(wait=60)` on a robot that is cleaning already returns after three seconds. Before, it
   waited the whole minute and then raised `CommandError`.
-- `clean_rooms()` refuses on a Prime robot, too, what no robot takes: an unknown `operating_mode`,
-  a `suction_level` other than 1 to 4, values of another type. Before, they went out, and the cloud
-  dropped them without a word.
-- Wrong arguments are refused with a message that says what goes: `params=OperatingMode.MOP`,
+- Wrong arguments are refused with a message that says what goes:
   `clean_rooms(None)`, `home.robot(0)`, the rooms of another robot, an address with `http://`, and
   `open_home()` with a country that is not two letters.
 - A robot comes back when the cloud refuses its login although the login still has time left: it
@@ -117,7 +119,8 @@ Names of 1.3.0b1 and 1.3.0b2 that change before 1.3.0; nothing of 1.2.0 does:
 - `robot.get_rooms()` is `list_rooms()` and `robot.get_missions()` is `list_missions()`, like
   `list_schedules()` and `list_favorites()`. Its argument is `include_cancelled`, as in `MissionResult`.
 - `change_settings()` takes `passes` and `suction_mode` in place of two switches each, and `clean_edges`,
-  `stop_when_bin_full`, `schedules_on_hold`, `lane_overlap`, `obstacle_avoidance` and `bin_emptying`.
+  `stop_when_bin_full`, `schedules_on_hold`, `lane_overlap` and `obstacle_avoidance`. On a Prime robot
+  words take the place of numbers, such as `suction_power="high"` for `suction_level=3`.
   [`UPGRADING-1.3.md`](docs/UPGRADING-1.3.md#from-a-beta-of-13) has each old name.
 - `rest.get_map_rooms(map_id)` is `rest.list_rooms(map_id)`, and `report.online` is `report.is_online`,
   like `robot.is_online()`.

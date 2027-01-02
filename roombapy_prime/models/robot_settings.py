@@ -6,12 +6,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, TypedDict, cast
 
 from .mission_control import PadWetnessParam
 
 from ._shape import _as_dict
 __all__ = [
+    "BinEmptying",
     "CapabilityFlags",
     "ChargeLight",
     "ClassicSettingsChanges",
@@ -21,11 +22,16 @@ __all__ = [
     "FilterPackStatus",
     "Langs2Status",
     "ObstacleAvoidance",
+    "PadWashing",
+    "PadWashingHeat",
+    "PadWetness",
     "Passes",
     "PrecheckStatus",
     "RobotSettings",
     "PrimeSettingsChanges",
+    "StainMode",
     "SuctionMode",
+    "SuctionPower",
 ]
 
 @dataclass(frozen=True)
@@ -151,6 +157,71 @@ class ChargeLight(StrEnum):
     OFF = "off"
 
 
+class SuctionPower(StrEnum):
+    """How strongly a Prime robot sucks."""
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    TURBO = "turbo"
+
+
+class PadWetness(StrEnum):
+    """How wet the robot mops."""
+
+    DAMP = "damp"
+    MODERATE = "moderate"
+    WET = "wet"
+
+
+class BinEmptying(StrEnum):
+    """When the dock of a Prime robot empties the bin."""
+
+    EVERY_MISSION = "every_mission"
+    EVERY_SECOND_MISSION = "every_second_mission"
+    EVERY_THIRD_MISSION = "every_third_mission"
+    #: At each return to the dock, also in the middle of a mission.
+    EVERY_RETURN = "every_return"
+    #: After `bin_emptying_square_feet`.
+    BY_AREA = "by_area"
+
+
+class PadWashing(StrEnum):
+    """When the dock of a Prime robot washes the pad."""
+
+    EVERY_ROOM = "every_room"
+    #: After `pad_washing_minutes`.
+    BY_TIME = "by_time"
+    #: After `pad_washing_square_feet`.
+    BY_AREA = "by_area"
+    #: Before and after a mission.
+    EVERY_MISSION = "every_mission"
+    #: Before and after a mission, and when it fills up with water.
+    EVERY_REFILL = "every_refill"
+    #: As EVERY_REFILL, and between the rooms.
+    EVERY_REFILL_AND_ROOM = "every_refill_and_room"
+
+
+class PadWashingHeat(StrEnum):
+    """How warm the water is for it."""
+
+    OFF = "off"
+    NORMAL = "normal"
+    HIGH = "high"
+
+
+class StainMode(StrEnum):
+    """What a Prime robot does when it sees a stain."""
+
+    IGNORE = "ignore"
+    AVOID = "avoid"
+    CLEAN = "clean"
+
+
+#: The level on a pad plate, and on every pad of a Classic robot.
+PAD_WETNESS_LEVELS: dict[str, int] = {
+    PadWetness.DAMP: 1, PadWetness.MODERATE: 2, PadWetness.WET: 3}
+
 #: What each choice is on the wire. Keys that stand together go out together: a Classic
 #: robot drops one that comes alone, without an answer.
 SETTING_CHOICES: dict[str, dict[StrEnum, dict[str, bool | int]]] = {
@@ -173,6 +244,36 @@ SETTING_CHOICES: dict[str, dict[StrEnum, dict[str, bool | int]]] = {
         ChargeLight.DOCKING_AND_CHARGING: {"chrgLrPtrn": 0},
         ChargeLight.DOCKING: {"chrgLrPtrn": 1},
         ChargeLight.OFF: {"chrgLrPtrn": 2},
+    },
+    "suction_power": {
+        SuctionPower.LOW: {"suctionLevel": 1},
+        SuctionPower.MEDIUM: {"suctionLevel": 2},
+        SuctionPower.HIGH: {"suctionLevel": 3},
+        SuctionPower.TURBO: {"suctionLevel": 4},
+    },
+    "bin_emptying": {
+        BinEmptying.EVERY_MISSION: {"autoevacFreq": 0},
+        BinEmptying.EVERY_SECOND_MISSION: {"autoevacFreq": 1},
+        BinEmptying.EVERY_THIRD_MISSION: {"autoevacFreq": 2},
+        BinEmptying.EVERY_RETURN: {"autoevacFreq": 4},
+    },
+    "pad_washing": {
+        PadWashing.EVERY_ROOM: {"pwReturn": 0},
+        PadWashing.BY_TIME: {"pwReturn": 1},
+        PadWashing.BY_AREA: {"pwReturn": 2},
+        PadWashing.EVERY_MISSION: {"pwReturn": 100},
+        PadWashing.EVERY_REFILL: {"pwReturn": 101},
+        PadWashing.EVERY_REFILL_AND_ROOM: {"pwReturn": 102},
+    },
+    "stain_mode": {
+        StainMode.IGNORE: {"sprayMode": 0},
+        StainMode.AVOID: {"sprayMode": 1},
+        StainMode.CLEAN: {"sprayMode": 2},
+    },
+    "pad_washing_heat": {
+        PadWashingHeat.OFF: {"pwHeat": 0},
+        PadWashingHeat.NORMAL: {"pwHeat": 1},
+        PadWashingHeat.HIGH: {"pwHeat": 2},
     },
 }
 
@@ -269,9 +370,73 @@ class RobotSettings:
         return self.sched_hold
 
     @property
-    def bin_emptying(self) -> int | None:
-        """`autoevac_freq`: how often the dock empties the bin, 0 after each mission."""
-        return self.autoevac_freq
+    def suction_power(self) -> SuctionPower | int | None:
+        """From `suction_level`, as sent when it is none of the four."""
+        return cast("SuctionPower | int | None", _choice("suction_power", self.suction_level))
+
+    @property
+    def bin_emptying(self) -> BinEmptying | int | None:
+        """When the dock empties the bin, from `autoevac_freq`."""
+        if self.bin_emptying_square_feet is not None:
+            return BinEmptying.BY_AREA
+        return cast("BinEmptying | int | None", _choice("bin_emptying", self.autoevac_freq))
+
+    @property
+    def bin_emptying_square_feet(self) -> int | None:
+        """After how much cleaned area, None when the area does not count."""
+        number = self.autoevac_freq
+        return number * 10 if type(number) is int and number >= 10 else None
+
+    @property
+    def pad_washing(self) -> PadWashing | int | None:
+        """When the dock washes the pad, from `pad_wash_return`."""
+        return cast("PadWashing | int | None", _choice("pad_washing", self.pad_wash_return))
+
+    @property
+    def pad_washing_square_feet(self) -> int | None:
+        """The area for PadWashing.BY_AREA, from `pad_wash_area_interval`."""
+        number = self.pad_wash_area_interval
+        return number * 10 if type(number) is int else None
+
+    @property
+    def pad_washing_minutes(self) -> int | None:
+        """The time for PadWashing.BY_TIME."""
+        return self.pad_wash_time_interval
+
+    @property
+    def pad_washing_heat(self) -> PadWashingHeat | int | None:
+        """How warm the water is, from `pad_wash_heat`."""
+        return cast("PadWashingHeat | int | None", _choice("pad_washing_heat", self.pad_wash_heat))
+
+    @property
+    def stain_mode(self) -> StainMode | int | None:
+        """What it does when it sees a stain, from `spray_mode`."""
+        return cast("StainMode | int | None", _choice("stain_mode", self.spray_mode))
+
+    @property
+    def boost_on_dirt(self) -> bool | None:
+        """`dry_debris_mode`: more suction where it sees dirt."""
+        return None if self.dry_debris_mode is None else bool(self.dry_debris_mode)
+
+    @property
+    def sanitize_next_mission(self) -> bool | None:
+        """`sanitization_mode`: it counts for one mission, then the robot switches it off."""
+        return None if self.sanitization_mode is None else bool(self.sanitization_mode)
+
+    @property
+    def pad_washing_allowed(self) -> bool | None:
+        """`pad_wash_allowed`: whether the dock washes the pad at all."""
+        return None if self.pad_wash_allowed is None else bool(self.pad_wash_allowed)
+
+    @property
+    def pad_drying_allowed(self) -> bool | None:
+        """`pad_dry_allowed`: whether the dock dries the pad."""
+        return None if self.pad_dry_allowed is None else bool(self.pad_dry_allowed)
+
+    @property
+    def pad_drying_hours(self) -> int | None:
+        """`pad_dry_duration`: for how long."""
+        return self.pad_dry_duration
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> RobotSettings:
@@ -285,6 +450,7 @@ class RobotSettings:
         # An i7 calls it `gentle`, an S9+ `gentleMode`; some send 1 for True. Where both are
         # there, a change goes to `gentleMode`.
         open_only = data.get("openOnly")
+        scrub = data.get("swScrub")
         gentle = data.get("gentle") if data.get("gentleMode") is None else data.get("gentleMode")
         return cls(
             audio_volume=audio.get("volume"),
@@ -307,7 +473,7 @@ class RobotSettings:
             pad_wash_time_interval=data.get("pwTimeInterval"),
             pad_wetness=PadWetnessParam.from_json(pad_wetness_data) if pad_wetness_data else None,
             sched_hold=data.get("schedHold"),
-            scrub=data.get("swScrub"),
+            scrub=bool(scrub) if type(scrub) is int and scrub in (0, 1) else scrub,
             suction_level=data.get("suctionLevel"),
             svc_deployment_id=svc_endpoints.get("svcDeplId"),
             timezone=data.get("timezone"),
@@ -353,6 +519,8 @@ class CommonSettingsChanges(TypedDict, total=False):
     child_lock: bool
     eco_charge: bool
     passes: Passes | Literal["auto", "one", "two"]
+    #: For every pad. With `PadWetnessParam` one that you leave out stays as it is.
+    pad_wetness: PadWetness | Literal["damp", "moderate", "wet"] | PadWetnessParam
     suction_mode: SuctionMode | Literal["normal", "carpet", "high"]
 
 
@@ -368,8 +536,6 @@ class ClassicSettingsChanges(CommonSettingsChanges, total=False):
     #: 15 on a vacuum, 67 or 85 on a Braava.
     lane_overlap: int
     obstacle_avoidance: ObstacleAvoidance | Literal["auto", "docks_only", "off"]
-    #: `disposable` and `reusable`; one that you leave out stays as it is.
-    pad_wetness: PadWetnessParam
     #: True: no schedule starts a cleaning. The app does not show it.
     schedules_on_hold: bool
     stop_when_bin_full: bool
@@ -384,31 +550,29 @@ class PrimeSettingsChanges(CommonSettingsChanges, total=False):
 
     #: In percent.
     audio_volume: int
-    #: How often the dock empties the bin: 0 after each mission, 4 at each return.
-    bin_emptying: int
-    #: `DryDebrisMode`.
-    dry_debris_mode: int
+    bin_emptying: BinEmptying | Literal[
+        "every_mission", "every_second_mission", "every_third_mission", "every_return", "by_area"]
+    #: Such as 150, in steps of 10. It stands for "by_area", which needs it.
+    bin_emptying_square_feet: int
+    boost_on_dirt: bool
     map_upload_allowed: bool
     name: str
-    pad_dry_allowed: int
-    #: In hours.
-    pad_dry_duration: int
-    pad_wash_allowed: int
-    #: Times 10 is square feet.
-    pad_wash_area_interval: int
-    pad_wash_heat: int
-    #: 0 after each room, 1 by time, 2 by area.
-    pad_wash_return: int
-    #: In minutes.
-    pad_wash_time_interval: int
-    #: Only `pad_plate`; for the other pads no key is known.
-    pad_wetness: PadWetnessParam
-    #: `SanitizationMode`.
-    sanitization_mode: int
-    scrub: int
-    #: `SprayMode`.
-    spray_mode: int
-    suction_level: int
+    pad_drying_allowed: bool
+    pad_drying_hours: int
+    pad_washing: PadWashing | Literal[
+        "every_room", "by_time", "by_area", "every_mission", "every_refill",
+        "every_refill_and_room"]
+    pad_washing_allowed: bool
+    pad_washing_heat: PadWashingHeat | Literal["off", "normal", "high"]
+    #: Counts with "by_time".
+    pad_washing_minutes: int
+    #: Counts with "by_area"; in steps of 10.
+    pad_washing_square_feet: int
+    #: For one mission, then the robot switches it off.
+    sanitize_next_mission: bool
+    scrub: bool
+    stain_mode: StainMode | Literal["ignore", "avoid", "clean"]
+    suction_power: SuctionPower | Literal["low", "medium", "high", "turbo"]
     #: Such as "Europe/Berlin".
     timezone: str
 

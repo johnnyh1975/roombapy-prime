@@ -22,7 +22,7 @@ from roombapy_prime import (
     PrimeRestClient,
     _classic_local,
 )
-from roombapy_prime.models import CommandParams, OperatingMode, Schedule
+from roombapy_prime.models import CleaningOptions, Schedule
 from roombapy_prime.rest import CloudRestClient, RestError, RestServerError
 from roombapy_prime.tests.test_classic_local import _Robot
 from roombapy_prime.tests.test_classic_local import robots as robots  # noqa: F401 - a fixture
@@ -77,12 +77,12 @@ async def _named(robot: Any, name: str) -> Schedule:
 
 @pytest.mark.asyncio
 async def test_a_prime_robot_gets_the_form_that_the_cloud_took(prime: Any, cloud: _Cloud) -> None:
-    how = CommandParams(operating_mode=OperatingMode.VACUUM, two_pass=False)
+    how = CleaningOptions(mode="vacuum", passes="one")
     (room, _rug) = await prime.list_rooms()
 
     made = await prime.add_schedule(
         [5, 1, 3, 1], time(7, 30), name="Hall", enabled=False, rooms=[room], ordered=True,
-        params=how)
+        options=how)
 
     (stored,) = cloud.groups["NEW"]
     assert stored["options"] == {
@@ -156,8 +156,8 @@ async def test_other_rooms_replace_the_command(prime: Any, cloud: _Cloud) -> Non
 async def test_a_room_that_stays_is_cleaned_as_before(prime: Any, cloud: _Cloud) -> None:
     hall, rug = await prime.list_rooms()
     strange = {"region_id": "9", "type": ["new"], "params": {"twoPass": True}}
-    mop = CommandParams(operating_mode=OperatingMode.MOP)
-    made = await prime.add_schedule([0], time(8), rooms=[hall], params=mop)
+    mop = CleaningOptions(mode="mop")
+    made = await prime.add_schedule([0], time(8), rooms=[hall], options=mop)
     cloud.groups["NEW"][0]["options"]["commands"][0]["command"]["regions"].append(strange)
 
     made = await prime.change_schedule(made, rooms=[rug, hall])
@@ -168,7 +168,7 @@ async def test_a_room_that_stays_is_cleaned_as_before(prime: Any, cloud: _Cloud)
     kept = {"region_id": "5", "type": "rid", "params": {"operatingMode": 4}}
     assert regions() == [{"region_id": "5", "type": "zid"}, kept]
     # Said anew, also as "the robot's own", it counts.
-    await prime.change_schedule(made, rooms=[hall], params=[None])
+    await prime.change_schedule(made, rooms=[hall], options=[None])
     assert regions() == [{"region_id": "5", "type": "rid"}]
 
 
@@ -204,8 +204,8 @@ async def test_what_a_prime_robot_cannot_keep_sends_nothing(prime: Any, cloud: _
         await prime.change_schedule(once, start=time(8))
     with pytest.raises(InvalidArgumentError, match="Say what to change"):
         await prime.change_schedule(hall)
-    with pytest.raises(InvalidArgumentError, match="ordered and params say how"):
-        await prime.change_schedule(hall, start=time(8), params=CommandParams(two_pass=True))
+    with pytest.raises(InvalidArgumentError, match="ordered and options say how"):
+        await prime.change_schedule(hall, start=time(8), options=CleaningOptions(passes="two"))
     cloud.groups["G1"][0]["options"]["deleted"] = True
     with pytest.raises(InvalidArgumentError, match="'Hall' is no longer there") as caught:
         await prime.change_schedule(hall, name="Entry")
@@ -514,7 +514,7 @@ async def test_a_room_that_stays_keeps_its_way_on_a_classic_robot(
 ) -> None:
     _keeps(monkeypatch, cleanSchedule2=[], noAutoPasses=False, twoPass=False)
     made = await classic.add_schedule(
-        [2], time(9), rooms=["Salon"], params=CommandParams(two_pass=True))
+        [2], time(9), rooms=["Salon"], options=CleaningOptions(passes="two"))
     (before,) = made.raw["cmd"]["regions"]
 
     made = await classic.change_schedule(made, rooms=["Kuchnia", "Salon"])

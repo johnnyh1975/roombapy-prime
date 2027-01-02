@@ -100,6 +100,24 @@ PARTIAL: dict[str, tuple[str, frozenset[str], str]] = {
 #: "I searched for the field name and found nothing" is NOT a reason --
 #: that is precisely the failure this file exists to prevent.
 NO_VENDOR_ENUM: dict[str, str] = {
+    "SuctionPower": (
+        "The library's own words for the numbers of suctionLevel, listed in SETTING_CHOICES."
+    ),
+    "PadWetness": (
+        "The library's own words for the numbers of padWetness, listed in SETTING_CHOICES."
+    ),
+    "BinEmptying": (
+        "The library's own words for the numbers of autoevacFreq, which are in ClearFreqType, listed in SETTING_CHOICES."
+    ),
+    "PadWashing": (
+        "The library's own words for the numbers of pwReturn, which are in ReturnByMode, listed in SETTING_CHOICES."
+    ),
+    "PadWashingHeat": (
+        "The library's own words for the numbers of pwHeat, which are in HeatType, listed in SETTING_CHOICES."
+    ),
+    "StainMode": (
+        "The library's own words for the numbers of sprayMode, listed in SETTING_CHOICES."
+    ),
     "Passes": (
         "The library's own words for noAutoPasses and twoPass, two yes/no keys."
     ),
@@ -118,8 +136,8 @@ NO_VENDOR_ENUM: dict[str, str] = {
         "The library's own words for the three kinds of robots, never on the wire."
     ),
     "OperatingMode": (
-        "The four modes a command can carry, seen in commands and described at "
-        "OperatingModeBitmask, whose bits they are."
+        "The library's own words for the modes of a command. The numbers are bits of "
+        "OperatingModeBitmask."
     ),
     "RobotActivity": (
         "The library's own words for what a robot is doing, never on the wire."

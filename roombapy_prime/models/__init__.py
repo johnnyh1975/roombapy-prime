@@ -20,6 +20,7 @@ from .schedules_dnd import *  # noqa: F401,F403
 from .obstacle_review import *  # noqa: F401,F403
 from .mission_history import *  # noqa: F401,F403
 from .robot_info import *  # noqa: F401,F403
+from .cleaning_options import *  # noqa: F401,F403
 
 # Named one by one, or a caller under `mypy --strict` is told that this package
 # does not export them.
@@ -29,6 +30,7 @@ from .time_estimates import (  # noqa: E402
 )
 from . import (  # noqa: E402
     classic_maps as _classic_maps,
+    cleaning_options as _cleaning_options,
     enums_common as _enums_common,
     error_texts as _error_texts,
     favorites as _favorites,
@@ -63,4 +65,5 @@ __all__ += _schedules_dnd.__all__
 __all__ += _obstacle_review.__all__
 __all__ += _mission_history.__all__
 __all__ += _robot_info.__all__
+__all__ += _cleaning_options.__all__
 __all__ += _time_estimates.__all__

@@ -117,7 +117,7 @@ async def test_rooms_are_cleaned_only_with_the_flag(
     assert "room Hall" in capsys.readouterr().out
     robot.clean_rooms.assert_not_awaited()
     await _run("clean_regions", monkeypatch, "--clean", "Hall")
-    robot.clean_rooms.assert_awaited_once_with(["Hall"], params=None, wait=60)
+    robot.clean_rooms.assert_awaited_once_with(["Hall"], options=None, wait=60)
 
 
 @pytest.mark.asyncio

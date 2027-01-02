@@ -47,7 +47,7 @@ def _opposite(now: bool) -> tuple[object, ...]:
     return (not now,)
 
 
-def _next_of(*values: int) -> Callable[[int], tuple[object, ...]]:
+def _next_of(*values: object) -> Callable[[object], tuple[object, ...]]:
     """Another of these values, which every model with this setting takes."""
     return lambda now: (next(value for value in values if value != now),)
 
@@ -63,15 +63,17 @@ def _passes(now: str) -> tuple[object, ...]:
 
 #: By the names of `change_settings()`.
 _PRIME = (
-    _Setting("Suction", ("suction_level",), lambda now: (now - 1 if now > 1 else now + 1,)),
+    _Setting("Suction", ("suction_power",), _next_of("low", "medium")),
     _Setting("More suction", ("suction_mode",), _suction),
     _Setting("Passes", ("passes",), _passes),
     _Setting("Child lock", ("child_lock",), _opposite),
     _Setting("Volume", ("audio_volume",), lambda now: (now - 10 if now > 10 else now + 10,)),
     _Setting("Save energy on the dock", ("eco_charge",), _opposite, advanced=True),
-    _Setting("When the dock empties the bin", ("bin_emptying",), _next_of(0, 1), advanced=True),
-    _Setting("When the pad is washed", ("pad_wash_return",), _next_of(0, 2), advanced=True),
-    _Setting("Hours of drying the pad", ("pad_dry_duration",), _next_of(4, 3), advanced=True),
+    _Setting("When the dock empties the bin", ("bin_emptying",),
+             _next_of("every_mission", "every_second_mission"), advanced=True),
+    _Setting("When the pad is washed", ("pad_washing",), _next_of("every_room", "by_area"),
+             advanced=True),
+    _Setting("Hours of drying the pad", ("pad_drying_hours",), _next_of(4, 3), advanced=True),
 )
 _CLASSIC = (
     _Setting("Suction", ("suction_mode",), _suction),
@@ -92,9 +94,15 @@ class _Way:
 
     async def read(self) -> dict[str, Any]:
         settings = await self._robot.get_current_settings()
-        return {name: getattr(settings, name) for one in self.known for name in one.names}
+        read = {name: getattr(settings, name) for one in self.known for name in one.names}
+        if read.get("bin_emptying") == "by_area":  # The area is what puts it back.
+            read["bin_emptying"] = f"{settings.bin_emptying_square_feet} square feet"
+        return read
 
     async def change(self, values: Mapping[str, object]) -> None:
+        area, _, unit = str(values.get("bin_emptying")).partition(" ")
+        if unit:
+            values = {"bin_emptying_square_feet": int(area)}
         await self._robot.change_settings(wait=SETTING, **cast(CommonSettingsChanges, values))
 
 

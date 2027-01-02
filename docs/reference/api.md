@@ -160,9 +160,9 @@ Inherits: `Robot`.
 | `await .list_rooms() -> list[Room]` | The rooms and zones of all its maps; empty while it has no map. |
 | `await .list_maps() -> list[RobotMap]` | Its maps, each with its rooms and zones; empty while it has none. |
 | `await .get_floor_plan(robot_map: RobotMap) -> FloorPlan` | The outlines of the rooms of one of `list_maps()`, in metres: x to the right, y upwards. |
-| `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> RobotState \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `list_rooms()`. |
-| `await .add_schedule(weekdays: Iterable[int], start: time, *, name: str \| None=None, enabled: bool=True, rooms: Sequence[str \| Room] \| None=None, ordered: bool=False, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> Schedule` | Plans a cleaning for every week: `add_schedule([0, 3], time(9, 30), rooms=["Hall"])` is each Monday and Thursday, on the robot's clock. |
-| `await .change_schedule(schedule: Schedule, *, weekdays: Iterable[int] \| None=None, start: time \| None=None, name: str \| None=None, enabled: bool \| None=None, rooms: Sequence[str \| Room] \| None=None, ordered: bool=False, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> Schedule` | Turns one of `list_schedules()` on or off with `enabled`, or gives it other days, another time, another name or other rooms; what is not given stays. |
+| `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, options: CleaningOptions \| Sequence[CleaningOptions \| None] \| None=None) -> RobotState \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `list_rooms()`. |
+| `await .add_schedule(weekdays: Iterable[int], start: time, *, name: str \| None=None, enabled: bool=True, rooms: Sequence[str \| Room] \| None=None, ordered: bool=False, options: CleaningOptions \| Sequence[CleaningOptions \| None] \| None=None) -> Schedule` | Plans a cleaning for every week: `add_schedule([0, 3], time(9, 30), rooms=["Hall"])` is each Monday and Thursday, on the robot's clock. |
+| `await .change_schedule(schedule: Schedule, *, weekdays: Iterable[int] \| None=None, start: time \| None=None, name: str \| None=None, enabled: bool \| None=None, rooms: Sequence[str \| Room] \| None=None, ordered: bool=False, options: CleaningOptions \| Sequence[CleaningOptions \| None] \| None=None) -> Schedule` | Turns one of `list_schedules()` on or off with `enabled`, or gives it other days, another time, another name or other rooms; what is not given stays. |
 
 ### `PrimeRobot`
 
@@ -178,7 +178,7 @@ Inherits: `SmartRobot`.
 | `await .is_online() -> bool \| None` | Whether the robot is connected to iRobot's cloud, None when it did not say. |
 | `await .get_current_settings() -> RobotSettings` | The settings of the robot as an object. |
 | `await .change_settings(*, wait: float \| None=None, **changes: Unpack[PrimeSettingsChanges]) -> RobotSettings \| None` | Changes settings, by their names in RobotSettings: `change_settings(child_lock=True)`. |
-| `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> RobotState \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `list_rooms()` for a room without a name and where two maps have the same names. |
+| `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, options: CleaningOptions \| Sequence[CleaningOptions \| None] \| None=None) -> RobotState \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `list_rooms()` for a room without a name and where two maps have the same names. |
 | `await .get_quiet_times() -> QuietTimes` | When the robots of its household stay quiet, for all of them together: `start` and `end` are None when no time is set. |
 | `await .set_quiet_times(start: time, end: time) -> None` | Keeps all robots of its household quiet every day from `start` to `end`: `set_quiet_times(time(22), time(7, 30))`. |
 | `await .run_favorite(favorite: str \| Favorite \| FavoriteV1, *, wait: float \| None=None) -> RobotState \| None` | Runs a favorite: one of `list_favorites()`, or its name or id, or a FavoriteV1 of `rest.list_favorites()`. |
@@ -499,7 +499,7 @@ Battery, dock, bin and mission (shadow `ro-currentstate`).
 | `.bat_pct: int \| None` |  |
 | `.bin: BinStatus \| None` |  |
 | `.clean_mission_status: CleanMissionStatus \| None` |  |
-| `.detected_pad: str \| None` |  |
+| `.detected_pad: PadCategory \| str \| None` |  |
 | `.raas: RaasStatus \| None` | Whether `raas` and `odoaLite` come in this shadow is not known. |
 | `.odoa_lite: OdoaLiteStatus \| None` |  |
 | `.dock: DockStatus \| None` |  |
@@ -545,6 +545,10 @@ What the robot is doing now (`cleanMissionStatus`).
 | `.sqft: int \| None` | Cleaned so far, in square feet. |
 | `.activity -> RobotActivity \| None` (property) | What the robot is doing, from `phase` and `cycle`. |
 | `.started_at -> datetime \| None` (property) | `mission_start_time` as a time in UTC, None when there is none. |
+| `.mode -> OperatingMode \| None` (property) | Whether it vacuums, mops or does both, from `operating_mode`. |
+| `.pause_ends_at -> datetime \| None` (property) | `expire_time`: when the robot gives up a pause. |
+| `.continues_at -> datetime \| None` (property) | `recharge_time`: when it goes on after charging. |
+| `.square_metres_covered -> float \| None` (property) | `square_feet_covered` in square metres, to one decimal. |
 | `.square_feet_covered -> int \| None` (property) | `sqft`: cleaned so far, in square feet. |
 | `.error_code -> int \| None` (property) | `error`: the number of the error now, 0 for none. |
 | `.mission_number -> int \| None` (property) | `n_missions`: the robot's own counter. |
@@ -587,7 +591,7 @@ One mission of the history, from a Prime or a Classic robot.
 | `.number_of_evacuations: int \| None` |  |
 | `.number_of_dirt_detects: int \| None` |  |
 | `.docked_at_start: bool \| None` |  |
-| `.ended_on_dock: int \| None` |  |
+| `.ended_on_dock: bool \| None` |  |
 | `.command: MissionCommandRecord \| None` |  |
 | `.static_map_id: str \| None` |  |
 | `.coverage_strategy: CoverageStrategy \| str \| None` |  |
@@ -605,6 +609,7 @@ One mission of the history, from a Prime or a Classic robot.
 | `.maps: list[MissionMap]` | The maps the mission ran on. Room ids only count within one map. |
 | `.started_at -> datetime \| None` (property) | `start_time` as a time in UTC; `.astimezone()` makes it local. |
 | `.ended_at -> datetime \| None` (property) | `timestamp` as a time in UTC. |
+| `.square_metres_covered -> float \| None` (property) | `square_feet_covered` in square metres, to one decimal. |
 | `.duration_minutes -> int \| None` (property) | `duration_m`: the minutes from start to end. |
 | `.error_text -> ErrorText \| None` (property) | iRobot's English text for `end_error_code`, or None without an error, for a number without a text, and when `from_classic` is None. |
 | `.result -> MissionResult \| None` (property) | How the mission ended. |
@@ -679,7 +684,19 @@ The settings of a robot.
 | `.passes -> Passes \| None` (property) | How often it goes over the floor, from `no_auto_passes` and `two_pass`. |
 | `.suction_mode -> SuctionMode \| None` (property) | When it sucks more, from `carpet_boost` and `vac_high`. |
 | `.schedules_on_hold -> bool \| None` (property) | `sched_hold`: no schedule starts a cleaning. |
-| `.bin_emptying -> int \| None` (property) | `autoevac_freq`: how often the dock empties the bin, 0 after each mission. |
+| `.suction_power -> SuctionPower \| int \| None` (property) | From `suction_level`, as sent when it is none of the four. |
+| `.bin_emptying -> BinEmptying \| int \| None` (property) | When the dock empties the bin, from `autoevac_freq`. |
+| `.bin_emptying_square_feet -> int \| None` (property) | After how much cleaned area, None when the area does not count. |
+| `.pad_washing -> PadWashing \| int \| None` (property) | When the dock washes the pad, from `pad_wash_return`. |
+| `.pad_washing_square_feet -> int \| None` (property) | The area for PadWashing.BY_AREA, from `pad_wash_area_interval`. |
+| `.pad_washing_minutes -> int \| None` (property) | The time for PadWashing.BY_TIME. |
+| `.pad_washing_heat -> PadWashingHeat \| int \| None` (property) | How warm the water is, from `pad_wash_heat`. |
+| `.stain_mode -> StainMode \| int \| None` (property) | What it does when it sees a stain, from `spray_mode`. |
+| `.boost_on_dirt -> bool \| None` (property) | `dry_debris_mode`: more suction where it sees dirt. |
+| `.sanitize_next_mission -> bool \| None` (property) | `sanitization_mode`: it counts for one mission, then the robot switches it off. |
+| `.pad_washing_allowed -> bool \| None` (property) | `pad_wash_allowed`: whether the dock washes the pad at all. |
+| `.pad_drying_allowed -> bool \| None` (property) | `pad_dry_allowed`: whether the dock dries the pad. |
+| `.pad_drying_hours -> int \| None` (property) | `pad_dry_duration`: for how long. |
 | `RobotSettings.from_json(data: dict[str, Any]) -> RobotSettings` |  |
 
 ### `FloorPlan`
@@ -748,6 +765,12 @@ defines it. Each module's own docstring explains its models.
 ### `classic_maps`
 
 Dataclasses: `ClassicMap`, `ClassicRoom`.
+
+### `cleaning_options`
+
+Dataclasses: `CleaningOptions`.
+
+Enums: `OperatingMode`.
 
 ### `enums_common`
 
@@ -841,9 +864,9 @@ Dataclasses: `CommandParams`, `CommandPolygon`, `CommandPolygonMetadata`,
 
 Enums: `CarpetBoostSettings`, `CleaningMode`, `CleaningPasses`,
 `LiquidAmountLevel`, `MissionCommandType`, `MissionPreferenceSwitcherType`,
-`MopInstallDetails`, `OperatingMode`, `OperatingModeBitmask`, `PadCategory`,
-`RegionType`, `RobotReadinessState`, `RoutineTypeParam`, `SoftwareScrub`,
-`SuctionLevel`, `VacuumPowerLevel`.
+`MopInstallDetails`, `OperatingModeBitmask`, `PadCategory`, `RegionType`,
+`RobotReadinessState`, `RoutineTypeParam`, `SoftwareScrub`, `SuctionLevel`,
+`VacuumPowerLevel`.
 
 ### `mission_history`
 
@@ -892,7 +915,9 @@ Classes: `ClassicSettingsChanges`, `CommonSettingsChanges`,
 Dataclasses: `CapabilityFlags`, `CutHeightStatus`, `DigiCap`,
 `FilterPackStatus`, `Langs2Status`, `PrecheckStatus`, `RobotSettings`.
 
-Enums: `ChargeLight`, `ObstacleAvoidance`, `Passes`, `SuctionMode`.
+Enums: `BinEmptying`, `ChargeLight`, `ObstacleAvoidance`, `PadWashing`,
+`PadWashingHeat`, `PadWetness`, `Passes`, `StainMode`, `SuctionMode`,
+`SuctionPower`.
 
 ### `robot_status`
 

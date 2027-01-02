@@ -9,8 +9,8 @@ from typing import Any
 
 from ._commands import check_setting
 from .errors import InvalidArgumentError, NotSupportedError
-from .models import ClassicSettingsChanges, PadWetnessParam
-from .models.robot_settings import SETTING_CHOICES
+from .models import ClassicSettingsChanges, PadWetness, PadWetnessParam
+from .models.robot_settings import PAD_WETNESS_LEVELS, SETTING_CHOICES
 
 #: The key for each name in ClassicSettingsChanges whose value goes out as it is.
 _KEYS = {
@@ -23,16 +23,19 @@ _KEYS = {
 _PADS = ("disposable", "reusable")
 
 
-def _wetness(value: PadWetnessParam, reported: Mapping[str, Any]) -> dict[str, Any]:
+def _wetness(value: str | PadWetnessParam, reported: Mapping[str, Any]) -> dict[str, Any]:
     """All pads, for they go out together."""
     now = reported.get("padWetness")
     now = now if isinstance(now, dict) else {}
     # A Combo Essential has a pad plate only. A Braava reports one, too, and has none.
     pads = _PADS if not now or any(pad in now for pad in _PADS) else ("padPlate",)
+    if not isinstance(value, PadWetnessParam):
+        return dict.fromkeys(pads, PAD_WETNESS_LEVELS[PadWetness(value)])
     levels = value.to_json()
     if not levels or not set(levels) <= set(pads):
         takes = "disposable=..., reusable=..." if pads == _PADS else "pad_plate=..."
-        raise InvalidArgumentError(f"pad_wetness of this robot takes PadWetnessParam({takes})")
+        raise InvalidArgumentError(
+            f"pad_wetness of this robot takes a word or PadWetnessParam({takes})")
     both = {**now, **levels}
     return {pad: both[pad] for pad in pads if both.get(pad) is not None}
 
