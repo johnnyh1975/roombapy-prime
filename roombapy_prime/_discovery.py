@@ -76,9 +76,8 @@ async def search(
     found: dict[str, FoundRobot] = {}
     end = time.monotonic() + wait
     try:
-        discovery = RoombaDiscovery()
-        discovery.log = _ROOMBAPY_LOG
-        async with discovery:
+        async with RoombaDiscovery() as discovery:
+            discovery.log = _ROOMBAPY_LOG
             while (left := end - time.monotonic()) > 0 and not enough(found):
                 if address is None:
                     answers = await discovery.get_all(min(left, _ROUND))
