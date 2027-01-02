@@ -1107,4 +1107,5 @@ async def test_an_area_for_the_bin_is_put_back_as_an_area() -> None:
     before = (await way.read())["bin_emptying"]
     await way.change({"bin_emptying": before})
 
-    robot.change_settings.assert_awaited_once_with(wait=10.0, bin_emptying_square_feet=150)
+    robot.change_settings.assert_awaited_once_with(
+        wait=_check_settings.SETTING, bin_emptying_square_feet=150)
