@@ -48,12 +48,11 @@ from ..models import (
     parse_mission_history,
     parse_user_households,
 )
-from ..models._shape import _seconds
 from ..models.enums_common import _enum_or_none
 from ..models.p2map_info import RoomMetadataEntry, rooms_of_map
 from ..models.schedules_dnd import read_schedules
 from ._schedules import change_entry
-from ._transport import _LOGGER, _path_segment
+from ._transport import _LOGGER, _page, _path_segment
 from .errors import RestError
 from .._redact import mask_id
 from .cloud import (
@@ -379,9 +378,10 @@ class PrimeRestClient(CloudRestClient):
         Missions cancelled right after the start are left out, as in the app,
         unless a schedule started them. `include_cancelled=True` asks for them too.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#read-the-history"""
+        limit, start = _page(limit, before)
         return parse_mission_history(
             await self.get_mission_history(
-                blid, max_reports=limit, exclusive_start_timestamp=_seconds(before),
+                blid, max_reports=limit, exclusive_start_timestamp=start,
                 filter_type=None if include_cancelled else MISSION_HISTORY_FILTER,
                 supported_done_codes=list(MISSION_HISTORY_DONE_CODES),
             ),

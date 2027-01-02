@@ -9207,3 +9207,24 @@ def test_a_prime_map_has_its_id_under_the_name_of_a_classic_one() -> None:
     for model in (P2MapData, P2MapVersion):
         assert model.from_json({"p2map_id": "M"}).map_id == "M"
         assert model.from_json({}).map_id is None
+
+
+def test_what_is_printed_has_the_names_to_go_on_with() -> None:
+    from roombapy_prime.models import RobotSettings, RobotState
+
+    settings = RobotSettings.from_json({
+        "carpetBoost": False, "vacHigh": True, "autoevacFreq": 15, "childLock": False,
+        "padWetness": {"disposable": 1, "reusable": 2}})
+    assert repr(settings) == (
+        "RobotSettings(bin_emptying=<BinEmptying.BY_AREA: 'by_area'>, bin_emptying_square_feet=150, "
+        "suction_mode=<SuctionMode.HIGH: 'high'>, child_lock=False, "
+        # Two pads that differ have no word, so the numbers stay.
+        "pad_wetness=PadWetnessParam(disposable=1, pad_plate=None, reusable=2))")
+
+    state = RobotState.from_json({
+        "batPct": 80, "dock": {"tankLvl": 3, "known": True},
+        "cleanMissionStatus": {"phase": "run", "cycle": "clean", "error": 0, "nMssn": 7}})
+    assert repr(state) == (
+        "RobotState(battery_percent=80, mission=CleanMissionStatus(cycle='clean', error_code=0, "
+        "mission_number=7, activity=<RobotActivity.CLEANING: 'cleaning'>), "
+        "dock=DockStatus(known=True, tank_level=3))")

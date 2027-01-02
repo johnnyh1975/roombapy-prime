@@ -58,6 +58,7 @@ def robot(home: Home, monkeypatch: pytest.MonkeyPatch) -> MagicMock:  # noqa: F8
     downstairs.watch_live_map = downstairs.watch_dock = nothing
     monkeypatch.setattr(home.account, "_robot_of_home", lambda _blid: downstairs)
     monkeypatch.setattr(CloudAccount, "login", AsyncMock(return_value=home.account))
+    monkeypatch.setattr(Home, "discover_local", AsyncMock(return_value=[]))
     monkeypatch.setattr(
         PrimeRestClient, "list_maps", AsyncMock(return_value=[P2MapVersion(p2map_id="M1")]))
     return downstairs

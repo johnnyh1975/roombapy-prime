@@ -110,6 +110,10 @@ async def main():
 asyncio.run(main())
 ```
 
+No robot at hand, or not this one? The same program runs against simulated ones, without an account:
+`roombapy-prime-simulate i7 max -- quickstart.py`
+([guide](https://github.com/johnnyh1975/roombapy-prime/blob/main/tools/SIMULATORS.md)).
+
 `can_control` is True for a Prime robot at once. A Classic one is controlled on the local network,
 with `roombapy-prime[local]`, so look for it there or give its address:
 
@@ -240,7 +244,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-4650+ tests for the library, and more for the tools. They compare what the
+4670+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. A few
 run the MQTT connection against a real broker; they are skipped unless

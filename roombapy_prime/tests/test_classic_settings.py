@@ -145,7 +145,7 @@ async def test_what_models_call_differently_goes_out_as_this_one_says_it(
     ({"passes": "three"}, InvalidArgumentError, "passes takes 'auto', 'one' or 'two', not 'three'"),
     ({"passes": 2}, InvalidArgumentError, "passes takes 'auto', 'one' or 'two', not 2"),
     ({"suction_mode": ["high"]}, InvalidArgumentError, "suction_mode takes 'normal'"),
-    ({"two_pass": True}, InvalidArgumentError, "'two_pass' .* These can: .*passes"),
+    ({"two_pass": True}, InvalidArgumentError, "'two_pass' .*; that is passes here"),
     ({"child_lock": True}, NotSupportedError, "does not report child_lock"),
     ({"gentle_mode": True}, NotSupportedError, "does not report gentle_mode"),
 ])

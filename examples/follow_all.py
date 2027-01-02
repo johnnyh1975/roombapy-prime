@@ -11,7 +11,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import RobotReport, open_home
+from roombapy_prime import RobotReport, RoombaError, open_home
 
 
 def shown(report: RobotReport) -> str:
@@ -48,3 +48,5 @@ if __name__ == "__main__":
         asyncio.run(main())
     except KeyboardInterrupt:
         pass
+    except RoombaError as err:
+        sys.exit(str(err))

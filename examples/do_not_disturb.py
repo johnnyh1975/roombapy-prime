@@ -14,7 +14,7 @@ import os
 import sys
 from datetime import time
 
-from roombapy_prime import RestError, open_home
+from roombapy_prime import RestError, RoombaError, open_home
 
 
 async def main() -> int:
@@ -54,4 +54,7 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(asyncio.run(main()))
+    try:
+        sys.exit(asyncio.run(main()))
+    except RoombaError as err:
+        sys.exit(str(err))

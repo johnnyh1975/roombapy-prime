@@ -69,6 +69,26 @@ again what it missed. It ends when you leave it, for example with `break`.
 
 `robot.watch_current_settings()` does the same for the [settings](settings.md#settings).
 
+## Make a state for your tests
+
+Build it as the robot sends it, so that your test sees what your program will see:
+
+```python
+from roombapy_prime import RobotActivity, RobotState
+
+state = RobotState.from_json({
+    "batPct": 5,
+    "cleanMissionStatus": {"phase": "stuck", "cycle": "clean", "error": 9},
+})
+assert state.battery_percent == 5
+assert state.activity is RobotActivity.STUCK
+print(state.mission.error_text)
+```
+
+The constructor takes the names of 1.2, such as `bat_pct`. `from_classic=True` reads the error numbers
+of a Classic robot. `RobotSettings.from_json()` and `MissionHistoryEntry.from_json()` work in the same way. For a
+whole robot that moves there are [simulated ones](../../tools/SIMULATORS.md).
+
 ## Ask the dock
 
 ```python

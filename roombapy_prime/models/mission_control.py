@@ -225,7 +225,8 @@ class PadWetnessParam:
 
 
 class CleaningMode(StrEnum):
-    """The cleaning modes of the app's settings screen, by name."""
+    """The cleaning modes of the app's settings screen, by name. For `CleaningOptions(mode=...)`
+    take OperatingMode."""
 
     MOP = "Mop"
     MOPPING = "Mopping"
@@ -235,7 +236,8 @@ class CleaningMode(StrEnum):
 
 
 class CleaningPasses(StrEnum):
-    """One or two passes, as the app's settings screen names them."""
+    """One or two passes, as the app's settings screen names them. For CleaningOptions and
+    `change_settings()` take Passes."""
 
     DOUBLE = "Double"
     SINGLE = "Single"
@@ -243,7 +245,8 @@ class CleaningPasses(StrEnum):
 
 class LiquidAmountLevel(StrEnum):
     """Amount of water, as the app's settings screen names it. The app uses the
-    same three for mopping and for combined cleaning."""
+    same three for mopping and for combined cleaning. For CleaningOptions and
+    `change_settings()` take MopWetness."""
 
     HIGH = "High"
     LOW = "Low"
@@ -258,7 +261,8 @@ class SoftwareScrub(StrEnum):
 
 
 class VacuumPowerLevel(StrEnum):
-    """Suction, as the app's settings screen names it."""
+    """Suction, as the app's settings screen names it. For CleaningOptions and
+    `change_settings()` take SuctionPower."""
 
     HIGH = "High"
     LOW = "Low"
@@ -335,7 +339,8 @@ class CommandPolygon:
 
 
 class OperatingModeBitmask(IntFlag):
-    """Operating modes as bits, to take a number apart or to build one.
+    """Operating modes as bits, to take a number apart or to build one. For
+    `CleaningOptions(mode=...)` and `robot.supported_modes` take OperatingMode.
 
     THE SAME NAME STANDS FOR THREE THINGS on the wire, and "vacuum and mop
     at once" differs between them:
@@ -435,7 +440,7 @@ class RoutineTypeParam(StrEnum):
 
 class SuctionLevel(IntEnum):
     """Values of `CommandParams.suction_level`. INVALID marks an error; it
-    does not mean "automatic"."""
+    does not mean "automatic". For CleaningOptions and `change_settings()` take SuctionPower."""
 
     INVALID = 0
     LOW = 1

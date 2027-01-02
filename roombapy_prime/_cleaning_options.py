@@ -47,8 +47,8 @@ def options_by_room(
     without a room and when the two lists do not fit."""
     if not rooms:
         raise InvalidArgumentError(
-            "No room was given, and the robot would clean the whole house. For "
-            "that use start()."
+            "No room was given. To clean the whole house use start(), or a schedule "
+            "without rooms."
         )
     if options is None or isinstance(options, CleaningOptions):
         options = [options] * len(rooms)

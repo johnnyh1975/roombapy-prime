@@ -4,6 +4,7 @@ WARNING: this moves your robot. It asks before it sends anything.
 
     export ROOMBAPY_PRIME_USERNAME=you@example.com
     export ROOMBAPY_PRIME_PASSWORD=hunter2
+    export ROOMBAPY_PRIME_ROBOT=Downstairs  # when the account has several robots
     python examples/mission_control.py start
     python examples/mission_control.py stop
 
@@ -18,7 +19,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import CommandError, open_home
+from roombapy_prime import CommandError, RoombaError, open_home
 
 AVAILABLE_COMMANDS = ("start", "stop", "pause", "resume", "dock")
 
@@ -63,4 +64,7 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except RoombaError as err:
+        sys.exit(str(err))

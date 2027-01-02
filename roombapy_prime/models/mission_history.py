@@ -908,6 +908,11 @@ class RoomEvent:
     status: int | None = None
     total_area: int | None = None
 
+    @property
+    def room_id(self) -> str | None:
+        """`region_id`: with `map_id` the room of `robot.list_rooms()`."""
+        return self.region_id
+
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> RoomEvent:
         if not isinstance(data, dict):

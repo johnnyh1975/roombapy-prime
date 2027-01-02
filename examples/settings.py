@@ -5,6 +5,7 @@ For every robot; a Classic one needs the extra `roombapy-prime[local]`.
     export ROOMBAPY_PRIME_USERNAME=you@example.com
     export ROOMBAPY_PRIME_PASSWORD=hunter2
     export ROOMBAPY_PRIME_COUNTRY=US   # optional, defaults to US
+    export ROOMBAPY_PRIME_ROBOT=Downstairs  # when the account has several robots
     python examples/settings.py
 
 READ-ONLY BY DEFAULT. It prints your current settings and stops. Pass
@@ -18,7 +19,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import CommandError, open_home
+from roombapy_prime import CommandError, RoombaError, open_home
 from roombapy_prime.models import ClassicSettingsChanges, PrimeSettingsChanges
 
 #: The names that `change_settings()` takes, of both kinds of robots.
@@ -71,4 +72,7 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except RoombaError as err:
+        sys.exit(str(err))

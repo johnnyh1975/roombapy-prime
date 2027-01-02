@@ -153,6 +153,7 @@ async def test_a_robot_that_does_not_react_is_an_error(
     with pytest.raises(CommandError, match="not ready: 15") as caught:
         await getattr(fake.robot, command)(wait=0.05)
 
+    assert "error" not in str(caught.value)  # 0 is none
     assert caught.value.reason is ErrorReason.ROBOT_DID_NOT_REACT
     assert len(fake.commands) == 1
 
@@ -657,6 +658,22 @@ async def test_change_settings_sends_the_keys_of_the_wire_together(fake: _Robot)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("name", "value", "key"), [
+    ("audio_volume", 0, "audio.volume"),
+    ("audio_volume", 100, "audio.volume"),
+    ("pad_drying_hours", 12, "padDryDur"),  # recorded; the app offers 6 at most
+    ("timezone", "America/Argentina/Buenos_Aires", "timezone"),
+    ("timezone", "Etc/GMT+3", "timezone"),
+])
+async def test_a_value_at_the_edge_goes_out(
+    fake: _Robot, name: str, value: Any, key: str
+) -> None:
+    await fake.robot.change_settings(**{name: value})
+
+    assert fake.written == [{key: value}]
+
+
+@pytest.mark.asyncio
 async def test_passes_and_suction_go_out_as_two_keys_each(fake: _Robot) -> None:
     settings = await fake.robot.change_settings(passes="two", suction_mode="high", wait=2)
 
@@ -708,7 +725,13 @@ async def test_a_setting_the_robot_does_not_report_is_an_error(fake: _Robot) -> 
     ({"mop_wetness": 2}, "takes 'damp', 'moderate' or 'wet', not 2"),
     ({"child_lock": "yes"}, "child_lock takes True or False, not 'yes'"),
     ({"child_lock": 1}, "takes True or False"),
-    ({"suction_level": 3}, "'suction_level' cannot be changed. These can: .*suction_power"),
+    ({"suction_level": 3}, "'suction_level' cannot be changed; that is suction_power here"),
+    ({"carpet_boost": True}, "'carpet_boost' cannot be changed; that is suction_mode here"),
+    ({"audio_volume": 101}, "audio_volume takes 0 to 100, not 101"),
+    ({"audio_volume": -1}, "audio_volume takes 0 to 100, not -1"),
+    ({"pad_drying_hours": 0}, "pad_drying_hours takes 1 to 24, not 0"),
+    ({"pad_washing_minutes": 61}, "pad_washing_minutes takes 1 to 60, not 61"),
+    ({"timezone": "Berlin"}, "timezone takes a name such as 'Europe/Berlin', not 'Berlin'"),
     ({"suction_power": 3}, "suction_power takes 'low', 'medium', 'high' or 'turbo', not 3"),
     ({"scrub": 1}, "scrub takes True or False, not 1"),
     ({"pad_drying_hours": "3"}, "pad_drying_hours takes a whole number"),
@@ -746,7 +769,7 @@ async def test_a_setting_of_the_other_kind_is_not_supported(
 
 
 _SAMPLES: dict[str, list[Any]] = {
-    "name": ["x"], "timezone": ["x"], "mop_wetness": [*MopWetness], "pad_wetness": [PadWetnessParam(pad_plate=3)],
+    "name": ["x"], "timezone": ["Europe/Berlin"], "mop_wetness": [*MopWetness], "pad_wetness": [PadWetnessParam(pad_plate=3)],
     "bin_emptying_square_feet": [100, 150], "pad_washing_square_feet": [60, 200],
 }
 

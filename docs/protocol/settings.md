@@ -59,7 +59,9 @@ if before is not None:
 ```
 
 The names are those you read. Several settings can go into one call. A name that
-cannot be changed raises `InvalidArgumentError`, and nothing is sent.
+cannot be changed raises `InvalidArgumentError`, and nothing is sent. So does a number that makes no
+sense, such as a volume of 300; whether a robot takes one that does, only the robot says:
+[Values](#values) has those of the app.
 
 **With `wait` the call ends when the robot reports the new value**, and raises
 `CommandError` when it did not within that many seconds. Without it the call ends when

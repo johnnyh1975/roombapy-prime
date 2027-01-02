@@ -2,6 +2,7 @@
 
     export ROOMBAPY_PRIME_USERNAME=you@example.com
     export ROOMBAPY_PRIME_PASSWORD=hunter2
+    export ROOMBAPY_PRIME_ROBOT=Downstairs  # when the account has several robots
     python examples/clean_regions.py                          # lists rooms and zones
     python examples/clean_regions.py --clean Kitchen Hall     # actually cleans
     python examples/clean_regions.py --mop --clean Kitchen    # only mops there
@@ -20,7 +21,9 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import CommandError, InvalidArgumentError, NotSupportedError, SmartRobot, open_home
+from roombapy_prime import (
+    CommandError, InvalidArgumentError, NotSupportedError, RoombaError, SmartRobot, open_home,
+)
 from roombapy_prime.models import CleaningOptions
 
 
@@ -70,4 +73,7 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except RoombaError as err:
+        sys.exit(str(err))

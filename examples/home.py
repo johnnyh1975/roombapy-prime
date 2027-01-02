@@ -12,7 +12,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import AuthError, SmartRobot, open_home
+from roombapy_prime import AuthError, RoombaError, SmartRobot, open_home
 
 
 async def main() -> None:
@@ -37,6 +37,13 @@ async def main() -> None:
                 for mission in await robot.list_missions(limit=3):
                     print(f"  {mission.started_at}: {mission.result or mission.done_code}")
 
+            # A Classic robot tells its state on the local network only. That needs the extra
+            # roombapy-prime[local]; without it, or when the search fails, it is left out below.
+            try:
+                await home.discover_local()
+            except (ImportError, RoombaError) as err:
+                print(f"\nClassic robots are not looked for: {err}")
+
             print("\nNow:")
             for report in await home.get_current_states():
                 if report.state is not None:
@@ -52,4 +59,7 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except RoombaError as err:
+        sys.exit(str(err))

@@ -16,7 +16,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import open_home
+from roombapy_prime import RoombaError, open_home
 
 
 async def main() -> None:
@@ -47,3 +47,5 @@ if __name__ == "__main__":
         asyncio.run(main())
     except KeyboardInterrupt:
         pass
+    except RoombaError as err:
+        sys.exit(str(err))

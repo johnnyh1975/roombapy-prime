@@ -15,6 +15,11 @@ arguments. What calls return or raise differs in a few places. Look for these in
 | `is_default`, `is_deleted`, `is_hidden` of a `FavoriteV1` | None when the cloud did not say; before False | `if favorite.is_hidden:` stays right, `is False` does not |
 | `str(status.error_text)`, or all keys of it | `str()` is the name of the error, and there is one key more, `label` | take `text["title"]` and `text["content"]` as before |
 | `watch_live_map()` with `except ValueError` | a message it cannot read is left out and logged | nothing; the branch is never reached |
+| `PrimeRobot.get_settings()` | warns; it is `get_current_settings()` now | change the name, above all when your tests turn warnings into errors |
+| `ended_on_dock` of a mission in the history | True or False; before 1 or 0 | nothing, unless you store it or send it on |
+| `print()` or `repr()` of an entry, a state or the settings | have no robot id any more, show the names of 1.3 and leave out what is None | read the attributes, not the text |
+| `reason` of an `AuthError` after HTTP 429, 5xx or 4xx | `RATE_LIMITED`, `SERVER_ERROR` or `REQUEST_REFUSED`; before `RESPONSE_MALFORMED` | adapt a branch on `RESPONSE_MALFORMED` |
+| `rest.get_missions()` with a negative `limit` or a text as `before` | raises `InvalidArgumentError`; before an empty list | give a number, or `started_at` |
 | a class of your own based on `PrimeRobot` | about 40 more names, `name` and `sku` among them as read-only properties | rename yours where they are the same |
 | setting `robot.deployment` or `robot.svc_deployment_id` | warns; they are for reading | leave it out |
 

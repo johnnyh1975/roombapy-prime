@@ -2,6 +2,7 @@
 
     export ROOMBAPY_PRIME_USERNAME=you@example.com
     export ROOMBAPY_PRIME_PASSWORD=hunter2
+    export ROOMBAPY_PRIME_ROBOT=Downstairs  # when the account has several robots
     python examples/schedules.py                                # lists them
     python examples/schedules.py --add Mon,Thu 09:30 Kitchen    # without a room: the whole house
     python examples/schedules.py --disable ID                   # --enable ID turns it on again
@@ -16,7 +17,9 @@ import os
 import sys
 from datetime import time
 
-from roombapy_prime import InvalidArgumentError, NotSupportedError, Robot, SmartRobot, open_home
+from roombapy_prime import (
+    InvalidArgumentError, NotSupportedError, Robot, RoombaError, SmartRobot, open_home,
+)
 from roombapy_prime.models import Schedule
 
 _DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -78,4 +81,7 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except RoombaError as err:
+        sys.exit(str(err))
