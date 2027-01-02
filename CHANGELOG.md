@@ -6,6 +6,8 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ## [Unreleased]
 
+## [1.3.0b3] - 2027-01-02
+
 ### Added
 
 - `get_current_settings()`, `watch_current_settings()` and `change_settings()` work on every
@@ -92,8 +94,6 @@ What changed for a user of the library. What robots and the cloud send is in
   `list_missions()` refuses a negative `limit` and a text as `before`. Before, the robot or the cloud got them.
 - `ended_on_dock` of a mission is True or False. Before, it was 1 or 0 as sent.
 - The examples end with a message, not with a traceback, when the account has several robots.
-- On Python 3.11, the settings and schedules of a Classic robot that reports something all the time are read
-  within five seconds. Before, `get_current_settings()` could go on reading as long as the robot talked.
 - `home.watch_current_states()` of a closed home raises `ShadowConnectionError`, as the watches of a robot do.
   Before, it ended at once, and a program that begins it anew in a loop stood still.
 - `robot.name` is the new name after `change_settings(name=...)`, not only after the next login.
@@ -158,18 +158,21 @@ What changed for a user of the library. What robots and the cloud send is in
   Topics and codes follow in brackets. `reason` is what to check in a program: it is unchanged,
   only the texts are new.
 
-Names of 1.3.0b1 and 1.3.0b2 that change before 1.3.0; nothing of 1.2.0 does:
+Names of 1.3.0b1 and 1.3.0b2 that are others now; nothing of 1.2.0 is:
 
 - `RoomRobot` is `SmartRobot`: a robot with lasting maps. `ClassicSmartRobot` is a `ClassicRobot` and a
   `SmartRobot`, and a `PrimeRobot` is one, too.
 - `robot.get_rooms()` is `list_rooms()` and `robot.get_missions()` is `list_missions()`, like
   `list_schedules()` and `list_favorites()`. Its argument is `include_cancelled`, as in `MissionResult`.
-- `change_settings()` takes `passes` and `suction_mode` in place of two switches each, and `clean_edges`,
-  `stop_when_bin_full`, `schedules_on_hold`, `lane_overlap` and `obstacle_avoidance`. On a Prime robot
-  words take the place of numbers, such as `suction_power="high"` for `suction_level=3`.
+- `robot.get_parts()` is `list_parts()` and returns the list itself, and `robot.has_history` is
+  `has_cloud_data`, because it also answers for parts, favorites, maps and rooms.
+- `change_settings()` takes `passes` and `suction_mode` in place of two switches each, and words in place
+  of numbers, such as `suction_power="high"` for `suction_level=3`.
   [`UPGRADING-1.3.md`](docs/UPGRADING-1.3.md#from-a-beta-of-13) has each old name.
 - `rest.get_map_rooms(map_id)` is `rest.list_rooms(map_id)`, and `report.online` is `report.is_online`,
   like `robot.is_online()`.
+- `clean_rooms()` of a `PrimeRobot` takes `options=CleaningOptions(mode="vacuum")` in place of
+  `params=CommandParams(operating_mode=2)`, as every robot that knows rooms does.
 - `SettingsChanges` is `PrimeSettingsChanges`, beside `ClassicSettingsChanges`.
 - `add_local("192.0.2.20", blid, password)` is `add_local("192.0.2.20", blid=blid, password=password)`:
   an id and a password given the wrong way round were not noticed.

@@ -111,7 +111,7 @@ On `account.prime_rest()`:
 
 These names of 1.3.0b1 and 1.3.0b2 are others now. Nothing of 1.2 went.
 
-| 1.3.0b1, 1.3.0b2 | 1.3.0 |
+| 1.3.0b1, 1.3.0b2 | from 1.3.0b3 on |
 |---|---|
 | `RoomRobot` | `SmartRobot` |
 | `robot.get_rooms()`, `robot.get_missions()` | `robot.list_rooms()`, `robot.list_missions()` |
@@ -119,16 +119,10 @@ These names of 1.3.0b1 and 1.3.0b2 are others now. Nothing of 1.2 went.
 | `report.online` | `report.is_online` |
 | `robot.get_parts()`, with `.parts` | `robot.list_parts()`, the list itself |
 | `robot.has_history` | `robot.has_cloud_data`: it is also for parts, favorites, maps and rooms |
-| `robot.set_quiet_times(start, end)` | `account.prime_rest().set_quiet_times(start, end)`, while nobody has seen it work |
-| `schedule.options`, in the form of the cloud, and `schedule.raw` of a Classic robot | `schedule.stored`; `schedule.rooms` and `schedule.options` say what it cleans and how |
-| `pad_wetness="wet"` in `change_settings()`, `PadWetness` | `mop_wetness="wet"`, `MopWetness` |
-| `firmware` of a `DiscoveredRobot` | `software_version` |
-| `text.content` of an error text | `text.advice` |
+| `schedule.options`, in the form of the cloud | `schedule.stored`; `schedule.rooms` and `schedule.options` say what it cleans and how |
 | `change_settings(no_auto_passes=…, two_pass=…)` | `change_settings(passes="two")` |
 | `change_settings(carpet_boost=…, vac_high=…)` | `change_settings(suction_mode="carpet")` |
-| `change_settings(open_only=True)` | `change_settings(clean_edges=False)` |
-| `change_settings(odoa_mode=2)`, `charge_light=1` | `change_settings(obstacle_avoidance="off")`, `charge_light="docking"` |
-| the settings `bin_pause`, `sched_hold`, `rank_overlap` | `stop_when_bin_full`, `schedules_on_hold`, `lane_overlap` |
+| `clean_rooms(…, params=CommandParams(operating_mode=2))` | `clean_rooms(…, options=CleaningOptions(mode="vacuum"))`, and in words on a Classic robot too |
 | `robot.get_missions(include_canceled=True)` | `robot.list_missions(include_cancelled=True)` |
 | `change_settings(suction_level=3, scrub=1)` | `change_settings(suction_power="high", scrub=True)` |
 | `change_settings(autoevac_freq=15)` | `change_settings(bin_emptying_square_feet=150)` |

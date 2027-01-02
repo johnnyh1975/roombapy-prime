@@ -34,7 +34,7 @@ Python 3.11 or newer:
 ```bash
 python3 -m venv ~/roombapy-test-venv
 source ~/roombapy-test-venv/bin/activate
-pip install "roombapy-prime-tools>=1.3.0b2"
+pip install "roombapy-prime-tools>=1.3.0b3"
 ```
 
 This brings the library with it. In a new terminal, run the `source` line again.
@@ -114,7 +114,11 @@ the firmware, and no names, addresses, ids or passwords. The questions on the sc
 your robot and its rooms, so share the report and not the screen. The link at the end opens an
 issue with it; nothing is sent before you send it.
 
-Nobody has shared a report yet. The tested models will be listed here.
+Tested so far. Is yours not there? A report puts it on the list.
+
+| Robot | Firmware | Version | Parts |
+|---|---|---|---|
+| Roomba 980 | 2.4.17-138 | 1.3.0b1 | 1 to 3: reading, settings, drive |
 
 ## Your first report
 

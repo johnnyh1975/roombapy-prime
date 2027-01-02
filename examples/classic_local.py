@@ -1,6 +1,6 @@
 """A Classic robot on the local network, without an iRobot account.
 
-    pip install "roombapy-prime[local]>=1.3.0b2"
+    pip install "roombapy-prime[local]>=1.3.0b3"
     export ROOMBA_ADDRESS=192.0.2.20
     export ROOMBA_BLID=0123456789ABCDEF
     export ROOMBA_PASSWORD=:1:1234567890:abcdefgh
