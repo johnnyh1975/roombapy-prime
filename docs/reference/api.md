@@ -117,6 +117,8 @@ One robot, with what all of them can.
 
 | Call | What it does |
 |---|---|
+| `.blid: str` | Its id at iRobot. Do not log it as a whole. |
+| `.kind: RobotKind` | One of the four kinds, as a text. |
 | `.on_account -> bool` (property) | Whether the account of the home has this robot. |
 | `.name -> str` (property) | As in the app; the id for a robot without a name. |
 | `.sku -> str \| None` (property) | The model, such as "G185020". |
@@ -203,15 +205,15 @@ Inherits: `RoomRobot`.
 | `async for … in .watch_shadow(name: str) -> AsyncGenerator[dict[str, Any], None]` | What the robot reports in any shadow (`NamedShadow`), for those without a call of their own: as it is now, and again after each update. |
 | `async for … in .watch_mission() -> AsyncGenerator[MissionTimelineReport, None]` | What the robot reports about its mission while it runs: which room, what came before. |
 | `async for … in .watch_dock() -> AsyncGenerator[DockReport, None]` | What the dock reports about its work, such as drying the pad. |
-| `await .watch_state(named: str \| None=None, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what differs between the wanted and the reported state of one shadow; `named=None` is the unnamed one. |
+| `async for … in .watch_state(named: str \| None=None, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what differs between the wanted and the reported state of one shadow; `named=None` is the unnamed one. |
 | `await .request_mission_timeline() -> int` | Asks the robot for a mission report now and returns the number of the request. |
-| `await .watch_mission_timeline(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what this robot reports about its mission while it runs. |
-| `await .watch_dock_reports(report_type: str \| None=None, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Reports of the dock: of all kinds, or of one `report_type`. |
-| `await .watch_rejected_commands(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what a robot reports about commands it rejects. |
-| `await .watch_raw_topic(topic: str, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields the messages on any topic. |
-| `await .watch_named_shadows_updates(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields every update of every named shadow, as the robot reports it. |
+| `async for … in .watch_mission_timeline(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what this robot reports about its mission while it runs. |
+| `async for … in .watch_dock_reports(report_type: str \| None=None, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Reports of the dock: of all kinds, or of one `report_type`. |
+| `async for … in .watch_rejected_commands(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what a robot reports about commands it rejects. |
+| `async for … in .watch_raw_topic(topic: str, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields the messages on any topic. |
+| `async for … in .watch_named_shadows_updates(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields every update of every named shadow, as the robot reports it. |
 | `.reconnect_log -> tuple[dict[str, Any], ...]` (property) | The last 20 reconnects, newest last: when, why, and the seconds each step took. |
-| `await .watch_live_map(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, keep_alive_interval: float=10.0) -> AsyncIterator[PositionUpdateMessage \| MapUpdateMessage]` | Positions and new floor plans while the robot drives, until the caller stops. |
+| `async for … in .watch_live_map(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, keep_alive_interval: float=10.0) -> AsyncIterator[PositionUpdateMessage \| MapUpdateMessage]` | Positions and new floor plans while the robot drives, until the caller stops. |
 | `await .get_active_map_versions() -> list[dict[str, Any]]` | **Deprecated:** use robot.list_maps(), or account.prime_rest().get_active_map_versions(blid). |
 | `await .get_map_metadata(p2map_id: str) -> P2MapData` | **Deprecated:** use robot.list_maps(), or account.prime_rest().get_map_metadata(...). |
 | `await .get_map_region_names(map_id: str, map_version: str) -> dict[str, str]` | **Deprecated:** use robot.list_rooms(), or account.prime_rest().get_map_region_names(map_id, map_version). |
@@ -381,6 +383,20 @@ What a login returned: the robots, their MQTT tokens, the keys for REST and the 
 
 | Call | What it does |
 |---|---|
+| `.mqtt_endpoint: str` |  |
+| `.http_base: str` |  |
+| `.http_base_auth: str` |  |
+| `.credentials: CloudCredentials` |  |
+| `.robots: dict[str, RobotLoginEntry]` |  |
+| `.connection_tokens: list[ConnectionToken]` |  |
+| `.raw: dict[str, Any]` | The whole answer, with every secret in it. |
+| `.deployment: dict[str, Any]` | The current deployment of the discovery answer: addresses and prefixes. |
+| `.irbt_topic_prefix: str \| None` | The account's prefix. A robot may have another one: `irbt_topic_prefix_for()`. |
+| `.iot_topic_prefix: str \| None` |  |
+| `.deployments: dict[str, Any]` | Every deployment of the discovery answer, by id such as `v011`. |
+| `.gigya: GigyaSession \| None` | Not part of the stable API, see GigyaSession. |
+| `.conflicted_robots: tuple[str, ...]` | Ids of robots that belong to another account. Known from the Classic app, not seen in an answer. Report their number, not the ids. |
+| `.conflicted_user_count: int \| None` | How many other accounts are involved, None when not said. |
 | `.has_ownership_conflict() -> bool` | Whether the login names robots owned by another account. |
 | `.primary_token() -> ConnectionToken` | The first MQTT token. |
 | `.token_for_blid(blid: str) -> ConnectionToken` | The MQTT token that covers this robot, else the first one. |
@@ -394,6 +410,283 @@ Deprecated: use `CloudAccount.login()` and `account.prime_robot()`.
 | Call | What it does |
 |---|---|
 | `await PrimeFactory.create_prime_robot(*args: Any, **kwargs: Any) -> PrimeRobot` | **Deprecated:** use CloudAccount.login() and account.prime_robot() (allow_classic=True for a Classic robot on the cloud). |
+
+## What the calls return
+
+The answers a program meets first, with their fields. The names of all others are [below](#roombapy_primemodels).
+
+### `Room`
+
+A room or a zone.
+
+| Call | What it does |
+|---|---|
+| `.room_id: str` |  |
+| `.name: str \| None` | None when it was never named in the app. |
+| `.is_zone: bool` |  |
+| `.map_id: str` |  |
+| `.map_name: str \| None` |  |
+
+### `RobotMap`
+
+A map of a robot with its rooms, in the same form for both kinds.
+
+| Call | What it does |
+|---|---|
+| `.map_id: str` |  |
+| `.name: str \| None` | None when it was never named in the app. |
+| `.rooms: list[Room]` |  |
+| `.zones: list[Room]` |  |
+| `.version: str \| None` | The one to read the floor plan with: the last that the user's edits made, where the cloud names one. None for a map that is not ready. |
+| `.stored: P2MapData \| ClassicMap` | The map as the account has it, with more than both kinds have in common. |
+
+### `Favorite`
+
+A favorite of the app that is for one robot.
+
+| Call | What it does |
+|---|---|
+| `.favorite_id: str` |  |
+| `.name: str \| None` |  |
+| `.is_hidden: bool \| None` | Not shown in the app. None when the cloud does not say. |
+| `.stored: FavoriteV1 \| ClassicFavorite` | Everything the account has about it: a FavoriteV1 for a Prime robot. |
+
+### `RobotReport`
+
+What one robot of a home reports: its state, or why there is none.
+
+| Call | What it does |
+|---|---|
+| `.robot: Robot` |  |
+| `.state: CurrentStateShadow \| None` |  |
+| `.error: CloudError \| None` |  |
+| `.online: bool \| None` | As `Robot.is_online()`; None when that is not known. The state of a robot that is not online is its last one. |
+
+### `FoundRobot`
+
+A robot that answered on the local network.
+
+| Call | What it does |
+|---|---|
+| `.blid: str` | Its id, for `home.add_local()`. |
+| `.address: str` |  |
+| `.name: str \| None` |  |
+| `.sku: str \| None` |  |
+| `.firmware: str \| None` |  |
+| `.kind: RobotKind` |  |
+
+### `CurrentStateShadow`
+
+Battery, dock, bin and mission (shadow `ro-currentstate`).
+
+| Call | What it does |
+|---|---|
+| `.bat_pct: int \| None` |  |
+| `.bin: BinStatus \| None` |  |
+| `.clean_mission_status: CleanMissionStatus \| None` |  |
+| `.detected_pad: str \| None` |  |
+| `.raas: RaasStatus \| None` | Whether `raas` and `odoaLite` come in this shadow is not known. |
+| `.odoa_lite: OdoaLiteStatus \| None` |  |
+| `.dock: DockStatus \| None` |  |
+| `.last_disconnect: int \| None` |  |
+| `.p2maps: list[P2MapRef]` |  |
+| `.reg_date: str \| None` |  |
+| `.runtime_stats: RuntimeStatsSummary \| None` |  |
+| `.tank_present: bool \| None` |  |
+| `.google_control: dict[str, Any] \| None` | As sent; nobody has looked at it yet. |
+| `.tz: dict[str, Any] \| None` |  |
+| `.svc_endpoints: dict[str, Any] \| None` |  |
+| `.detergent: int \| None` |  |
+| `.teaming: TeamingStatus \| None` |  |
+| `.pmap_share: PmapShareStatus \| None` |  |
+| `.hw_debugger: HwDebugStatus \| None` |  |
+| `.streaming_video: StreamingVideoStatus \| None` |  |
+| `.activity -> RobotActivity \| None` (property) | What the robot is doing, None when that is not known. |
+| `CurrentStateShadow.from_json(data: dict[str, Any], *, from_classic: bool=False) -> CurrentStateShadow` | `from_classic` says that a Classic robot reported it: its error numbers mean something else. |
+
+### `CleanMissionStatus`
+
+What the robot is doing now (`cleanMissionStatus`).
+
+| Call | What it does |
+|---|---|
+| `.cond_not_ready: list[int]` | Reasons why the robot refuses to start; empty when there is none. Numbers of `RobotReadinessState`, or ones it does not know. |
+| `.cycle: str \| None` |  |
+| `.error: int \| None` |  |
+| `.initiator: str \| None` |  |
+| `.mission_id: str \| None` |  |
+| `.mission_start_time: int \| None` |  |
+| `.expire_time: int \| None` | When a pause ends and when the robot continues after charging, in seconds since 1970; 0 for none. |
+| `.recharge_time: int \| None` |  |
+| `.mission_minutes: int \| None` | The same as minutes. No robot has filled them so far. |
+| `.expire_minutes: int \| None` |  |
+| `.recharge_minutes: int \| None` |  |
+| `.n_missions: int \| None` | The robot's own mission counter. |
+| `.not_ready: int \| None` | Why the robot refuses to start; a Classic robot sends other numbers than `RobotReadinessState` (see there). |
+| `.operating_mode: int \| None` |  |
+| `.phase: str \| None` |  |
+| `.sqft: int \| None` | Cleaned so far, in square feet. |
+| `.activity -> RobotActivity \| None` (property) | What the robot is doing, from `phase` and `cycle`. |
+| `.error_text -> ErrorText \| None` (property) | iRobot's text for `error`, or None for a number it does not document: its `label` says what it is, its `content` what to do. |
+| `.not_ready_text -> ErrorText \| None` (property) | Why a Classic robot does not start, from `not_ready`, as `error_text`. |
+| `CleanMissionStatus.from_json(data: dict[str, Any], *, from_classic: bool=False, sku: str \| None=None) -> CleanMissionStatus` |  |
+
+### `ErrorText`
+
+What a fault is called and what to do about it, in English: `print(text)` shows its `label`.
+
+Inherits: `dict`.
+
+| Call | What it does |
+|---|---|
+| `.label -> str` (property) | Its name, in a few words: "Bumper stuck". |
+| `.content -> str \| None` (property) | What happened and what to do. |
+| `.for_robot(name: str) -> ErrorText` | The same with this name where iRobot's texts have `@val`. |
+
+### `MissionHistoryEntry`
+
+One mission of the history, from a Prime or a Classic robot.
+
+| Call | What it does |
+|---|---|
+| `.mission_id: str \| None` |  |
+| `.robot_id: str \| None` |  |
+| `.start_time: int \| None` |  |
+| `.timestamp: int \| None` |  |
+| `.duration_m: int \| None` |  |
+| `.minutes_running: int \| None` |  |
+| `.minutes_paused: int \| None` |  |
+| `.minutes_charging: int \| None` |  |
+| `.minutes_done: int \| None` |  |
+| `.done_code: DoneCode \| str \| None` |  |
+| `.done_raw: str \| None` |  |
+| `.error_code: int \| None` | Not what you want: robots leave it out. Read `end_error_code`. It goes with 2.0. |
+| `.square_feet_covered: int \| None` |  |
+| `.o_mode_stats: dict[str, Any] \| None` | `oModeStats`: minutes and area for each mode, such as `{"vac": {"nMin": 10, "sqft": 90}}`. Kept as sent. |
+| `.number_of_evacuations: int \| None` |  |
+| `.number_of_dirt_detects: int \| None` |  |
+| `.docked_at_start: bool \| None` |  |
+| `.ended_on_dock: int \| None` |  |
+| `.command: MissionCommandRecord \| None` |  |
+| `.static_map_id: str \| None` |  |
+| `.coverage_strategy: CoverageStrategy \| str \| None` |  |
+| `.rank_overlap: RankOverlap \| str \| None` |  |
+| `.pad_category: PadCategory \| str \| None` |  |
+| `.timeline: list[MissionTimelineEvent]` |  |
+| `.mission_number: int \| None` | The robot's own counter (`nMssn`); the obstacle photos of a mission are asked for by it. |
+| `.odoa_features: OdoaFeatures \| None` | A value for each kind of obstacle, not a count (see `models.obstacle_review`). None without a camera. |
+| `.raw: dict[str, Any]` | The unchanged answer for this mission. |
+| `.end_error_code: int \| None` | The number of the error that ended the mission (`pauseId`); 0 for none. It can be 0 although the mission ended `stuck`. Not `error_code`, which robots leave out. |
+| `.number_of_recharges: int \| None` | How often the robot charged during the mission and went on. |
+| `.initiator: str \| None` | Who started the mission; `Initiator` has the names. None when the robot did not say. |
+| `.wifi_bars_percent: dict[int, int] \| None` | How the Wi-Fi was during the mission: for each number of bars, 4 to 0, the share of time in percent, such as `{4: 0, 3: 0, 2: 75, 1: 25, 0: 0}`. |
+| `.wifi_channel: int \| None` | None when not known; Prime robots have not named it so far. |
+| `.maps: list[MissionMap]` | The maps the mission ran on. Room ids only count within one map. |
+| `.started_at -> datetime \| None` (property) | `start_time` as a time in UTC; `.astimezone()` makes it local. |
+| `.ended_at -> datetime \| None` (property) | `timestamp` as a time in UTC. |
+| `.error_text -> ErrorText \| None` (property) | iRobot's English text for `end_error_code`, or None without an error, for a number without a text, and when `from_classic` is None. |
+| `.result -> MissionResult \| None` (property) | How the mission ended. |
+| `MissionHistoryEntry.from_json(data: dict[str, Any], *, from_classic: bool \| None=None) -> MissionHistoryEntry` | Reads one entry of the answer. |
+
+### `Schedule`
+
+A schedule, as `robot.list_schedules()` and `rest.list_schedules()` give it.
+
+| Call | What it does |
+|---|---|
+| `.schedule_id: str` |  |
+| `.household_schedule_id: str \| None` | The group it is in, for `delete_schedule()` and `update_schedules()`. This and the next are None for a Classic robot. |
+| `.household_id: str \| None` |  |
+| `.robot_id: str \| None` | The `blid` of the robot it is for. |
+| `.name: str \| None` |  |
+| `.enabled: bool \| None` |  |
+| `.frequency: ScheduleFrequency \| str \| None` |  |
+| `.weekdays: list[int]` | As in Python, 0 is MONDAY. |
+| `.start: time \| None` | On the robot's clock. |
+| `.options: ScheduleOptions` | Everything, as the cloud sent it; here 0 is Sunday. Empty for a Classic robot. |
+| `.raw: dict[str, Any] \| None` | What a Classic robot holds for it, as it sent it. None for a Prime robot. |
+| `Schedule.from_entry(household_id: str, household_schedule_id: str, entry: HouseholdSchedule) -> Schedule` | One entry of a group. |
+
+### `RobotSettings`
+
+The settings of a robot.
+
+| Call | What it does |
+|---|---|
+| `.audio_volume: int \| None` |  |
+| `.autoevac_freq: int \| None` | Which values a robot takes depends on `CapabilityFlags.autoevac`. |
+| `.carpet_boost: bool \| None` |  |
+| `.child_lock: bool \| None` |  |
+| `.cloud_env: str \| None` | Text and not an enum, so that a new environment can be read. |
+| `.country: str \| None` |  |
+| `.eco_charge: bool \| None` |  |
+| `.evac_allowed: bool \| None` |  |
+| `.map_upload_allowed: bool \| None` |  |
+| `.name: str \| None` |  |
+| `.no_auto_passes: bool \| None` |  |
+| `.nsmip: int \| None` |  |
+| `.pad_dry_allowed: int \| None` |  |
+| `.pad_dry_duration: int \| None` |  |
+| `.pad_wash_allowed: int \| None` |  |
+| `.pad_wash_area_interval: int \| None` |  |
+| `.pad_wash_return: int \| None` | 0 to 2 say when, 100 to 102 how thoroughly; one replaces the other. |
+| `.pad_wash_time_interval: int \| None` |  |
+| `.pad_wetness: PadWetnessParam \| None` |  |
+| `.sched_hold: bool \| None` |  |
+| `.scrub: int \| None` |  |
+| `.suction_level: int \| None` |  |
+| `.svc_deployment_id: str \| None` |  |
+| `.timezone: str \| None` |  |
+| `.two_pass: bool \| None` |  |
+| `.vac_high: bool \| None` |  |
+| `.languages_raw: dict[str, Any] \| None` | `langs2` as it was sent; `languages` has it as an object. |
+| `.pad_wash_heat: int \| None` |  |
+| `.spray_mode: int \| None` |  |
+| `.dry_debris_mode: int \| None` |  |
+| `.sanitization_mode: int \| None` | Counts for one mission, then the robot switches it off. |
+| `.precheck: PrecheckStatus \| None` |  |
+| `.filter_pack: FilterPackStatus \| None` |  |
+| `.cut_height: CutHeightStatus \| None` |  |
+| `.languages: Langs2Status \| None` |  |
+| `.bin_pause: bool \| None` | Classic, as the next five: whether a full bin ends the cleaning. |
+| `.open_only: bool \| None` | True leaves out the edges of the rooms. |
+| `.gentle_mode: bool \| None` | Less suction and brush. |
+| `.rank_overlap: int \| None` | How far the lanes overlap: 15 on a vacuum, 67 or 85 on a Braava. |
+| `.odoa_mode: int \| None` | How a robot with a camera avoids things: 0 automatic, 1 only docks, 2 not at all. |
+| `.charge_light: int \| None` | What the light ring shows: 0 docking and charging, 1 docking, 2 nothing. |
+| `RobotSettings.from_json(data: dict[str, Any]) -> RobotSettings` |  |
+
+### `FloorPlan`
+
+The rooms of a map to draw.
+
+| Call | What it does |
+|---|---|
+| `.rooms: list[RoomOutline]` |  |
+| `.borders: list[list[Point2D]]` | The border of the whole map; more than one where its parts do not touch. |
+| `.raw: dict[str, Any]` |  |
+| `FloorPlan.from_layers(layers: dict[str, Any]) -> FloorPlan` | From `parse_map_bundle()`, for a Prime robot. |
+| `FloorPlan.from_umf(data: dict[str, Any]) -> FloorPlan` | From `get_pmap_umf()`, for a Classic robot. |
+
+### `RoomOutline`
+
+A room with the corners of its outer wall, each once and in order.
+
+| Call | What it does |
+|---|---|
+| `.room_id: str` |  |
+| `.name: str \| None` | None when the floor plan does not say it. `robot.get_floor_plan()` then takes the one of the map. |
+| `.corners: list[Point2D]` |  |
+
+### `QuietTimes`
+
+When the robots of a household stay quiet every day, on the clock of the robots.
+
+| Call | What it does |
+|---|---|
+| `.start: time \| None` | Both are None when no time is set. |
+| `.end: time \| None` |  |
+| `.stored: DNDStatusResponse` | All that the cloud sent, also what is set for once. |
 
 ## `roombapy_prime.content`
 

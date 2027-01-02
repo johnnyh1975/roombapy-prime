@@ -6,6 +6,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -104,6 +105,40 @@ async def test_the_examples_of_the_api_reference() -> None:
             robot = home.robot("Downstairs", PrimeRobot)
             scope = await _run(errors, simulated, rest=home.account.prime_rest(), blid=robot.blid)
         assert scope["maps"]
+
+
+async def _example(
+    name: str, robot: str, monkeypatch: pytest.MonkeyPatch, *args: str
+) -> None:
+    """A program of examples/, for one robot of the simulated home."""
+    async with _simulated() as simulated:
+        for key, value in (
+            ("USERNAME", simulated.username), ("PASSWORD", simulated.password), ("ROBOT", robot)):
+            monkeypatch.setenv(f"ROOMBAPY_PRIME_{key}", value)
+        monkeypatch.setattr(sys, "argv", [name, *args])
+        scope: dict[str, Any] = {"__name__": name}
+        exec((_ROOT / "examples" / f"{name}.py").read_text(encoding="utf-8"), scope)  # noqa: S102
+        async with asyncio.timeout(20):
+            await scope["main"]()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("robot", ["Downstairs", "Upstairs"])
+async def test_the_examples_do_the_same_for_both_kinds(
+    robot: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    await _example("schedules", robot, monkeypatch, "--add", "Mon,Thu", "09:30", "Kitchen")
+    await _example("floor_plan", robot, monkeypatch, str(tmp_path))
+    await _example("clean_regions", robot, monkeypatch, "--clean", "Kitchen")
+    monkeypatch.setattr("builtins.input", lambda _text: "yes")
+    await _example("mission_control", robot, monkeypatch, "start")
+    await _example("settings", robot, monkeypatch)
+
+    shown = capsys.readouterr().out
+    assert "Mon,Thu 09:30:00" in shown and "The robot has started" in shown
+    assert "The robot reports: " in shown and "Pass --write" in shown
+    (plan,) = tmp_path.glob("*.svg")
+    assert "Kitchen</text>" in plan.read_text(encoding="utf-8")
 
 
 @pytest.mark.asyncio

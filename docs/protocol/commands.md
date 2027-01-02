@@ -33,7 +33,8 @@ async with open_home(username, password, "DE") as home:
     blid = robot.blid
 ```
 
-A complete program is [`examples/clean_regions.py`](../../examples/clean_regions.py).
+Complete programs are [`examples/mission_control.py`](../../examples/mission_control.py) and
+[`examples/clean_regions.py`](../../examples/clean_regions.py).
 
 ## Simple commands
 

@@ -4,12 +4,19 @@ How to move a program from `CloudAccount` and the untyped calls to `open_home()`
 
 **Applies to:** both, Prime and Classic robots.
 
-**You need not change anything.** Every call of the public API of 1.2 goes on working in 1.x and
-does the same. Look at two places:
+**You need not change a call.** Every name of the public API of 1.2 is there and takes the same
+arguments. What calls return or raise differs in a few places. Look for these in your program:
 
-- A program that has a text for each `CloudErrorReason` needs [more texts](#new-reasons-of-errors).
-- `estimate`, `unit` and `confidence` of a `TimeEstimate` are None when the cloud did not send
-  them. Before they were 0.0 and an empty text, so check for None before you add them up.
+| You use | New in 1.3 | What to do |
+|---|---|---|
+| a text for each `CloudErrorReason` | eight more reasons, and another one for wrong arguments | [add the texts](#new-reasons-of-errors) |
+| `PrimeRobot.connect()` with `auto_refresh=True`, and `except ShadowError` | it can raise an `AuthError` when the login has to be renewed and is refused; before, that came as a `ShadowError` | catch `CloudError`, or `AuthError` too |
+| `estimate`, `unit`, `confidence` of a `TimeEstimate` | None when the cloud did not send them; before 0.0 and an empty text | check for None before you add them up |
+| `is_default`, `is_deleted`, `is_hidden` of a `FavoriteV1` | None when the cloud did not say; before False | `if favorite.is_hidden:` stays right, `is False` does not |
+| `str(status.error_text)`, or all keys of it | `str()` is the name of the error, and there is one key more, `label` | take `text["title"]` and `text["content"]` as before |
+| `watch_live_map()` with `except ValueError` | a message it cannot read is left out and logged | nothing; the branch is never reached |
+| a class of your own based on `PrimeRobot` | about 40 more names, `name` and `sku` among them as read-only properties | rename yours where they are the same |
+| setting `robot.deployment` or `robot.svc_deployment_id` | warns; they are for reading | leave it out |
 
 Move the rest when you touch the code anyway.
 

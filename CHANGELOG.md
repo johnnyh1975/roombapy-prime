@@ -85,6 +85,10 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ### Changed
 
+- The examples work with every robot that can do it, Prime or Classic. New are `follow_all.py` and
+  `floor_plan.py`; `schedules.py` adds and deletes, too. The
+  [reference](docs/reference/api.md#what-the-calls-return) has the fields of what the calls return, and
+  [`home.md`](docs/protocol/home.md#handle-errors) says which error to catch.
 - The warnings of the calls deprecated since 1.0 name the call of the robot that replaces them, such
   as `robot.list_favorites()`.
 - The errors of the connection to the cloud say in plain words what happened and what to do next.

@@ -36,6 +36,10 @@ from roombapy_prime import (
     ShadowConnectionError,
     ShadowError,
     open_home,
+    CloudError,
+    InvalidArgumentError,
+    RestServerError,
+    RoomRobot,
 )
 from roombapy_prime import account as account_module
 from roombapy_prime.models import (
@@ -682,6 +686,22 @@ async def test_read_any_robot(
         "Downstairs 1970-01-01 00:16:40+00:00 completed",
         "Downstairs Home Kitchen", "Downstairs Home Hall", "Downstairs 0 parts",
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("error", "says"), [
+    (InvalidArgumentError("no room"), "Nothing was sent: no room"),
+    (CommandError("it is stuck"), "The robot did not do it: it is stuck"),
+    (AuthCredentialsError("no"), "Log in again: credentials_rejected"),
+    (RestServerError("busy", status=503), "Try again later: server_error"),
+])
+async def test_handle_errors(
+    capsys: pytest.CaptureFixture[str], error: CloudError, says: str
+) -> None:
+    robot = _prime_mock(_BLID)
+    robot.clean_rooms.side_effect = error
+    await _run("Handle errors", "home.md", home=_home_with(robot), RoomRobot=RoomRobot)
+    assert capsys.readouterr().out == f"{says}\n"
 
 
 @pytest.mark.asyncio

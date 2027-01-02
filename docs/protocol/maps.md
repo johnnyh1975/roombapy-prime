@@ -99,6 +99,8 @@ and y upwards, while images count downwards, so turn y around when you draw. `ro
 [the room](#list-maps-and-rooms). `plan.borders` has the border of the whole map, and `plan.raw`
 everything that came.
 
+A program that draws it as an SVG is [`examples/floor_plan.py`](../../examples/floor_plan.py).
+
 A room of which a corner is missing is left out, for it would have another shape; compare the ids
 with `one.rooms`. Zones have no outline in `rooms`: on Prime they are the layer `cleanZones` in
 `raw`. How a Classic plan has them is not known: the list was empty in the recorded one.

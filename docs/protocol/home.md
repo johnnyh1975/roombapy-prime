@@ -20,6 +20,7 @@ too.
 | use a Classic robot without an iRobot account | [A robot without an account](#a-robot-without-an-account) |
 | follow all robots at once | [Follow all robots](#follow-all-robots) |
 | do what only one kind can | [Go deeper](#go-deeper) |
+| catch what can fail | [Handle errors](#handle-errors) |
 | find out why it fails | [When it goes wrong](#when-it-goes-wrong) |
 
 In the sections after the first, `home` is the one opened there. A complete program is
@@ -71,6 +72,9 @@ await account.close()
 
 Build one home for each account and keep it: its robots hold the connection. It renews the
 login by itself, about once an hour. Calls after `close()` raise `ShadowConnectionError`.
+
+**A home belongs to the event loop it was opened in.** Code without asyncio, or in another thread,
+hands its calls to that loop: `asyncio.run_coroutine_threadsafe(robot.start(), loop).result()`.
 
 **The login needs iRobot's cloud, also when all your robots are Classic ones.** A program
 that has to control those while the cloud is down opens a
@@ -305,8 +309,11 @@ async for report in home.watch_current_states():
 ```
 
 It yields a `RobotReport` with the state of each robot that `can_control`: as it is now, and again whenever
-something changes or the robot goes on or offline. An offline robot keeps its last state.
-`report.online` is None when that is not known. A report with an error has no state.
+something changes or the robot goes on or offline. iRobot's cloud keeps the last state of a Prime robot
+that is offline: `online` is False, and `state` is there. A Classic robot that is offline has nobody to
+keep it: `online` is False, `state` None and `error` says why.
+`report.online` is None when that is not known. A report with an error has no state. A complete
+program is [`examples/follow_all.py`](../../examples/follow_all.py).
 
 The loop goes on until you leave it or close the home. A robot that cannot be reached
 reports its error once and is tried again, at first after five seconds, later every
@@ -329,6 +336,36 @@ Every robot has its [settings, schedules](settings.md) and [favorites](favorites
 A [`PrimeRobot`](../API_REFERENCE.md#state-and-changes) also has mission and dock reports and the
 live map. `home.account` is the [`CloudAccount`](connection.md#choose-a-robot): its REST clients
 change maps and favorites. Do not log in a second time for them.
+
+## Handle errors
+
+```python
+from roombapy_prime import AuthError, CloudError, CommandError, InvalidArgumentError, NotSupportedError
+
+try:
+    await home.robot("Downstairs", RoomRobot).clean_rooms(["Kitchen"], wait=60)
+except (InvalidArgumentError, NotSupportedError) as err:
+    print("Nothing was sent:", err)
+except CommandError as err:
+    print("The robot did not do it:", err)
+except AuthError as err:
+    print("Log in again:", err.reason)
+except CloudError as err:
+    print("Try again later:", err.reason)
+```
+
+Every error of the library is a `CloudError`, also for a robot on the local network. The text is for
+people and can change; a program asks for the class or for `err.reason`, a `CloudErrorReason`.
+
+| Class | What happened | What a program does |
+|---|---|---|
+| `InvalidArgumentError`, `NotSupportedError` | the call cannot work like this; nothing was sent | tells the user what to change |
+| `CommandError` | the command went out, and the robot did not do it; `err.state` is what it reports instead | shows the reason, such as a robot that is stuck |
+| `AuthCredentialsError` | the login was refused | asks for the password; does **not** try again, each attempt counts towards a lock |
+| another `AuthError` | the login did not arrive, or a login service is busy | tries again after minutes |
+| `ShadowError`, `RestError` and their kinds | the cloud or the robot could not be reached | tries again later; `RestRateLimitedError` has `retry_after` |
+
+A missing extra, such as `roombapy-prime[local]`, is an `ImportError` that names the command to install it.
 
 ## When it goes wrong
 

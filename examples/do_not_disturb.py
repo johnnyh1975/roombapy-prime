@@ -14,7 +14,7 @@ import os
 import sys
 from datetime import time
 
-from roombapy_prime import open_home
+from roombapy_prime import RestError, open_home
 
 
 async def main() -> int:
@@ -41,8 +41,12 @@ async def main() -> int:
             print("\nPass --set-quiet-hours to set 22:00 to 07:00.")
             return 0
 
-        # Nobody has reported yet that the cloud takes this. Tell us, please.
-        await rest.set_quiet_times(time(22), time(7), households[0])
+        # Not known to work: the only attempt so far was refused. Tell us, please.
+        try:
+            await rest.set_quiet_times(time(22), time(7), households[0])
+        except RestError as err:
+            print(f"The cloud refused it: {err}")
+            return 1
         quiet = await rest.get_dnd_settings(households[0])
         print(f"Now from {quiet.start} to {quiet.end}")
 

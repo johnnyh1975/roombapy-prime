@@ -1,7 +1,6 @@
 """Writing robot settings, and checking that the write took.
 
-The most-used method in the only real consumer of this library, and the
-one with the most ways to go quietly wrong.
+For every robot; a Classic one needs the extra `roombapy-prime[local]`.
 
     export ROOMBAPY_PRIME_USERNAME=you@example.com
     export ROOMBAPY_PRIME_PASSWORD=hunter2
@@ -20,7 +19,7 @@ import dataclasses
 import os
 import sys
 
-from roombapy_prime import CommandError, PrimeRobot, open_home
+from roombapy_prime import CommandError, open_home
 
 
 async def main() -> None:
@@ -38,7 +37,9 @@ async def main() -> None:
 
     async with open_home(username, password, country_code) as home:
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
-        robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"), PrimeRobot)
+        robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"))
+        if not robot.can_control:  # a Classic robot, which has to be found on the local network
+            await home.find_local()
         settings = await robot.get_current_settings()
         for field in dataclasses.fields(settings):
             value = getattr(settings, field.name)
@@ -49,7 +50,7 @@ async def main() -> None:
             print("\nRead-only. Pass --write to change one and change it back.")
             return
 
-        # The child lock: harmless, and on every robot seen so far.
+        # The child lock: harmless. A 980 has none.
         before = settings.child_lock
         if before is None:
             print("\nThis robot has no child lock, so there is nothing to show.")

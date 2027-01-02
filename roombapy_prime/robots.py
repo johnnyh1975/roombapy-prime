@@ -100,6 +100,8 @@ class Robot:
     for a Prime robot at once, for a Classic robot after `use_local()`. A robot of a home
     connects at the first such call and stays connected until the home is closed."""
 
+    #: Its id at iRobot. Do not log it as a whole.
+    blid: str
     #: One of the four kinds, as a text.
     kind: RobotKind = RobotKind.UNKNOWN
 

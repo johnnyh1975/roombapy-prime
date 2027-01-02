@@ -250,7 +250,7 @@ There are three exceptions:
   `CommandPolygonMetadata` and `SignedUrl`, which are also sent and cannot do without an id or address, and
   `BoundingBox`, `ObstaclePose` and `OdoaFeatures`, where None means "there is none".
 - **`PositionUpdateMessage.from_json` raises `ValueError`** for a position it cannot
-  read, and `watch_live_map()` passes it on to your loop.
+  read. `watch_live_map()` leaves such a message out and logs it.
 
 **2. A command without a target is not sent.** `Region.to_json()` raises when the id
 of the region is empty. A robot that gets a target it does not know may clean
