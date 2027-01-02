@@ -53,6 +53,25 @@ class ConnectionShare:
         self.drop_reported_generation = 0
         #: When recent drops happened, for the warning about too many.
         self.recent_drops: list[float] = []
+        #: Why the connection cannot be repaired, None when it stands or may soon.
+        self.outage: RoombaError | None = None
+        self._outage_changed = asyncio.Event()
+
+    def set_outage(self, error: RoombaError | None) -> None:
+        """Tell every watcher. The same error again is no news."""
+        if error is self.outage or (
+                error is not None and self.outage is not None
+                and type(error) is type(self.outage) and error.reason is self.outage.reason):
+            return
+        self.outage = error
+        self._outage_changed.set()
+        self._outage_changed = asyncio.Event()
+
+    async def wait_for_outage(self, known: RoombaError | None) -> RoombaError:
+        """The next outage that is not `known`."""
+        while self.outage is None or self.outage is known:
+            await self._outage_changed.wait()
+        return self.outage
 
 
 class PrimeMqttClient:

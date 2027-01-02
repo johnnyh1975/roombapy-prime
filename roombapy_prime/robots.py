@@ -4,6 +4,7 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md
 """
 from __future__ import annotations
 
+import contextlib
 from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, time
@@ -13,7 +14,7 @@ from typing import Literal, Unpack, overload
 from ._commands import loosely
 from ._redact import mask_id
 from .auth import RobotCapabilities, RobotLoginEntry, is_classic_sku, is_prime_sku
-from .errors import ErrorReason, InvalidArgumentError, NotSupportedError
+from .errors import ErrorReason, InvalidArgumentError, NotSupportedError, RoombaError
 from .models import (
     ClassicFavorite,
     ClassicMap,
@@ -221,6 +222,12 @@ class Robot:
         """The state: as it is now, and again whenever something in it changes."""
         raise self._not_supported("watch_current_state()")
         yield  # Makes this a generator, as the real ones are; so do those below.
+
+    async def _states(self) -> AsyncGenerator[RobotState | RoombaError, None]:
+        """As `watch_current_state()`, and the error while nothing can arrive."""
+        async with contextlib.aclosing(self.watch_current_state()) as states:
+            async for state in states:
+                yield state
 
     async def get_current_settings(self) -> RobotSettings:
         """The settings of the robot; None for one that it does not have. Raises

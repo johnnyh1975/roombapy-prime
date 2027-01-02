@@ -52,7 +52,7 @@ if await robot.is_online() is False:
 ```
 
 It is None when the robot did not say. `robot.watch_online()` yields it at once and
-again whenever it changes. For a Prime robot it means the connection to iRobot's cloud,
+again whenever it changes, and None while iRobot's cloud cannot be reached. For a Prime robot it means the connection to iRobot's cloud,
 for a [Classic robot of a home](home.md#control-a-classic-robot) the one on the local
 network.
 

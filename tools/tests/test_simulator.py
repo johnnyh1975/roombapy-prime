@@ -555,6 +555,28 @@ async def test_a_watch_goes_on_after_the_cloud_refused_the_login() -> None:
 
 
 @pytest.mark.asyncio
+async def test_who_watches_hears_of_a_password_that_was_changed() -> None:
+    sim = SimulatedHome(["max", "combo"], aws=AwsLimits(connects_per_second=100))
+    async with at_home(sim) as home, contextlib.aclosing(home.watch_current_states()) as watch:
+        for _robot in home.robots:
+            assert (await anext(watch)).is_online
+        sim.cloud.password = "another"
+        sim.cloud.expire_logins()
+        sim.cloud.aws.drop_all()
+        refused = []
+        async with asyncio.timeout(10):
+            async for report in watch:
+                if report.error:
+                    refused.append(report)
+                    if len(refused) == 2:
+                        break
+    assert {one.robot.name for one in refused} == {one.name for one in home.robots}
+    for one in refused:
+        assert isinstance(one.error, AuthCredentialsError)
+        assert (one.state, one.is_online) == (None, None)
+
+
+@pytest.mark.asyncio
 async def test_a_wrong_signature_is_refused() -> None:
     sim = SimulatedHome(["max"])
     async with at_home(sim) as home:
