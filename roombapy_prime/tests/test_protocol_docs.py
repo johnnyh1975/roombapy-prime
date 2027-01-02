@@ -593,7 +593,9 @@ def _schedule(name: str, day: int, suffix: str) -> dict[str, Any]:
     return {"schedule_id": f"{_GROUP}_{suffix}", "options": {
         "robot_id": _BLID, "name": name, "frequency": "WEEKLY", "enabled": True,
         "start": {"day": [day], "hour": 9, "min": 0},
-        "commands": [{"command": {"command": "start"}}], "is_smart_clean_fav": False,
+        "commands": [{"command": {
+            "command": "start", "p2map_id": "MAP1", "regions": [{"region_id": "12", "type": "rid"}]}}],
+        "is_smart_clean_fav": False,
     }}
 
 
@@ -808,7 +810,8 @@ async def test_read_the_schedule(
 ) -> None:
     names, _ = _household_robot(monkeypatch)
     await _run("Read the schedule", "settings.md", **names)
-    assert capsys.readouterr().out == "Hall True ['Sun'] 09:00:00\nKitchen True ['Mon'] 09:00:00\n"
+    assert capsys.readouterr().out == (
+        "Hall True ['Sun'] 09:00:00 ['Hall']\nKitchen True ['Mon'] 09:00:00 ['Hall']\n")
 
 
 @pytest.mark.asyncio
@@ -824,10 +827,12 @@ async def test_changing_a_schedule_sends_the_whole_group(
     await _run(heading, "settings.md", **names)
     changed = _schedule("Hall", day, "K1")
     changed["options"].update(change)
-    assert request.await_args.args[0] == "PUT"
-    assert request.await_args.kwargs["body"] == {
-        "schedules": [changed, _schedule("Kitchen", 1, "K2")]
-    }
+    first, *others = [one.kwargs["body"]["schedules"] for one in request.await_args_list if one.args[0] == "PUT"]
+    assert first == [changed, _schedule("Kitchen", 1, "K2")]
+    # "Change a schedule" mops it in a second step.
+    assert [one[0]["options"]["commands"][0]["command"]["regions"] for one in others] == (
+        [] if "enabled" in change else
+        [[{"region_id": "12", "type": "rid", "params": {"operatingMode": 4, "twoPass": True}}]])
 
 
 @pytest.mark.asyncio

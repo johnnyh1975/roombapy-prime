@@ -60,8 +60,11 @@ What changed for a user of the library. What robots and the cloud send is in
   `error_code`, `mission_number` and `duration_minutes` for a mission, now or in the history;
   `washing_state`, `drying_state`, `refill_state` and `tank_level` for the dock; `rest.list_missions()` for
   `rest.get_missions()`, with `before=` also as a `datetime`. [`UPGRADING-1.3.md`](docs/UPGRADING-1.3.md#old-call-new-call) has the table.
-- `Schedule.raw`: the entry of a Classic robot as it sent it. `ClassicFavorite.is_deleted`.
-
+- A schedule and a favorite say what they clean: `rooms`, as entries of `list_rooms()`, `options`, a
+  `CleaningOptions` for each of them, and `cleans_all`. `change_schedule(schedule, options=...)` cleans the
+  rooms that it has in another way. [`settings.md`](docs/protocol/settings.md#read-the-schedule)
+- `Schedule.stored` is all that the cloud or the robot has for it. In the betas that was `Schedule.options`
+  for a Prime robot. `ClassicFavorite.is_deleted`.
 - New reasons of errors: `INVALID_ARGUMENT` for every `InvalidArgumentError` without a closer one
   (before `REQUEST_REFUSED`, which is an answer of iRobot), `SCHEDULE_UNKNOWN`, and `ROBOT_OFFLINE`
   for a command to a robot that the cloud does not reach (before `ROBOT_DID_NOT_REACT`).

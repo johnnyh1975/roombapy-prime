@@ -437,7 +437,7 @@ A room or a zone.
 | Call | What it does |
 |---|---|
 | `.room_id: str` |  |
-| `.name: str \| None` | None when it was never named in the app. |
+| `.name: str \| None` | None when it was never named in the app. In a schedule or a favorite also when the account was not there to ask, or has no such room any more. |
 | `.is_zone: bool` |  |
 | `.map_id: str` |  |
 | `.map_name: str \| None` |  |
@@ -465,6 +465,9 @@ A favorite of the app that is for one robot.
 | `.name: str \| None` |  |
 | `.is_hidden: bool \| None` | Not shown in the app. None when the cloud does not say. |
 | `.stored: FavoriteV1 \| ClassicFavorite` | Everything the account has about it: a FavoriteV1 for a Prime robot. |
+| `.rooms: list[Room] \| None` | The rooms and zones it cleans. None when it names none: see `cleans_all`. |
+| `.options: list[CleaningOptions]` | How it cleans each of the `rooms`, in the same order. |
+| `.cleans_all: bool \| None` | Whether it cleans the whole house. None when this library cannot read what it cleans. |
 
 ### `RobotReport`
 
@@ -630,8 +633,10 @@ A schedule, as `robot.list_schedules()` and `rest.list_schedules()` give it.
 | `.frequency: ScheduleFrequency \| str \| None` |  |
 | `.weekdays: list[int]` | As in Python, 0 is MONDAY. |
 | `.start: time \| None` | On the robot's clock. |
-| `.options: ScheduleOptions` | Everything, as the cloud sent it; here 0 is Sunday. Empty for a Classic robot. |
-| `.raw: dict[str, Any] \| None` | What a Classic robot holds for it, as it sent it. None for a Prime robot. |
+| `.rooms: list[Room] \| None` | The rooms and zones it cleans. None when it names none: see `cleans_all`. |
+| `.options: list[CleaningOptions]` | How it cleans each of the `rooms`, in the same order. |
+| `.cleans_all: bool \| None` | Whether it cleans the whole house. None when this library cannot read what it cleans. |
+| `.stored: ScheduleOptions \| dict[str, Any]` | Everything, as the cloud has it (`ScheduleOptions`; there 0 is Sunday) or a Classic robot. |
 | `Schedule.from_entry(household_id: str, household_schedule_id: str, entry: HouseholdSchedule) -> Schedule` | One entry of a group. |
 
 ### `RobotSettings`
@@ -925,6 +930,10 @@ Dataclasses: `DockControl`, `DockFirmware`, `DockPadDryReport`, `DockReport`,
 `FirmwareItem`, `RobotStatusButton`, `RobotStatusError`, `RobotStatusV2`.
 
 Functions: `parse_robot_status_v2`.
+
+### `rooms`
+
+Dataclasses: `Room`.
 
 ### `routines`
 

@@ -47,7 +47,12 @@ from ._deprecation import warn_deprecated
 from ._prime_live_map import LiveMap
 from ._prime_maps import maps_of
 from ._prime_repair import ConnectionRepair
-from ._prime_schedules import changed_options, new_options, schedule_command
+from ._prime_schedules import (
+    changed_options,
+    new_options,
+    schedule_command,
+    with_other_options,
+)
 from ._prime_session import PrimeSession
 from ._prime_session import Relogin as Relogin
 from ._prime_watch import (
@@ -80,6 +85,7 @@ from .models import (
     RobotSettings,
     RoutineCommand,
     Schedule,
+    ScheduleOptions,
     PrimeSettingsChanges,
 )
 from .mqtt_client import (
@@ -117,7 +123,12 @@ def _online_of(reported: dict[str, Any]) -> bool | None:
 
 def _is_quiet_time(schedule: Schedule) -> bool:
     """They come among the schedules, and have an end."""
-    return schedule.options.end is not None or bool(schedule.options.end_commands)
+    options = _options_of(schedule)
+    return options.end is not None or bool(options.end_commands)
+
+
+def _options_of(schedule: Schedule) -> ScheduleOptions:
+    return schedule.stored if isinstance(schedule.stored, ScheduleOptions) else ScheduleOptions()
 
 
 class PrimeRobot(SmartRobot, DeprecatedRestCalls):
@@ -480,11 +491,11 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
 
     async def list_schedules(self) -> list[Schedule]:
         rest = self._cloud("list_schedules()")
-        return [
+        return await self._with_room_names([
             one for one in await rest.list_schedules(await self._household())
-            if one.robot_id in (None, self.robot_id, self.blid) and not one.options.deleted
+            if one.robot_id in (None, self.robot_id, self.blid) and not _options_of(one).deleted
             and not _is_quiet_time(one)
-        ]
+        ])
 
     async def _household(self) -> str:
         household = await self.get_household_id()
@@ -535,8 +546,9 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
         household = await self._household()
         command = await schedule_command(
             rest, await self._rooms_command("add_schedule()", rooms, ordered, options))
-        return await add_entry(rest, household, new_options(
-            self.blid, days, at, name, enabled, command))
+        (made,) = await self._with_room_names([await add_entry(rest, household, new_options(
+            self.blid, days, at, name, enabled, command))])
+        return made
 
     async def change_schedule(
         self, schedule: Schedule, *, weekdays: Iterable[int] | None = None,
@@ -547,15 +559,23 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
         rest = self._cloud("change_schedule()")
         self._check_cleaning(schedule)
         days, at = check_when(weekdays, start)
-        check_rooms(rooms, ordered, options)
+        check_rooms(rooms, ordered, options, schedule)
         if enabled is not None:
             check_enabled(enabled)
-        check_change(days, at, name, enabled, rooms)
+        check_change(days, at, name, enabled, rooms, options)
         command = None if rooms is None else await schedule_command(
             rest, await self._rooms_command("change_schedule()", rooms, ordered, options))
-        return await change_entry(
-            rest, schedule, lambda stored: changed_options(
-                stored, days, at, name, enabled, command, keep_params=options is None))
+        kept = (schedule.rooms or []) if rooms is None and options is not None else []
+        params = [prime_params(how) for how in options_by_room(as_entries(kept), options)] if kept else []
+
+        def change(stored: dict[str, Any]) -> dict[str, Any]:
+            if kept:
+                stored = with_other_options(stored, kept, params)
+            return changed_options(
+                stored, days, at, name, enabled, command, keep_params=options is None)
+
+        (changed,) = await self._with_room_names([await change_entry(rest, schedule, change)])
+        return changed
 
     async def remove_schedule(self, schedule: Schedule) -> None:
         rest = self._cloud("remove_schedule()")

@@ -7374,7 +7374,7 @@ def test_models_all_is_every_submodules_all_and_each_name_resolves():
     for part in (
         "error_texts", "geometry", "floor_plan", "classic_maps", "links", "enums_common", "livemap", "map_bundle",
         "map_editing", "mission_control", "favorites", "schedules_dnd",
-        "obstacle_review", "mission_history", "robot_info", "cleaning_options", "time_estimates",
+        "obstacle_review", "mission_history", "robot_info", "cleaning_options", "rooms", "time_estimates",
     ):
         expected += importlib.import_module(f"roombapy_prime.models.{part}").__all__
     assert models.__all__ == expected

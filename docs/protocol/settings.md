@@ -144,11 +144,18 @@ DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 for schedule in await robot.list_schedules():
     days = [DAYS[day] for day in schedule.weekdays]
-    print(schedule.name, schedule.enabled, days, schedule.start)
+    rooms = "whole house" if schedule.cleans_all else [room.name for room in schedule.rooms or []]
+    print(schedule.name, schedule.enabled, days, schedule.start, rooms)
 ```
 
 `weekdays` counts as Python does: 0 is Monday. `start` is a `datetime.time` on the
 robot's clock. `name` is None for a Classic robot, which keeps no names.
+
+`rooms` are entries as in `list_rooms()`, and `options` has for each of them a `CleaningOptions` with
+its mode, passes and more. Both can go back into `clean_rooms()` or `change_schedule()`. `cleans_all`
+is True for the whole house, and None when the library cannot read what it cleans: then `rooms` is
+None, too, and `schedule.stored` has what was sent. The names of the rooms come from the account.
+Without it, or while the cloud is down, a Classic robot's schedule has them with `name=None`.
 
 The schedules of a Prime robot belong to its household. `rest.list_schedules()` has those of
 all its robots, and `schedule.robot_id` says for which one each is. With several households on
@@ -156,7 +163,7 @@ the account, say which: `rest.list_schedules(household_id)`.
 `await robot.get_household_id()` gives that of a robot, `rest.get_households()` lists
 all.
 
-**On the wire the week starts on Sunday**: in `schedule.options` 0 is Sunday and 6 is
+**On the wire the week starts on Sunday**: in `schedule.stored` 0 is Sunday and 6 is
 Saturday. `(weekday + 1) % 7` makes one of Python's number.
 
 ## Turn a schedule on or off
@@ -186,9 +193,8 @@ keeps its schedule itself, in one of two forms:
 | a schedule here | one day | one entry |
 | one that is off | is not listed, and the robot does not say what it was | stays listed with `enabled` False |
 
-- **`schedule.raw` is the entry as the robot has it**; `raw["cmd"]` says what it cleans, on
-  some robots (j7, j9, m6 and S9+) as JSON text in `raw["cmdStr"]`. `schedule.options`, which
-  is the form of the cloud, stays empty.
+- **`schedule.stored` is the entry as the robot has it.** What it cleans is in its `cmd`, on
+  some robots (j7, j9, m6 and S9+) as JSON text in `cmdStr`; `schedule.rooms` reads both.
 - **On the 600 and 900 series keep the schedule that you turn off.** With it you can turn the
   day on again at its old time; it is not in the list any more.
 - **A schedule has no name and no lasting id.** `schedule_id` is made of its days and its
@@ -220,8 +226,16 @@ as it is now; take that one for the next change.
 
 `rooms` is the whole new list, as in [`clean_rooms()`](commands.md#clean-rooms), and `ordered`
 goes with it. A room that was in the schedule before is cleaned as before, mopping and passes
-included, unless you give `params`; a new one as the robot is set. That holds for what the
+included, unless you give `options`; a new one as the robot is set. That holds for what the
 schedule says about each room, the only form that was seen. Anything else in its command goes.
+
+`options` alone cleans the rooms that it has in another way, one for all or one for each:
+
+```python
+from roombapy_prime.models import CleaningOptions
+
+hall = await robot.change_schedule(hall, options=CleaningOptions(mode="mop", passes="two"))
+```
 
 A Classic robot has no names, so find it by its days and time there. A schedule of a Prime robot
 that cleans once has a date: remove it and add another one.
@@ -240,7 +254,7 @@ await robot.remove_schedule(saturday)
 ```
 
 `weekdays` counts from 0, Monday. The schedule runs every week on the robot's clock. `rooms`,
-`ordered` and `params` are those of [`clean_rooms()`](commands.md#clean-rooms).
+`ordered` and `options` are those of [`clean_rooms()`](commands.md#clean-rooms).
 
 | | Prime | Classic i, s and j series | Classic 600 and 900 series |
 |---|---|---|---|
@@ -263,7 +277,7 @@ schedule made this way; if yours does, [tell us](https://github.com/johnnyh1975/
 **With the REST client** there are the calls behind it, for what the robot's calls do not have,
 such as another frequency: `create_schedules()`, `update_schedules()` and `delete_schedule()`.
 
-- **Start from a schedule that exists**, `replace(known.options, …)`. One with too few fields is
+- **Start from a schedule that exists**, `replace(known.stored, …)`. One with too few fields is
   answered with HTTP 500, which does not say which are missing.
 - **One schedule per call.** With several, the server answers 200 and keeps only the last. The
   library logs a warning.

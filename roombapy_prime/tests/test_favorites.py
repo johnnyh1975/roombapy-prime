@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from roombapy_prime import ErrorReason, Home, InvalidArgumentError, NotSupportedError
-from roombapy_prime.models import ClassicFavorite, FavoriteV1
+from roombapy_prime.models import ClassicFavorite, CleaningOptions, FavoriteV1, Room
 from roombapy_prime.rest import PrimeRestClient
 from roombapy_prime.robots import Favorite
 from roombapy_prime.tests.test_classic_local import ADDRESS
@@ -28,6 +28,10 @@ _KITCHEN = {
     "regions": [{"region_id": "3", "type": "rid"}],
 }
 _HOUSE = {"command": "start", "robot_id": CLASSIC, "regions": None}
+#: The map that the kitchen is on.
+_KNOWN = {"pmap_id": "M1", "active_pmapv_details": {
+    "map_header": {"name": "Ground floor"},
+    "regions": [{"id": "3", "name": "Kitchen", "region_type": "kitchen"}]}}
 
 
 def _favorite(name: str | None, *commands: Any, **more: Any) -> dict[str, Any]:
@@ -228,6 +232,24 @@ async def test_a_robot_of_unknown_kind_refuses(home: Home) -> None:  # noqa: F81
             await call
 
 
+@pytest.mark.asyncio
+async def test_a_favorite_says_what_it_cleans(
+    home: Home, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    _account(monkeypatch, _favorite("House", _HOUSE), _favorite("Kitchen", _KITCHEN),
+             _favorite("Broken", _KITCHEN, "{"))
+    monkeypatch.setitem(_ANSWERS, f"/v1/{CLASSIC}/pmaps", [_KNOWN])
+    robot = home.robot("Upstairs")
+
+    house, kitchen, broken = await robot.list_favorites()
+
+    assert (house.rooms, house.options, house.cleans_all) == (None, [], True)
+    assert kitchen.rooms == [Room("3", "Kitchen", False, "M1", "Ground floor")]
+    assert kitchen.rooms == await robot.list_rooms()
+    assert kitchen.options == [CleaningOptions(passes="two")]
+    assert (broken.rooms, broken.cleans_all) == (None, None)
+
+
 # --- Prime ----------------------------------------------------------------
 
 
@@ -272,7 +294,7 @@ async def test_a_prime_robot_has_its_schedules_of_the_household(
     wrong: list[tuple[Any, Any, str]] = [
         (replace(found[0], robot_id="OTHER"), True, r"take it from its list_schedules\(\)"),
         (replace(found[0], household_id=""), True, "names no household"),
-        (replace(found[0], options=replace(found[0].options, end_commands=[{"command": "stop"}])),
+        (replace(found[0], stored=replace(found[0].stored, end_commands=[{"command": "stop"}])),
          True, "quiet time"),
         (found[0], "no", "enabled is True or False, not 'no'"),
         ("Hall", True, "not a str"),

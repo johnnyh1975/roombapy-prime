@@ -322,7 +322,7 @@ async def test_a_day_that_was_turned_off_meanwhile_is_not_taken_along(
 ) -> None:
     _keeps(monkeypatch, cleanSchedule={"cycle": [], "h": [], "m": []})
     made = await classic.add_schedule([0, 1], time(9))
-    (one,) = [one for one in await classic.list_schedules() if one.raw["days"] == [day]]
+    (one,) = [one for one in await classic.list_schedules() if one.stored["days"] == [day]]
     await classic.change_schedule(one, enabled=False)
     _SettingsRobot.written.clear()
 
@@ -367,7 +367,7 @@ async def test_what_one_time_a_day_cannot_hold_sends_nothing(
     _SettingsRobot.written.clear()
     with pytest.raises(InvalidArgumentError, match="'mon-0830' any more") as caught:
         await classic.remove_schedule(Schedule(
-            "mon-0830", robot_id=classic.blid, start=time(9), raw={"days": [1]}))
+            "mon-0830", robot_id=classic.blid, start=time(9), stored={"days": [1]}))
     assert caught.value.reason is ErrorReason.SCHEDULE_UNKNOWN
     assert _SettingsRobot.written == []
 
@@ -465,7 +465,7 @@ async def test_a_robot_that_stores_the_command_as_text_has_it_too(
 
     made = await classic.add_schedule([2], time(9), rooms=["Salon"])
 
-    assert ("cmdStr" in made.raw, [made]) == (True, await classic.list_schedules())
+    assert ("cmdStr" in made.stored, [made]) == (True, await classic.list_schedules())
     made = await classic.change_schedule(made, start=time(10))
     await classic.change_schedule(made, enabled=False)
     await classic.remove_schedule(made)
@@ -515,11 +515,11 @@ async def test_a_room_that_stays_keeps_its_way_on_a_classic_robot(
     _keeps(monkeypatch, cleanSchedule2=[], noAutoPasses=False, twoPass=False)
     made = await classic.add_schedule(
         [2], time(9), rooms=["Salon"], options=CleaningOptions(passes="two"))
-    (before,) = made.raw["cmd"]["regions"]
+    (before,) = made.stored["cmd"]["regions"]
 
     made = await classic.change_schedule(made, rooms=["Kuchnia", "Salon"])
 
-    kitchen, salon = made.raw["cmd"]["regions"]
+    kitchen, salon = made.stored["cmd"]["regions"]
     assert (salon, kitchen["params"]) == (before, {"noAutoPasses": False, "twoPass": False})
 
 
@@ -596,3 +596,132 @@ async def test_quiet_times_need_two_times_of_day(
     with pytest.raises(InvalidArgumentError, match=says):
         await prime.set_quiet_times(*times)
     assert cloud.sent == []
+
+
+# -- What a schedule cleans ----------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["prime", "classic"])
+async def test_a_schedule_says_which_rooms_it_cleans_and_how(
+    kind: str, prime: Any, classic: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    robot = prime if kind == "prime" else classic
+    if kind == "classic":
+        _keeps(monkeypatch, cleanSchedule2=[], noAutoPasses=False, twoPass=False)
+    rooms = (await robot.list_rooms())[:2]
+    how = [CleaningOptions(mode="mop", passes="two"), CleaningOptions(mode="vacuum", passes="one")]
+
+    made = await robot.add_schedule([0], time(9), rooms=rooms, options=how, ordered=True)
+
+    (listed,) = [one for one in await robot.list_schedules() if one.start == time(9)]
+    for one in (made, listed):
+        assert (one.rooms, one.options, one.cleans_all) == (rooms, how, False)
+    # What was read can be given back.
+    again = await robot.change_schedule(listed, rooms=listed.rooms, options=listed.options)
+    assert (again.rooms, again.options) == (rooms, how)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["prime", "classic"])
+async def test_the_rooms_of_a_schedule_get_other_options_alone(
+    kind: str, prime: Any, classic: Any, monkeypatch: pytest.MonkeyPatch, cloud: _Cloud,  # noqa: F811
+) -> None:
+    robot = prime if kind == "prime" else classic
+    if kind == "classic":
+        _keeps(monkeypatch, cleanSchedule2=[], noAutoPasses=False, twoPass=False)
+
+    def stored() -> Any:
+        if kind == "classic":
+            return _written()[0]["cmd"]
+        return cloud.groups["NEW"][0]["options"]["commands"][0]["command"]
+
+    rooms = (await robot.list_rooms())[:2]
+    made = await robot.add_schedule(
+        [0], time(9), rooms=rooms, ordered=True, options=CleaningOptions(mode="mop", passes="two"))
+    before = deepcopy(stored())
+
+    made = await robot.change_schedule(
+        made, options=[CleaningOptions(passes="one"), CleaningOptions(mode="vacuum", passes="two")],
+        start=time(10))
+
+    assert made.options == [
+        CleaningOptions(passes="one"), CleaningOptions(mode="vacuum", passes="two")]
+    assert (made.rooms, made.start) == (rooms, time(10))
+    # The order, the map and its version are the ones from before.
+    for one in (before, now := deepcopy(stored())):
+        for region in one["regions"]:
+            del region["params"]
+    assert now == before
+    assert now["ordered"] == 1
+
+    with pytest.raises(InvalidArgumentError, match="options has 1 entries for 2 rooms"):
+        await robot.change_schedule(made, options=[CleaningOptions()])
+
+
+@pytest.mark.asyncio
+async def test_options_alone_need_the_rooms_that_were_read(prime: Any, cloud: _Cloud) -> None:
+    rooms = await prime.list_rooms()
+    made = await prime.add_schedule([0], time(9), rooms=rooms)
+    command = cloud.groups["NEW"][0]["options"]["commands"][0]["command"]
+    command["regions"].reverse()
+    sent = len(cloud.sent)
+
+    with pytest.raises(InvalidArgumentError, match="other rooms by now") as caught:
+        await prime.change_schedule(made, options=CleaningOptions(passes="two"))
+
+    assert caught.value.reason is ErrorReason.SCHEDULE_UNKNOWN
+    assert len(cloud.sent) == sent
+
+
+@pytest.mark.asyncio
+async def test_a_schedule_for_the_whole_house_has_no_options_to_change(
+    classic: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    _keeps(monkeypatch, cleanSchedule2=[_ONCE])
+    (once,) = await classic.list_schedules()
+
+    assert (once.rooms, once.options, once.cleans_all) == (None, [], True)
+    with pytest.raises(InvalidArgumentError, match="pass rooms too"):
+        await classic.change_schedule(once, options=CleaningOptions(passes="two"))
+    assert _SettingsRobot.written == []
+
+
+@pytest.mark.asyncio
+async def test_a_day_of_an_older_robot_is_for_the_whole_house(
+    classic: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    _keeps(monkeypatch, cleanSchedule=_WEEK)
+
+    assert [(one.rooms, one.cleans_all) for one in await classic.list_schedules()] == [(None, True)] * 2
+
+
+@pytest.mark.asyncio
+async def test_a_classic_robot_has_its_schedules_while_the_cloud_is_down(
+    classic: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    """Only the names of the rooms come from the cloud."""
+    _keeps(monkeypatch, cleanSchedule2=[_ROOMS])
+
+    async def down(*_args: Any, **_kwargs: Any) -> Any:
+        raise RestServerError("down", status=503)
+
+    monkeypatch.setattr(CloudRestClient, "_request", staticmethod(down))
+
+    (weekly,) = await classic.list_schedules()
+    assert [(room.room_id, room.name) for room in weekly.rooms] == [("3", None)]
+
+    changed = await classic.change_schedule(weekly, enabled=False)
+    assert changed.rooms == weekly.rooms
+
+
+@pytest.mark.asyncio
+async def test_a_robot_without_an_account_has_the_ids_of_its_rooms(
+    monkeypatch: pytest.MonkeyPatch, robots: list[_Robot]  # noqa: F811
+) -> None:
+    _keeps(monkeypatch, cleanSchedule2=[_ROOMS])
+    async with Home() as home:
+        robot = await home.add_local("192.0.2.9", blid="0123456789ABCDEF", password="x", sku="i755840")
+        (weekly,) = await robot.list_schedules()
+
+    assert [(room.room_id, room.name) for room in weekly.rooms] == [("3", None)]

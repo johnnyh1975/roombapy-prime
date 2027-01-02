@@ -9,10 +9,18 @@ from dataclasses import replace
 from datetime import time
 from typing import Any
 
-from ._commands import with_old_params
-from .errors import NotSupportedError
-from .models import RoutineCommand, ScheduleFrequency, ScheduleOptions, ScheduleTime
+from ._commands import with_new_params, with_old_params
+from .errors import ErrorReason, InvalidArgumentError, NotSupportedError
+from .models import (
+    CommandParams,
+    Room,
+    RoutineCommand,
+    ScheduleFrequency,
+    ScheduleOptions,
+    ScheduleTime,
+)
 from .models._shape import _as_list
+from .models.rooms import read_cleaning
 from .rest import PrimeRestClient
 
 #: What the app writes for one that the user did not name.
@@ -65,6 +73,25 @@ def changed_options(
             new = with_old_params(new, _commands_of(options), "p2map_id")
         changed["commands"] = [{"command": new}]
     return changed
+
+
+def with_other_options(
+    options: dict[str, Any], rooms: Sequence[Room], params: Sequence[CommandParams | None]
+) -> dict[str, Any]:
+    """The same with the `rooms` that it has cleaned in another way. Raises
+    InvalidArgumentError when it has others by now."""
+    known = _commands_of(options)
+    now = read_cleaning(known, prime=True).rooms or []
+    if len(known) != 1 or [_key(one) for one in now] != [_key(one) for one in rooms]:
+        raise InvalidArgumentError(
+            "This schedule cleans other rooms by now; read it again with list_schedules().",
+            reason=ErrorReason.SCHEDULE_UNKNOWN)
+    command = with_new_params(known[0], [how.to_json() if how else {} for how in params])
+    return {**options, "commands": [{"command": command}]}
+
+
+def _key(room: Room) -> tuple[str, str, bool]:
+    return room.map_id, room.room_id, room.is_zone
 
 
 def _commands_of(options: dict[str, Any]) -> list[dict[str, Any]]:
