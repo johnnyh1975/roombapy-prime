@@ -50,13 +50,13 @@ For both kinds of robots; the place to start. Examples: [home.md](protocol/home.
 | `async with open_home(username, password, country_code) as home` | logs in, and closes everything at the end | yes, with a 980 |
 | `async with open_home() as home`, `await home.add_local(address, blid=blid, password=password)` | a [home without an account](protocol/home.md#a-robot-without-an-account), and a Classic robot for it | yes, with a 980 |
 | `home.robots`, `home.robot("Downstairs")`, `home.robot("Downstairs", PrimeRobot)` | all robots, or one by name or id, and of this [kind](protocol/home.md#which-kind-of-robot); `robot.kind` says it as a text | no |
-| `await robot.get_missions()`, `get_parts()` | history and parts of any robot | yes, with a 980 |
-| `await robot.list_maps()`, `get_floor_plan()`, `list_rooms()`, `clean_rooms()` | the [maps](protocol/maps.md#list-maps-and-rooms), the outlines of their rooms and the rooms, for a `RoomRobot` | the reads and the command behind them, yes |
+| `await robot.list_missions()`, `get_parts()` | history and parts of any robot | yes, with a 980 |
+| `await robot.list_maps()`, `get_floor_plan()`, `list_rooms()`, `clean_rooms()` | the [maps](protocol/maps.md#list-maps-and-rooms), the outlines of their rooms and the rooms, for a `SmartRobot` | the reads and the command behind them, yes |
 | `await robot.start()` and the other [commands](#commands) | the same for every robot, where `robot.can_control` | yes, with a 980; on Prime the commands they send |
 | `await robot.get_current_settings()`, `watch_current_settings()`, `change_settings(...)` | the [settings](protocol/settings.md) of any robot, where `robot.can_control` | on Prime, yes; on Classic no |
 | `await home.get_current_states()`, `home.watch_current_states()` | the state of all robots at once | no |
-| `await home.find_local()` | looks for the Classic robots of the home [on the network](protocol/home.md#find-robots-on-your-network), and controls those that answer | no |
-| `await discover_robots()` | every robot that answers there, as `FoundRobot`; needs no home | no |
+| `await home.discover_local()` | looks for the Classic robots of the home [on the network](protocol/home.md#find-robots-on-your-network), and controls those that answer | no |
+| `await discover_robots()` | every robot that answers there, as `DiscoveredRobot`; needs no home | no |
 | `await robot.use_local("192.0.2.20")` | controls a `ClassicRobot` on the local network; needs the extra `[local]` | yes, with a 980 |
 | `home.account` | the [account](#account) behind the home | no |
 
@@ -98,9 +98,9 @@ robots. Examples: [connection.md](protocol/connection.md#connect-and-read),
 | `await robot.get_current_state()` | [battery, dock, mission](protocol/status.md#read-battery-and-state), as an object | yes, with a 980; on Prime the read |
 | `await robot.get_current_settings()` | the [settings](protocol/settings.md#settings), as an object | the read, yes |
 | `await robot.get_named_shadow(name)` | reads one of the [shadows](protocol/connection.md#shadows) | yes |
-| `await robot.get_state()`, `await robot.get_settings()` | the unnamed shadow, and `rw-settings`, as they were sent | yes |
+| `await robot.get_state()`, `await robot.get_named_shadow("rw-settings")` | the unnamed shadow, and `rw-settings`, as they were sent | yes |
 | `await robot.change_settings(child_lock=True)` | changes [settings](protocol/settings.md#change-a-setting); `wait=10` waits until the robot reports them | the change it sends, yes |
-| `await robot.list_schedules()`, `await robot.set_schedule_enabled(schedule, False)` | the [schedules](protocol/settings.md#read-the-schedule) of this robot, and one of them on or off | the calls behind it for Prime, yes; on a Classic robot no |
+| `await robot.list_schedules()`, `await robot.change_schedule(schedule, enabled=False)` | the [schedules](protocol/settings.md#read-the-schedule) of this robot, and one of them on or off | the calls behind it for Prime, yes; on a Classic robot no |
 | `await robot.add_schedule([5], time(9, 30), rooms=["Hall"])`, `change_schedule()`, `remove_schedule()` | [plans a cleaning](protocol/settings.md#add-or-delete-a-schedule), changes or deletes it | no; the form for Prime, yes |
 | `await robot.list_favorites()` | the [favorites](protocol/favorites.md#list-favorites) for this robot | the read behind it, yes |
 | `await robot.set_setting(key, value)` | the same by the key on the wire, unchecked | yes |
@@ -148,7 +148,7 @@ chime, and nothing is known to answer `robot.send_umi_get_request()`.
 
 | Topic | Read | Change | Examples |
 |---|---|---|---|
-| missions | `get_missions()` | | [missions.md](protocol/missions.md) |
+| missions | `list_missions()` | | [missions.md](protocol/missions.md) |
 | maps | `list_maps()`, `get_map_rooms()`, `get_map_metadata()`, `get_map_region_names()`, `get_map_region_ids()` | `set_map_name()`, `set_map_orientation()`, `delete_map()` | [maps.md](protocol/maps.md) |
 | floor plan | `get_map_link()`, `download_map_bundle()` with `parse_map_bundle()` | | [maps.md](protocol/maps.md#read-the-floor-plan) |
 | rooms, zones, furniture | | `edit_map_checked()` with a command ending in `V1` | [maps.md](protocol/maps.md#edit-commands) |
@@ -170,7 +170,7 @@ replacement.
 
 | Call of `classic` | What it does | Tried |
 |---|---|---|
-| `get_missions(blid, limit=…, before=…)` | [the missions](protocol/missions.md#read-the-history-of-a-classic-robot) | yes |
+| `list_missions(blid, limit=…, before=…)` | [the missions](protocol/missions.md#read-the-history-of-a-classic-robot) | yes |
 | `list_maps(blid)` | [maps with their rooms](protocol/maps.md#read-the-maps-of-a-classic-robot) | yes |
 | `get_pmap_umf(blid, pmap_id, version_id)` | the shapes of the rooms, untyped; `get_floor_plan()` has them as objects | yes |
 | `list_favorites()` | [favorites](protocol/favorites.md#favorites-of-a-classic-account) as objects | the read, yes |
@@ -180,8 +180,8 @@ replacement.
 | `get_mission_image_review(blid, mission_number)` | [what the robot photographed](protocol/obstacle-images.md) | yes |
 | `get_mission_images_url()`, `download_mission_images()` | the encrypted photos | no |
 
-`get_missions()` takes the same arguments for Prime and Classic robots, so
-`account.rest(blid).get_missions(blid)` works for both.
+`list_missions()` takes the same arguments for Prime and Classic robots, so
+`account.rest(blid).list_missions(blid)` works for both.
 
 ## Raw answers
 
@@ -225,7 +225,7 @@ are in the documents.
 | Answer | Classes | Fields |
 |---|---|---|
 | a mission, its timeline | `MissionHistoryEntry` | [missions.md](protocol/missions.md#reference) |
-| battery, dock, counters, firmware | `CurrentStateShadow`, `StatsShadow`, `SoftwareStatusShadow` | [status.md](protocol/status.md#reference) |
+| battery, dock, counters, firmware | `RobotState`, `StatsShadow`, `SoftwareStatusShadow` | [status.md](protocol/status.md#reference) |
 | settings, schedules, quiet times | `RobotSettings`, `Schedule`, `QuietTimes` | [settings.md](protocol/settings.md#reference) |
 | a command | `RoutineCommand`, `Region`, `CommandParams` | [commands.md](protocol/commands.md#reference) |
 | maps, floor plan, live map | `P2MapData`, the classes ending in `Feature`, `PositionUpdateMessage` | [maps.md](protocol/maps.md#reference) |
@@ -234,7 +234,7 @@ are in the documents.
 | photos of obstacles | `MissionImageReview` | [obstacle-images.md](protocol/obstacle-images.md) |
 
 `RobotStatusV2` is a class of the app that no robot sends; the state is in
-`CurrentStateShadow`.
+`RobotState`.
 
 ## Two rules the parsers follow
 

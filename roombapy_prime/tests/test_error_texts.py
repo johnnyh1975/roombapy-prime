@@ -5,12 +5,12 @@ import json
 
 import pytest
 
-from roombapy_prime.models import CurrentStateShadow, ErrorText, parse_mission_history
+from roombapy_prime.models import RobotState, ErrorText, parse_mission_history
 
 
 def test_the_text_of_a_state_says_what_it_is_and_what_to_do() -> None:
     """9 is a stuck bumper, and 15 no start with a low battery, in iRobot's tables."""
-    state = CurrentStateShadow.from_json(
+    state = RobotState.from_json(
         {"sku": "i755640", "cleanMissionStatus": {"error": 9, "notReady": 15}}, from_classic=True)
     status = state.clean_mission_status
     assert status is not None and status.error_text and status.not_ready_text

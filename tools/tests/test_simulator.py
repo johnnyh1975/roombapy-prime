@@ -33,7 +33,7 @@ from roombapy_prime import (
     PrimeRobot,
     Robot,
     RobotActivity,
-    RoomRobot,
+    SmartRobot,
     ShadowError,
     discover_robots,
     open_home,
@@ -266,7 +266,7 @@ async def test_a_whole_mission_ends_in_the_history_with_its_rooms() -> None:
         async def clean(robot: Robot) -> Any:
             rooms = (await robot.list_rooms())[:2]  # type: ignore[attr-defined]
             await robot.clean_rooms(rooms, wait=10)  # type: ignore[attr-defined]
-            while not (missions := await robot.get_missions()):
+            while not (missions := await robot.list_missions()):
                 await asyncio.sleep(0.05)
             return rooms, missions[0]
 
@@ -355,7 +355,7 @@ async def test_the_search_finds_the_robots_of_the_simulated_home() -> None:
         assert only.blid == sim.robots[3].blid
 
         sim.robots[2].offline = True
-        (found,) = await home.find_local(wait=0.2)
+        (found,) = await home.discover_local(wait=0.2)
         assert found.blid == sim.robots[1].blid
         assert (await found.get_current_state()).activity is RobotActivity.DOCKED
 
@@ -382,12 +382,12 @@ async def test_favorites_and_schedules_of_every_kind_of_robot() -> None:
 
             (monday,) = await robot.list_schedules()
             assert (monday.weekdays, str(monday.start), monday.enabled) == ([0], "09:00:00", True)
-            await robot.set_schedule_enabled(monday, False)
+            await robot.change_schedule(monday, enabled=False)
             assert [one.enabled for one in await robot.list_schedules()] in ([False], [])
-            await robot.set_schedule_enabled(monday, True)
+            await robot.change_schedule(monday, enabled=True)
             assert [one.enabled for one in await robot.list_schedules()] == [True]
 
-            rooms = {"rooms": (await robot.list_rooms())[:1]} if isinstance(robot, RoomRobot) else {}
+            rooms = {"rooms": (await robot.list_rooms())[:1]} if isinstance(robot, SmartRobot) else {}
             friday = await robot.add_schedule([4], clock(10), **rooms)
             friday = await robot.change_schedule(friday, weekdays=[5], start=clock(11, 30))
             assert [(one.weekdays, one.start) for one in await robot.list_schedules()] == [
@@ -401,7 +401,7 @@ async def test_the_floor_plan_has_the_rooms_of_the_map() -> None:
     sim = SimulatedHome(["max", "i7"], speed=300)
     async with at_home(sim) as home:
         for robot in home.robots:
-            assert isinstance(robot, RoomRobot)
+            assert isinstance(robot, SmartRobot)
             (one,) = await robot.list_maps()
             plan = await robot.get_floor_plan(one)
 
@@ -674,7 +674,7 @@ async def test_nothing_hangs_while_connections_break_and_logins_expire(
             while time.monotonic() < end:
                 call = chance.choice([
                     robot.get_current_state, robot.get_current_settings, robot.get_state,
-                    robot.start, robot.stop, robot.list_rooms, robot.get_missions,
+                    robot.start, robot.stop, robot.list_rooms, robot.list_missions,
                     lambda: robot.get_named_shadow(chance.choice(["ro-stats", "rw-software"])),
                 ])
                 async with asyncio.timeout(60):  # Longer than the library may take for anything.

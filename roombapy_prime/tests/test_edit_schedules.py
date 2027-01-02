@@ -130,6 +130,17 @@ async def test_a_change_leaves_the_rest_and_the_others_of_the_group(
 
 
 @pytest.mark.asyncio
+async def test_a_schedule_goes_off_and_moves_in_one_request(prime: Any, cloud: _Cloud) -> None:
+    made = await prime.change_schedule(
+        await _named(prime, "Bath"), start=time(10, 30), enabled=False)
+
+    assert (made.start, made.enabled) == (time(10, 30), False)
+    assert len(cloud.sent) == 1
+    with pytest.raises(InvalidArgumentError, match="enabled is True or False"):
+        await prime.change_schedule(made, enabled="off")
+
+
+@pytest.mark.asyncio
 async def test_other_rooms_replace_the_command(prime: Any, cloud: _Cloud) -> None:
     _hall, rug = await prime.list_rooms()
 
@@ -210,7 +221,7 @@ async def test_a_schedule_without_a_household_is_refused_by_prime(prime: Any, cl
     other = Schedule("mon-0830", robot_id=prime.blid, start=time(9), name="Morning")
     before = deepcopy(cloud.groups)
     for call in (prime.remove_schedule(other), prime.change_schedule(other, start=time(8)),
-                 prime.set_schedule_enabled(other, False)):
+                 prime.change_schedule(other, enabled=False)):
         with pytest.raises(InvalidArgumentError, match="'Morning' is not one of the cloud"):
             await call
     assert cloud.groups == before
@@ -312,7 +323,7 @@ async def test_a_day_that_was_turned_off_meanwhile_is_not_taken_along(
     _keeps(monkeypatch, cleanSchedule={"cycle": [], "h": [], "m": []})
     made = await classic.add_schedule([0, 1], time(9))
     (one,) = [one for one in await classic.list_schedules() if one.raw["days"] == [day]]
-    await classic.set_schedule_enabled(one, False)
+    await classic.change_schedule(one, enabled=False)
     _SettingsRobot.written.clear()
 
     with pytest.raises(InvalidArgumentError, match="Only some days.*still on"):
@@ -352,7 +363,7 @@ async def test_what_one_time_a_day_cannot_hold_sends_nothing(
         await classic.add_schedule([1], time(6), rooms=["Salon"])
     with pytest.raises(NotSupportedError, match="keeps no names"):
         await classic.change_schedule(monday, name="Early")
-    await classic.set_schedule_enabled(monday, False)
+    await classic.change_schedule(monday, enabled=False)
     _SettingsRobot.written.clear()
     with pytest.raises(InvalidArgumentError, match="'mon-0830' any more") as caught:
         await classic.remove_schedule(Schedule(
@@ -456,7 +467,7 @@ async def test_a_robot_that_stores_the_command_as_text_has_it_too(
 
     assert ("cmdStr" in made.raw, [made]) == (True, await classic.list_schedules())
     made = await classic.change_schedule(made, start=time(10))
-    await classic.set_schedule_enabled(made, False)
+    await classic.change_schedule(made, enabled=False)
     await classic.remove_schedule(made)
     assert await classic.list_schedules() == []
 

@@ -15,7 +15,7 @@ import sys
 from html import escape
 from pathlib import Path
 
-from roombapy_prime import RestError, RoomRobot, open_home
+from roombapy_prime import RestError, SmartRobot, open_home
 from roombapy_prime.models import FloorPlan
 
 _COLOURS = ("#cfe8ef", "#f6dcc4", "#d9ead3", "#eadcf0", "#fbe7a1", "#d5dbe8")
@@ -51,7 +51,7 @@ async def main() -> None:
 
     async with open_home(username, password, country_code) as home:
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
-        robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"), RoomRobot)
+        robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"), SmartRobot)
         for one in await robot.list_maps():
             name = one.name or one.map_id
             print(f"{name}: {', '.join(room.name or room.room_id for room in one.rooms)}")

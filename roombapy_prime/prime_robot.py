@@ -63,7 +63,7 @@ from .errors import RobotNotReadyError as RobotNotReadyError
 from .models import (
     ConnectionStatusShadow,
     CommandParams,
-    CurrentStateShadow,
+    RobotState,
     DockReport,
     FavoriteV1,
     FloorPlan,
@@ -92,7 +92,7 @@ from .robots import (
     RobotKind,
     RobotMap,
     Room,
-    RoomRobot,
+    SmartRobot,
     as_entries,
     check_change,
     check_enabled,
@@ -120,7 +120,7 @@ def _is_quiet_time(schedule: Schedule) -> bool:
     return schedule.options.end is not None or bool(schedule.options.end_commands)
 
 
-class PrimeRobot(RoomRobot, DeprecatedRestCalls):
+class PrimeRobot(SmartRobot, DeprecatedRestCalls):
     """A Prime robot, over the cloud. Get it from `home.robot()`; it connects at the first
     call that needs it.
 
@@ -271,14 +271,14 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
 
     # --- Shadow-based operations (via mqtt_client.py) -----------------
 
-    async def get_current_state(self) -> CurrentStateShadow:
+    async def get_current_state(self) -> RobotState:
         """Battery, dock, bin and what the robot is doing, as an object.
 
         What the robot did not report is None. A robot that is offline leaves its
         last state behind. Raises ShadowError, with the reason TIMEOUT when no
         answer came.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#read-battery-and-state"""
-        return CurrentStateShadow.from_json(
+        return RobotState.from_json(
             reported_of((await self.get_named_shadow(NamedShadow.CURRENT_STATE)).payload),
             from_classic=self._from_classic,
         )
@@ -293,7 +293,8 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
     async def get_current_settings(self) -> RobotSettings:
         """The settings of the robot as an object. `change_settings()` changes them.
         Raises ShadowError."""
-        return RobotSettings.from_json(reported_of((await self.get_settings()).payload))
+        return RobotSettings.from_json(reported_of((
+            await self.get_named_shadow(NamedShadow.SETTINGS)).payload))
 
     async def get_state(self, timeout: float = 8.0) -> ShadowResponse:
         """Read the unnamed shadow: identity and capabilities of the robot.
@@ -304,9 +305,13 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         return await (await self._session.ready()).get_shadow(None, timeout)
 
     async def get_settings(self, timeout: float = 8.0) -> ShadowResponse:
-        """Read the shadow `rw-settings` as it was sent. `get_current_settings()` has
-        it as an object. Raises ShadowError."""
-        return await (await self._session.ready()).get_shadow("rw-settings", timeout)
+        """Deprecated: use `get_current_settings()`, or `get_named_shadow("rw-settings")`
+        for the settings as they were sent."""
+        warn_deprecated(
+            "PrimeRobot.get_settings()",
+            "use get_current_settings(), or get_named_shadow(\"rw-settings\") for the settings as "
+            "they were sent", since="1.3")
+        return await self.get_named_shadow("rw-settings", timeout)
 
     async def get_named_shadow(self, name: str, timeout: float = 8.0) -> ShadowResponse:
         """Read a shadow by name, see `NamedShadow`. Raises ShadowError, with the
@@ -364,7 +369,7 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         `padWetness.padPlate`, is sent as it is.
 
         The answer says that the cloud took the change. Read it back with
-        `get_settings()`; and a stored value can still have no effect, `schedHold` for
+        `get_current_settings()`; and a stored value can still have no effect, `schedHold` for
         one. Raises ShadowError.
 
         Keys, values and what was seen to work:
@@ -399,11 +404,11 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
 
     async def _command(
         self, name: str, send: Callable[[], Awaitable[bool]], wait: float | None, done: Done,
-    ) -> CurrentStateShadow | None:
+    ) -> RobotState | None:
         return await send_and_wait(
             name, send, self.watch_current_state, wait, done, self.is_online)
 
-    async def _do(self, command: str, wait: float | None) -> CurrentStateShadow | None:
+    async def _do(self, command: str, wait: float | None) -> RobotState | None:
         return await self._command(
             command, lambda: self.send_simple_command(command), wait, DONE[command])
 
@@ -428,12 +433,12 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
     async def clean_rooms(
         self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: float,
         params: CommandParams | Sequence[CommandParams | None] | None = None,
-    ) -> CurrentStateShadow: ...
+    ) -> RobotState: ...
 
     async def clean_rooms(
         self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: float | None = None,
         params: CommandParams | Sequence[CommandParams | None] | None = None,
-    ) -> CurrentStateShadow | None:
+    ) -> RobotState | None:
         """Cleans these rooms or zones, and no others: names as in the app, or entries of
         `list_rooms()` for a room without a name and where two maps have the same names.
         `ordered=True` keeps this order. `params` says how to clean: one for all, or a
@@ -508,12 +513,6 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         check_time("end", end)
         await rest.set_quiet_times(start, end, await self._household())
 
-    async def set_schedule_enabled(self, schedule: Schedule, enabled: bool) -> None:
-        rest = self._cloud("set_schedule_enabled()")
-        self._check_cleaning(schedule)
-        check_enabled(enabled)
-        await rest.set_schedule_enabled(schedule, enabled)
-
     def _check_cleaning(self, schedule: Schedule) -> None:
         self._check_schedule(schedule, None, self.robot_id, self.blid)
         if _is_quiet_time(schedule):
@@ -539,7 +538,7 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
 
     async def change_schedule(
         self, schedule: Schedule, *, weekdays: Iterable[int] | None = None,
-        start: time | None = None, name: str | None = None,
+        start: time | None = None, name: str | None = None, enabled: bool | None = None,
         rooms: Sequence[str | Room] | None = None, ordered: bool = False,
         params: CommandParams | Sequence[CommandParams | None] | None = None,
     ) -> Schedule:
@@ -547,12 +546,14 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         self._check_cleaning(schedule)
         days, at = check_when(weekdays, start)
         check_rooms(rooms, ordered, params)
-        check_change(days, at, name, rooms)
+        if enabled is not None:
+            check_enabled(enabled)
+        check_change(days, at, name, enabled, rooms)
         command = None if rooms is None else await schedule_command(
             rest, await self._rooms_command("change_schedule()", rooms, ordered, params))
         return await change_entry(
             rest, schedule, lambda options: changed_options(
-                options, days, at, name, command, keep_params=params is None))
+                options, days, at, name, enabled, command, keep_params=params is None))
 
     async def remove_schedule(self, schedule: Schedule) -> None:
         rest = self._cloud("remove_schedule()")
@@ -565,11 +566,11 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
 
     @overload
     async def run_favorite(
-        self, favorite: str | Favorite | FavoriteV1, *, wait: float) -> CurrentStateShadow: ...
+        self, favorite: str | Favorite | FavoriteV1, *, wait: float) -> RobotState: ...
 
     async def run_favorite(
         self, favorite: str | Favorite | FavoriteV1, *, wait: float | None = None
-    ) -> CurrentStateShadow | None:
+    ) -> RobotState | None:
         """Runs a favorite: one of `list_favorites()`, or its name or id, or a FavoriteV1 of
         `rest.list_favorites()`. The robot starts to clean. `wait` and errors as in `start()`.
 
@@ -647,17 +648,17 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
 
     # --- Continuous dispatch loops --------------------------------------
 
-    async def watch_current_state(self) -> AsyncGenerator[CurrentStateShadow, None]:
+    async def watch_current_state(self) -> AsyncGenerator[RobotState, None]:
         """Battery, dock and what the robot is doing: as it is now, and again whenever
         something in it changes. Each time the whole state.
 
         Goes on by itself after a lost connection, and reads again what it missed.
         Raises ShadowError when the first read fails.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#follow-the-state"""
-        last: CurrentStateShadow | None = None
+        last: RobotState | None = None
         async with contextlib.aclosing(self.watch_shadow(NamedShadow.CURRENT_STATE)) as inner:
             async for reported in inner:
-                state = CurrentStateShadow.from_json(reported, from_classic=self._from_classic)
+                state = RobotState.from_json(reported, from_classic=self._from_classic)
                 if state != last:
                     last = state
                     yield state

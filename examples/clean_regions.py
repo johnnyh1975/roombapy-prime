@@ -20,7 +20,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import CommandError, InvalidArgumentError, NotSupportedError, RoomRobot, open_home
+from roombapy_prime import CommandError, InvalidArgumentError, NotSupportedError, SmartRobot, open_home
 from roombapy_prime.models import CommandParams, OperatingMode
 
 
@@ -42,7 +42,7 @@ async def main() -> None:
 
     async with open_home(username, password, country_code) as home:
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
-        robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"), RoomRobot)
+        robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"), SmartRobot)
 
         rooms = await robot.list_rooms()
         if not rooms:
@@ -56,7 +56,7 @@ async def main() -> None:
             print("\nRead-only. Pass --clean NAME [NAME ...] to send a command.")
             return
         if not robot.can_control:  # a Classic robot, which has to be found on the local network
-            await home.find_local()
+            await home.discover_local()
         # Without params the robot decides how it cleans.
         mop = CommandParams(operating_mode=OperatingMode.MOP) if "--mop" in sys.argv else None
         try:

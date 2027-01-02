@@ -45,7 +45,7 @@ async def use(home: Home) -> None:
             print(f"{name}: {report.state.activity or 'unknown'}")
 
         try:
-            missions = await report.robot.get_missions(limit=1)
+            missions = await report.robot.list_missions(limit=1)
         except RestError as err:
             # HTTP: iRobot's API is unreachable or slow. What you have read before
             # is still good.

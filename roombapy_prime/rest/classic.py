@@ -55,7 +55,7 @@ class ClassicRestClient(CloudRestClient):
         )
         self.app_id = app_id
 
-    async def get_missions(
+    async def list_missions(
         self, blid: str, *, limit: int | None = None, before: int | None = None,
         include_canceled: bool = False,
     ) -> list[MissionHistoryEntry]:
@@ -80,6 +80,14 @@ class ClassicRestClient(CloudRestClient):
             )
         return parse_mission_history(answer, from_classic=True)
 
+    async def get_missions(
+        self, blid: str, *, limit: int | None = None, before: int | None = None,
+        include_canceled: bool = False,
+    ) -> list[MissionHistoryEntry]:
+        """The same as `list_missions()`, by its name in 1.2."""
+        return await self.list_missions(
+            blid, limit=limit, before=before, include_canceled=include_canceled)
+
     async def get_mission_history(
         self,
         blid: str,
@@ -91,7 +99,7 @@ class ClassicRestClient(CloudRestClient):
         before: int | None = None,
     ) -> Any:
         """The recent missions of a Classic robot, as the list iRobot sends.
-        `get_missions()` has them as objects.
+        `list_missions()` has them as objects.
 
         The defaults are the request of the Classic app. None leaves a key
         out; `app_id` is this client's own unless another is passed.
@@ -125,7 +133,7 @@ class ClassicRestClient(CloudRestClient):
         supported_done_codes: Sequence[str] | None = MISSION_HISTORY_DONE_CODES,
     ) -> Any:
         """One page of the missions of a Classic robot, newest first, as the
-        list iRobot sends. `get_missions()` has them as objects.
+        list iRobot sends. `list_missions()` has them as objects.
 
         `before` is a mission's start time (seconds since 1970): only older
         missions come back. `page_size` was tried with 10 only. Treat an

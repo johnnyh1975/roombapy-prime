@@ -12,7 +12,7 @@ What changed for a user of the library. What robots and the cloud send is in
   robot, also on a Classic one on the local network. What a Classic robot takes only in pairs
   goes out in pairs. A setting it does not have, and a value of the wrong type, raise
   `InvalidArgumentError` or `NotSupportedError` and are not sent. [`settings.md`](docs/protocol/settings.md#settings-of-a-classic-robot) has the names.
-- `home.find_local()` looks for the Classic robots of a home on the local network and controls those
+- `home.discover_local()` looks for the Classic robots of a home on the local network and controls those
   that answer, also at a new address. `discover_robots()` has every robot that answers, without an
   account. [`home.md`](docs/protocol/home.md#find-robots-on-your-network)
 - `list_favorites()` and `run_favorite("Evening")` work on every robot: the favorites of the app
@@ -20,8 +20,8 @@ What changed for a user of the library. What robots and the cloud send is in
   network, with the newest version of its map. `run_favorite()` of a `PrimeRobot` still takes a
   `FavoriteV1`. An unknown name raises `InvalidArgumentError` with the new reason
   `CloudErrorReason.FAVORITE_UNKNOWN`. [`commands.md`](docs/protocol/commands.md#run-a-favorite)
-- `list_schedules()` and `set_schedule_enabled()` work on every robot: on Prime those of the
-  household that are for it, on Classic those that the robot keeps itself.
+- `list_schedules()` works on every robot: on Prime those of the household that are for it, on
+  Classic those that the robot keeps itself. `change_schedule(schedule, enabled=False)` turns one off.
   [`settings.md`](docs/protocol/settings.md#schedules-of-a-classic-robot)
 - `add_schedule()`, `change_schedule()` and `remove_schedule()` on every robot plan a cleaning for
   every week, with the days and times of Python and, where the robot knows rooms, for rooms by
@@ -48,6 +48,8 @@ What changed for a user of the library. What robots and the cloud send is in
 - Tools: simulated Classic robots answer a search on the network, and keep schedules.
 - Tools: a simulated Max 775 Combo (`775`), which empties its bin and fills its water in the
   middle of a mission.
+- `RobotState` is the new name of `CurrentStateShadow`, beside `RobotSettings`. The old one is the same
+  class and stays. `rest.list_missions()` is `rest.get_missions()` by the name that the robot has for it.
 - `Schedule.raw`: the entry of a Classic robot as it sent it. `ClassicFavorite.is_deleted`.
 
 - New reasons of errors: `INVALID_ARGUMENT` for every `InvalidArgumentError` without a closer one
@@ -83,6 +85,11 @@ What changed for a user of the library. What robots and the cloud send is in
 - Tools: the dock of the simulated `combo` stops drying the pad when the robot leaves, as the
   recorded one did. Before, it dried through the whole mission.
 
+### Deprecated
+
+- `PrimeRobot.get_settings()`, which has the settings as they were sent: use `get_current_settings()`,
+  or `get_named_shadow("rw-settings")`.
+
 ### Changed
 
 - Printed answers, such as `print(entry)` or `%s` in a log, no longer show robot ids, serial numbers, the
@@ -100,7 +107,10 @@ What changed for a user of the library. What robots and the cloud send is in
 
 Names of 1.3.0b1 and 1.3.0b2 that change before 1.3.0; nothing of 1.2.0 does:
 
-- `robot.get_rooms()` is `list_rooms()`, like `list_schedules()` and `list_favorites()`.
+- `RoomRobot` is `SmartRobot`: a robot with lasting maps. `ClassicSmartRobot` is a `ClassicRobot` and a
+  `SmartRobot`, and a `PrimeRobot` is one, too.
+- `robot.get_rooms()` is `list_rooms()` and `robot.get_missions()` is `list_missions()`, like
+  `list_schedules()` and `list_favorites()`.
 - `SettingsChanges` is `PrimeSettingsChanges`, beside `ClassicSettingsChanges`.
 - `add_local("192.0.2.20", blid, password)` is `add_local("192.0.2.20", blid=blid, password=password)`:
   an id and a password given the wrong way round were not noticed.

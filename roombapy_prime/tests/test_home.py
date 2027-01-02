@@ -36,7 +36,7 @@ from roombapy_prime import (
     RobotKind,
     RobotNotReadyError,
     Room,
-    RoomRobot,
+    SmartRobot,
     ShadowConnectionError,
     ShadowError,
     UnknownRobotError,
@@ -49,7 +49,7 @@ from roombapy_prime._redact import mask_id
 from roombapy_prime.auth import CloudCredentials, LoginResult, RobotLoginEntry
 from roombapy_prime.models import (
     ClassicMap,
-    CurrentStateShadow,
+    RobotState,
     MissionResult,
     P2MapData,
     RobotActivity,
@@ -164,7 +164,7 @@ def test_a_recorded_login_makes_a_robot_of_its_kind(login: str, kind: type[Robot
     robot = home.robot()
 
     assert type(robot) is kind
-    assert hasattr(robot, "clean_rooms") is isinstance(robot, RoomRobot)
+    assert hasattr(robot, "clean_rooms") is isinstance(robot, SmartRobot)
     assert robot.kind in (RobotKind.CLASSIC_SMART, RobotKind.CLASSIC_EPHEMERAL)
 
 
@@ -192,18 +192,18 @@ def test_the_kind_follows_what_the_robot_can(
 def test_a_robot_can_be_asked_for_by_its_kind(home: Home) -> None:
     downstairs, upstairs, _ = home.robots
 
-    assert home.robot("Downstairs", PrimeRobot) is home.robot("Downstairs", RoomRobot) is downstairs
+    assert home.robot("Downstairs", PrimeRobot) is home.robot("Downstairs", SmartRobot) is downstairs
     assert home.robot(of_type=ClassicRobot) is upstairs
     with pytest.raises(NotSupportedError, match="No PrimeRobot here: 'Upstairs' is a ClassicSm"):
         home.robot("Upstairs", PrimeRobot)
-    for wanted, of_type in ((0, Robot), ("Upstairs", "RoomRobot"), ("Upstairs", RobotKind.PRIME)):
+    for wanted, of_type in ((0, Robot), ("Upstairs", "SmartRobot"), ("Upstairs", RobotKind.PRIME)):
         with pytest.raises(InvalidArgumentError, match="name or its id, not 0|class, such as"):
             home.robot(wanted, of_type)  # type: ignore[call-overload]
     ephemeral = _home_of(RobotLoginEntry.from_json({"sku": "R980040", "name": "Attic"}))
     with pytest.raises(NotSupportedError, match="'Attic' is a ClassicEphemeralRobot, which keeps no maps"):
-        ephemeral.robot("Attic", RoomRobot)
+        ephemeral.robot("Attic", SmartRobot)
     with pytest.raises(InvalidArgumentError, match="Several") as caught:
-        home.robot(of_type=RoomRobot)
+        home.robot(of_type=SmartRobot)
     assert caught.value.reason is CloudErrorReason.ROBOT_AMBIGUOUS
 
 
@@ -236,7 +236,7 @@ def test_the_only_robot_needs_no_name_and_two_of_one_name_an_id() -> None:
 async def test_history_parts_and_rooms_read_the_same_for_both_kinds(home: Home) -> None:
     downstairs, upstairs = home.robot("Downstairs"), home.robot("Upstairs")
 
-    assert [(await one.get_missions())[0].result for one in (downstairs, upstairs)] == [
+    assert [(await one.list_missions())[0].result for one in (downstairs, upstairs)] == [
         MissionResult.COMPLETED, MissionResult.COMPLETED]
     assert [len((await one.get_parts()).parts) for one in (downstairs, upstairs)] == [0, 4]
     assert await downstairs.list_rooms() == [
@@ -255,7 +255,7 @@ async def test_maps_read_the_same_for_both_kinds(
         **_ANSWERS["/v1/p2maps/M1"], "active_p2mapv_id": "V1", "user_p2mapv_id": "V2"})
     monkeypatch.setitem(_ANSWERS, "/v1/p2maps/M1/versions/V2", {})
     (recorded,) = _ANSWERS[f"/v1/{CLASSIC}/pmaps"]
-    downstairs, upstairs = (home.robot(one, RoomRobot) for one in ("Downstairs", "Upstairs"))
+    downstairs, upstairs = (home.robot(one, SmartRobot) for one in ("Downstairs", "Upstairs"))
 
     (prime,), (classic,) = await downstairs.list_maps(), await upstairs.list_maps()
 
@@ -282,7 +282,7 @@ async def test_what_was_never_named_has_no_name(
     monkeypatch.setitem(_ANSWERS, "/v1/p2maps", [{"p2map_id": "M1", "name": "", "rooms_metadata": [room]}])
     monkeypatch.setitem(_ANSWERS, "/v1/p2maps/M1", {"p2map_id": "M1", "name": "", "rooms_metadata": [room]})
 
-    for robot in (home.robot(one, RoomRobot) for one in ("Downstairs", "Upstairs")):
+    for robot in (home.robot(one, SmartRobot) for one in ("Downstairs", "Upstairs")):
         (one,) = await robot.list_maps()
         assert (one.name, one.rooms[0].name, one.rooms[0].map_name) == (None, None, None)
 
@@ -299,8 +299,8 @@ async def test_what_a_caller_asks_for_reaches_the_cloud(
 
     monkeypatch.setattr(CloudRestClient, "_request", staticmethod(answer))
     downstairs = home.robot("Downstairs")
-    await downstairs.get_missions()
-    await downstairs.get_missions(limit=7, before=1787562322, include_canceled=True)
+    await downstairs.list_missions()
+    await downstairs.list_missions(limit=7, before=1787562322, include_canceled=True)
     await downstairs.list_rooms()
 
     plain, chosen, maps = asked
@@ -320,7 +320,7 @@ async def test_what_a_robot_cannot_do_says_so(home: Home, call: str) -> None:
 
     assert caught.value.reason is CloudErrorReason.NOT_SUPPORTED
     with pytest.raises(NotSupportedError, match=r"^clean_rooms\(\) needs"):
-        await home.robot("Upstairs", RoomRobot).clean_rooms(["Salon"])
+        await home.robot("Upstairs", SmartRobot).clean_rooms(["Salon"])
     # Each names the call that the caller wrote.
     with pytest.raises(NotSupportedError, match=rf"^{call}\(\) .*unknown"):
         await getattr(home.robot(UNKNOWN), call)()
@@ -328,7 +328,7 @@ async def test_what_a_robot_cannot_do_says_so(home: Home, call: str) -> None:
         for watch in ("watch_current_state", "watch_online"):
             with pytest.raises(NotSupportedError, match=rf"^{watch}\(\) "):
                 await anext(getattr(robot, watch)())
-    for read in ("get_missions", "get_parts"):
+    for read in ("list_missions", "get_parts"):
         with pytest.raises(NotSupportedError, match=rf"^{read}\(\) .*unknown"):
             await getattr(home.robot(UNKNOWN), read)()
 
@@ -336,7 +336,7 @@ async def test_what_a_robot_cannot_do_says_so(home: Home, call: str) -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("call", "args"), [
     ("get_current_settings", ()), ("change_settings", ()), ("list_schedules", ()),
-    ("set_schedule_enabled", (None, True)), ("add_schedule", ([0], clock(9))),
+    ("add_schedule", ([0], clock(9))),
     ("change_schedule", (None,)), ("remove_schedule", (None,)), ("run_favorite", ("Evening",)),
 ])
 async def test_settings_schedules_and_favorites_say_what_they_need(
@@ -372,7 +372,7 @@ async def test_rooms_are_cleaned_by_name_or_entry(home: Home) -> None:
     sent: list[dict[str, Any]] = []
     _broker_of(home).on_publish = (
         lambda _conn, _topic, payload: sent.append(json.loads(payload)))
-    downstairs = home.robot("Downstairs", RoomRobot)
+    downstairs = home.robot("Downstairs", SmartRobot)
     _hall, rug = await downstairs.list_rooms()
 
     await downstairs.clean_rooms([rug], ordered=True)
@@ -399,7 +399,7 @@ async def test_a_room_goes_to_its_own_map_when_two_maps_have_one_like_it(
     sent: list[dict[str, Any]] = []
     _broker_of(home).on_publish = (
         lambda _conn, _topic, payload: sent.append(json.loads(payload)))
-    downstairs = home.robot("Downstairs", RoomRobot)
+    downstairs = home.robot("Downstairs", SmartRobot)
 
     for map_id in ("M1", "M2"):
         (hall,) = [one for one in await downstairs.list_rooms()
@@ -482,7 +482,7 @@ async def test_with_a_token_each_a_robot_uses_and_renews_its_own(
 
 @pytest.mark.asyncio
 async def test_a_login_without_a_token_leaves_the_other_robots_usable(home: Home) -> None:
-    assert await home.robot("Upstairs").get_missions()
+    assert await home.robot("Upstairs").list_missions()
     with pytest.raises(AuthError, match="no connection_tokens"):
         await home.robot("Downstairs").find()
     await home.close()
@@ -567,10 +567,10 @@ async def test_a_robot_that_a_closed_home_looks_up_does_not_connect(home: Home) 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", ["Downstairs", "Upstairs"])
 async def test_a_closed_home_says_so_also_for_what_the_cloud_keeps(home: Home, name: str) -> None:
-    robot = home.robot(name, RoomRobot)
+    robot = home.robot(name, SmartRobot)
     await home.close()
 
-    for call in (robot.get_missions, robot.get_parts, robot.list_rooms):
+    for call in (robot.list_missions, robot.get_parts, robot.list_rooms):
         with pytest.raises(ShadowConnectionError, match="This home was closed"):
             await call()
 
@@ -665,7 +665,7 @@ def test_a_robot_that_left_the_account_keeps_its_name(home: Home) -> None:
 @pytest.mark.asyncio
 async def test_the_states_of_all_robots_with_the_one_that_does_not_answer(home: Home) -> None:
     good, bad = _prime_mock(), _prime_mock("P2", "Max")
-    good.get_current_state.return_value = CurrentStateShadow(bat_pct=80)
+    good.get_current_state.return_value = RobotState(bat_pct=80)
     bad.get_current_state.side_effect = failure = ShadowError("no answer")
     good.is_online.return_value = False
     _put_in(home, good, bad)
@@ -728,7 +728,7 @@ async def test_a_robot_that_goes_offline_is_reported_again(home: Home) -> None:
 @pytest.mark.asyncio
 async def test_a_robot_that_does_not_say_whether_it_is_online_is_followed(home: Home) -> None:
     async def states() -> Any:
-        yield CurrentStateShadow(bat_pct=80)
+        yield RobotState(bat_pct=80)
         await asyncio.Event().wait()
 
     robot = _prime_mock()
@@ -748,7 +748,7 @@ async def test_leaving_the_loop_or_closing_the_home_ends_every_watch(home: Home)
 
     async def states() -> Any:
         try:
-            yield CurrentStateShadow(bat_pct=80)
+            yield RobotState(bat_pct=80)
             await asyncio.Event().wait()
         finally:
             left.append("closed")
@@ -771,7 +771,7 @@ async def test_a_robot_that_cannot_be_watched_is_tried_again(
     home: Home, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def states() -> Any:
-        yield CurrentStateShadow(bat_pct=80)
+        yield RobotState(bat_pct=80)
         await asyncio.Event().wait()
 
     async def online() -> Any:
@@ -800,7 +800,7 @@ async def test_an_error_waits_for_a_slow_caller(
     async def states() -> Any:
         begun.append(1)
         if len(begun) == 1:
-            yield CurrentStateShadow(bat_pct=80)
+            yield RobotState(bat_pct=80)
             await seen_once.wait()
             raise gone
         await asyncio.Event().wait()
@@ -833,7 +833,7 @@ async def test_leaving_that_is_cancelled_ends_every_watch(home: Home, ticks: int
         async def watch() -> Any:
             running.add(name)
             try:
-                yield CurrentStateShadow(bat_pct=80)
+                yield RobotState(bat_pct=80)
                 await asyncio.Event().wait()
             finally:
                 running.discard(name)
@@ -871,7 +871,7 @@ async def test_nothing_runs_on_when_the_loop_has_ended(home: Home, closes: bool)
         async def watch() -> Any:
             running.add(name)
             try:
-                yield CurrentStateShadow(bat_pct=80)
+                yield RobotState(bat_pct=80)
                 await asyncio.Event().wait()
             finally:
                 await asyncio.sleep(0.02)

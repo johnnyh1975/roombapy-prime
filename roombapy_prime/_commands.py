@@ -13,7 +13,7 @@ from ._tasks import end
 from .errors import CloudError, CloudErrorReason, CommandError, InvalidArgumentError
 from .models import (
     CommandParams,
-    CurrentStateShadow,
+    RobotState,
     ErrorText,
     FavoriteV1,
     MissionCommandType,
@@ -32,7 +32,7 @@ from .models._shape import _as_list
 from .models.shadow_state import OPEN_CYCLES
 
 #: Whether the robot has done it, from the state before the command and the one now.
-Done = Callable[[CurrentStateShadow, CurrentStateShadow], bool]
+Done = Callable[[RobotState, RobotState], bool]
 
 _AT_THE_DOCK = frozenset({
     RobotActivity.DOCKED, RobotActivity.EMPTYING_BIN, RobotActivity.WASHING_PAD,
@@ -55,31 +55,31 @@ _SETTLE = 3.0
 _ONLINE_ANSWER = 3.0
 
 
-def _mission_is_open(state: CurrentStateShadow) -> bool:
+def _mission_is_open(state: RobotState) -> bool:
     status = state.clean_mission_status
     return status is not None and isinstance(status.cycle, str) and status.cycle in OPEN_CYCLES
 
 
-def stopped(_before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
+def stopped(_before: RobotState, now: RobotState) -> bool:
     """Whether the mission is over. A robot also goes to its dock in the middle of one,
     to empty its bin or to wash the pad."""
     return now.activity is RobotActivity.STOPPED or (
         now.activity in _AT_THE_DOCK and not _mission_is_open(now))
 
 
-def _sent_home(state: CurrentStateShadow) -> bool:
+def _sent_home(state: RobotState) -> bool:
     return (state.clean_mission_status is not None
             and state.clean_mission_status.phase == _SENT_HOME)
 
 
-def resumed(_before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
+def resumed(_before: RobotState, now: RobotState) -> bool:
     """Whether the mission goes on. A robot can drive to the dock as part of it, but not
     when it was told to."""
     return now.activity is RobotActivity.CLEANING or (
         now.activity is RobotActivity.RETURNING and not _sent_home(now))
 
 
-def docking(before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
+def docking(before: RobotState, now: RobotState) -> bool:
     """Whether the robot drives home or is there. In the middle of a mission it can be at
     the dock without the command, and goes on afterwards: then the mission has to end."""
     at_home = {RobotActivity.RETURNING, RobotActivity.RECHARGING, *_AT_THE_DOCK}
@@ -89,7 +89,7 @@ def docking(before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
     return not was_there_anyway or _sent_home(now) or not _mission_is_open(now)
 
 
-def has_begun(before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
+def has_begun(before: RobotState, now: RobotState) -> bool:
     """Whether a new mission runs. It can begin at the dock, for example by washing the
     pad. While an older one was open, a robot that cleans proves nothing: the number or
     the id of the mission has to change."""
@@ -106,7 +106,7 @@ def has_begun(before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
     return now.activity is RobotActivity.CLEANING and before.activity is not RobotActivity.CLEANING
 
 
-def cleans_all(before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
+def cleans_all(before: RobotState, now: RobotState) -> bool:
     """As `has_begun()`, for a start without rooms: a robot that is cleaning already has
     nothing left to do for it."""
     return has_begun(before, now) or (
@@ -131,10 +131,10 @@ def check_wait(wait: object) -> None:
 
 async def send_and_wait(
     name: str, send: Callable[[], Awaitable[bool]],
-    watch: Callable[[], AsyncGenerator[CurrentStateShadow, None]],
+    watch: Callable[[], AsyncGenerator[RobotState, None]],
     wait: float | None, done: Done,
     is_online: Callable[[], Awaitable[bool | None]] | None = None,
-) -> CurrentStateShadow | None:
+) -> RobotState | None:
     """Send a command, and with `wait` watch the state until the robot has done it.
 
     Listens first, so that a quick robot is not missed. `is_online` is for a robot whose
@@ -182,16 +182,16 @@ async def send_and_wait(
 
 
 async def _last_state(
-    states: AsyncGenerator[CurrentStateShadow, None], before: CurrentStateShadow,
+    states: AsyncGenerator[RobotState, None], before: RobotState,
     wait: float, done: Done,
-) -> CurrentStateShadow:
+) -> RobotState:
     """The state with which the robot has done it, or the last one within `wait`.
 
     One that seems to have done it before the command was sent can still be about to
     leave that state, after a start() a moment ago. So it gets `_SETTLE` to say so."""
     clock = asyncio.get_running_loop().time
     now, settled = before, clock() + (_SETTLE if done(before, before) else 0)
-    coming: asyncio.Future[CurrentStateShadow] | None = None
+    coming: asyncio.Future[RobotState] | None = None
     try:
         async with asyncio.timeout(wait):
             while not done(before, now) or clock() < settled:
@@ -208,7 +208,7 @@ async def _last_state(
     return now
 
 
-def _report(state: CurrentStateShadow) -> str:
+def _report(state: RobotState) -> str:
     status = state.clean_mission_status
     not_ready, error = (
         (_named(status.not_ready, status.not_ready_text), _named(status.error, status.error_text))

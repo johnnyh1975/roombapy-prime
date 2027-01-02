@@ -3534,12 +3534,12 @@ async def test_an_image_review_needs_an_app_id_and_a_whole_mission_number() -> N
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("client_class", [PrimeRestClient, ClassicRestClient])
-async def test_get_missions_is_the_same_call_for_both_kinds(client_class) -> None:
+async def test_list_missions_is_the_same_call_for_both_kinds(client_class) -> None:
     session = _FakeSession()
     session.queue_response(raw_body=json.dumps(_classic_fixture("classic_missionhistory_i3plus.json")))
     client = client_class(session, HTTP_BASE_AUTH, _dummy_credentials())
 
-    missions = await client.get_missions("BLID1", limit=3, before=1780000000)
+    missions = await client.list_missions("BLID1", limit=3, before=1780000000)
     assert {one.from_classic for one in missions} == {client_class is ClassicRestClient}
 
     assert [mission.square_feet_covered for mission in missions] == [78, 112, 228]
@@ -3551,23 +3551,27 @@ async def test_get_missions_is_the_same_call_for_both_kinds(client_class) -> Non
     assert call.params["filterType"] == "omit_quickly_canceled_not_scheduled"
     assert call.params["supportedDoneCodes"] == "dndEnd,returnHomeEnd"
 
+    session.queue_response(raw_body=json.dumps(_classic_fixture("classic_missionhistory_i3plus.json")))
+    assert await client.get_missions("BLID1", limit=3, before=1780000000) == missions
+    assert session.calls[1].params == call.params
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("client_class", [PrimeRestClient, ClassicRestClient])
 @pytest.mark.parametrize("limit", [None, 3])
-async def test_get_missions_can_include_the_cancelled_ones(client_class, limit) -> None:
+async def test_list_missions_can_include_the_cancelled_ones(client_class, limit) -> None:
     session = _FakeSession()
     session.queue_response(raw_body="[]")
     client = client_class(session, HTTP_BASE_AUTH, _dummy_credentials())
 
-    await client.get_missions("BLID1", limit=limit, include_canceled=True)
+    await client.list_missions("BLID1", limit=limit, include_canceled=True)
 
     assert "filterType" not in session.calls[0].params
     assert session.calls[0].params["supportedDoneCodes"] == "dndEnd,returnHomeEnd"
 
 
 @pytest.mark.asyncio
-async def test_classic_get_missions_without_limit_asks_as_the_classic_app() -> None:
+async def test_classic_list_missions_without_limit_asks_as_the_classic_app() -> None:
     """The server ignores `count` and returns all recent missions. With only
     `before` the page has the size of the app's own request."""
     session = _FakeSession()
@@ -3575,8 +3579,8 @@ async def test_classic_get_missions_without_limit_asks_as_the_classic_app() -> N
     session.queue_response(raw_body="[]")
     client = ClassicRestClient(session, HTTP_BASE_AUTH, _dummy_credentials())
 
-    assert await client.get_missions("BLID1") == []
-    assert await client.get_missions("BLID1", before=1780000000) == []
+    assert await client.list_missions("BLID1") == []
+    assert await client.list_missions("BLID1", before=1780000000) == []
 
     assert "BLID1" in session.calls[0].url + str(session.calls[0].params)
     assert "count" in session.calls[0].params and "maxReports" not in session.calls[0].params

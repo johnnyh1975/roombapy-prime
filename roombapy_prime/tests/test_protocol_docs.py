@@ -27,7 +27,7 @@ from roombapy_prime import (
     CloudErrorReason,
     CommandError,
     ConnectionToken,
-    FoundRobot,
+    DiscoveredRobot,
     Home,
     PrimeRobot,
     LoginResult,
@@ -39,12 +39,12 @@ from roombapy_prime import (
     CloudError,
     InvalidArgumentError,
     RestServerError,
-    RoomRobot,
+    SmartRobot,
 )
 from roombapy_prime import account as account_module
 from roombapy_prime.models import (
     ClassicMap,
-    CurrentStateShadow,
+    RobotState,
     FavoriteV1,
     FirmwareItem,
     MissionImageReview,
@@ -167,7 +167,7 @@ async def test_run_a_favorite_sends_the_stored_command_with_its_id() -> None:
 @pytest.mark.asyncio
 async def test_know_whether_it_worked(capsys: pytest.CaptureFixture[str]) -> None:
     robot = MagicMock(spec=PrimeRobot)
-    docked = CurrentStateShadow.from_json({"cleanMissionStatus": {"phase": "charge"}})
+    docked = RobotState.from_json({"cleanMissionStatus": {"phase": "charge"}})
     robot.dock = AsyncMock(side_effect=[
         docked, CommandError("busy", state=docked),
         CommandError("no", reason=CloudErrorReason.PUBLISH_NOT_DELIVERED),
@@ -200,7 +200,7 @@ _MISSION = {
 @pytest.mark.asyncio
 async def test_read_the_history(capsys: pytest.CaptureFixture[str]) -> None:
     rest = MagicMock(spec=PrimeRestClient)
-    rest.get_missions = AsyncMock(return_value=parse_mission_history([_MISSION]))
+    rest.list_missions = AsyncMock(return_value=parse_mission_history([_MISSION]))
     await _run("Read the history", "missions.md", rest=rest, blid="0123456789ABCDEF")
     assert capsys.readouterr().out == (
         "1970-01-01 00:16:40+00:00 cancelled_by_user 20 min 90 sq ft\n")
@@ -210,7 +210,7 @@ async def test_read_the_history(capsys: pytest.CaptureFixture[str]) -> None:
 async def test_read_the_history_of_a_classic_robot_pages_from_the_oldest() -> None:
     recorded = json.loads(_CLASSIC_HISTORY.read_text(encoding="utf-8"))
     classic = MagicMock(spec=ClassicRestClient)
-    classic.get_missions = AsyncMock(return_value=parse_mission_history(recorded))
+    classic.list_missions = AsyncMock(return_value=parse_mission_history(recorded))
     account = MagicMock()
     account.classic_rest.return_value = classic
     scope, _ = await _run(
@@ -219,7 +219,7 @@ async def test_read_the_history_of_a_classic_robot_pages_from_the_oldest() -> No
     )
     assert [m.square_feet_covered for m in scope["missions"]] == [78, 112, 228]
     oldest = min(m["startTime"] for m in recorded)
-    assert classic.get_missions.await_args.kwargs["before"] == oldest
+    assert classic.list_missions.await_args.kwargs["before"] == oldest
 
 
 @pytest.mark.asyncio
@@ -700,14 +700,14 @@ async def test_handle_errors(
 ) -> None:
     robot = _prime_mock(_BLID)
     robot.clean_rooms.side_effect = error
-    await _run("Handle errors", "home.md", home=_home_with(robot), RoomRobot=RoomRobot)
+    await _run("Handle errors", "home.md", home=_home_with(robot), SmartRobot=SmartRobot)
     assert capsys.readouterr().out == f"{says}\n"
 
 
 @pytest.mark.asyncio
 async def test_control_a_robot_of_a_home(capsys: pytest.CaptureFixture[str]) -> None:
     robot = _prime_mock(_BLID)
-    robot.get_current_state.return_value = CurrentStateShadow(bat_pct=80)
+    robot.get_current_state.return_value = RobotState(bat_pct=80)
     await _run("Control a robot", "home.md", home=_home_with(robot))
     assert capsys.readouterr().out == "80 None\n"
     robot.clean_rooms.assert_awaited_once_with(["Kitchen"], wait=60)
@@ -728,12 +728,12 @@ async def test_control_a_classic_robot() -> None:
 async def test_find_robots_on_your_network(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    found = FoundRobot("B", "192.0.2.9", "Garage", "R980040", "3.20.7", RobotKind.CLASSIC_EPHEMERAL)
+    found = DiscoveredRobot("B", "192.0.2.9", "Garage", "R980040", "3.20.7", RobotKind.CLASSIC_EPHEMERAL)
     monkeypatch.setattr("roombapy_prime.discover_robots", AsyncMock(return_value=[found]))
     home = MagicMock(spec=Home, robots=[_prime_mock(), MagicMock(can_control=False)])
     home.robots[1].name = "Upstairs"
     await _run("Find robots on your network", "home.md", home=home)
-    home.find_local.assert_awaited_once_with()
+    home.discover_local.assert_awaited_once_with()
     assert capsys.readouterr().out.splitlines() == [
         "Upstairs cannot be controlled", "Garage R980040 192.0.2.9 classic_ephemeral"]
 
@@ -762,11 +762,11 @@ async def test_follow_all_robots(
 
     monkeypatch.setattr("builtins.print", show)
 
-    async def states() -> AsyncIterator[CurrentStateShadow]:
+    async def states() -> AsyncIterator[RobotState]:
         begun.append(1)
         if len(begun) == 2:
             await home.close()
-        yield CurrentStateShadow(bat_pct=80)
+        yield RobotState(bat_pct=80)
         await shown.wait()
         raise ShadowError("gone")
 
@@ -865,9 +865,9 @@ async def test_know_whether_it_is_online(capsys: pytest.CaptureFixture[str]) -> 
 
 @pytest.mark.asyncio
 async def test_follow_the_state_prints_each_state(capsys: pytest.CaptureFixture[str]) -> None:
-    async def states() -> AsyncIterator[CurrentStateShadow]:
+    async def states() -> AsyncIterator[RobotState]:
         for level in (72, 71):
-            yield CurrentStateShadow.from_json(
+            yield RobotState.from_json(
                 {"batPct": level, "cleanMissionStatus": {"phase": "run", "cycle": "clean"}}
             )
 

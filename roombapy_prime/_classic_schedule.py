@@ -294,9 +294,10 @@ def added(
 
 def changed(
     blid: str, reported: Mapping[str, Any], schedule: Schedule, weekdays: Iterable[int] | None,
-    start: time | None, command: Mapping[str, Any] | None, *, keep_params: bool = False,
+    start: time | None, command: Mapping[str, Any] | None, *, enabled: bool | None = None,
+    keep_params: bool = False,
 ) -> Edit:
-    """This one at another time, on other days or with other rooms. With `keep_params` a room
+    """This one at another time, on other days, with other rooms, or on or off as well. With `keep_params` a room
     that it has already is cleaned as before. Raises as `added()`."""
     key = _form(reported)
     held, before = reported[key], _listed(reported)
@@ -307,11 +308,11 @@ def changed(
         days = old if weekdays is None else sorted(map(_theirs, weekdays))
         _free(held, set(days) - set(old), then)
         states = {cleans for day, _hour, _minute, cleans in _by_day(held) if day in old}
-        if len(states) != 1:
+        if len(states) != 1 and enabled is None:
             raise InvalidArgumentError(
                 f"Only some days of the schedule {schedule.schedule_id!r} are still on; read them "
                 "again with list_schedules() and change each.")
-        (on,) = states
+        on = states.pop() if enabled is None else enabled
         without = _set_days(held, old, schedule.start or time(), on=False)
         return Edit({key: _set_days(without, days, then, on=on)}, before,
                     _schedule(blid, days, then, {"days": days}, enabled=on))
@@ -323,6 +324,8 @@ def changed(
         new = days if then != schedule.start else set(days) - set(entry["start"]["day"])
         _far_enough(_with(held, place), new, then)
         entry["start"] |= {"day": days, "hour": then.hour, "min": then.minute}
+    if enabled is not None:
+        entry["enabled"] = enabled
     if command is not None:
         if keep_params:
             command = with_old_params(command, [_command_of(entry)], "pmap_id")

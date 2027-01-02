@@ -36,10 +36,10 @@ from .errors import (
     NotSupportedError,
     UnknownRobotError,
 )
-from .models import CurrentStateShadow
+from .models import RobotState
 from .mqtt_client import closed_error
 from .prime_robot import PrimeRobot
-from .robots import Robot, RobotKind, RoomRobot, kind_of
+from .robots import Robot, RobotKind, SmartRobot, kind_of
 
 if TYPE_CHECKING:
     from roombapy import RoombaClient
@@ -51,7 +51,7 @@ class RobotReport:
     """What one robot of a home reports: its state, or why there is none."""
 
     robot: Robot
-    state: CurrentStateShadow | None = None
+    state: RobotState | None = None
     error: CloudError | None = None
     #: As `Robot.is_online()`; None when that is not known. The state of a robot that
     #: is not online is its last one.
@@ -280,7 +280,7 @@ class Home:
             self._keep(added)
             return added
 
-    async def find_local(self, *, wait: float = 5.0) -> list[ClassicRobot]:
+    async def discover_local(self, *, wait: float = 5.0) -> list[ClassicRobot]:
         """Look for the Classic robots of this home on the local network, and control those
         that answer there, as after `use_local()`. Call it again when a robot has a new
         address. Ends when all have answered, at the latest after `wait` seconds, and returns
@@ -357,7 +357,7 @@ class Home:
             raise UnknownRobotError(f"No robot {name!r} in this home. It has: {known}.")
         if not found:
             others = ", ".join(f"{one._label} is a {type(one).__name__}" for one in named)
-            why = ", which keeps no maps" if of_type is RoomRobot and len(named) == 1 else ""
+            why = ", which keeps no maps" if of_type is SmartRobot and len(named) == 1 else ""
             raise NotSupportedError(f"No {of_type.__name__} here: {others}{why}")
         raise InvalidArgumentError(
             f"Several robots fit; say which by its name or id: {known}.",

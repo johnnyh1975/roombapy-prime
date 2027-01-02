@@ -26,7 +26,7 @@ robot. A complete program is
 ## Read the history
 
 ```python
-missions = await rest.get_missions(blid, limit=10)
+missions = await rest.list_missions(blid, limit=10)
 for mission in missions:
     print(mission.started_at, mission.result, mission.duration_m, "min",
           mission.square_feet_covered, "sq ft")
@@ -42,8 +42,8 @@ too. The list as iRobot sends it is `get_mission_history()`;
 
 ```python
 classic = home.account.classic_rest()
-missions = await classic.get_missions(blid, limit=10)
-older = await classic.get_missions(blid, limit=10, before=missions[-1].start_time)
+missions = await classic.list_missions(blid, limit=10)
+older = await classic.list_missions(blid, limit=10, before=missions[-1].start_time)
 ```
 
 The call, its arguments and the objects are the same as for Prime. Without `limit` you get all
@@ -112,7 +112,7 @@ For the state at one moment read `ro-currentstate`, as in
 
 | What you see | Why | What to do |
 |---|---|---|
-| every attribute is missing | the untyped list was used | `get_missions()` |
+| every attribute is missing | the untyped list was used | `list_missions()` |
 | `mission_id` is None | some Combo robots leave it out (seen on p25 firmware 10.7.1) | `mission.raw["timeline"]["mission_id"]` has it |
 | the minutes do not add up | time for washing pads, emptying the bin and driving is not in `minutes_running`; it can be far shorter than `duration_m` | show `duration_m` as the length of the mission |
 | a mission of 0 minutes with an area | only the bin was emptied: `command.command` is `evac`, and a Roomba Mini repeats the area of the mission before | leave it out of statistics |
@@ -122,7 +122,7 @@ For the state at one moment read `ro-currentstate`, as in
 | `number_of_dirt_detects` is None | Prime robots do not send it; Classic robots do | show "unknown", not 0 |
 | a room has no `total_area` on a Classic robot | it sends `pass_area` instead | add up `pass_area` of the room's visits |
 | the same room id means two rooms | ids only count within one map | compare `room.map_id`, or `mission.maps` |
-| a mission is missing, or the history is empty | it was cancelled right after the start, or no mission is recent enough | `get_missions(blid, include_canceled=True)` |
+| a mission is missing, or the history is empty | it was cancelled right after the start, or no mission is recent enough | `list_missions(blid, include_canceled=True)` |
 
 ## Reference
 

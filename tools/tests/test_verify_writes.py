@@ -29,7 +29,7 @@ def _full_robot():
         get_active_map_versions=[{"p2map_id": "M1", "name": "Home", "user_orientation_rad": 0.5}],
         get_clean_score_raw={"clean_scores": [{"regions": [{"region_id": "1", "clean_score": 0.0}]}]},
         get_favorites=[FavoriteV1(favorite_id="F1", name="Kitchen")],
-        get_settings={"state": {"reported": {"twoPass": False, "audio": {"volume": 40}}}},
+        get_named_shadow={"state": {"reported": {"twoPass": False, "audio": {"volume": 40}}}},
         get_mission_history=[{"robot_id": "B", "startTime": 1589884703}],
         get_automations_raw=[{"automation_id": "A1"}],
         get_firmware_raw={"releases": []},
@@ -1193,7 +1193,7 @@ class TestSettingsRoundtripChangesNothing:
         from roombapy_prime_tools import verify_writes
 
         robot = AsyncMock()
-        robot.get_settings.return_value = {"state": {"reported": reported}}
+        robot.get_named_shadow.return_value = {"state": {"reported": reported}}
         with patch.object(verify_writes, "confirm", return_value=confirm_answer):
             result = asyncio.run(
                 verify_writes._settings_roundtrip(robot, SimpleNamespace())
@@ -1236,7 +1236,7 @@ class TestSettingsRoundtripChangesNothing:
         from roombapy_prime_tools.verify_writes import NoResult, _settings_roundtrip
 
         robot = AsyncMock()
-        robot.get_settings.return_value = "nope"
+        robot.get_named_shadow.return_value = "nope"
         result = asyncio.run(_settings_roundtrip(robot, SimpleNamespace()))
 
         assert isinstance(result, NoResult)
@@ -1251,7 +1251,7 @@ class TestSettingsRoundtripChangesNothing:
         from roombapy_prime_tools import verify_writes
 
         robot = AsyncMock()
-        robot.get_settings.side_effect = [
+        robot.get_named_shadow.side_effect = [
             {"state": {"reported": {"chrgLrPtrn": 1}}},
             {"state": {"reported": {"chrgLrPtrn": 9}}},
         ]
@@ -1410,7 +1410,7 @@ class TestOrientationResendsWhatIsThere:
 
 
 class TestTheSettingsShadowIsRead:
-    """`get_settings()` returns a ShadowResponse, whose fields are
+    """`get_named_shadow()` returns a ShadowResponse, whose fields are
     `topic` and `payload` -- there is no `state` attribute at all.
     Looking for one fell through to the object itself, found no
     `reported`, and reported "could not read rw-settings -- this robot
@@ -1499,7 +1499,7 @@ def test_a_refused_setting_does_not_end_the_run():
     from unittest.mock import AsyncMock, patch
 
     robot = AsyncMock()
-    robot.get_settings.return_value = {"state": {"reported": {"twoPass": True, "ecoCharge": False}}}
+    robot.get_named_shadow.return_value = {"state": {"reported": {"twoPass": True, "ecoCharge": False}}}
     robot.set_setting.side_effect = [RuntimeError("timeout"), None]
     with patch.object(verify_writes, "confirm", return_value=True):
         result = asyncio.run(verify_writes._settings_roundtrip(robot, None))

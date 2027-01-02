@@ -34,7 +34,7 @@ async def main() -> None:
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
         robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"))
         if not robot.can_control:  # a Classic robot, which has to be found on the local network
-            await home.find_local()
+            await home.discover_local()
         print(f"Following {robot.name}")
 
         print("\nThe state now and after each change (Ctrl+C to stop)...")

@@ -222,7 +222,7 @@ async def test_a_robot_of_unknown_kind_refuses(home: Home) -> None:  # noqa: F81
     robot = home.robots[2]
     for call in (
         robot.run_favorite("x"), robot.list_schedules(),
-        robot.set_schedule_enabled(MagicMock(), True),
+        robot.change_schedule(MagicMock(), enabled=True),
     ):
         with pytest.raises(NotSupportedError):
             await call
@@ -266,7 +266,7 @@ async def test_a_prime_robot_has_its_schedules_of_the_household(
     found = await fake.robot.list_schedules()
     assert [one.name for one in found] == ["Hall", "Bath", "Everybody's", "By its blid"]
 
-    await fake.robot.set_schedule_enabled(found[0], False)
+    await fake.robot.change_schedule(found[0], enabled=False)
     assert [one.enabled for one in await fake.robot.list_schedules()] == [False, True, True, True]
 
     wrong: list[tuple[Any, Any, str]] = [
@@ -279,7 +279,7 @@ async def test_a_prime_robot_has_its_schedules_of_the_household(
     ]
     for schedule, enabled, says in wrong:
         with pytest.raises(InvalidArgumentError, match=says):
-            await fake.robot.set_schedule_enabled(schedule, enabled)
+            await fake.robot.change_schedule(schedule, enabled=enabled)
     assert len(cloud.sent) == 1
 
 

@@ -36,6 +36,7 @@ __all__ = [
     "ConfigInfoShadow",
     "ConnectionStatusShadow",
     "CurrentStateShadow",
+    "RobotState",
     "CutHeightStatus",
     "DigiCap",
     "DockCapabilities",

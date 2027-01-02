@@ -25,7 +25,7 @@ from .models import (
     ClassicFavorite,
     ClassicMap,
     CommandParams,
-    CurrentStateShadow,
+    RobotState,
     P2MapVersion,
     RegionType,
     RobotSettings,
@@ -179,7 +179,7 @@ class ClassicLocal:
                 )
             return self._client
 
-    async def watch(self) -> AsyncGenerator[CurrentStateShadow, None]:
+    async def watch(self) -> AsyncGenerator[RobotState, None]:
         """The state now, and again whenever something in it changes. Raises ShadowError."""
         async with contextlib.aclosing(self._changes(_state_of, self._first_state)) as states:
             async for state in states:
@@ -263,7 +263,7 @@ class ClassicLocal:
 
     async def _first_state(
         self, client: RoombaClient, news: asyncio.Event
-    ) -> CurrentStateShadow:
+    ) -> RobotState:
         """The state as soon as the robot has sent its battery and its mission."""
         try:
             async with asyncio.timeout(FIRST_STATE_TIMEOUT):
@@ -487,9 +487,9 @@ class ClassicLocal:
                 await asyncio.shield(client.disconnect())
 
 
-def _state_of(client: RoombaClient) -> CurrentStateShadow:
+def _state_of(client: RoombaClient) -> RobotState:
     # A copy: roombapy changes the one it keeps.
-    return CurrentStateShadow.from_json(copy.deepcopy(dict(client.reported)), from_classic=True)
+    return RobotState.from_json(copy.deepcopy(dict(client.reported)), from_classic=True)
 
 
 def _settings_of(client: RoombaClient) -> RobotSettings:

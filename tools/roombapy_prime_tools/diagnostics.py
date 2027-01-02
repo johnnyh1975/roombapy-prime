@@ -268,15 +268,14 @@ def _report_tier_inference(report: Report, settings_result: Any) -> None:
     timed out in the next, so it is no more than a guess."""
     if settings_result is not None:
         report.add(
-            "Tier guess (from get_settings() result)",
+            "Tier guess (from rw-settings)",
             "OK",
             "rw-settings responded -> suggests SMART tier. NOTE: the same device also showed a "
-            "timeout in a different run -- this signal is not reliably stable, see "
-            "get_settings()'s docstring.",
+            "timeout in a different run -- this signal is not reliably stable.",
         )
     else:
         report.add(
-            "Tier guess (from get_settings() result)",
+            "Tier guess (from rw-settings)",
             "OK",
             "rw-settings did NOT respond (timeout) -> could mean EPHEMERAL tier, but could also "
             "be a temporary state (e.g. robot currently not actively connected to AWS IoT) -- the "
@@ -371,7 +370,7 @@ async def _check_state(report: Report, robot: Any, capture: dict[str, Any] | Non
     state = await _try(report, "Fetching shadow state (get_state)", robot.get_state(), capture=capture)
     _report_device_info(report, state)
     settings_result = await _try(
-        report, "Fetching shadow settings (get_settings)", robot.get_settings(), capture=capture
+        report, "Fetching shadow settings (rw-settings)", robot.get_named_shadow("rw-settings"), capture=capture
     )
     _report_tier_inference(report, settings_result)
     await _check_candidate_shadows(report, robot, capture)

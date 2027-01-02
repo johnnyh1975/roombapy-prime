@@ -32,7 +32,7 @@ sys.path.insert(0, str(ROOT))
 CLIENTS = (
     "Home",
     "Robot",
-    "RoomRobot",
+    "SmartRobot",
     "PrimeRobot",
     "ClassicRobot",
     "ClassicSmartRobot",
@@ -46,17 +46,17 @@ CLIENTS = (
 )
 #: What callers get and read, with their fields, in this order.
 ANSWERS = (
-    "Room", "RobotMap", "Favorite", "RobotReport", "FoundRobot", "CurrentStateShadow",
+    "Room", "RobotMap", "Favorite", "RobotReport", "DiscoveredRobot", "RobotState",
     "CleanMissionStatus", "ErrorText", "MissionHistoryEntry", "Schedule", "RobotSettings", "FloorPlan",
     "RoomOutline", "QuietTimes",
 )
 #: What few programs need: raw data, single topics, and what a login says. The page lists it
-#: apart, so that `get_settings()` does not stand beside `get_current_settings()`.
+#: apart, so that `watch_state()` does not stand beside `watch_current_state()`.
 SPECIAL = {
     "PrimeRobot": frozenset({
         "irbt_topic_prefix", "svc_deployment_id", "deployment", "token_expires_at",
         "token_seconds_remaining", "topic_prefix_changed", "set_topic_prefix_changed_callback",
-        "get_state", "get_settings", "get_named_shadow", "set_setting", "trigger_echo_via_shadow",
+        "get_state", "get_named_shadow", "set_setting", "trigger_echo_via_shadow",
         "send_simple_command", "send_routine_command_via_cmd_topic", "send_umi_get_request",
         "get_household_id", "watch_shadow", "watch_state", "request_mission_timeline",
         "watch_mission_timeline", "watch_dock_reports", "watch_rejected_commands",

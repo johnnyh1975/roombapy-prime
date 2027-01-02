@@ -30,7 +30,7 @@ _ROUND = 1.0
 
 
 @dataclass(frozen=True)
-class FoundRobot:
+class DiscoveredRobot:
     """A robot that answered on the local network."""
 
     #: Its id, for `home.add_local()`.
@@ -42,14 +42,14 @@ class FoundRobot:
     kind: RobotKind
 
 
-def _found(info: RoombaInfo) -> FoundRobot:
+def _found(info: RoombaInfo) -> DiscoveredRobot:
     entry = RobotLoginEntry.from_json({"id": info.blid, "sku": info.sku, "cap": info.capabilities})
-    return FoundRobot(
+    return DiscoveredRobot(
         blid=info.blid, address=info.ip, name=info.robot_name or None, sku=info.sku or None,
         firmware=info.firmware or None, kind=kind_of(entry))
 
 
-async def discover_robots(address: str | None = None, *, wait: float = 5.0) -> list[FoundRobot]:
+async def discover_robots(address: str | None = None, *, wait: float = 5.0) -> list[DiscoveredRobot]:
     """The robots that answer on the local network within `wait` seconds, by name. It needs no
     account and no password, and ends no connection. With an `address` only the robot there is
     asked, also one in another network that lets the question through.
@@ -62,8 +62,8 @@ async def discover_robots(address: str | None = None, *, wait: float = 5.0) -> l
 
 
 async def search(
-    wait: float, enough: Callable[[Mapping[str, FoundRobot]], bool], address: str | None = None,
-) -> dict[str, FoundRobot]:
+    wait: float, enough: Callable[[Mapping[str, DiscoveredRobot]], bool], address: str | None = None,
+) -> dict[str, DiscoveredRobot]:
     """The robots that answer, by their id in small letters, until `enough` or the time is over."""
     if wait is None:
         raise InvalidArgumentError("wait takes seconds, such as wait=5")
@@ -73,7 +73,7 @@ async def search(
     need_roombapy()
     from roombapy import RoombaConnectionError, RoombaDiscovery
 
-    found: dict[str, FoundRobot] = {}
+    found: dict[str, DiscoveredRobot] = {}
     end = time.monotonic() + wait
     try:
         async with RoombaDiscovery() as discovery:

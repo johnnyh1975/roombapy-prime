@@ -37,7 +37,7 @@ if status is not None and status.error:
 
 `error_text` is there for a fault of the robot, `not_ready_text` for the reason why a Classic robot
 does not start, both at `state.clean_mission_status`; `state.dock` and a mission from
-`get_missions()` have an `error_text` too. Each is an `ErrorText`:
+`list_missions()` have an `error_text` too. Each is an `ErrorText`:
 
 | | |
 |---|---|

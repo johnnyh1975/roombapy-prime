@@ -118,7 +118,7 @@ class RobotStatusError:
 @dataclass(frozen=True)
 class RobotStatusV2:
     """The object the app builds for its own screen. No robot sends it; use
-    `CurrentStateShadow` for battery, dock and mission."""
+    `RobotState` for battery, dock and mission."""
 
     robot_state: int | None = None
     battery_level: int | None = None

@@ -52,7 +52,7 @@ from .mqtt_client import (
 from .prime_factory import PrimeFactory
 from .prime_robot import PrimeRobot
 from .ids import id_problem, is_valid_id, normalise_id
-from ._discovery import FoundRobot, discover_robots
+from ._discovery import DiscoveredRobot, discover_robots
 from .account import CloudAccount
 from .errors import (
     CloudError,
@@ -66,7 +66,7 @@ from .errors import (
 from .classic_robot import ClassicEphemeralRobot, ClassicRobot, ClassicSmartRobot
 from .home import Home, RobotReport, open_home
 from .models import MissionResult, RobotActivity
-from .robots import Favorite, Robot, RobotKind, RobotMap, Room, RoomRobot
+from .robots import Favorite, Robot, RobotKind, RobotMap, Room, SmartRobot
 from .rest import (
     ClassicRestClient,
     CloudRestClient,
@@ -108,7 +108,7 @@ __all__ = [
     "CloudRestClient",
     "CommandError",
     "Favorite",
-    "FoundRobot",
+    "DiscoveredRobot",
     "Home",
     "InvalidArgumentError",
     "LoginResult",
@@ -135,7 +135,7 @@ __all__ = [
     "RobotReport",
     "RobotMap",
     "Room",
-    "RoomRobot",
+    "SmartRobot",
     "UnknownRobotError",
     "RobotNotReadyError",
     "count_associated_robots",

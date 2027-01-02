@@ -7,14 +7,14 @@ from itertools import groupby
 from pathlib import Path
 
 from roombapy_prime import RobotActivity
-from roombapy_prime.models import CurrentStateShadow
+from roombapy_prime.models import RobotState
 
 _RECORDING = Path(__file__).parent / "fixtures" / "prime_mission_775.json"
 
 
-def _reports() -> list[CurrentStateShadow]:
+def _reports() -> list[RobotState]:
     messages = json.loads(_RECORDING.read_text(encoding="utf-8"))["messages"]
-    return [CurrentStateShadow.from_json(one["reported"]) for one in messages]
+    return [RobotState.from_json(one["reported"]) for one in messages]
 
 
 def test_the_activities_of_a_mission_that_got_stuck() -> None:

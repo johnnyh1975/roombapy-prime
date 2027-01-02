@@ -110,10 +110,10 @@ class DeprecatedRestCalls:
         exclusive_start_timestamp: int | None = None,
         supported_done_codes: list[str] | None = None,
     ) -> Any:
-        """Deprecated: use `robot.get_missions()`, or `account.prime_rest().get_mission_history()`."""
+        """Deprecated: use `robot.list_missions()`, or `account.prime_rest().get_mission_history()`."""
         warn_deprecated(
             "PrimeRobot.get_mission_history()",
-            "use robot.get_missions(), or account.prime_rest().get_mission_history(blid, ...); REST calls live on the REST client",
+            "use robot.list_missions(), or account.prime_rest().get_mission_history(blid, ...); REST calls live on the REST client",
         )
         return await self._rest.get_mission_history(
             blid or self.blid,

@@ -19,7 +19,7 @@ from .models import (
     ClassicMap,
     CommandParams,
     CommonSettingsChanges,
-    CurrentStateShadow,
+    RobotState,
     FavoriteV1,
     FloorPlan,
     MissionHistoryEntry,
@@ -187,22 +187,22 @@ class Robot:
 
     # --- from the cloud ---------------------------------------------------
 
-    async def get_missions(
+    async def list_missions(
         self, *, limit: int | None = None, before: int | None = None,
         include_canceled: bool = False,
     ) -> list[MissionHistoryEntry]:
         """The past missions, newest first. `before` is the `start_time` of one: only
         older ones come back. Raises RestError, and NotSupportedError without
         `on_account`."""
-        return await self._cloud("get_missions()").get_missions(
+        return await self._cloud("list_missions()").list_missions(
             self.blid, limit=limit, before=before, include_canceled=include_canceled)
 
     async def get_parts(self) -> RobotPartsInfo:
-        """How worn the parts are. Raises as `get_missions()`."""
+        """How worn the parts are. Raises as `list_missions()`."""
         return await self._cloud("get_parts()").get_robot_parts(self.blid)
 
     async def list_favorites(self) -> list[Favorite]:
-        """The favorites of the app that are for this robot. Raises as `get_missions()`.
+        """The favorites of the app that are for this robot. Raises as `list_missions()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md#list-favorites"""
         stored = await self._cloud("list_favorites()").list_favorites()
         return [one for favorite in stored if (one := _favorite_for(self.blid, favorite))]
@@ -213,11 +213,11 @@ class Robot:
         """End the connection for good."""
         self._closed = True
 
-    async def get_current_state(self) -> CurrentStateShadow:
+    async def get_current_state(self) -> RobotState:
         """Battery, dock and what the robot is doing. Raises ShadowError."""
         raise self._not_supported("get_current_state()")
 
-    async def watch_current_state(self) -> AsyncGenerator[CurrentStateShadow, None]:
+    async def watch_current_state(self) -> AsyncGenerator[RobotState, None]:
         """The state: as it is now, and again whenever something in it changes."""
         raise self._not_supported("watch_current_state()")
         yield  # Makes this a generator, as the real ones are; so do those below.
@@ -269,15 +269,6 @@ class Robot:
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#read-the-schedule"""
         raise self._not_supported("list_schedules()")
 
-    async def set_schedule_enabled(self, schedule: Schedule, enabled: bool) -> None:
-        """Turns one of `list_schedules()` on or off, and nothing else. Ends when the account
-        or the robot has stored it.
-
-        Raises InvalidArgumentError and sends nothing when it is not there any more, and
-        CommandError when a Classic robot did not store it. Otherwise as `list_schedules()`.
-        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#turn-a-schedule-on-or-off"""
-        raise self._not_supported("set_schedule_enabled()")
-
     async def add_schedule(
         self, weekdays: Iterable[int], start: time, *, name: str | None = None,
         enabled: bool = True,
@@ -287,23 +278,24 @@ class Robot:
         robot has it. Only a Prime robot keeps a name.
 
         Raises InvalidArgumentError and sends nothing when the robot has no place for it, and
-        NotSupportedError for what it cannot keep: a Prime robot needs `rooms`. Otherwise as
-        `set_schedule_enabled()`.
+        NotSupportedError for what it cannot keep: a Prime robot needs `rooms`. CommandError
+        when a Classic robot did not store it. Otherwise as `list_schedules()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#add-or-delete-a-schedule"""
         raise self._not_supported("add_schedule()")
 
     async def change_schedule(
         self, schedule: Schedule, *, weekdays: Iterable[int] | None = None,
-        start: time | None = None, name: str | None = None,
+        start: time | None = None, name: str | None = None, enabled: bool | None = None,
     ) -> Schedule:
-        """Gives one of `list_schedules()` other days, another time or another name; what is
-        not given stays. Returns it as it is then. Raises as `add_schedule()`.
+        """Turns one of `list_schedules()` on or off with `enabled`, or gives it other days,
+        another time or another name; what is not given stays. Returns it as it is then.
+        Raises as `add_schedule()`, and InvalidArgumentError when it is not there any more.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-schedule"""
         raise self._not_supported("change_schedule()")
 
     async def remove_schedule(self, schedule: Schedule) -> None:
         """Deletes one of `list_schedules()`, and no other. Raises as
-        `set_schedule_enabled()`.
+        `change_schedule()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#add-or-delete-a-schedule"""
         raise self._not_supported("remove_schedule()")
 
@@ -330,9 +322,9 @@ class Robot:
     async def start(self, *, wait: None = None) -> None: ...
 
     @overload
-    async def start(self, *, wait: float) -> CurrentStateShadow: ...
+    async def start(self, *, wait: float) -> RobotState: ...
 
-    async def start(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+    async def start(self, *, wait: float | None = None) -> RobotState | None:
         """Cleans the whole house. Without `wait` the call ends when the command was
         taken; `wait=60` waits after that up to a minute until the robot does it, and
         returns its state; a robot that cleans already goes on, and has done it. Raises
@@ -345,9 +337,9 @@ class Robot:
     async def pause(self, *, wait: None = None) -> None: ...
 
     @overload
-    async def pause(self, *, wait: float) -> CurrentStateShadow: ...
+    async def pause(self, *, wait: float) -> RobotState: ...
 
-    async def pause(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+    async def pause(self, *, wait: float | None = None) -> RobotState | None:
         """Pauses the robot where it is. `wait` as in `start()`."""
         return await self._do("pause", wait)
 
@@ -355,9 +347,9 @@ class Robot:
     async def resume(self, *, wait: None = None) -> None: ...
 
     @overload
-    async def resume(self, *, wait: float) -> CurrentStateShadow: ...
+    async def resume(self, *, wait: float) -> RobotState: ...
 
-    async def resume(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+    async def resume(self, *, wait: float | None = None) -> RobotState | None:
         """Makes a paused robot go on. `wait` as in `start()`."""
         return await self._do("resume", wait)
 
@@ -365,9 +357,9 @@ class Robot:
     async def stop(self, *, wait: None = None) -> None: ...
 
     @overload
-    async def stop(self, *, wait: float) -> CurrentStateShadow: ...
+    async def stop(self, *, wait: float) -> RobotState: ...
 
-    async def stop(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+    async def stop(self, *, wait: float | None = None) -> RobotState | None:
         """Ends the mission; the robot stays where it is. `wait` as in `start()`."""
         return await self._do("stop", wait)
 
@@ -375,14 +367,14 @@ class Robot:
     async def dock(self, *, wait: None = None) -> None: ...
 
     @overload
-    async def dock(self, *, wait: float) -> CurrentStateShadow: ...
+    async def dock(self, *, wait: float) -> RobotState: ...
 
-    async def dock(self, *, wait: float | None = None) -> CurrentStateShadow | None:
+    async def dock(self, *, wait: float | None = None) -> RobotState | None:
         """Sends the robot to its dock. `wait` as in `start()`. A Classic robot that
         cleans is paused first, which can take ten seconds more."""
         return await self._do("dock", wait)
 
-    async def _do(self, command: str, wait: float | None) -> CurrentStateShadow | None:
+    async def _do(self, command: str, wait: float | None) -> RobotState | None:
         raise self._not_supported(f"{command}()")
 
     @overload
@@ -390,11 +382,11 @@ class Robot:
 
     @overload
     async def run_favorite(
-        self, favorite: str | Favorite, *, wait: float) -> CurrentStateShadow: ...
+        self, favorite: str | Favorite, *, wait: float) -> RobotState: ...
 
     async def run_favorite(
         self, favorite: str | Favorite, *, wait: float | None = None
-    ) -> CurrentStateShadow | None:
+    ) -> RobotState | None:
         """Runs a favorite: one of `list_favorites()`, or its name or id. The robot starts to
         clean. `wait` and errors as in `start()`.
 
@@ -426,19 +418,19 @@ class Robot:
         raise self._not_supported("find()")
 
 
-class RoomRobot(Robot):
+class SmartRobot(Robot):
     """A robot that keeps maps and can be sent to a room: every Prime robot, and a Classic
     robot with Smart Maps."""
 
     async def list_rooms(self) -> list[Room]:
         """The rooms and zones of all its maps; empty while it has no map. Raises as
-        `get_missions()`."""
+        `list_missions()`."""
         return [
             room for one in await self._maps("list_rooms()") for room in (*one.rooms, *one.zones)]
 
     async def list_maps(self) -> list[RobotMap]:
         """Its maps, each with its rooms and zones; empty while it has none. Raises as
-        `get_missions()`.
+        `list_missions()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#list-maps-and-rooms"""
         return await self._maps("list_maps()")
 
@@ -477,12 +469,12 @@ class RoomRobot(Robot):
     async def clean_rooms(
         self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: float,
         params: CommandParams | Sequence[CommandParams | None] | None = None,
-    ) -> CurrentStateShadow: ...
+    ) -> RobotState: ...
 
     async def clean_rooms(
         self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: float | None = None,
         params: CommandParams | Sequence[CommandParams | None] | None = None,
-    ) -> CurrentStateShadow | None:
+    ) -> RobotState | None:
         """Cleans these rooms or zones, and no others: names as in the app, or entries of
         `list_rooms()`. `ordered=True` keeps this order. `params` says how to clean: one for
         all, or a list with one for each room; without it the robot decides. `wait` as in
@@ -505,19 +497,19 @@ class RoomRobot(Robot):
         Returns it as the account or the robot has it. Only a Prime robot keeps a `name`.
 
         Raises InvalidArgumentError and sends nothing when the robot has no place for it, and
-        NotSupportedError for what it cannot keep. Otherwise as `clean_rooms()` and
-        `set_schedule_enabled()`.
+        NotSupportedError for what it cannot keep. Otherwise as `clean_rooms()`, and
+        CommandError when a Classic robot did not store it.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#add-or-delete-a-schedule"""
         raise self._not_supported("add_schedule()")
 
     async def change_schedule(
         self, schedule: Schedule, *, weekdays: Iterable[int] | None = None,
-        start: time | None = None, name: str | None = None,
+        start: time | None = None, name: str | None = None, enabled: bool | None = None,
         rooms: Sequence[str | Room] | None = None, ordered: bool = False,
         params: CommandParams | Sequence[CommandParams | None] | None = None,
     ) -> Schedule:
-        """Gives one of `list_schedules()` other days, another time, another name or other
-        rooms; what is not given stays. `ordered` and `params` belong to `rooms`; without
+        """Turns one of `list_schedules()` on or off with `enabled`, or gives it other days,
+        another time, another name or other rooms; what is not given stays. `ordered` and `params` belong to `rooms`; without
         `params` a room that was in it is cleaned as before. Returns it as it is then. Raises
         as `add_schedule()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-schedule"""
@@ -537,7 +529,7 @@ def check_rooms(rooms: object, ordered: bool, params: object) -> None:
 
 def check_change(*changes: object) -> None:
     if all(one is None for one in changes):
-        raise InvalidArgumentError("Say what to change: weekdays, start, name or rooms")
+        raise InvalidArgumentError("Say what to change: enabled, weekdays, start, name or rooms")
 
 
 def _favorite_for(blid: str, stored: FavoriteV1 | ClassicFavorite) -> Favorite | None:

@@ -312,7 +312,7 @@ subscribes to a topic both directly and with `+` gets it twice.
 
 ### Shadows
 
-`robot.get_state()` reads the unnamed shadow, `robot.get_settings()` reads
+`robot.get_state()` reads the unnamed shadow, `robot.get_named_shadow("rw-settings")` reads
 `rw-settings`, `robot.get_named_shadow(name)` any of them. Names starting with
 `ro` can only be read. What is in them: [status.md](status.md#reference) and
 [settings.md](settings.md#reference).
@@ -320,7 +320,7 @@ subscribes to a topic both directly and with `+` gets it twice.
 | Name | Model | Holds | Known from |
 |---|---|---|---|
 | (unnamed) | `ClassicShadowState` | identity and capabilities; the same whether the robot cleans or not | seen |
-| `ro-currentstate` | `CurrentStateShadow` | battery, dock, bin, mission state | seen |
+| `ro-currentstate` | `RobotState` | battery, dock, bin, mission state | seen |
 | `ro-stats` | `StatsShadow` | lifetime counters | seen |
 | `ro-services` | `ServicesShadow` | optional features | seen |
 | `ro-configinfo` | `ConfigInfoShadow` | hardware revisions, a password hash: do not log it | seen |

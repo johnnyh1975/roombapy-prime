@@ -142,7 +142,8 @@ async def test_get_settings_uses_named_shadow() -> None:
     robot, mqtt, _rest = _robot_with_mocks()
     mqtt.get_shadow.return_value = ShadowResponse(topic="t", payload={})
 
-    await robot.get_settings()
+    with pytest.warns(DeprecationWarning, match=r"use get_current_settings\(\)"):
+        await robot.get_settings()
 
     mqtt.get_shadow.assert_called_once_with("rw-settings", 8.0)
 

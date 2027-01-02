@@ -73,16 +73,16 @@ only the calls it can do:
 
 ```mermaid
 classDiagram
-    Robot <|-- RoomRobot
+    Robot <|-- SmartRobot
     Robot <|-- ClassicRobot
-    RoomRobot <|-- PrimeRobot
-    RoomRobot <|-- ClassicSmartRobot
+    SmartRobot <|-- PrimeRobot
+    SmartRobot <|-- ClassicSmartRobot
     ClassicRobot <|-- ClassicSmartRobot
     ClassicRobot <|-- ClassicEphemeralRobot
     Robot : state, online, commands
     Robot : history, parts
     Robot : settings, schedules, favorites
-    RoomRobot : list_maps(), get_floor_plan(), list_rooms(), clean_rooms()
+    SmartRobot : list_maps(), get_floor_plan(), list_rooms(), clean_rooms()
     PrimeRobot : live map, quiet times, more settings
     ClassicRobot : use_local()
 ```

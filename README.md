@@ -101,7 +101,7 @@ async def main():
         for robot in home.robots:  # Prime and Classic
             print(robot.name, robot.kind)
             if robot.has_history:
-                for mission in await robot.get_missions(limit=3):
+                for mission in await robot.list_missions(limit=3):
                     print("  ", mission.started_at, mission.result)
             if robot.can_control:
                 state = await robot.get_current_state()
@@ -116,16 +116,16 @@ with `roombapy-prime[local]`, so look for it there or give its address:
 ```python
 from roombapy_prime import ClassicRobot
 
-await home.find_local()
+await home.discover_local()
 await home.robot("Upstairs", ClassicRobot).use_local("192.0.2.20")  # when it was not found
 ```
 
 Commands and changes are the same for both. **These move your robot:**
 
 ```python
-from roombapy_prime import RoomRobot
+from roombapy_prime import SmartRobot
 
-robot = home.robot("Downstairs", RoomRobot)  # one that knows rooms
+robot = home.robot("Downstairs", SmartRobot)  # one that knows rooms
 await robot.clean_rooms(["Kitchen"], wait=60)  # until it starts, at most a minute
 await robot.dock(wait=30)
 
@@ -240,7 +240,7 @@ pip install -e ".[test]"
 pytest roombapy_prime/tests/
 ```
 
-4445+ tests for the library, and more for the tools. They compare what the
+4465+ tests for the library, and more for the tools. They compare what the
 library sends and reads with recorded answers and with iRobot's app; whether a
 robot obeys can only be tried on a robot, for which there are the tools. A few
 run the MQTT connection against a real broker; they are skipped unless
