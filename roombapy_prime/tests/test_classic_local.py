@@ -33,6 +33,7 @@ from roombapy_prime import (
     ShadowError,
     UnknownRobotError,
     _classic_local,
+    _commands,
     classic_robot as classic_robot_module,
     home as home_module,
     open_home,
@@ -158,6 +159,59 @@ async def test_each_command_goes_out_and_waits_for_the_robot(
         RobotActivity.STOPPED, RobotActivity.RETURNING]
     assert robots[0].verbs == ["start", "pause", "resume", "stop", "dock", "find"]
     assert robots[0].sent[0]["initiator"] == "localApp"
+
+
+def _starts_slowly(robot: _Robot, *, drives: bool = True) -> None:
+    """As recorded on robots with maps: the mission is open, and the robot stands at the dock
+    still, without the time the mission began."""
+    robot.answers["start"] = _mission("charge", "clean", 433)
+    if drives:
+        answer = robot.report
+
+        def report(reported: dict[str, Any]) -> None:
+            answer(reported)
+            if reported is robot.answers["start"]:
+                asyncio.get_running_loop().call_later(0.02, answer, _ANSWERS["start"])
+
+        robot.report = report  # type: ignore[method-assign]
+
+
+@pytest.mark.asyncio
+async def test_a_start_ends_when_the_robot_drives(
+    upstairs: Any, robots: list[_Robot]
+) -> None:
+    """A robot still at its dock ignores the way home, so the next dock() would be lost."""
+    await upstairs.use_local(ADDRESS)
+    await upstairs.get_current_state()
+    _starts_slowly(robots[0])
+
+    async with asyncio.timeout(1):  # When it drives, and not _SETTLE later.
+        assert (await upstairs.start(wait=10)).activity is RobotActivity.CLEANING
+        await upstairs.stop(wait=10)
+        # The same for a start that nobody waited for.
+        await upstairs.start()
+        await asyncio.sleep(0.01)
+        robots[0].sent.clear()
+        await upstairs.dock()
+
+    assert robots[0].verbs == ["pause", "dock"]
+
+
+@pytest.mark.asyncio
+async def test_a_robot_that_stays_at_its_dock_holds_nothing_up(
+    upstairs: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_commands, "_SETTLE", 0.05)
+    await upstairs.use_local(ADDRESS)
+    await upstairs.get_current_state()
+    _starts_slowly(robots[0], drives=False)
+
+    async with asyncio.timeout(1):
+        assert (await upstairs.start(wait=10)).activity is RobotActivity.RECHARGING
+        robots[0].sent.clear()
+        await upstairs.dock()
+
+    assert robots[0].verbs == ["dock"]
 
 
 @pytest.mark.asyncio

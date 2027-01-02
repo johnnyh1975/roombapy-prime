@@ -162,9 +162,11 @@ Rounds so far:
   never had an address and hides why the first one does not work.
 - The night before 1.3.0b3, the modules changed since 1.3.0b2: 18 920 mutants, 17 246 noticed, 615
   only a text, 1 059 left, of which the run lists 400. Read were those, and the modules with the new
-  logic again after the last changes. These were a realistic fault and have a test now, all in the
-  schedules: Sunday sent as a day that the week does not have, a room cleaned in the way of one with
-  the same id on another map, and an old command or an old way of cleaning that stays beside the new.
+  logic again after the last changes. These were a realistic fault and have a test now: in the
+  schedules, Sunday sent as a day that the week does not have, a room cleaned in the way of one with
+  the same id on another map, and an old command or an old way of cleaning that stays beside the new;
+  and a `start(wait=…)` that returns while the robot is still at its dock, which only the tests of the
+  simulated robots noticed.
 
 A run over everything takes about one hour on two cores;
 most of it is spent on mutants that make a watcher wait for mutmut's
