@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gc
 import json
 import sys
+import warnings
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import aclosing
 from typing import Any
@@ -756,6 +758,31 @@ async def test_closing_does_not_wait_for_a_robot_that_does_not_answer(
     for later in (upstairs.start(), upstairs.use_local(ADDRESS), call(home)):
         with pytest.raises(ShadowConnectionError, match="was closed"):
             await later
+
+
+@pytest.mark.asyncio
+async def test_closing_before_the_connect_begins_leaves_nothing_behind(
+    home: Home, upstairs: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closings: list[asyncio.Future[None]] = []
+    in_time = _classic_local._in_time
+
+    def closed_first(connect: Any) -> Any:
+        # Before the task of the connect runs for the first time.
+        closings.append(asyncio.ensure_future(upstairs._local.close()))
+        return in_time(connect)
+
+    monkeypatch.setattr(_classic_local, "_in_time", closed_first)
+    await upstairs.use_local(ADDRESS)
+    with warnings.catch_warnings(record=True) as shown:
+        warnings.simplefilter("always")
+        with pytest.raises(ShadowConnectionError, match="was closed"):
+            await upstairs.get_current_state()
+        await asyncio.gather(*closings)
+        gc.collect()
+
+    # Otherwise "coroutine 'RoombaClient.connect' was never awaited".
+    assert [str(one.message) for one in shown] == []
 
 
 @pytest.mark.asyncio

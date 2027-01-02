@@ -400,6 +400,8 @@ class Home:
         # none is lost to a robot that reports more often.
         news = asyncio.Event()
         self._watching.add(news)
+        if self._account is not None:
+            self._account._waiting_for_logins.add(news)
         followed: dict[Robot, _Newest] = {}
         try:
             while not self._closed:
@@ -421,6 +423,8 @@ class Home:
                     await news.wait()
         finally:
             self._watching.discard(news)
+            if self._account is not None:
+                self._account._waiting_for_logins.discard(news)
             # All at once and before the first wait: this can be cancelled while it waits.
             for one in followed.values():
                 one.task.cancel()

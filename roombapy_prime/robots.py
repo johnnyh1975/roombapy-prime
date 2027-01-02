@@ -115,11 +115,13 @@ class Robot:
         self._own_entry = entry
         self._last_listed: RobotLoginEntry | None = None
         self._closed = False
+        #: The name in the login, and another one that the robot has told since.
+        self._renamed: tuple[str | None, str] | None = None
         #: Tells the home that the way to the robot is another one.
         self._way_changed: Callable[[], None] = lambda: None
 
     def __repr__(self) -> str:
-        named = repr(self._entry.name) if self._entry.name else "without a name"
+        named = repr(self._given_name) if self._given_name else "without a name"
         return f"<{type(self).__name__} {named} {self.sku} {mask_id(self.blid)}>"
 
     @property
@@ -130,9 +132,22 @@ class Robot:
         return listed or self._own_entry or self._last_listed or RobotLoginEntry()
 
     @property
+    def _given_name(self) -> str | None:
+        listed = self._entry.name
+        if self._renamed is not None and self._renamed[0] == listed:
+            return self._renamed[1]
+        return listed
+
+    def _told(self, settings: RobotSettings) -> RobotSettings:
+        """Take the name from the settings of the robot: the login can be older."""
+        if isinstance(settings.name, str) and settings.name:
+            self._renamed = (self._entry.name, settings.name)
+        return settings
+
+    @property
     def _label(self) -> str:
         """The name for messages, which end up in logs: never the whole id."""
-        return repr(self._entry.name) if self._entry.name else mask_id(self.blid)
+        return repr(self._given_name) if self._given_name else mask_id(self.blid)
 
     def _source(self) -> object | None:
         """What the state comes from, None without one."""
@@ -146,8 +161,9 @@ class Robot:
 
     @property
     def name(self) -> str:
-        """As in the app; the id for a robot without a name."""
-        return self._entry.name or self.blid
+        """As in the app; the id for a robot without a name. After a change it is the new one
+        as soon as the settings are read, and after the next login."""
+        return self._given_name or self.blid
 
     @property
     def sku(self) -> str | None:

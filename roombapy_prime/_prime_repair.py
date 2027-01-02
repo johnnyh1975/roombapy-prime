@@ -69,6 +69,7 @@ class ConnectionRepair:
         await mqtt.wait_until_settled()
         reported = False
         reason: str | None = None
+        last_failure: type[Exception] | None = None
         async with self._session.share.lock:
             timing.waiting = timing.since_start()
             backoff = self._FIRST_RECONNECT_BACKOFF
@@ -114,10 +115,13 @@ class ConnectionRepair:
                         break
                     timing.failed_attempts += 1
                     self._tell_outage(exc, timing)
-                    _LOGGER.warning(
+                    # Once a minute for days says nothing new.
+                    _LOGGER.log(
+                        logging.WARNING if type(exc) is not last_failure else logging.DEBUG,
                         "roombapy-prime: MQTT reconnect attempt failed (%s) -- retrying in %.0fs",
                         exc, backoff,
                     )
+                    last_failure = type(exc)
                     started = time.monotonic()
                     # Ends early when a read or a command has repaired it.
                     await first_of(

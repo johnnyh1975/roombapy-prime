@@ -21,6 +21,7 @@ from roombapy_prime._redact import mask_id
 
 import pytest
 
+from roombapy_prime.auth import AuthError
 from roombapy_prime.errors import ErrorReason, ShadowError
 from roombapy_prime.models import MapUpdateMessage, PositionUpdateMessage
 from roombapy_prime.mqtt_client import ShadowResponse
@@ -1048,6 +1049,24 @@ async def test_refresh_loop_retries_after_a_failed_refresh_instead_of_dying() ->
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("error", "shows_a_traceback"), [
+    (AuthError("busy", reason=ErrorReason.SERVER_ERROR), False), (KeyError("a mistake"), True)])
+async def test_only_a_mistake_is_logged_with_its_traceback(
+    caplog, error: Exception, shows_a_traceback: bool
+) -> None:
+    """A login service that is down for an hour is one line a minute for each robot."""
+    robot, mqtt, _rest = _robot_with_mocks()
+    mqtt.seconds_until_token_refresh_due.side_effect = [0.0, 0.0, None]
+    robot._session.relogin = AsyncMock(side_effect=error)
+    robot._session._REFRESH_RETRY_SECONDS = 0.0
+
+    await robot._session._refresh_loop()
+
+    (logged,) = caplog.records
+    assert bool(logged.exc_info) is shows_a_traceback
+
+
+@pytest.mark.asyncio
 async def test_refresh_loop_skips_a_refresh_a_watcher_already_did() -> None:
     """A watcher that reconnected with a due token has logged in; the
     loop's wait was computed from the old token (review finding)."""
@@ -1129,12 +1148,28 @@ async def test_put_with_backpressure_drops_oldest_when_full(caplog) -> None:
 
     with caplog.at_level(logging.WARNING):
         put_with_backpressure(queue, "c", "some/topic")
+        put_with_backpressure(asyncio.Queue(maxsize=1), "x", "some/topic")
+    assert len(caplog.records) == 1
 
     assert queue.qsize() == 2
     assert queue.get_nowait() == "b"  # "a" (oldest) was dropped
     assert queue.get_nowait() == "c"
     assert "full" in caplog.text
     assert "some/topic" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_queue_that_stays_full_is_a_warning_once(caplog) -> None:
+    from roombapy_prime._prime_watch import put_with_backpressure
+
+    queue: asyncio.Queue = asyncio.Queue(maxsize=1)
+    queue.put_nowait("a")
+
+    assert put_with_backpressure(queue, "b", "some/topic")
+    assert put_with_backpressure(queue, "c", "some/topic", again=True)
+
+    assert queue.get_nowait() == "c"
+    assert [one.levelname for one in caplog.records] == ["WARNING"]
 
 
 @pytest.mark.asyncio
@@ -2862,7 +2897,9 @@ class TestResumeAfterEnd:
 
         assert connection.reconnects == [3, 3, 3, 3]
         assert connection.state_waits == [1.0, 2.0, 3.0]
-        assert len(self._warnings(caplog)) == 5
+        # The same failure again is no news.
+        assert [text for text in self._warnings(caplog) if "attempt failed" in text] == [
+            "roombapy-prime: MQTT reconnect attempt failed (refused) -- retrying in 1s"]
         self._masked(caplog)
         assert self._entry(robot) == {
             "reason": "keepalive timeout", "rebuilt_by": "this_watcher",

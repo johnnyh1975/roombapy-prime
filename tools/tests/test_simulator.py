@@ -186,6 +186,41 @@ async def test_a_robot_stops_on_its_way_home(model: str) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_robot_has_the_name_that_it_was_given_last() -> None:
+    sim = SimulatedHome(["max"])
+    async with at_home(sim) as home:
+        robot = home.robot(sim.robots[0].name, PrimeRobot)
+        await robot.change_settings(name="Attic", wait=5)
+        assert robot.name == "Attic"
+        assert home.robot("attic") is robot
+        # The login still has the one before, and says nothing new.
+        await home.account.relogin()
+        assert robot.name == "Attic"
+
+        sim.robots[0].name = "Cellar"
+        await home.account.relogin()
+        assert robot.name == "Cellar"
+
+
+@pytest.mark.asyncio
+async def test_a_robot_that_joins_the_account_is_followed_and_can_be_controlled() -> None:
+    sim = SimulatedHome(["max", "combo"], aws=AwsLimits(connects_per_second=100))
+    new = sim.robots[1]
+    del sim.cloud.robots[new.blid]
+    async with at_home(sim) as home, contextlib.aclosing(home.watch_current_states()) as watch:
+        first = await anext(watch)
+        sim.cloud.robots[new.blid] = new
+        await home.account.relogin()
+        async with asyncio.timeout(10):
+            second = await anext(watch)
+        assert (second.robot.blid, second.is_online, second.error) == (new.blid, True, None)
+        # Both on the one connection that the cloud allows.
+        for report in (first, second):
+            assert (await report.robot.start(wait=10)).activity is RobotActivity.CLEANING
+    assert sim.cloud.aws.counts.refused_subscriptions == 0
+
+
+@pytest.mark.asyncio
 async def test_a_setting_for_a_robot_that_is_offline_says_so() -> None:
     sim = SimulatedHome(["max"])
     async with at_home(sim) as home:

@@ -268,6 +268,8 @@ async def test_a_watch_survives_an_outage_of_the_broker(
 ) -> None:
     """The broker dies, reconnects fail while it is away, and once it is back
     the watch goes on by itself."""
+    # The same failure again is only a debug line.
+    caplog.set_level("DEBUG", logger="roombapy_prime")
     robot = _robot(_token())
     await robot.connect()
     watch = await _watching(robot, broker)

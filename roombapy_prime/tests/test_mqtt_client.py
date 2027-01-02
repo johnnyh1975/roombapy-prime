@@ -942,6 +942,11 @@ class TestSubscribeAndWaitOutcomes:
         assert client.last_subscribe_unconfirmed == [topic]
         assert client.subscribe_unconfirmed_count == 1
         assert "no SUBACK within" in caplog.text
+        before = len(caplog.records)
+        # Nobody waits for it any more.
+        client._connection.closed = True
+        await client._subscriptions.request([topic.replace("get", "update")], timeout=0.02)
+        assert len(caplog.records) == before
         assert "socket is probably still open" in caplog.text
         assert "…CDEF" in caplog.text and "0123456789ABCDEF" not in caplog.text
 
@@ -2553,6 +2558,31 @@ async def test_an_abandoned_connect_leaves_paho_a_future_it_can_ask() -> None:
     _abandon(built)
 
     built._on_disconnect(built._client, None, None, 0)  # must not raise
+
+
+@pytest.mark.asyncio
+async def test_the_end_of_a_connect_that_failed_is_not_reported_by_asyncio(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Home Assistant logs each "exception was never retrieved" as an error."""
+    made: list[aiomqtt.Client] = []
+
+    async def enter(client: aiomqtt.Client) -> None:
+        made.append(client)
+        client._disconnected.set_exception(MqttCodeError(7, "Unexpected disconnection"))
+        raise MqttError("cut short")
+
+    monkeypatch.setattr(aiomqtt.Client, "__aenter__", enter)
+    reported: list[dict[str, Any]] = []
+    asyncio.get_running_loop().set_exception_handler(lambda _loop, what: reported.append(what))
+
+    with pytest.raises(ShadowError):
+        await PrimeMqttClient(token=_dummy_token(), endpoint="e", blid="B").connect(1.0)
+    await asyncio.sleep(0)
+    made[0]._disconnected = asyncio.Future()  # the one that failed is gone
+    gc.collect()
+
+    assert reported == []
 
 
 @pytest.mark.asyncio

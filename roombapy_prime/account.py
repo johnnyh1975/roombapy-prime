@@ -85,6 +85,8 @@ class CloudAccount:
         self._login_for_403_at: float | None = None
         #: When the login was last renewed because the cloud refused a token that had time left.
         self._login_for_refused_token_at: float | None = None
+        #: Set after each login.
+        self._waiting_for_logins: set[asyncio.Event] = set()
         #: One per client id; robots of a token share one.
         self._connections: list[PrimeMqttClient] = []
         # Told after each login, so that they notice a new topic prefix.
@@ -385,4 +387,7 @@ class CloudAccount:
         self._login_result = result
         for robot in tuple(self._prime_robots):
             robot._session.check_prefix(result)
+        # It can list other robots.
+        for news in self._waiting_for_logins:
+            news.set()
         return result

@@ -211,8 +211,17 @@ class PrimeSession:
     _TOKEN_TOO_OLD_SECONDS = 30.0
 
     async def _renew_spent_token(self) -> None:
-        """Log in again when the token has expired or the cloud has refused it."""
-        if self.relogin is None or self.mqtt.connected:
+        """Log in again when the token has expired or the cloud has refused it, and take the
+        token of another login for a robot that this one does not name."""
+        if self.relogin is None:
+            return
+        mqtt = self.mqtt
+        if isinstance(mqtt, RobotChannel) and not mqtt.covered:
+            async with self.share.lock:
+                token = (await self.relogin()).token_for_blid(self.blid)
+                if not mqtt.covered and mqtt.would_do(token):
+                    await (mqtt.replace_token(token) if mqtt.connected else mqtt.use_token(token))
+        if self.mqtt.connected:
             return
         remaining = self.mqtt._token.seconds_until_expiry()  # noqa: SLF001 - own transport
         expired = remaining is not None and remaining < self._TOKEN_TOO_OLD_SECONDS
@@ -277,6 +286,12 @@ class PrimeSession:
                         "expiry, so there is room for this)",
                         mask_id(self.blid), self._REFRESH_RETRY_SECONDS,
                         self.mqtt.REFRESH_MARGIN_SECONDS,
+                    )
+                elif reason is not None:
+                    _LOGGER.warning(
+                        "roombapy-prime: the token for %s could not be renewed (%s) -- next "
+                        "attempt in %.0fs",
+                        mask_id(self.blid), exc, self._REFRESH_RETRY_SECONDS,
                     )
                 else:
                     _LOGGER.exception(
