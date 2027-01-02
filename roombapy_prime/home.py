@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 from collections.abc import AsyncGenerator, Coroutine
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, TypeVar, overload
@@ -37,7 +38,7 @@ from .errors import (
 from .models import CurrentStateShadow
 from .mqtt_client import closed_error
 from .prime_robot import PrimeRobot
-from .robots import Robot, RobotKind, kind_of
+from .robots import Robot, RobotKind, RoomRobot, kind_of
 
 if TYPE_CHECKING:
     from roombapy import RoombaClient
@@ -338,6 +339,10 @@ class Home:
 
         Raises UnknownRobotError when there is none, InvalidArgumentError
         (ROBOT_AMBIGUOUS) when several fit, and NotSupportedError when it is of another kind."""
+        if name is not None and not isinstance(name, str):
+            raise InvalidArgumentError(f"A robot is its name or its id, not {name!r}")
+        if not isinstance(of_type, type):
+            raise InvalidArgumentError(f"of_type is a class, such as PrimeRobot, not {of_type!r}")
         robots = self.robots
         named = robots if name is None else (
             [one for one in robots if one.blid == name]
@@ -352,7 +357,8 @@ class Home:
             raise UnknownRobotError(f"No robot {name!r} in this home. It has: {known}.")
         if not found:
             others = ", ".join(f"{one._label} is a {type(one).__name__}" for one in named)
-            raise NotSupportedError(f"No {of_type.__name__} here: {others}")
+            why = ", which keeps no maps" if of_type is RoomRobot and len(named) == 1 else ""
+            raise NotSupportedError(f"No {of_type.__name__} here: {others}{why}")
         raise InvalidArgumentError(
             f"Several robots fit; say which by its name or id: {known}.",
             reason=CloudErrorReason.ROBOT_AMBIGUOUS)
@@ -471,12 +477,13 @@ async def open_home(
     has no account and no login, and is for robots that you add with `home.add_local()`.
 
     `country_code` is the country of the iRobot account, as two letters. Without a
-    `session` one is made and closed again; a session of yours stays open. The others as
-    in `CloudAccount.login()`.
+    `session` one is made and closed again; a session of yours stays open. `app_id`
+    tells programs on one account apart: two that run at the same time need one each. The
+    others as in `CloudAccount.login()`.
 
     Raises AuthError; its `reason` says why. Do not repeat a refused login: each attempt
     counts towards locking the account. Raises InvalidArgumentError when one of the three
-    is missing or empty.
+    is missing or empty, or the country is not two letters.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md"""
     async with contextlib.AsyncExitStack() as stack:
         if username is _NOT_GIVEN and password is _NOT_GIVEN and country_code is _NO_COUNTRY:
@@ -486,6 +493,9 @@ async def open_home(
                 or not username or not password or not country_code):
             raise InvalidArgumentError(
                 "open_home() needs username, password and country_code, or none of them")
+        if not re.fullmatch(r"\s*[A-Za-z]{2}\s*", str(country_code)):
+            raise InvalidArgumentError(
+                f"country_code is two letters, such as \"DE\", not {country_code!r}")
         if session is None:
             session = await stack.enter_async_context(aiohttp.ClientSession())
         account = await CloudAccount.login(

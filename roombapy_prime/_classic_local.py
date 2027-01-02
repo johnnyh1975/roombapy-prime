@@ -76,6 +76,10 @@ def check_address(address: object) -> None:
             "into client=")
     if not address:
         raise InvalidArgumentError("The address of the robot is missing")
+    if any(one in address for one in "/@") or address != "".join(address.split()):
+        raise InvalidArgumentError(
+            f"{address!r} is not an address: give the IP address or the host name alone, such as "
+            "\"192.0.2.20\"")
     try:
         # As the name lookup does it, whose error would only end roombapy's task.
         address.encode("idna")

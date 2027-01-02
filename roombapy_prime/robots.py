@@ -333,7 +333,8 @@ class Robot:
     async def start(self, *, wait: float | None = None) -> CurrentStateShadow | None:
         """Cleans the whole house. Without `wait` the call ends when the command was
         taken; `wait=60` waits after that up to a minute until the robot does it, and
-        returns its state. Raises CommandError when it does not. With `wait` the state is
+        returns its state; a robot that cleans already goes on, and has done it. Raises
+        CommandError when it does not. With `wait` the state is
         read first, and nothing is sent when that fails (ShadowError).
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#know-whether-it-worked"""
         return await self._do("start", wait)
@@ -487,7 +488,7 @@ class RoomRobot(Robot):
 
         Raises InvalidArgumentError and sends nothing when a room is in doubt or `params` has
         something that this robot does not take, and NotSupportedError for a cleaning mode
-        that it does not have.
+        that it does not have; whether a Prime robot has it is not checked yet.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#choose-how-to-clean"""
         raise self._not_supported("clean_rooms()")
 
@@ -548,6 +549,7 @@ def _favorite_for(blid: str, stored: FavoriteV1 | ClassicFavorite) -> Favorite |
 
 
 def as_entries(rooms: Sequence[str | Room]) -> list[str | RoomMetadataEntry]:
+    """Raises InvalidArgumentError for what is no room."""
     for room in rooms:
         if not isinstance(room, (str, Room)):
             raise InvalidArgumentError(
@@ -564,12 +566,23 @@ def as_entries(rooms: Sequence[str | Room]) -> list[str | RoomMetadataEntry]:
 def one_map_of(rooms: Sequence[str | Room]) -> str | None:
     """The map all these rooms are on, None when only names were given. Raises
     InvalidArgumentError for rooms of several maps."""
-    if isinstance(rooms, str):
-        raise InvalidArgumentError("rooms is a list of rooms, not one text")
+    if isinstance(rooms, str) or not isinstance(rooms, Sequence):
+        what = "one text" if isinstance(rooms, str) else repr(rooms)
+        raise InvalidArgumentError(f"rooms is a list of rooms, not {what}")
     maps = {room.map_id for room in rooms if isinstance(room, Room)}
     if len(maps) > 1:
         raise InvalidArgumentError("These rooms are on different maps; a robot cleans one at a time")
     return next(iter(maps), None)
+
+
+def need_map(maps: Sequence[object], rooms: Sequence[str | Room]) -> None:
+    """Raise InvalidArgumentError when the map of these rooms is not one of this robot."""
+    named = next((room for room in rooms if isinstance(room, Room)), None)
+    if named is not None and not maps:
+        raise InvalidArgumentError(
+            f"This robot has no map {named.map_name or named.map_id!r}: the rooms are those of "
+            "another robot, or the map is gone. Take them from list_rooms() of this one.",
+            reason=CloudErrorReason.ROOM_UNKNOWN)
 
 
 #: First letters of Classic models that keep no map, for a robot that does not say: seen

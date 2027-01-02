@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from dataclasses import fields
 from typing import Any
 
+from ._commands import no_mode
 from .errors import InvalidArgumentError, NotSupportedError
 from .models import CommandParams, OperatingMode, PadWetnessParam
 
@@ -26,9 +27,7 @@ _MODES: Mapping[int, tuple[int, tuple[int, ...]]] = {
 
 def _mode(wanted: int, able: object) -> int:
     if isinstance(wanted, bool) or wanted not in _MODES:
-        raise InvalidArgumentError(
-            f"operating_mode={wanted!r} is none of OperatingMode: "
-            f"{', '.join(f'{one.name} ({one.value})' for one in OperatingMode)}")
+        raise InvalidArgumentError(no_mode(wanted))
     number, needed = _MODES[wanted]
     if type(able) is int and able > 0 and not any(able & bits == bits for bits in needed):
         raise NotSupportedError(

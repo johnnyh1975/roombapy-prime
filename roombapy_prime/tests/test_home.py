@@ -196,6 +196,12 @@ def test_a_robot_can_be_asked_for_by_its_kind(home: Home) -> None:
     assert home.robot(of_type=ClassicRobot) is upstairs
     with pytest.raises(NotSupportedError, match="No PrimeRobot here: 'Upstairs' is a ClassicSm"):
         home.robot("Upstairs", PrimeRobot)
+    for wanted, of_type in ((0, Robot), ("Upstairs", "RoomRobot"), ("Upstairs", RobotKind.PRIME)):
+        with pytest.raises(InvalidArgumentError, match="name or its id, not 0|class, such as"):
+            home.robot(wanted, of_type)  # type: ignore[call-overload]
+    ephemeral = _home_of(RobotLoginEntry.from_json({"sku": "R980040", "name": "Attic"}))
+    with pytest.raises(NotSupportedError, match="'Attic' is a ClassicEphemeralRobot, which keeps no maps"):
+        ephemeral.robot("Attic", RoomRobot)
     with pytest.raises(InvalidArgumentError, match="Several") as caught:
         home.robot(of_type=RoomRobot)
     assert caught.value.reason is CloudErrorReason.ROBOT_AMBIGUOUS
@@ -902,6 +908,16 @@ async def test_half_a_login_is_an_error_and_not_an_empty_home(access: tuple[Any,
     with patch.object(account_module, "login", AsyncMock()) as login:
         with pytest.raises(InvalidArgumentError, match="or none of them"):
             async with open_home(*access):
+                pass
+    login.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("country", ["Germany", "D", "49", 49])
+async def test_a_country_is_two_letters(country: Any) -> None:
+    with patch.object(account_module, "login", AsyncMock()) as login:
+        with pytest.raises(InvalidArgumentError, match='two letters, such as "DE"'):
+            async with open_home("user@example.com", "pw", country):
                 pass
     login.assert_not_awaited()
 

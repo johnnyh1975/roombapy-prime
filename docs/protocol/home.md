@@ -346,6 +346,7 @@ change maps and favorites. Do not log in a second time for them.
 | `NotSupportedError` "reads iRobot's cloud" | the robot was added with `add_local()` and is not on the account | open the home with its account; `robot.has_history` says so before |
 | `ShadowError` with `TIMEOUT` from `add_local()` | something answers at the address and does not say what it is | check the address and the id |
 | `InvalidArgumentError` with `ROOM_UNKNOWN` | no map of this robot has a room of this name; or the rooms come from `list_rooms()` of another robot | the message lists the names; ask this robot for its rooms |
+| `ShadowError` with `TIMEOUT` right after the start, and another program uses the account | both have the same `app_id`, and the cloud keeps one of them | `open_home(..., app_id="my_program")` |
 | `UnknownRobotError` | no robot has this name or id | the message lists the names |
 | `InvalidArgumentError` "No local password is known" from `use_local()` | the account did not give one for this robot | `home.add_local(address, blid=blid, password=password)`, with the password from the robot |
 | `InvalidArgumentError` with `ROBOT_AMBIGUOUS` from `home.robot()` | several robots fit | use the id, `robot.blid` |

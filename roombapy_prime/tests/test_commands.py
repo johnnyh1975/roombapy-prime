@@ -32,6 +32,7 @@ from roombapy_prime.models import (
     CurrentStateShadow,
     FavoriteV1,
     MissionCommandType,
+    OperatingMode,
     P2MapVersion,
     PadWetnessParam,
     RegionType,
@@ -140,7 +141,7 @@ async def test_with_wait_a_command_ends_when_the_robot_does_it(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("command", "before"), [
-    ("start", _DOCKED), ("start", _CLEANING), ("pause", _CLEANING), ("stop", _CLEANING),
+    ("start", _DOCKED), ("pause", _CLEANING), ("stop", _CLEANING),
     ("dock", _CLEANING), ("resume", _DOCKED),
 ])
 async def test_a_robot_that_does_not_react_is_an_error(
@@ -163,9 +164,30 @@ async def test_a_robot_that_does_not_count_its_missions_has_started_when_it_clea
     fake.reacts = [{"phase": "run", "cycle": "clean"}]
     assert (await fake.robot.start(wait=2)).activity is RobotActivity.CLEANING
 
-    fake.status, fake.reacts = {"phase": "run", "cycle": "clean"}, []
-    with pytest.raises(CommandError):
-        await fake.robot.start(wait=0.06)
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [_CLEANING, {"phase": "run", "cycle": "clean"}])
+async def test_start_is_done_at_once_by_a_robot_that_cleans_already(
+    fake: _Robot, status: dict[str, Any]
+) -> None:
+    fake.status = status
+
+    async with asyncio.timeout(5):
+        state = await fake.robot.start(wait=60)
+
+    assert state.activity is RobotActivity.CLEANING
+
+
+@pytest.mark.asyncio
+async def test_rooms_need_a_mission_of_their_own(fake: _Robot) -> None:
+    """A robot that cleans already may be in other rooms."""
+    _account_has(fake, _home())
+    fake.status = _CLEANING
+
+    with pytest.raises(CommandError, match="still busy with the mission from before.*stop()") as caught:
+        await fake.robot.clean_rooms(["Kitchen"], wait=0.1)
+
+    assert caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
 
 
 @pytest.mark.asyncio
@@ -224,7 +246,7 @@ async def test_the_last_state_of_a_robot_that_is_offline_confirms_nothing(
             CommandError, match="offline") as caught:
         await fake.robot.dock(wait=0.05)
 
-    assert caught is None or caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
+    assert caught is None or caught.value.reason is CloudErrorReason.ROBOT_OFFLINE
 
 
 @pytest.mark.asyncio
@@ -449,11 +471,13 @@ async def test_clean_rooms_sends_nothing_without_one_map_for_all(
 @pytest.mark.parametrize(("home", "rooms", "says"), [
     (_home(), [], "whole house"),
     (_home(), "Kitchen", "not one text"),
+    (_home(), None, "rooms is a list of rooms, not None"),
     (_home(), ["Kitchen", "Attic"], "No map of this robot has 'Attic'"),
     (_home(), ["11"], "No map of this robot has '11'"),
     (_home(), [Room("99", None, False, "MAP1", None)], "No map.* the id '99'"),
     (_home(), [Room("11", "Attic", False, "MAP1", None)], "No map.* the id '11'"),
-    (_home(), [Room("11", "Kitchen", False, "MAP9", None)], "No map.* the id '11'"),
+    (_home(), [Room("11", "Kitchen", False, "MAP9", "Attic")],
+     "This robot has no map 'Attic'"),
     (_home(), [Room("11", None, False, "MAP1", None), Room("11", None, False, "MAP9", None)],
      "different maps"),
     (_home(), [RoomMetadataEntry(room_id="11")], "not a RoomMetadataEntry"),
@@ -461,7 +485,7 @@ async def test_clean_rooms_sends_nothing_without_one_map_for_all(
     (_home(), ["Odd"], "'Odd' has no id, or"),
     (_home(), ["No id"], "'No id' has no id, or"),
     (_home(p2map_id=""), ["Kitchen"], "No map of this robot"),
-], ids=["none", "text", "one-unknown", "an-id", "unknown-id", "another-name",
+], ids=["none", "text", "no-list", "one-unknown", "an-id", "unknown-id", "another-name",
         "other-map", "two-maps", "no-room", "twice",
         "kind", "no-id", "no-map"])
 async def test_clean_rooms_sends_nothing_when_a_room_is_in_doubt(
@@ -488,6 +512,45 @@ async def test_clean_rooms_takes_parameters_for_each_room(fake: _Robot) -> None:
     ]
     with pytest.raises(InvalidArgumentError, match="1 entries for 2 rooms"):
         await fake.robot.clean_rooms(["Kitchen", "Sofa"], params=[None])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("params", "says"), [
+    (OperatingMode.MOP, "params is a CommandParams, such as .*MOP"),
+    ({"operating_mode": 2}, "params is a CommandParams"),
+    ("m", "params is a CommandParams"),
+    (["mop"], "params is a CommandParams"),
+    (CommandParams(OperatingMode.MOP), "adaptive_cleaning takes True or False, not <OperatingMode.MOP"),  # type: ignore[arg-type]
+    (CommandParams(operating_mode="vacuum"), "operating_mode takes a whole number, not 'vacuum'"),  # type: ignore[arg-type]
+    (CommandParams(operating_mode=7), "operating_mode=7 is none of OperatingMode: VACUUM"),
+    (CommandParams(suction_level=0), "suction_level takes 1"),
+    (CommandParams(suction_level=5), "suction_level takes 1"),
+    (CommandParams(pad_wetness=2), "pad_wetness takes a PadWetnessParam, not 2"),  # type: ignore[arg-type]
+])
+async def test_parameters_that_no_robot_takes_are_refused(
+    fake: _Robot, params: Any, says: str
+) -> None:
+    _account_has(fake, _home())
+
+    with pytest.raises(InvalidArgumentError, match=says) as caught:
+        await fake.robot.clean_rooms(["Kitchen"], params=params)
+
+    assert caught.value.reason is CloudErrorReason.INVALID_ARGUMENT
+    assert fake.commands == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("params", [
+    *(CommandParams(operating_mode=mode) for mode in (*OperatingMode, 6)),
+    CommandParams(two_pass=1, suction_level=4),  # type: ignore[arg-type]
+])
+async def test_what_a_robot_may_take_is_sent(fake: _Robot, params: CommandParams) -> None:
+    _account_has(fake, _home())
+
+    await fake.robot.clean_rooms(["Kitchen"], params=params)
+
+    (region,) = fake.commands[0]["regions"]
+    assert region["params"] == params.to_json()
     assert len(fake.commands) == 1
 
 

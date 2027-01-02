@@ -57,6 +57,10 @@ class CloudErrorReason(StrEnum):
     """No map of this robot has a room with this name or id."""
     FAVORITE_UNKNOWN = "favorite_unknown"
     """This robot has no favorite with this name or id."""
+    SCHEDULE_UNKNOWN = "schedule_unknown"
+    """The schedule is not there any more."""
+    INVALID_ARGUMENT = "invalid_argument"
+    """An argument cannot be used. Nothing was sent."""
     NOT_SUPPORTED = "not_supported"
     """This kind of robot does not have it, or not over this way."""
 
@@ -88,6 +92,8 @@ class CloudErrorReason(StrEnum):
     ROBOT_DID_NOT_REACT = "robot_did_not_react"
     """A command or a setting was sent, and the robot did not do it in the time the
     caller gave it."""
+    ROBOT_OFFLINE = "robot_offline"
+    """A command was sent, and the cloud says that the robot cannot be reached."""
 
     UNKNOWN = "unknown"
     """Not raised by this library. For an error built elsewhere without a
@@ -187,9 +193,9 @@ class UnknownRobotError(CloudError, KeyError):
 
 
 class InvalidArgumentError(CloudError, ValueError):
-    """An argument cannot be sent. Also a ValueError."""
+    """An argument cannot be used, and nothing was sent. Also a ValueError."""
 
-    reason = CloudErrorReason.REQUEST_REFUSED
+    reason = CloudErrorReason.INVALID_ARGUMENT
 
 
 class NotSupportedError(CloudError):
@@ -199,9 +205,10 @@ class NotSupportedError(CloudError):
 
 
 class CommandError(CloudError):
-    """A command was not confirmed (PUBLISH_NOT_DELIVERED), or the robot did not do in
-    time what it was told (ROBOT_DID_NOT_REACT). `state` is then the last one it
-    reported: what it does instead, and why it is not ready."""
+    """A command was not confirmed (PUBLISH_NOT_DELIVERED), the robot is offline
+    (ROBOT_OFFLINE), or it did not do in time what it was told (ROBOT_DID_NOT_REACT).
+    `state` is for the last two the one it reported last: what it does instead, and why it is
+    not ready."""
 
     reason = CloudErrorReason.ROBOT_DID_NOT_REACT
 
