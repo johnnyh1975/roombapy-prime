@@ -129,6 +129,17 @@ async def test_a_775_goes_to_its_dock_in_the_middle_and_is_never_stuck_by_itself
 
 
 @pytest.mark.asyncio
+async def test_the_dock_stops_drying_the_pad_when_the_robot_leaves() -> None:
+    """Recorded on a 505 Combo, 0.1 seconds before it said that it cleans."""
+    sim = SimulatedHome(["combo"], speed=300)
+    async with at_home(sim) as home:
+        dock = sim.robots[0].state["dock"]
+        assert dock["pdState"] == 702
+        await home.robots[0].start(wait=10)
+        assert sim.robots[0].state["dock"]["pdState"] == 701
+
+
+@pytest.mark.asyncio
 async def test_a_980_reports_what_a_real_one_did() -> None:
     """"Reported on the way" of the check program on a R980040 with 2.4.17-138."""
     sim = SimulatedHome(["980"], speed=600)
