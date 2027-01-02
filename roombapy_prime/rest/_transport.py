@@ -66,6 +66,13 @@ def _raise_transport_error(exc: BaseException) -> NoReturn:
 
     The order matters: ClientSSLError is a ClientConnectorError, and
     aiohttp.ServerTimeoutError is a TimeoutError."""
+    if type(exc) is RuntimeError:
+        # What aiohttp raises for a session that its owner has closed.
+        if "closed" not in str(exc):
+            raise exc
+        raise RestConnectionError(
+            "The aiohttp session was closed; open the home again with an open one.",
+            reason=ErrorReason.NOT_CONNECTED) from None
     if isinstance(exc, aiohttp.ClientSSLError):
         _raise_clear_ssl_error(exc)
     if isinstance(exc, TimeoutError):
@@ -131,5 +138,5 @@ async def send(
         async with asyncio.timeout(timeout):
             async with request(url, **kwargs) as resp:
                 return await read(resp)
-    except (aiohttp.ClientError, TimeoutError) as exc:
+    except (aiohttp.ClientError, TimeoutError, RuntimeError) as exc:
         _raise_transport_error(exc)

@@ -200,13 +200,14 @@ Everything that can go wrong is a `RoombaError` with a `reason`. In 1.2 they wer
 | `AuthTimeoutError`, `AuthConnectionError` | no answer from the login, or no connection | yes, with a growing pause |
 | `RestTimeoutError`, `RestConnectionError` | the same for a REST call | yes, with a growing pause |
 | `ShadowConnectionError` | the same for MQTT | yes, with a growing pause |
+| another `AuthError` | `reason` says it: `RATE_LIMITED` or `SERVER_ERROR` is a busy login service, `REQUEST_REFUSED` a request it does not take | the first two after `retry_after` seconds, if it is given |
 | `AuthSSLError`, `RestSSLError`, `ShadowSSLError` | iRobot's certificate could not be checked | see the reason |
 | `ShadowError` with the reason `CONNECT_REFUSED` | the cloud refuses the token of the login, although its time is not over | yes: a robot of `open_home()`, or one with `auto_refresh=True`, logs in again at the next attempt, for this reason at most every 15 minutes. Without, log in again |
 | `RestClientError` | the request was refused; `status` says how. A 403 comes only after a new login did not help | not unchanged |
 | `RestRateLimitedError` | too many requests | after `retry_after` seconds, if it is given |
 | `RestServerError` | a fault on iRobot's side | later |
 | `RestError` itself | the answer had another form than expected | later |
-| `ShadowError` | reading or writing a shadow, or sending, failed | see the reason |
+| `ShadowError` | reading or writing a shadow, or sending, failed | with `RATE_LIMITED`, `SERVER_ERROR` or `TIMEOUT` later; `SHADOW_REJECTED` means that the robot does not have it, or not this value |
 | `SubscriptionRejectedError` | a `watch_*()` call may not listen there | no |
 | `RobotNotReadyError` | the login gave no topic prefix | after a new login |
 | `UnknownRobotError` | the account has no robot with this id | no |

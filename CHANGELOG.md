@@ -68,6 +68,16 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ### Fixed
 
+- Too many requests at once are `RATE_LIMITED`, and a fault of the cloud `SERVER_ERROR`, also for a state
+  or a setting. Before, both were `SHADOW_REJECTED` with "check the names and values you sent".
+- A login that is answered with HTTP 4xx and no reason is `REQUEST_REFUSED`, not `RESPONSE_MALFORMED`.
+  `AuthError` has `retry_after`, as `RestRateLimitedError` does.
+- `change_settings(wait=…)` of a Prime robot that is offline raises `CommandError` with `ROBOT_OFFLINE`,
+  as the commands do. Before, it was `ROBOT_DID_NOT_REACT`.
+- A setting that only the other kind of robot has raises `NotSupportedError` from `change_settings()`, as
+  `clean_rooms()` does. Before, it was `InvalidArgumentError`.
+- A closed `aiohttp` session is an `AuthConnectionError` or `RestConnectionError` with `NOT_CONNECTED`.
+  Before, aiohttp's `RuntimeError` reached the caller.
 - `dock()` right after `start(wait=…)` or `clean_rooms(wait=…)` brings a Classic robot with maps home. Before,
   the start returned with "recharging", and the robot, about to leave, ignored the way home.
 - `home.watch_current_states()` reports when iRobot's cloud cannot be reached any more, or refuses a new

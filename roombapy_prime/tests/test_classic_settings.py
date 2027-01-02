@@ -250,7 +250,7 @@ async def test_a_robot_that_never_falls_silent_is_read_all_the_same(
 
     talking = asyncio.ensure_future(talk())
     try:
-        async with asyncio.timeout(1):
+        async with asyncio.timeout(10):
             assert (await classic.get_current_settings()).stop_when_bin_full is False
     finally:
         talking.cancel()

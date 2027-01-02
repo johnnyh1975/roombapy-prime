@@ -22,6 +22,7 @@ from roombapy_prime import (
     ErrorReason,
     CommandError,
     InvalidArgumentError,
+    NotSupportedError,
     Room,
     ShadowError,
     _commands,
@@ -702,7 +703,6 @@ async def test_a_setting_the_robot_does_not_report_is_an_error(fake: _Robot) -> 
     ({}, "No setting"),
     ({"childLock": True}, "'childLock' cannot be changed. These can: .*child_lock"),
     ({"child_lock": None}, "child_lock=None is no value"),
-    ({"child_lock": True, "schedules_on_hold": True}, "ignores schedules_on_hold"),
     ({"passes": "both"}, "passes takes 'auto', 'one' or 'two', not 'both'"),
     ({"pad_wetness": 2}, "takes 'damp', 'moderate' or 'wet', not 2"),
     ({"child_lock": "yes"}, "child_lock takes True or False, not 'yes'"),
@@ -725,6 +725,20 @@ async def test_change_settings_sends_nothing_it_does_not_know(
     fake: _Robot, changes: dict[str, Any], says: str
 ) -> None:
     with pytest.raises(InvalidArgumentError, match=says):
+        await fake.robot.change_settings(**changes)
+
+    assert fake.written == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("changes", "says"), [
+    ({"child_lock": True, "schedules_on_hold": True}, "ignores schedules_on_hold"),
+    ({"stop_when_bin_full": True}, "stop_when_bin_full is a setting of Classic robots"),
+])
+async def test_a_setting_of_the_other_kind_is_not_supported(
+    fake: _Robot, changes: dict[str, Any], says: str
+) -> None:
+    with pytest.raises(NotSupportedError, match=says):
         await fake.robot.change_settings(**changes)
 
     assert fake.written == []

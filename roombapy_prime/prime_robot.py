@@ -30,6 +30,7 @@ from ._cleaning_options import options_by_room, prime_params
 from ._commands import (
     DONE,
     Done,
+    asked,
     check_time,
     check_wait,
     check_new,
@@ -284,14 +285,14 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
 
     async def is_online(self) -> bool | None:
         """Whether the robot is connected to iRobot's cloud, None when it did not say. A
-        robot that is not still has a state, its last one. Raises ShadowError.
+        robot that is not still has a state, its last one. Raises ShadowError and AuthError.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#know-whether-it-is-online"""
         answer = await self.get_named_shadow(NamedShadow.CONNECTION_STATUS)
         return _online_of(reported_of(answer.payload))
 
     async def get_current_settings(self) -> RobotSettings:
         """The settings of the robot as an object. `change_settings()` changes them.
-        Raises ShadowError."""
+        Raises ShadowError and AuthError."""
         return RobotSettings.from_json(reported_of((
             await self.get_named_shadow(NamedShadow.SETTINGS)).payload))
 
@@ -300,7 +301,7 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
 
         `ClassicShadowState.from_json(answer.payload["state"]["reported"])` reads
         it. For battery and mission use `get_current_state()`.
-        Raises ShadowError."""
+        Raises ShadowError and AuthError."""
         return await (await self._session.ready()).get_shadow(None, timeout)
 
     async def get_settings(self, timeout: float = 8.0) -> ShadowResponse:
@@ -314,7 +315,8 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
 
     async def get_named_shadow(self, name: str, timeout: float = 8.0) -> ShadowResponse:
         """Read a shadow by name, see `NamedShadow`. Raises ShadowError, with the
-        reason TIMEOUT when no answer came.
+        reason TIMEOUT when no answer came, and AuthError when a login has to be renewed
+        and is not.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#shadows"""
         return await (await self._session.ready()).get_shadow(name, timeout)
 
@@ -355,10 +357,13 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
                     while missing := settings_not_in(now, changes):
                         now = await anext(reports)
             except TimeoutError:
+                offline = await asked(self.is_online) is False
                 raise CommandError(
-                    f"The cloud took the change, and the robot did not report it within "
-                    f"{wait:g} s: {', '.join(missing)}.",
-                    reason=ErrorReason.ROBOT_DID_NOT_REACT,
+                    "The cloud took the change, and the robot "
+                    + ("is offline" if offline else f"did not report it within {wait:g} s")
+                    + f": {', '.join(missing)}.",
+                    reason=(ErrorReason.ROBOT_OFFLINE if offline
+                            else ErrorReason.ROBOT_DID_NOT_REACT),
                 ) from None
             return now
 

@@ -10,9 +10,10 @@ from datetime import time
 from typing import Any, get_type_hints
 
 from ._tasks import end
-from .errors import RoombaError, ErrorReason, CommandError, InvalidArgumentError
+from .errors import RoombaError, ErrorReason, CommandError, InvalidArgumentError, NotSupportedError
 from .models import (
     BinEmptying,
+    ClassicSettingsChanges,
     CommandParams,
     RobotState,
     ErrorText,
@@ -150,6 +151,14 @@ def check_wait(wait: object) -> None:
         raise InvalidArgumentError(f"wait takes seconds, such as wait=30, not {wait!r}")
 
 
+async def asked(is_online: Callable[[], Awaitable[bool | None]]) -> bool | None:
+    """Whether the robot is online, None when nobody says it in time."""
+    with contextlib.suppress(RoombaError, TimeoutError):
+        async with asyncio.timeout(_ONLINE_ANSWER):
+            return await is_online()
+    return None
+
+
 async def send_and_wait(
     name: str, send: Callable[[], Awaitable[bool]],
     watch: Callable[[], AsyncGenerator[RobotState, None]],
@@ -182,11 +191,7 @@ async def send_and_wait(
     if it_did and now is not before:
         return now
     # Nothing came from the robot itself: it may be switched off.
-    online = None
-    if is_online is not None and now is before:
-        with contextlib.suppress(RoombaError, TimeoutError):
-            async with asyncio.timeout(_ONLINE_ANSWER):
-                online = await is_online()
+    online = await asked(is_online) if is_online is not None and now is before else None
     if it_did and online is not False:
         return now
     if online is False:
@@ -520,17 +525,20 @@ def _prime_wire(name: str, value: Any) -> dict[str, Any]:
 
 
 def settings_to_wire(changes: Mapping[str, Any]) -> dict[str, Any]:
-    """The settings by their keys on the wire. Raises InvalidArgumentError."""
+    """The settings by their keys on the wire. Raises InvalidArgumentError, and
+    NotSupportedError for one that only Classic robots have."""
     if not changes:
         raise InvalidArgumentError("No setting was given")
     desired: dict[str, Any] = {}
     for name, value in changes.items():
         if name == "schedules_on_hold":
-            raise InvalidArgumentError(
+            raise NotSupportedError(
                 "A Prime robot ignores schedules_on_hold. Turn each schedule off with "
                 "change_schedule(schedule, enabled=False)."
             )
         if name not in PrimeSettingsChanges.__annotations__:
+            if name in ClassicSettingsChanges.__annotations__:
+                raise NotSupportedError(f"{name} is a setting of Classic robots")
             raise InvalidArgumentError(
                 f"{name!r} cannot be changed. These can: "
                 f"{', '.join(sorted(PrimeSettingsChanges.__annotations__))}."

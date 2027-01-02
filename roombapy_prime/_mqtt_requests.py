@@ -19,6 +19,7 @@ from .errors import (
     ShadowConnectionError,
     ShadowError,
     SubscriptionRejectedError,
+    reason_for_status,
 )
 
 #: The name that callers set a level for.
@@ -28,6 +29,18 @@ _LOGGER = logging.getLogger("roombapy_prime.mqtt_client")
 def _refusal(response: ShadowResponse) -> str:
     """What the cloud said, without secrets and ids: applications log it."""
     return redact_ids(str(redact_secrets(response.payload)))
+
+
+def _rejected(response: ShadowResponse, request: str, otherwise: str) -> ShadowError:
+    """The error for a refused request. Too many at once, or a fault of the cloud, say nothing
+    about what was asked for."""
+    code = response.payload.get("code") if isinstance(response.payload, dict) else None
+    reason, text = ErrorReason.SHADOW_REJECTED, otherwise
+    if isinstance(code, int) and (code == 429 or code >= 500):
+        reason = reason_for_status(code)
+        text = ("iRobot's cloud got too many requests at once; try again in a few seconds."
+                if code == 429 else "iRobot's cloud has a problem; try again in a few minutes.")
+    return ShadowError(f"{text} ({request} rejected: {_refusal(response)})", reason=reason)
 
 
 class ShadowRequests:
@@ -53,11 +66,9 @@ class ShadowRequests:
                 base, "get", b"", ("get/accepted", "get/rejected"), timeout,
             )
             if response.topic.endswith("/get/rejected"):
-                raise ShadowError(
-                    f"iRobot's cloud refused to read {named or 'the state'}; this robot may not "
-                    f"have it. (GET rejected: {_refusal(response)})",
-                    reason=ErrorReason.SHADOW_REJECTED,
-                )
+                raise _rejected(
+                    response, "GET", f"iRobot's cloud refused to read {named or 'the state'}; "
+                    "this robot may not have it.")
             return response
 
     async def update(
@@ -70,11 +81,9 @@ class ShadowRequests:
                 ("update/accepted", "update/rejected", "update/delta"), timeout,
             )
             if response.topic.endswith("/update/rejected"):
-                raise ShadowError(
-                    f"iRobot's cloud refused the change to {named or 'the state'}. Check the names "
-                    f"and values you sent. (UPDATE rejected: {_refusal(response)})",
-                    reason=ErrorReason.SHADOW_REJECTED,
-                )
+                raise _rejected(
+                    response, "UPDATE", "iRobot's cloud refused the change to "
+                    f"{named or 'the state'}. Check the names and values you sent.")
             return response
 
     async def _request(

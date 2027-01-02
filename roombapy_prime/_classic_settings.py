@@ -9,7 +9,7 @@ from typing import Any
 
 from ._commands import check_setting
 from .errors import InvalidArgumentError, NotSupportedError
-from .models import ClassicSettingsChanges, PadWetness, PadWetnessParam
+from .models import ClassicSettingsChanges, PadWetness, PadWetnessParam, PrimeSettingsChanges
 from .models.robot_settings import PAD_WETNESS_LEVELS, SETTING_CHOICES
 
 #: The key for each name in ClassicSettingsChanges whose value goes out as it is.
@@ -62,6 +62,8 @@ def to_wire(changes: Mapping[str, Any], reported: Mapping[str, Any]) -> dict[str
     desired: dict[str, Any] = {}
     for name, value in changes.items():
         if name not in ClassicSettingsChanges.__annotations__:
+            if name in PrimeSettingsChanges.__annotations__:
+                raise NotSupportedError(f"{name} is a setting of Prime robots")
             raise InvalidArgumentError(
                 f"{name!r} cannot be changed on a Classic robot. These can: "
                 f"{', '.join(sorted(ClassicSettingsChanges.__annotations__))}.")
