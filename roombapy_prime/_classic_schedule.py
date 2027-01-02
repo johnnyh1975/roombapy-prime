@@ -57,10 +57,10 @@ def _schedule(blid: str, days: list[int], start: time, stored: dict[str, Any], *
               enabled: bool | None, once: bool = False) -> Schedule:
     weekdays = sorted(map(_ours, days))
     return Schedule(
-        schedule_id=f"{'-'.join(_NAMES[day] for day in weekdays)}-{start:%H%M}", household_schedule_id="",
-        household_id="", robot_id=blid, enabled=enabled,
+        schedule_id=f"{'-'.join(_NAMES[day] for day in weekdays)}-{start:%H%M}",
+        robot_id=blid, enabled=enabled,
         frequency=ScheduleFrequency.ONCE if once else ScheduleFrequency.WEEKLY,
-        weekdays=weekdays, start=start, stored=stored)
+        weekdays=weekdays, start=start, raw=stored)
 
 
 def _read(blid: str, entry: dict[str, Any], days: list[int], start: time) -> Schedule:
@@ -168,7 +168,7 @@ class Edit:
         """The schedule as the robot wrote it, which can be another form than the one sent."""
         entries = said.get(_ENTRIES)
         for entry in entries if isinstance(entries, list) else []:
-            if _what(entry) == _what(self.schedule.stored):
+            if _what(entry) == _what(self.schedule.raw):
                 return _from_entry(self.schedule.robot_id or "", copy.deepcopy(entry)) or self.schedule
         return self.schedule
 
@@ -181,7 +181,7 @@ def _gone(schedule: Schedule) -> InvalidArgumentError:
 
 def _place(held: list[Any], schedule: Schedule, enabled: bool | None = None) -> int:
     """Where the entry is. Of two that are alike, the one that is not `enabled` so yet."""
-    stored = schedule.stored or {}
+    stored = schedule.raw or {}
     same = [place for place, entry in enumerate(held)
             if stored and _without_enabled(entry) == _without_enabled(stored)]
     # The robot may have written it in another way since.
@@ -210,7 +210,7 @@ def _week(held: Mapping[str, Any]) -> dict[str, list[Any]]:
 
 def _days_of(held: Mapping[str, Any], schedule: Schedule) -> list[int]:
     """The days of a schedule, as the robot counts them, when they are all still so."""
-    days: list[int] = (schedule.stored or {}).get("days") or []
+    days: list[int] = (schedule.raw or {}).get("days") or []
     known = {day: clock_time(hour, minute) for day, hour, minute, _cleans in _by_day(held)}
     if not days or any(known.get(day) != schedule.start for day in days):
         raise _gone(schedule)

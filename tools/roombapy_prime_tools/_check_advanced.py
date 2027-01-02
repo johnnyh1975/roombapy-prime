@@ -103,7 +103,7 @@ async def choose_room(checks: Checks, robot: Robot) -> Room | None:
     if not isinstance(robot, RoomRobot) or not robot.on_account:
         checks.add("Clean one room", "SKIPPED", "precondition missing: no rooms known")
         return None
-    rooms = await checks.run("Rooms to choose from", robot.get_rooms, lambda found: f"{len(found)}")
+    rooms = await checks.run("Rooms to choose from", robot.list_rooms, lambda found: f"{len(found)}")
     checks.hide(*(text for one in rooms or () for text in (one.name, one.map_name, one.map_id)))
     picked = await _pick(
         "Which one is the robot to clean for a moment?",

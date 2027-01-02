@@ -134,14 +134,14 @@ async def test_every_robot_with_maps_gives_its_floor_plan(
     monkeypatch.setattr(CloudRestClient, "_request", staticmethod(answer))
     monkeypatch.setattr(CloudRestClient, "_download_unsigned", download)
     downstairs, upstairs = (home.robot(one, RoomRobot) for one in ("Downstairs", "Upstairs"))
-    (prime,), (classic,) = await downstairs.get_maps(), await upstairs.get_maps()
+    (prime,), (classic,) = await downstairs.list_maps(), await upstairs.list_maps()
 
     assert (await downstairs.get_floor_plan(prime)).rooms[0] == RoomOutline("5", "Hall", _CORNERS)
     # The recorded plan has no name for its room, and the recorded map has.
     (room,) = (await upstairs.get_floor_plan(classic)).rooms
     assert (room.room_id, room.name) == ("1", "Salon")
 
-    with pytest.raises(InvalidArgumentError, match=r"entry of get_maps\(\), not a str"):
+    with pytest.raises(InvalidArgumentError, match=r"entry of list_maps\(\), not a str"):
         await downstairs.get_floor_plan("Home")  # type: ignore[arg-type]
     with pytest.raises(InvalidArgumentError, match="has no version yet"):
         await upstairs.get_floor_plan(replace(classic, version=None))

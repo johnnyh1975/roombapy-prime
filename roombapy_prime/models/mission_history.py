@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from enum import IntEnum, StrEnum
 from typing import Any
 
-from ..vendor_errors import labelled_error
+from ..vendor_errors import _labelled_error
 from ..vendor_errors_classic import classic_vendor_error
 from .enums_common import _enum_or_none
 from .obstacle_review import OdoaFeatures
@@ -432,9 +432,9 @@ class MissionHistoryEntry:
     wifi_channel: int | None = None
     #: The maps the mission ran on. Room ids only count within one map.
     maps: list[MissionMap] = field(default_factory=list)
-    #: Whether a Classic robot sent it: the same error number can mean something else
-    #: there. None when it was not said, see `parse_mission_history()`.
-    from_classic: bool | None = None
+    #: The library's own: whether a Classic robot sent it, whose error numbers mean something
+    #: else. None when it was not said, see `parse_mission_history()`.
+    from_classic: bool | None = field(default=None, kw_only=True, repr=False, compare=False)
 
     @property
     def started_at(self) -> datetime | None:
@@ -453,7 +453,7 @@ class MissionHistoryEntry:
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/error-texts.md"""
         if not self.end_error_code or self.from_classic is None:
             return None
-        look_up = classic_vendor_error if self.from_classic else labelled_error
+        look_up = classic_vendor_error if self.from_classic else _labelled_error
         return look_up(self.end_error_code)
 
     @property

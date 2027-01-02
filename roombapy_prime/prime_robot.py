@@ -74,7 +74,7 @@ from .models import (
     RobotSettings,
     RoutineCommand,
     Schedule,
-    SettingsChanges,
+    PrimeSettingsChanges,
 )
 from .mqtt_client import (
     PrimeMqttClient,
@@ -141,29 +141,27 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         irbt_topic_prefix: str | None = None,
         deployment: dict[str, Any] | None = None,
         svc_deployment_id: str | None = None,
-        from_classic: bool = False,
         *,
-        listed: Listed | None = None,
-        open_channel: Callable[[], RobotChannel] | None = None,
+        _from_classic: bool = False,
+        _listed: Listed | None = None,
+        _open_channel: Callable[[], RobotChannel] | None = None,
     ) -> None:
         """`relogin` returns a new login; without it the token is not renewed.
         `robot_id` is the id the login gives, which can differ from the BLID.
-        `deployment` is kept for diagnostics only. `from_classic` is for a Classic robot,
-        whose error numbers mean something else. `listed` has the robots of the account.
-
-        `open_channel` is for a robot of a home, instead of `mqtt_client`: the robot then
-        connects at the first call, and takes a new topic prefix itself."""
-        super().__init__(blid, listed=listed)
-        if from_classic:
+        `deployment` is kept for diagnostics only. The last three are for the library itself."""
+        # _listed has the robots of the account. _open_channel is for a robot of a home, instead
+        # of mqtt_client: it connects at the first call, and takes a new topic prefix itself.
+        super().__init__(blid, listed=_listed)
+        if _from_classic:
             self.kind = classic_kind_of(self._entry)
         self.robot_id = robot_id or blid
-        self._from_classic = from_classic
+        self._from_classic = _from_classic
         self._rest = rest_client
         # Weak, or a robot nobody holds any more would stay and go on reporting that its
         # topics have moved.
         me = weakref.ref(self)
         self._session = PrimeSession(
-            blid, mqtt_client, open_channel, relogin, prefix=irbt_topic_prefix,
+            blid, mqtt_client, _open_channel, relogin, prefix=irbt_topic_prefix,
             deployment=deployment or {}, svc_deployment_id=svc_deployment_id,
             is_closed=lambda: (robot := me()) is not None and robot._closed,
         )
@@ -316,16 +314,16 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
 
     @overload
     async def change_settings(
-        self, *, wait: None = None, **changes: Unpack[SettingsChanges]
+        self, *, wait: None = None, **changes: Unpack[PrimeSettingsChanges]
     ) -> None: ...
 
     @overload
     async def change_settings(
-        self, *, wait: float, **changes: Unpack[SettingsChanges]
+        self, *, wait: float, **changes: Unpack[PrimeSettingsChanges]
     ) -> RobotSettings: ...
 
     async def change_settings(
-        self, *, wait: float | None = None, **changes: Unpack[SettingsChanges]
+        self, *, wait: float | None = None, **changes: Unpack[PrimeSettingsChanges]
     ) -> RobotSettings | None:
         """Changes settings, by their names in RobotSettings:
         `change_settings(child_lock=True)`. Several go out together.
@@ -411,9 +409,9 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         await self._command(
             "find", lambda: self.send_simple_command("find"), None, lambda _before, _now: True)
 
-    async def get_floor_plan(self, one: RobotMap) -> FloorPlan:
+    async def get_floor_plan(self, robot_map: RobotMap) -> FloorPlan:
         rest = self._cloud("get_floor_plan()")
-        return self._named(await rest.get_floor_plan(*self._plan_of(one)), one)
+        return self._named(await rest.get_floor_plan(*self._plan_of(robot_map)), robot_map)
 
     async def _maps(self, name: str) -> list[RobotMap]:
         return await maps_of(self._cloud(name), self.blid)
@@ -435,7 +433,7 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         params: CommandParams | Sequence[CommandParams | None] | None = None,
     ) -> CurrentStateShadow | None:
         """Cleans these rooms or zones, and no others: names as in the app, or entries of
-        `get_rooms()` for a room without a name and where two maps have the same names.
+        `list_rooms()` for a room without a name and where two maps have the same names.
         `ordered=True` keeps this order. `params` says how to clean: one for all, or a
         list with one for each room; without it the robot decides. `wait` as in
         `start()`. The maps are read first, with two requests for each and one for their
@@ -511,9 +509,6 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
 
     def _check_cleaning(self, schedule: Schedule) -> None:
         self._check_schedule(schedule, None, self.robot_id, self.blid)
-        if not schedule.household_id:
-            raise InvalidArgumentError(
-                "This schedule names no household; take it from list_schedules() of the robot")
         if _is_quiet_time(schedule):
             raise InvalidArgumentError("This is a quiet time and not a cleaning")
 
@@ -528,7 +523,7 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         if rooms is None:
             raise NotSupportedError(
                 "How a Prime robot keeps a schedule for the whole house is not known. Pass "
-                "the rooms to clean: names, or entries of get_rooms()")
+                "the rooms to clean: names, or entries of list_rooms()")
         household = await self._household()
         command = await schedule_command(
             rest, await self._rooms_command("add_schedule()", rooms, ordered, params))

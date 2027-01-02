@@ -220,7 +220,7 @@ class Home:
 
     @overload
     async def add_local(
-        self, address: str, blid: str, password: str = "", *,
+        self, address: str, *, blid: str, password: str = "",
         sku: str | None = None, name: str | None = None,
     ) -> ClassicRobot: ...
 
@@ -230,7 +230,7 @@ class Home:
     ) -> ClassicRobot: ...
 
     async def add_local(
-        self, address: str = "", blid: str = "", password: str = "", *,
+        self, address: str = "", *, blid: str = "", password: str = "",
         client: RoombaClient | None = None, sku: str | None = None, name: str | None = None,
     ) -> ClassicRobot:
         """Add a Classic robot on the local network. It needs no account: give its address,

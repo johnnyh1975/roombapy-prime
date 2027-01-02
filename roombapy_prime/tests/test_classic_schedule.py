@@ -54,7 +54,7 @@ async def test_one_time_for_each_weekday(classic: Any, monkeypatch: pytest.Monke
     assert (monday.weekdays, monday.start) == ([0], time(8, 30))
     assert (wednesday.weekdays, wednesday.start) == ([2], time(17, 5))
     assert (monday.enabled, monday.frequency) == (True, ScheduleFrequency.WEEKLY)
-    assert (monday.robot_id, monday.household_id) == (classic.blid, "")
+    assert (monday.robot_id, monday.household_id) == (classic.blid, None)
 
 
 @pytest.mark.asyncio
@@ -69,7 +69,7 @@ async def test_a_list_of_entries(classic: Any, monkeypatch: pytest.MonkeyPatch) 
     assert (weekly.weekdays, weekly.start, weekly.enabled) == ([2, 6], time(7, 55), True)
     assert (once.weekdays, once.start, once.enabled) == ([5], time(12), False)
     assert (weekly.frequency, once.frequency) == (ScheduleFrequency.WEEKLY, ScheduleFrequency.ONCE)
-    assert weekly.stored == _ROOMS
+    assert weekly.raw == _ROOMS
 
 
 @pytest.mark.asyncio

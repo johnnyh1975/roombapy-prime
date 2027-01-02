@@ -97,7 +97,7 @@ warn and work through 1.x):
 |---|---|
 | `robot.get_robot_parts()` | `rest.get_robot_parts(blid)` |
 | `robot.get_mission_history()` | `rest.get_mission_history(blid, ...)` |
-| `robot.list_maps()` | `rest.list_maps(blid)` |
+| `robot.list_maps()` | `rest.list_maps(blid)`; from 1.3.0 on the robot has `list_maps()` again, with the rooms of each map |
 | `robot.get_favorites()` | `rest.get_favorites()` |
 | `robot.get_schedules(household_id)` | `rest.get_schedules(household_id)` |
 

@@ -64,7 +64,7 @@ On `account.prime_rest()`:
 | `get_schedules()`, and writing back a whole group to turn one off | `list_schedules()`, `set_schedule_enabled()`; both on the robot, too, and there for both kinds |
 | `create_schedules()`, `update_schedules()`, `delete_schedule()` | on the robot `add_schedule()`, `change_schedule()`, `remove_schedule()` |
 | `set_dnd_settings()` with minutes | `set_quiet_times()` with times of day, on the robot too |
-| `get_active_map_versions()`, `get_map_metadata()` and `get_map_version()` for the rooms | `robot.get_maps()` |
+| `get_active_map_versions()`, `get_map_metadata()` and `get_map_version()` for the rooms | `robot.list_maps()` |
 | `get_map_link()` and `parse_map_bundle()` for the outlines of the rooms | `robot.get_floor_plan()` |
 | `get_favorites()` | `list_favorites()`, for Classic accounts too |
 

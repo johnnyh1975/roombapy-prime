@@ -53,7 +53,7 @@ def robot(home: Home, monkeypatch: pytest.MonkeyPatch) -> MagicMock:  # noqa: F8
     downstairs.is_online.return_value = False
     downstairs.kind, downstairs.sku = "prime", "G185020"
     downstairs.get_missions.return_value = []
-    downstairs.get_rooms.return_value = [Room("5", "Hall", False, "M1", "Home")]
+    downstairs.list_rooms.return_value = [Room("5", "Hall", False, "M1", "Home")]
     downstairs.watch_current_state = states
     downstairs.watch_live_map = downstairs.watch_dock = nothing
     monkeypatch.setattr(home.account, "_robot_of_home", lambda _blid: downstairs)
@@ -111,7 +111,7 @@ async def test_a_classic_robot_without_an_account(
 async def test_rooms_are_cleaned_only_with_the_flag(
     robot: MagicMock, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    robot.get_rooms.return_value = [Room("5", "Hall", False, "M1", "Home")]
+    robot.list_rooms.return_value = [Room("5", "Hall", False, "M1", "Home")]
 
     await _run("clean_regions", monkeypatch)
     assert "room Hall" in capsys.readouterr().out

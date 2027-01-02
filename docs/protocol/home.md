@@ -82,8 +82,8 @@ Each robot is an object of its kind, and has only the calls that fit this kind:
 
 | Class | `robot.kind` | Robots | Over | More than the others |
 |---|---|---|---|---|
-| `PrimeRobot` | `prime` | Prime | the cloud | `get_maps()`, `get_rooms()`, `clean_rooms()`, live map, quiet times, more settings |
-| `ClassicSmartRobot` | `classic_smart` | Classic with maps: i, j and s series, Braava m6 | the local network | `get_maps()`, `get_rooms()`, `clean_rooms()`, `use_local()` |
+| `PrimeRobot` | `prime` | Prime | the cloud | `list_maps()`, `list_rooms()`, `clean_rooms()`, live map, quiet times, more settings |
+| `ClassicSmartRobot` | `classic_smart` | Classic with maps: i, j and s series, Braava m6 | the local network | `list_maps()`, `list_rooms()`, `clean_rooms()`, `use_local()` |
 | `ClassicEphemeralRobot` | `classic_ephemeral` | Classic without a lasting map: 600 and 900 series, e series, Essentials | the local network | `use_local()` |
 | `Robot` | `unknown` | a model this library does not know | nothing | |
 
@@ -103,7 +103,7 @@ for robot in home.robots:
 ```
 
 A robot that keeps maps is a `ClassicSmartRobot` from the start, also before it has
-learned one; `get_rooms()` is empty then. A robot of an unknown model is a plain
+learned one; `list_rooms()` is empty then. A robot of an unknown model is a plain
 `Robot`, and its calls raise `NotSupportedError`. If you know that it is a Classic one,
 [`add_local()`](#a-robot-without-an-account) makes it controllable all the same.
 
@@ -119,7 +119,7 @@ for robot in home.robots:
     for mission in missions:
         print(robot.name, mission.started_at, mission.result)
     if isinstance(robot, RoomRobot):
-        for room in await robot.get_rooms():
+        for room in await robot.list_rooms():
             print(robot.name, room.map_name, room.name)
     parts = await robot.get_parts()
     print(robot.name, len(parts.parts), "parts")
@@ -246,7 +246,7 @@ A home needs no iRobot account when all its robots are Classic ones on your netw
 from roombapy_prime import open_home
 
 async with open_home() as home:
-    robot = await home.add_local("192.0.2.20", "0123456789ABCDEF", ":1:1234567890:abcdefgh")
+    robot = await home.add_local("192.0.2.20", blid="0123456789ABCDEF", password=":1:1234567890:abcdefgh")
     state = await robot.get_current_state()
     print(robot.name, robot.sku, state.bat_pct)
 ```
@@ -277,13 +277,13 @@ time. Then nothing is asked, and a robot that is switched off is in the home all
 ```python
 async with open_home() as home:
     await home.add_local(
-        "192.0.2.20", "0123456789ABCDEF", ":1:1234567890:abcdefgh", sku="R980040", name="Garage")
+        "192.0.2.20", blid="0123456789ABCDEF", password=":1:1234567890:abcdefgh", sku="R980040", name="Garage")
     for report in await home.get_current_states():
         print(report.robot.name, "online:", report.online)
 ```
 
-**What comes from iRobot's cloud is missing**: `get_missions()`, `get_parts()`, `get_maps()`,
-`get_rooms()` and `clean_rooms()` raise `NotSupportedError`. `robot.has_history` says so before.
+**What comes from iRobot's cloud is missing**: `get_missions()`, `get_parts()`, `list_maps()`,
+`list_rooms()` and `clean_rooms()` raise `NotSupportedError`. `robot.has_history` says so before.
 `robot.on_account` says whether the account has this robot, and `home.has_account` whether the home
 has an account at all.
 
@@ -322,7 +322,7 @@ from roombapy_prime import PrimeRobot
 
 robot = home.robot("Downstairs", PrimeRobot)
 settings = await robot.change_settings(eco_charge=True, wait=10)
-maps = await robot.get_maps()
+maps = await robot.list_maps()
 ```
 
 Every robot has its [settings, schedules](settings.md) and [favorites](favorites.md#list-favorites).
@@ -345,9 +345,9 @@ change maps and favorites. Do not log in a second time for them.
 | `kind` is `unknown`, and every call raises `NotSupportedError` | the model is not in the library's tables | [tell us the model](https://github.com/johnnyh1975/roombapy-prime/issues) |
 | `NotSupportedError` "reads iRobot's cloud" | the robot was added with `add_local()` and is not on the account | open the home with its account; `robot.has_history` says so before |
 | `ShadowError` with `TIMEOUT` from `add_local()` | something answers at the address and does not say what it is | check the address and the id |
-| `InvalidArgumentError` with `ROOM_UNKNOWN` | no map of this robot has a room of this name; or the rooms come from `get_rooms()` of another robot | the message lists the names; ask this robot for its rooms |
+| `InvalidArgumentError` with `ROOM_UNKNOWN` | no map of this robot has a room of this name; or the rooms come from `list_rooms()` of another robot | the message lists the names; ask this robot for its rooms |
 | `UnknownRobotError` | no robot has this name or id | the message lists the names |
-| `InvalidArgumentError` "No local password is known" from `use_local()` | the account did not give one for this robot | `home.add_local(address, blid, password)`, with the password from the robot |
+| `InvalidArgumentError` "No local password is known" from `use_local()` | the account did not give one for this robot | `home.add_local(address, blid=blid, password=password)`, with the password from the robot |
 | `InvalidArgumentError` with `ROBOT_AMBIGUOUS` from `home.robot()` | several robots fit | use the id, `robot.blid` |
 | a state that does not change, and commands without effect | the robot is offline; the cloud keeps its last state | look at `report.online`, or ask `robot.is_online()` |
 | `CommandError`, `ShadowError` | the robot or the cloud did not answer | [commands.md](commands.md#when-it-goes-wrong), [connection.md](connection.md#when-it-goes-wrong) |

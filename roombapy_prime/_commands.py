@@ -23,7 +23,7 @@ from .models import (
     RobotSettings,
     RoomMetadataEntry,
     RoutineCommand,
-    SettingsChanges,
+    PrimeSettingsChanges,
 )
 from .models._shape import _as_list
 from .models.shadow_state import OPEN_CYCLES
@@ -258,7 +258,7 @@ def room_on(home: P2MapVersion, wanted: str | RoomMetadataEntry) -> RoomMetadata
     if len(found) != 1:
         raise InvalidArgumentError(
             f"{_shown(wanted)} is on this map {len(found)} times. Pass the entry "
-            "from get_rooms() that you mean instead of the name."
+            "from list_rooms() that you mean instead of the name."
         )
     return found[0]
 
@@ -274,7 +274,7 @@ def map_with(
         names = ", ".join(repr(home.name or home.p2map_id) for home in found)
         raise InvalidArgumentError(
             f"Several maps have these rooms: {names}. Pass the entries of "
-            "get_rooms() that you mean instead of the names."
+            "list_rooms() that you mean instead of the names."
         )
     known = sorted({room.name for home in maps for room in home.rooms_metadata if room.name})
     missing = [one for one in rooms if not any(_rooms_for(home, one) for home in maps)]
@@ -427,7 +427,7 @@ def favorite_command(blid: str, favorite: FavoriteV1) -> RoutineCommand:
     return replace(command, asset_id=blid, favorite_id=favorite.favorite_id)
 
 
-#: The key on the wire for each name in SettingsChanges; `pad_wetness` is apart.
+#: The key on the wire for each name in PrimeSettingsChanges; `pad_wetness` is apart.
 _SETTING_KEYS = {
     "audio_volume": "audio.volume",
     "autoevac_freq": "autoevacFreq",
@@ -475,8 +475,8 @@ def settings_to_wire(changes: Mapping[str, Any]) -> dict[str, Any]:
         raise InvalidArgumentError("No setting was given")
     desired: dict[str, Any] = {}
     for name, value in changes.items():
-        if name in SettingsChanges.__annotations__:
-            check_setting(name, value, SettingsChanges)
+        if name in PrimeSettingsChanges.__annotations__:
+            check_setting(name, value, PrimeSettingsChanges)
         if name == "pad_wetness":
             if set(value.to_json()) != {"padPlate"}:
                 raise InvalidArgumentError(

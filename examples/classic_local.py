@@ -27,7 +27,7 @@ async def main() -> None:
 
     async with open_home() as home:
         try:
-            robot = await home.add_local(address, blid, password)
+            robot = await home.add_local(address, blid=blid, password=password)
             state = await robot.get_current_state()
         except CloudError as err:
             # Another program may hold the robot's only local connection.

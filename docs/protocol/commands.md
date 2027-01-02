@@ -69,11 +69,11 @@ The names are those of the app; capitals do not count. Zones work the same way. 
 robot cleans in this order.
 
 The call looks up the maps of the robot and their rooms. Where two maps have the same
-names, or a room was never named in the app, pass the entry from `robot.get_rooms()`
+names, or a room was never named in the app, pass the entry from `robot.list_rooms()`
 instead of the name; it knows its map:
 
 ```python
-rooms = await robot.get_rooms()
+rooms = await robot.list_rooms()
 kitchen = next(one for one in rooms if one.name == "Kitchen" and one.map_name == "Home")
 await robot.clean_rooms([kitchen])
 ```

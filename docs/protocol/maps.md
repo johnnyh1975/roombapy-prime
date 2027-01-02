@@ -38,7 +38,7 @@ iRobot's cloud. A complete program is
 ## List maps and rooms
 
 ```python
-for one in await robot.get_maps():
+for one in await robot.list_maps():
     for room in one.rooms:
         print(one.name, "room", room.room_id, room.name)
     for zone in one.zones:
@@ -59,7 +59,7 @@ map_id, version = one.map_id, one.version
 
 **With the REST client** use `get_map_rooms()`, not `rooms_metadata` of the map. The list on the
 map can miss rooms, and keep rooms that were merged in the app. The document of the map's version
-has the rooms there are, but no zones. `get_map_rooms()` and `robot.get_maps()` read both. Robots
+has the rooms there are, but no zones. `get_map_rooms()` and `robot.list_maps()` read both. Robots
 differ in which of three fields they fill with the version; `current_map_version` takes the right one.
 
 ## Read the maps of a Classic robot
@@ -88,7 +88,7 @@ shapes as iRobot sends it, in metres. The outlines of the rooms come ready to dr
 The outlines of the rooms, for Prime and Classic:
 
 ```python
-for one in await robot.get_maps():
+for one in await robot.list_maps():
     plan = await robot.get_floor_plan(one)
     for room in plan.rooms:
         print(room.room_id, room.name, room.corners)
@@ -224,7 +224,7 @@ server gives none. An empty list was never tried.
 | `floor_type` finds nothing in the file | the key is `type` | use `FloorTypeFeature` |
 | the live map stays empty | the robot is parked, or the server refuses the requests (log: "keep-alive ping failed") | wait; with HTTP 429, watch fewer robots of this account at once |
 | `InvalidArgumentError`, "has no version yet" from `get_floor_plan()` | the cloud names no version of this map | skip it, or wait until the robot has learned it |
-| `RestError` from `get_floor_plan()` | the cloud has no floor plan for this version, or it cannot be read | read `get_maps()` again; go on with the other maps |
+| `RestError` from `get_floor_plan()` | the cloud has no floor plan for this version, or it cannot be read | read `list_maps()` again; go on with the other maps |
 | an update without `livemap_url` | some robots send them about every ten seconds | skip it |
 | the picture is upside down | y grows upwards | turn it around; `decode_rawmap_to_png()` does it already |
 | an edit is refused with "not found" | the map changed in the meantime | read it again and repeat |

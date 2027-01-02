@@ -144,7 +144,7 @@ class ClassicRobot(Robot):
         if client is None and not password:
             raise InvalidArgumentError(
                 f"No local password is known for {self._label}: give it with "
-                "home.add_local(address, blid, password)")
+                "home.add_local(address, blid=..., password=...)")
         await self._control(local)
 
     async def _found_at(self, address: str) -> None:
@@ -355,9 +355,9 @@ class ClassicSmartRobot(ClassicRobot, RoomRobot):
 
     kind = RobotKind.CLASSIC_SMART
 
-    async def get_floor_plan(self, one: RobotMap) -> FloorPlan:
+    async def get_floor_plan(self, robot_map: RobotMap) -> FloorPlan:
         rest = self._cloud("get_floor_plan()")
-        return self._named(await rest.get_floor_plan(self.blid, *self._plan_of(one)), one)
+        return self._named(await rest.get_floor_plan(self.blid, *self._plan_of(robot_map)), robot_map)
 
     async def _maps(self, name: str) -> list[RobotMap]:
         return [

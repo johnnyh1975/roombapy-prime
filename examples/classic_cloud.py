@@ -22,7 +22,7 @@ from roombapy_prime import ClassicRobot, CloudError, RoomRobot, open_home
 
 async def show(robot: ClassicRobot) -> None:
     # A 600 or 900 keeps no map, so there are no rooms to ask for.
-    rooms = await robot.get_rooms() if isinstance(robot, RoomRobot) else []
+    rooms = await robot.list_rooms() if isinstance(robot, RoomRobot) else []
     print(f"  {len({room.map_id for room in rooms})} saved map(s) with rooms")
     for room in rooms:
         kind = "zone" if room.is_zone else "room"

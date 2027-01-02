@@ -264,7 +264,7 @@ async def test_a_whole_mission_ends_in_the_history_with_its_rooms() -> None:
     async with at_home(sim) as home:
 
         async def clean(robot: Robot) -> Any:
-            rooms = (await robot.get_rooms())[:2]  # type: ignore[attr-defined]
+            rooms = (await robot.list_rooms())[:2]  # type: ignore[attr-defined]
             await robot.clean_rooms(rooms, wait=10)  # type: ignore[attr-defined]
             while not (missions := await robot.get_missions()):
                 await asyncio.sleep(0.05)
@@ -282,7 +282,7 @@ async def test_a_classic_robot_with_an_old_map_version_stays_on_its_dock() -> No
     sim = SimulatedHome(["i7"], speed=300)
     async with at_home(sim) as home:
         simulated, robot = sim.robots[0], home.robots[0]
-        rooms = await robot.get_rooms()  # type: ignore[attr-defined]
+        rooms = await robot.list_rooms()  # type: ignore[attr-defined]
         listed = sim.cloud._pmaps(simulated)
         sim.cloud._pmaps = lambda _robot: listed  # type: ignore[method-assign]
         simulated.map_version = "270101T000000"
@@ -310,7 +310,7 @@ async def test_a_classic_robot_takes_one_local_connection() -> None:
     async with at_home(sim) as first:
         await first.robots[0].get_current_state()
         async with open_home() as second:
-            other = await second.add_local(sim.address(simulated), simulated.blid, simulated.password)
+            other = await second.add_local(sim.address(simulated), blid=simulated.blid, password=simulated.password)
             await other.get_current_state()
         assert simulated.evicted >= 1  # type: ignore[attr-defined]
 
@@ -320,7 +320,7 @@ async def test_a_wrong_local_password_is_refused() -> None:
     sim = SimulatedHome(["600"])
     async with sim, open_home() as home:
         with pytest.raises(ShadowError) as caught:
-            robot = await home.add_local(sim.address(sim.robots[0]), sim.robots[0].blid, "wrong")
+            robot = await home.add_local(sim.address(sim.robots[0]), blid=sim.robots[0].blid, password="wrong")
             await robot.get_current_state()
     assert caught.value.reason is CloudErrorReason.LOCAL_PASSWORD_REJECTED
 
@@ -387,7 +387,7 @@ async def test_favorites_and_schedules_of_every_kind_of_robot() -> None:
             await robot.set_schedule_enabled(monday, True)
             assert [one.enabled for one in await robot.list_schedules()] == [True]
 
-            rooms = {"rooms": (await robot.get_rooms())[:1]} if isinstance(robot, RoomRobot) else {}
+            rooms = {"rooms": (await robot.list_rooms())[:1]} if isinstance(robot, RoomRobot) else {}
             friday = await robot.add_schedule([4], clock(10), **rooms)
             friday = await robot.change_schedule(friday, weekdays=[5], start=clock(11, 30))
             assert [(one.weekdays, one.start) for one in await robot.list_schedules()] == [
@@ -402,7 +402,7 @@ async def test_the_floor_plan_has_the_rooms_of_the_map() -> None:
     async with at_home(sim) as home:
         for robot in home.robots:
             assert isinstance(robot, RoomRobot)
-            (one,) = await robot.get_maps()
+            (one,) = await robot.list_maps()
             plan = await robot.get_floor_plan(one)
 
             assert [(room.room_id, room.name) for room in plan.rooms] == [
@@ -421,9 +421,9 @@ async def test_settings_rooms_and_the_live_map_of_a_prime_robot() -> None:
         assert (await robot.change_settings(child_lock=True, wait=5)).child_lock is True
         rest = home.account.prime_rest()
         (plan,) = await rest.list_maps(robot.blid)
-        room = (await robot.get_rooms())[0]
+        room = (await robot.list_rooms())[0]
         await rest.edit_map_checked(plan.p2map_id, SetRoomMetadataV1(room_id=room.room_id, name="Den"))
-        assert (await robot.get_rooms())[0].name == "Den"
+        assert (await robot.list_rooms())[0].name == "Den"
         link = await rest.get_map_link(plan.p2map_id, plan.active_p2mapv_id)
         layers = parse_map_bundle(await rest.download_map_bundle(link.url))
         assert layers["rooms"]["features"][0]["properties"]["name"] == "Den"
@@ -674,7 +674,7 @@ async def test_nothing_hangs_while_connections_break_and_logins_expire(
             while time.monotonic() < end:
                 call = chance.choice([
                     robot.get_current_state, robot.get_current_settings, robot.get_state,
-                    robot.start, robot.stop, robot.get_rooms, robot.get_missions,
+                    robot.start, robot.stop, robot.list_rooms, robot.get_missions,
                     lambda: robot.get_named_shadow(chance.choice(["ro-stats", "rw-software"])),
                 ])
                 async with asyncio.timeout(60):  # Longer than the library may take for anything.

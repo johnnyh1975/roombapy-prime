@@ -30,7 +30,7 @@ async def main() -> None:
                 if not robot.has_history:  # a model this library does not know
                     continue
                 if isinstance(robot, RoomRobot):  # one that keeps maps
-                    for room in await robot.get_rooms():
+                    for room in await robot.list_rooms():
                         kind = "zone" if room.is_zone else "room"
                         print(f"  {kind} {room.name or '(unnamed)'} "
                               f"on {room.map_name or 'its map'}")

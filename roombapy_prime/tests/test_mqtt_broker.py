@@ -412,7 +412,7 @@ async def test_a_classic_robot_over_the_real_roombapy(
         broker.start()
         standing_in = asyncio.ensure_future(robot())
         async with asyncio.timeout(20), open_home() as home:
-            upstairs = await home.add_local("localhost", BLID, "local")
+            upstairs = await home.add_local("localhost", blid=BLID, password="local")
             docked = await upstairs.get_current_state()
             cleaning = await upstairs.start(wait=10)
         standing_in.cancel()

@@ -154,7 +154,7 @@ async def test_a_classic_robot_is_built_when_the_caller_allows_it() -> None:
     assert (robot.blid, robot._from_classic) == (_CLASSIC_BLID, True)
     assert str(robot.kind).startswith("classic")
     with pytest.raises(NotSupportedError, match="classic_rest"):
-        await robot.get_rooms()
+        await robot.list_rooms()
 
 
 @pytest.mark.asyncio

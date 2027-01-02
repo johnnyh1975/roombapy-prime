@@ -3,7 +3,7 @@
 https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md"""
 from __future__ import annotations
 
-from ..vendor_errors import labelled_error
+from ..vendor_errors import _labelled_error
 from ..vendor_errors_classic import classic_dock_text, classic_not_ready_text, classic_vendor_error
 
 from dataclasses import dataclass, field
@@ -366,9 +366,9 @@ class CleanMissionStatus:
     phase: str | None = None
     #: Cleaned so far, in square feet.
     sqft: int | None = None
-    #: Whose numbers these are, for `error_text`.
-    from_classic: bool = False
-    sku: str | None = None
+    #: The library's own, as the next: whose numbers these are, for `error_text`.
+    from_classic: bool = field(default=False, kw_only=True, repr=False, compare=False)
+    sku: str | None = field(default=None, kw_only=True, repr=False, compare=False)
 
     @property
     def activity(self) -> RobotActivity | None:
@@ -392,7 +392,7 @@ class CleanMissionStatus:
         it does not document. `@val` in the text stands for the robot's name. Take `label`:
         the `title` of a Classic robot is often only "Error"."""
         if not self.from_classic:
-            return labelled_error(self.error)
+            return _labelled_error(self.error)
         return classic_vendor_error(self.error, sku=self.sku) if self.error else None
 
     @property
@@ -694,8 +694,8 @@ class DockStatus:
     #: Level of the clean water. Not every dock sends it, and no capability says
     #: so: show it only when it is there.
     tank_lvl: int | None = None
-    #: Whose numbers these are, for `error_text`.
-    from_classic: bool = False
+    #: The library's own: whose numbers these are, for `error_text`.
+    from_classic: bool = field(default=False, kw_only=True, repr=False, compare=False)
 
     @property
     def error_text(self) -> dict[str, str] | None:
@@ -703,7 +703,7 @@ class DockStatus:
         not document. `@val` in the text stands for the robot's name. Take `label`: the
         dock of a Classic robot has no title, and its faults in `state`."""
         if not self.from_classic:
-            return labelled_error(self.error)
+            return _labelled_error(self.error)
         if self.error:
             return classic_dock_text(self.error)
         return classic_dock_text(self.state) if _is_dock_fault(self.state) else None

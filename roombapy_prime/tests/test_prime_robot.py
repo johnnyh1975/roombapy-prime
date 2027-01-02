@@ -2359,10 +2359,10 @@ async def test_the_mission_history_defaults_to_the_robots_own_blid() -> None:
 
 #: The REST passthroughs PrimeRobot had and neither Roomba+ nor a known
 #: outside user called; 1.0 removed them.
-#: The calls are on account.prime_rest().
+#: The calls are on account.prime_rest(). `list_maps()` is back since 1.3, in another form.
 _REMOVED = (
     "set_map_name", "set_map_orientation", "delete_map", "get_map_region_ids",
-    "get_map_raw_link", "get_map_link", "list_maps", "edit_map", "edit_map_checked",
+    "get_map_raw_link", "get_map_link", "edit_map", "edit_map_checked",
     "edit_map_v2", "edit_map_v2_checked", "get_live_map_stream", "create_favorite",
     "update_favorite", "delete_favorite", "order_favorite", "get_dnd_settings_raw",
     "get_automations_raw", "get_firmware_raw", "get_firmware", "get_user_households",

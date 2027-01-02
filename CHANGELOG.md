@@ -27,8 +27,8 @@ What changed for a user of the library. What robots and the cloud send is in
   every week, with the days and times of Python and, where the robot knows rooms, for rooms by
   name. What a robot cannot keep is refused before anything is sent.
   [`settings.md`](docs/protocol/settings.md#add-or-delete-a-schedule)
-- `get_maps()` on every robot that keeps maps: `RobotMap` has its name, rooms, zones and version
-  in the same form for both kinds. `get_rooms()` lists the rooms of a map before its zones now.
+- `list_maps()` on every robot that keeps maps: `RobotMap` has its name, rooms, zones and version
+  in the same form for both kinds. `list_rooms()` lists the rooms of a map before its zones now.
   [`maps.md`](docs/protocol/maps.md#list-maps-and-rooms)
 - `get_floor_plan()` on every robot that keeps maps, and on both REST clients: `FloorPlan` has the
   outline of each room in metres, in the same form for both kinds.
@@ -38,12 +38,12 @@ What changed for a user of the library. What robots and the cloud send is in
   or two passes, gentle mode, scrubbing and how wet the pad is. `OperatingMode` has names for the
   modes. A mode that the robot does not have is refused.
   [`commands.md`](docs/protocol/commands.md#choose-how-to-clean)
-- `RobotSettings` has six settings of Classic robots: `bin_pause`, `open_only`, `gentle`,
+- `RobotSettings` has six settings of Classic robots: `bin_pause`, `open_only`, `gentle_mode`,
   `rank_overlap`, `odoa_mode` and `charge_light`.
 - Tools: simulated Classic robots answer a search on the network, and keep schedules.
 - Tools: a simulated Max 775 Combo (`775`), which empties its bin and fills its water in the
   middle of a mission.
-- `Schedule.stored`: the entry of a Classic robot as it sent it. `ClassicFavorite.is_deleted`.
+- `Schedule.raw`: the entry of a Classic robot as it sent it. `ClassicFavorite.is_deleted`.
 
 ### Fixed
 
@@ -66,6 +66,14 @@ What changed for a user of the library. What robots and the cloud send is in
 - The errors of the connection to the cloud say in plain words what happened and what to do next.
   Topics and codes follow in brackets. `reason` is what to check in a program: it is unchanged,
   only the texts are new.
+
+Names of 1.3.0b1 and 1.3.0b2 that change before 1.3.0; nothing of 1.2.0 does:
+
+- `robot.get_rooms()` is `list_rooms()`, like `list_schedules()` and `list_favorites()`.
+- `SettingsChanges` is `PrimeSettingsChanges`, beside `ClassicSettingsChanges`.
+- `add_local("192.0.2.20", blid, password)` is `add_local("192.0.2.20", blid=blid, password=password)`:
+  an id and a password given the wrong way round were not noticed.
+- `create_prime_robot()` has no `from_classic` any more: Classic robots come from a `Home`.
 
 ## [1.3.0b2] - 2027-01-01
 

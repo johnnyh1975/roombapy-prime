@@ -20,7 +20,7 @@ __all__ = [
     "Langs2Status",
     "PrecheckStatus",
     "RobotSettings",
-    "SettingsChanges",
+    "PrimeSettingsChanges",
 ]
 
 @dataclass(frozen=True)
@@ -162,7 +162,8 @@ class RobotSettings:
     bin_pause: bool | None = None
     #: True leaves out the edges of the rooms.
     open_only: bool | None = None
-    gentle: bool | None = None
+    #: Less suction and brush.
+    gentle_mode: bool | None = None
     #: How far the lanes overlap: 15 on a vacuum, 67 or 85 on a Braava.
     rank_overlap: int | None = None
     #: How a robot with a camera avoids things: 0 automatic, 1 only docks, 2 not at all.
@@ -236,7 +237,7 @@ class RobotSettings:
             ),
             bin_pause=data.get("binPause"),
             open_only=data.get("openOnly"),
-            gentle=bool(gentle) if isinstance(gentle, int) else None,
+            gentle_mode=bool(gentle) if isinstance(gentle, int) else None,
             rank_overlap=data.get("rankOverlap"),
             odoa_mode=data.get("odoaMode"),
             charge_light=data.get("chrgLrPtrn"),
@@ -265,7 +266,7 @@ class ClassicSettingsChanges(CommonSettingsChanges, total=False):
     bin_pause: bool
     #: 0 docking and charging, 1 docking, 2 nothing.
     charge_light: int
-    gentle: bool
+    gentle_mode: bool
     #: 0 automatic, 1 only docks, 2 not at all.
     odoa_mode: int
     open_only: bool
@@ -276,7 +277,7 @@ class ClassicSettingsChanges(CommonSettingsChanges, total=False):
     sched_hold: bool
 
 
-class SettingsChanges(CommonSettingsChanges, total=False):
+class PrimeSettingsChanges(CommonSettingsChanges, total=False):
     """What `PrimeRobot.change_settings()` takes, by the names of RobotSettings. Left
     out is what the app does not write or robots ignore.
 

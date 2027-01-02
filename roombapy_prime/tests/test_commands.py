@@ -39,7 +39,7 @@ from roombapy_prime.models import (
     RobotSettings,
     RoomMetadataEntry,
     RoutineCommand,
-    SettingsChanges,
+    PrimeSettingsChanges,
 )
 from roombapy_prime.prime_robot import PrimeRobot
 from roombapy_prime.rest import PrimeRestClient
@@ -343,7 +343,7 @@ def _account_has(fake: _Robot, *maps: P2MapVersion) -> AsyncMock:
 
 @pytest.mark.asyncio
 async def test_a_room_whose_id_came_as_a_number_is_cleaned(fake: _Robot) -> None:
-    """get_rooms() has every id as a text."""
+    """list_rooms() has every id as a text."""
     _account_has(fake, P2MapVersion.from_json({"p2map_id": "MAP1", "rooms_metadata": [
         {"room_id": 11, "room_metadata": {"name": None, "region_type": "rid"}}]}))
 
@@ -426,7 +426,7 @@ async def test_a_room_that_two_names_fit_is_in_doubt(fake: _Robot) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("maps", "rooms", "says"), [
-    ([_home(), _upstairs()], ["Kitchen"], "'Home', 'Upstairs'. Pass the entries of get_rooms\\("),
+    ([_home(), _upstairs()], ["Kitchen"], "'Home', 'Upstairs'. Pass the entries of list_rooms\\("),
     ([_home(), _upstairs("Office")], ["Kitchen", "Office"], "on different maps.*'Office'"),
     ([_home(), _upstairs("Office")], ["Kitchen", "Attic"], "No map of this robot has 'Attic'\\."),
     ([_home()], [Room("11", "Attic", False, "MAP1", None)], "No map"),
@@ -701,18 +701,18 @@ async def test_change_settings_sends_nothing_it_does_not_know(
 
 def test_each_setting_is_written_to_the_key_it_is_read_from() -> None:
     """One table writes, `RobotSettings.from_json` reads; they must agree."""
-    assert set(SettingsChanges.__annotations__) == {*_SETTING_KEYS, "pad_wetness"}
+    assert set(PrimeSettingsChanges.__annotations__) == {*_SETTING_KEYS, "pad_wetness"}
     for name, key in _SETTING_KEYS.items():
         outer, _, inner = key.partition(".")
         answer = {outer: {inner: 1}} if inner else {key: 1}
         assert getattr(RobotSettings.from_json(answer), name) == 1, name
 
 
-@pytest.mark.parametrize("name", sorted(set(SettingsChanges.__annotations__) - {"pad_wetness"}))
+@pytest.mark.parametrize("name", sorted(set(PrimeSettingsChanges.__annotations__) - {"pad_wetness"}))
 def test_each_setting_is_read_where_it_is_written(name: str) -> None:
     """Two tables that have to agree: with another key the change would never be seen."""
     other = {"name": "x", "timezone": "x"}
-    sample: Any = other.get(name, 1 if get_type_hints(SettingsChanges)[name] is int else True)
+    sample: Any = other.get(name, 1 if get_type_hints(PrimeSettingsChanges)[name] is int else True)
     (key, value), = _commands.settings_to_wire({name: sample}).items()
     reported: Any = value
     for part in reversed(key.split(".")):

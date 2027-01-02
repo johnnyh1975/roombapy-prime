@@ -74,7 +74,7 @@ async def test_the_settings_are_read_also_those_that_come_late(classic: Any) -> 
     assert (settings.bin_pause, settings.open_only, settings.sched_hold) == (False, False, False)
     assert settings.timezone == "Europe/Berlin"
     # What a 980 does not have is None, and not off.
-    assert (settings.child_lock, settings.gentle, settings.rank_overlap) == (None, None, None)
+    assert (settings.child_lock, settings.gentle_mode, settings.rank_overlap) == (None, None, None)
 
 
 @pytest.mark.asyncio
@@ -101,8 +101,8 @@ async def test_a_change_goes_out_in_one_message_and_pairs_together(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("has", "changes", "sent"), [
-    ({"gentle": 1}, {"gentle": False}, {"gentle": 0}),
-    ({"gentleMode": False}, {"gentle": True}, {"gentleMode": True}),
+    ({"gentle": 1}, {"gentle_mode": False}, {"gentle": 0}),
+    ({"gentleMode": False}, {"gentle_mode": True}, {"gentleMode": True}),
     ({"padWetness": {"disposable": 1, "reusable": 2, "padPlate": 0}},
      {"pad_wetness": PadWetnessParam(disposable=2)},
      {"padWetness": {"disposable": 2, "reusable": 2}}),
@@ -141,7 +141,7 @@ async def test_what_models_call_differently_goes_out_as_this_one_says_it(
     ({"vac_high": True, "carpet_boost": True}, InvalidArgumentError,
      "vac_high=True counts only with carpet_boost=False"),
     ({"child_lock": True}, NotSupportedError, "does not report child_lock"),
-    ({"gentle": True}, NotSupportedError, "does not report gentle"),
+    ({"gentle_mode": True}, NotSupportedError, "does not report gentle_mode"),
 ])
 async def test_what_cannot_be_changed_is_refused_and_nothing_is_sent(
     classic: Any, changes: dict[str, Any], error: type[Exception], says: str
@@ -323,7 +323,7 @@ def test_the_keys_are_those_of_a_recorded_robot() -> None:
 def test_each_setting_is_read_where_it_is_written() -> None:
     """Two tables that have to agree: with another key the change would never be seen."""
     names = set(ClassicSettingsChanges.__annotations__)
-    assert names == {*_KEYS, "gentle", "pad_wetness"}
+    assert names == {*_KEYS, "gentle_mode", "pad_wetness"}
     for name, key in _KEYS.items():
         assert getattr(RobotSettings.from_json({key: 1}), name) == 1, name
 
@@ -333,4 +333,4 @@ def test_each_setting_is_read_where_it_is_written() -> None:
     ({}, None), ({"gentle": "on"}, None),
 ])
 def test_the_gentle_mode_has_two_names(sent: dict[str, Any], gentle: bool | None) -> None:
-    assert RobotSettings.from_json(cast(dict[str, Any], sent)).gentle is gentle
+    assert RobotSettings.from_json(cast(dict[str, Any], sent)).gentle_mode is gentle
