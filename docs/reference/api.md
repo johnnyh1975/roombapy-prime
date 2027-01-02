@@ -348,6 +348,7 @@ Inherits: `CloudRestClient`.
 | `await .get_mission_history(blid: str, *, max_reports: int \| None=None, max_age: int \| None=None, filter_type: str \| None=None, exclusive_start_timestamp: int \| None=None, supported_done_codes: list[str] \| None=None) -> Any` | The missions of a Prime robot, as the list iRobot sends. |
 | `await .list_schedules(household_id: str \| None=None) -> list[Schedule]` | The schedules of a household: of the only one on the account, or of `household_id`. |
 | `await .set_schedule_enabled(schedule: Schedule, enabled: bool) -> None` | Turns a schedule of `list_schedules()` on or off. |
+| `await .edit_schedule(schedule: Schedule, edit: Callable[[ScheduleOptions], ScheduleOptions]) -> Schedule` | Changes what `robot.change_schedule()` has no argument for, such as the frequency: `edit` gets the schedule as the cloud has it now and returns the new one, ... |
 | `await .get_schedules(household_id: str) -> SchedulesResponse` | The schedules of a household, in groups. |
 | `await .get_schedules_raw(household_id: str) -> Any` | The answer behind `get_schedules()`, unread. |
 | `await .delete_schedule(household_id: str, household_schedule_id: str) -> dict[str, Any]` | Deletes a group of schedules by its `household_schedule_id`. |

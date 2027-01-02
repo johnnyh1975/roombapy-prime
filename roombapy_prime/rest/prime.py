@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, time
 from typing import Any
 
@@ -51,7 +51,7 @@ from ..models import (
 from ..models.enums_common import _enum_or_none
 from ..models.p2map_info import RoomMetadataEntry, rooms_of_map
 from ..models.schedules_dnd import read_schedules
-from ._schedules import change_entry
+from ._schedules import change_entry, edited_options
 from ._transport import _LOGGER, _page, _path_segment
 from .errors import RestError
 from .._redact import mask_id
@@ -464,6 +464,17 @@ class PrimeRestClient(CloudRestClient):
         Raises InvalidArgumentError and sends nothing when the schedule is gone.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#turn-a-schedule-on-or-off"""
         await change_entry(self, schedule, lambda options: {**options, "enabled": enabled})
+
+    async def edit_schedule(
+        self, schedule: Schedule, edit: Callable[[ScheduleOptions], ScheduleOptions]
+    ) -> Schedule:
+        """Changes what `robot.change_schedule()` has no argument for, such as the frequency:
+        `edit` gets the schedule as the cloud has it now and returns the new one, made with
+        `replace()`. Only what differs is changed. Returns the schedule as it was sent.
+
+        Reads, waits and raises as `set_schedule_enabled()`. Nothing is sent when `edit` raises.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-schedule"""
+        return await change_entry(self, schedule, lambda options: edited_options(options, edit))
 
     async def _put_schedules(
         self, household_id: str, household_schedule_id: str, schedules: list[dict[str, Any]]
