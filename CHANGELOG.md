@@ -92,6 +92,8 @@ What changed for a user of the library. What robots and the cloud send is in
   `list_missions()` refuses a negative `limit` and a text as `before`. Before, the robot or the cloud got them.
 - `ended_on_dock` of a mission is True or False. Before, it was 1 or 0 as sent.
 - The examples end with a message, not with a traceback, when the account has several robots.
+- On Python 3.11, the settings and schedules of a Classic robot that reports something all the time are read
+  within five seconds. Before, `get_current_settings()` could go on reading as long as the robot talked.
 - `robot.name` is the new name after `change_settings(name=...)`, not only after the next login.
 - Closing a home leaves no "was never awaited" and no "exception was never retrieved" of its own in the log.
   A failure that repeats is logged as a warning once, and without a traceback when the cloud is down.

@@ -56,6 +56,7 @@ _TOOL = "tools/roombapy_prime_tools/x.py"
     (_LIBRARY, 'raise mqtt_client.ShadowError("x") from exc\n', "error without a reason"),
     (_LIBRARY, 'raise ShadowError("x", reason=ErrorReason.UNKNOWN)\n', "error without a reason"),
     (_LIBRARY, 'raise ValueError("x")\n', "plain error"),
+    (_LIBRARY, "async def f():\n    await asyncio.wait_for(done.wait(), 5)\n", "lossy wait"),
     (_LIBRARY, "from roombapy_prime_tools import diagnostics\n", "layers"),
     (_LIBRARY, "def f():\n    import roombapy_prime_tools.diagnostics\n", "layers"),
     ("roombapy_prime/models/x.py", "def f():\n    pass\n", "exports"),

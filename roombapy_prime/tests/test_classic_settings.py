@@ -240,20 +240,23 @@ async def test_a_connection_that_breaks_off_is_not_the_end_of_what_the_robot_say
 async def test_a_robot_that_never_falls_silent_is_read_all_the_same(
     classic: Any, robots: list[_Robot], monkeypatch: pytest.MonkeyPatch  # noqa: F811
 ) -> None:
+    """It speaks at every turn of the event loop, so also in the one in which the time is up."""
     monkeypatch.setattr(_classic_local, "_KEYS_TIMEOUT", 0.1)
+    clock = asyncio.get_running_loop().time
+    falls_silent = clock() + 3
 
     async def talk() -> None:
-        while True:
-            await asyncio.sleep(0.005)
+        while clock() < falls_silent:
+            await asyncio.sleep(0)
             for robot in robots:
                 robot.report({"signal": {"rssi": -50}})
 
     talking = asyncio.ensure_future(talk())
-    try:
-        async with asyncio.timeout(10):
-            assert (await classic.get_current_settings()).stop_when_bin_full is False
-    finally:
-        talking.cancel()
+    settings = await classic.get_current_settings()
+
+    assert settings.stop_when_bin_full is False
+    assert not talking.done()
+    talking.cancel()
 
 
 @pytest.mark.asyncio
