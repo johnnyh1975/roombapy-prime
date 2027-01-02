@@ -532,7 +532,8 @@ class PrimeRestClient(CloudRestClient):
         `set_quiet_times(time(22), time(7, 30))`. The household as in
         `list_schedules()`.
 
-        Nobody has done it successfully yet; `get_dnd_settings()` says whether it took.
+        Provisional: nobody has done it successfully yet, so a minor release may change this
+        call. `get_dnd_settings()` says whether it took.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#set-quiet-times"""
         quiet = DNDDailySchedule.from_clock(start.hour, start.minute, end.hour, end.minute)
         await self.set_dnd_settings(await self._household(household_id), quiet.to_json())

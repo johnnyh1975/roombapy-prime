@@ -64,7 +64,6 @@ from .models import (
     ConnectionStatusShadow,
     CommandParams,
     CurrentStateShadow,
-    DNDStatusResponse,
     DockReport,
     FavoriteV1,
     FloorPlan,
@@ -72,6 +71,7 @@ from .models import (
     MissionTimelineReport,
     NamedShadow,
     PositionUpdateMessage,
+    QuietTimes,
     RobotSettings,
     RoutineCommand,
     Schedule,
@@ -487,18 +487,20 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
                 "times belong to one")
         return household
 
-    async def get_quiet_times(self) -> DNDStatusResponse:
+    async def get_quiet_times(self) -> QuietTimes:
         """When the robots of its household stay quiet, for all of them together: `start` and
         `end` are None when no time is set. Raises RestError, and NotSupportedError when no
         household lists this robot.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#set-quiet-times"""
         rest = self._cloud("get_quiet_times()")
-        return await rest.get_dnd_settings(await self._household())
+        stored = await rest.get_dnd_settings(await self._household())
+        return QuietTimes(stored.start, stored.end, stored)
 
     async def set_quiet_times(self, start: time, end: time) -> None:
         """Keeps all robots of its household quiet every day from `start` to `end`:
-        `set_quiet_times(time(22), time(7, 30))`. Nobody has done it successfully yet;
-        `get_quiet_times()` says whether it took. Raises as `get_quiet_times()`, and
+        `set_quiet_times(time(22), time(7, 30))`. Provisional: nobody has done it successfully
+        yet, so a minor release may change this call; `get_quiet_times()` says whether it took.
+        Raises as `get_quiet_times()`, and
         InvalidArgumentError for anything but a time of day.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#set-quiet-times"""
         rest = self._cloud("set_quiet_times()")

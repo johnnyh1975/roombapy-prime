@@ -12,6 +12,7 @@ from typing import Any
 from ..vendor_errors import _labelled_error
 from ..vendor_errors_classic import classic_vendor_error
 from .enums_common import _enum_or_none
+from .error_texts import ErrorText, _as_text
 from .obstacle_review import OdoaFeatures
 
 
@@ -447,14 +448,14 @@ class MissionHistoryEntry:
         return _moment(self.timestamp)
 
     @property
-    def error_text(self) -> dict[str, str] | None:
+    def error_text(self) -> ErrorText | None:
         """iRobot's English text for `end_error_code`, or None without an error, for a
         number without a text, and when `from_classic` is None.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/error-texts.md"""
         if not self.end_error_code or self.from_classic is None:
             return None
         look_up = classic_vendor_error if self.from_classic else _labelled_error
-        return look_up(self.end_error_code)
+        return _as_text(look_up(self.end_error_code))
 
     @property
     def result(self) -> MissionResult | None:

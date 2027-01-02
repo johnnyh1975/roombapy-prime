@@ -62,7 +62,7 @@ errors = [event.error.value for event in mission.timeline if event.error]
 ```
 
 `result` says how it ended, None for an ending the library does not know.
-`done_code` and `done_raw` have what was sent. The errors are in the timeline. `end_error_code` is the error that ended the mission, and `error_text` iRobot's text for it; it is 0 when there was
+`done_code` and `done_raw` have what was sent. The errors are in the timeline. `end_error_code` is the error that ended the mission, and `error_text` [iRobot's text](error-texts.md#show-the-text-of-a-state) for it; it is 0 when there was
 none, and was 0 on some missions that got stuck too. Do not read `error_code`: the
 robots leave it out, and it goes with 2.0. All values:
 [below](#how-a-mission-ended).

@@ -34,12 +34,17 @@ What changed for a user of the library. What robots and the cloud send is in
   outline of each room in metres, in the same form for both kinds.
   [`maps.md`](docs/protocol/maps.md#read-the-floor-plan)
 - `PrimeRobot.get_quiet_times()` and `set_quiet_times()` find the household of the robot themselves.
+  The first returns `QuietTimes` with a `start` and an `end`. The second is provisional: nobody has
+  seen it work yet.
 - `clean_rooms()` takes `params` on every robot that knows rooms, also on a Classic one: the mode, one
   or two passes, gentle mode, scrubbing and how wet the pad is. `OperatingMode` has names for the
   modes. A mode that the robot does not have is refused.
   [`commands.md`](docs/protocol/commands.md#choose-how-to-clean)
 - `RobotSettings` has six settings of Classic robots: `bin_pause`, `open_only`, `gentle_mode`,
   `rank_overlap`, `odoa_mode` and `charge_light`.
+- `error_text` and `not_ready_text` are an `ErrorText`: `print(text)` shows what it is, `text.content`
+  what to do, and `text.for_robot("Downstairs")` puts the name in. It is still the dictionary of 1.2.
+  [`error-texts.md`](docs/protocol/error-texts.md#show-the-text-of-a-state)
 - Tools: simulated Classic robots answer a search on the network, and keep schedules.
 - Tools: a simulated Max 775 Combo (`775`), which empties its bin and fills its water in the
   middle of a mission.

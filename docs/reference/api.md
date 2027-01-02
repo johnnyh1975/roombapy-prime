@@ -191,7 +191,7 @@ Inherits: `RoomRobot`.
 | `await .trigger_echo_via_shadow(value: object=True, timeout: float=8.0) -> ShadowResponse` | Writes `echo` to the shadow `rw-constatus`. |
 | `await .send_simple_command(command: str, initiator: str='localApp') -> bool` | Sends any command by its name, see `MissionCommandType`; it can move the robot. |
 | `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> CurrentStateShadow \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `list_rooms()` for a room without a name and where two maps have the same names. |
-| `await .get_quiet_times() -> DNDStatusResponse` | When the robots of its household stay quiet, for all of them together: `start` and `end` are None when no time is set. |
+| `await .get_quiet_times() -> QuietTimes` | When the robots of its household stay quiet, for all of them together: `start` and `end` are None when no time is set. |
 | `await .set_quiet_times(start: time, end: time) -> None` | Keeps all robots of its household quiet every day from `start` to `end`: `set_quiet_times(time(22), time(7, 30))`. |
 | `await .run_favorite(favorite: str \| Favorite \| FavoriteV1, *, wait: float \| None=None) -> CurrentStateShadow \| None` | Runs a favorite: one of `list_favorites()`, or its name or id, or a FavoriteV1 of `rest.list_favorites()`. |
 | `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Sends a command you built, such as one with other parameters for each room. |
@@ -435,6 +435,10 @@ Dataclasses: `ClassicMap`, `ClassicRoom`.
 Enums: `FurnitureType`, `NamedShadow`, `RoomCategory`, `RoomType`,
 `RoomTypeValue`.
 
+### `error_texts`
+
+Classes: `ErrorText`.
+
 ### `favorites`
 
 Dataclasses: `ClassicFavorite`, `FavoriteTimeEstimate`, `FavoriteV1`.
@@ -590,8 +594,8 @@ Functions: `parse_default_routines`.
 
 Dataclasses: `Automation`, `DNDDailySchedule`, `DNDEndsAt`,
 `DNDStatusResponse`, `HouseholdSchedule`, `HouseholdScheduleUpdate`,
-`Schedule`, `ScheduleDateEntry`, `ScheduleOptions`, `SchedulesList`,
-`SchedulesResponse`, `ScheduleTime`.
+`QuietTimes`, `Schedule`, `ScheduleDateEntry`, `ScheduleOptions`,
+`SchedulesList`, `SchedulesResponse`, `ScheduleTime`.
 
 Enums: `ScheduleFrequency`.
 

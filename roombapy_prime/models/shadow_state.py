@@ -11,6 +11,7 @@ from enum import IntEnum, StrEnum
 from typing import Any
 
 from .enums_common import _enum_or_none
+from .error_texts import ErrorText, _as_text
 from .robot_settings import CapabilityFlags, DigiCap
 
 from ._shape import _as_list
@@ -387,21 +388,20 @@ class CleanMissionStatus:
         return known
 
     @property
-    def error_text(self) -> dict[str, str] | None:
-        """iRobot's title and explanation for `error`, or None for a number
-        it does not document. `@val` in the text stands for the robot's name. Take `label`:
-        the `title` of a Classic robot is often only "Error"."""
+    def error_text(self) -> ErrorText | None:
+        """iRobot's text for `error`, or None for a number it does not document: its `label`
+        says what it is, its `content` what to do."""
         if not self.from_classic:
-            return _labelled_error(self.error)
-        return classic_vendor_error(self.error, sku=self.sku) if self.error else None
+            return _as_text(_labelled_error(self.error))
+        return _as_text(classic_vendor_error(self.error, sku=self.sku) if self.error else None)
 
     @property
-    def not_ready_text(self) -> dict[str, str] | None:
-        """Why a Classic robot does not start, from `not_ready`; take `label`. None
+    def not_ready_text(self) -> ErrorText | None:
+        """Why a Classic robot does not start, from `not_ready`, as `error_text`. None
         for a Prime robot: what its numbers mean is not known."""
         if not self.from_classic or not self.not_ready:
             return None
-        return classic_not_ready_text(self.not_ready, sku=self.sku)
+        return _as_text(classic_not_ready_text(self.not_ready, sku=self.sku))
 
     @classmethod
     def from_json(
@@ -698,15 +698,14 @@ class DockStatus:
     from_classic: bool = field(default=False, kw_only=True, repr=False, compare=False)
 
     @property
-    def error_text(self) -> dict[str, str] | None:
-        """iRobot's title and explanation for `error`, or None for a number it does
-        not document. `@val` in the text stands for the robot's name. Take `label`: the
-        dock of a Classic robot has no title, and its faults in `state`."""
+    def error_text(self) -> ErrorText | None:
+        """iRobot's text for `error`, or None for a number it does not document: its `label`
+        says what it is, its `content` what to do. The dock of a Classic robot has its faults
+        in `state`."""
         if not self.from_classic:
-            return _labelled_error(self.error)
-        if self.error:
-            return classic_dock_text(self.error)
-        return classic_dock_text(self.state) if _is_dock_fault(self.state) else None
+            return _as_text(_labelled_error(self.error))
+        number = self.error or (self.state if _is_dock_fault(self.state) else None)
+        return _as_text(classic_dock_text(number))
 
     @classmethod
     def from_json(cls, data: dict[str, Any], *, from_classic: bool = False) -> DockStatus:

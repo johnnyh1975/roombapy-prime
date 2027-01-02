@@ -10,6 +10,7 @@ mean something else in the other one.
 
 | I want to … | | For |
 |---|---|---|
+| show the fault of a robot I read | [Show the text of a state](#show-the-text-of-a-state) | both |
 | show what an error of a Prime robot means | [Name an error of a Prime robot](#name-an-error-of-a-prime-robot) | Prime |
 | show what an error of a Classic robot means | [Name an error of a Classic robot](#name-an-error-of-a-classic-robot) | Classic |
 | say why a Classic robot does not start | [Say why it does not start](#say-why-it-does-not-start) | Classic |
@@ -23,6 +24,30 @@ and Portuguese; any other language gives English.
 
 Errors of the library itself, such as a rejected login, are something else:
 see [connection.md](connection.md#errors).
+
+## Show the text of a state
+
+```python
+state = await robot.get_current_state()
+status = state.clean_mission_status
+if status is not None and status.error:
+    text = status.error_text
+    print(text.for_robot(robot.name).label if text else f"Error {status.error}")
+```
+
+`error_text` is there for a fault of the robot, `not_ready_text` for the reason why a Classic robot
+does not start, both at `state.clean_mission_status`; `state.dock` and a mission from
+`get_missions()` have an `error_text` too. Each is an `ErrorText`:
+
+| | |
+|---|---|
+| `text.label`, `str(text)` | what it is, in a few words |
+| `text.content` | what happened and what to do; None when iRobot has no more |
+| `text.for_robot("Downstairs")` | the same with this name where iRobot's texts have `@val` |
+
+They know which kind of robot sent the number. They are in English; for another language look up the
+number as below. **None means that iRobot has no text for this number**, not that there is no
+error: show the number then.
 
 ## Name an error of a Prime robot
 
@@ -41,13 +66,8 @@ else:
 **None means that iRobot has no text for this number**, not that there is no
 error. Show the number then. 0 means that there is none.
 
-`CleanMissionStatus.error_text` and `DockStatus.error_text` give the English
-text beside the number they hold, and so does `error_text` of a mission from
-`get_missions()`.
-
-They know which kind of robot sent the number, so a state from `home.robot()` has
-the right text for a Classic robot too. Take `label` there. Its dock has no number of
-its own for a fault: `DockStatus.error_text` reads `state` then.
+The dock of a Classic robot has no number of its own for a fault: `DockStatus.error_text` reads its
+`state` then.
 
 ## Name an error of a Classic robot
 

@@ -17,6 +17,7 @@ __all__ = [
     "DNDDailySchedule",
     "DNDEndsAt",
     "DNDStatusResponse",
+    "QuietTimes",
     "HouseholdSchedule",
     "HouseholdScheduleUpdate",
     "Schedule",
@@ -401,6 +402,17 @@ class DNDStatusResponse:
             ends_at=data.get("endsAt"),
             status=_as_dict(data.get("status")),
         )
+
+
+@dataclass(frozen=True)
+class QuietTimes:
+    """When the robots of a household stay quiet every day, on the clock of the robots."""
+
+    #: Both are None when no time is set.
+    start: time | None
+    end: time | None
+    #: All that the cloud sent, also what is set for once.
+    stored: DNDStatusResponse = field(repr=False, compare=False)
 
 
 @dataclass(frozen=True)

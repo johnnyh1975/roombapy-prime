@@ -571,7 +571,7 @@ async def test_quiet_times_are_those_of_the_household_of_the_robot(
 
     assert cloud.sent == [("PUT", "/v1/households/HOME/settings/dnd")]
     quiet = await prime.get_quiet_times()
-    assert (quiet.start, quiet.end) == (time(22), time(7, 30))
+    assert (quiet.start, quiet.end, quiet.stored.daily_start) == (time(22), time(7, 30), 22 * 60)
 
 
 @pytest.mark.asyncio

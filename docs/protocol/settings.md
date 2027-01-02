@@ -273,7 +273,8 @@ quiet = await robot.get_quiet_times()
 print(quiet.start, quiet.end)
 ```
 
-**Nobody has done this successfully yet.** The form comes from the app; the
+**Nobody has set them successfully yet.** So `set_quiet_times()` is provisional and may change in a
+minor release. The form comes from the app; the
 only attempt sent both forms at once and was refused with HTTP 400. If it works
 for you, [tell us](https://github.com/johnnyh1975/roombapy-prime/issues).
 
@@ -459,8 +460,9 @@ the id inside `options`; both places are read.
 
 ### Fields of quiet times
 
-`DNDStatusResponse`, all known from the app; the accounts that were read had
-none set:
+`QuietTimes`, from `robot.get_quiet_times()`, has `start` and `end` as a `datetime.time`, both None
+when no time is set, and the rest as `stored`. That is a `DNDStatusResponse`, as from
+`rest.get_dnd_settings()`, all known from the app; the accounts that were read had none set:
 
 | Attribute | Key | Is |
 |---|---|---|

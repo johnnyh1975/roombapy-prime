@@ -13,6 +13,7 @@ from .errors import CloudError, CloudErrorReason, CommandError, InvalidArgumentE
 from .models import (
     CommandParams,
     CurrentStateShadow,
+    ErrorText,
     FavoriteV1,
     MissionCommandType,
     OperatingMode,
@@ -228,10 +229,9 @@ def _report(state: CurrentStateShadow) -> str:
     return f"It reports: {state.activity or 'unknown'}, not ready: {not_ready}, error: {error}."
 
 
-def _named(number: int | None, text: dict[str, str] | None) -> str:
+def _named(number: int | None, text: ErrorText | None) -> str:
     """A number with iRobot's short name for it, where there is one."""
-    name = text and (text.get("label") or text.get("title"))
-    return f"{number} ({name})" if name else str(number)
+    return f"{number} ({text.label})" if text else str(number)
 
 
 def loosely(name: str | None) -> str | None:
