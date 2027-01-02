@@ -33,13 +33,24 @@ What changed for a user of the library. What robots and the cloud send is in
 - `get_floor_plan()` on every robot that keeps maps, and on both REST clients: `FloorPlan` has the
   outline of each room in metres, in the same form for both kinds.
   [`maps.md`](docs/protocol/maps.md#read-the-floor-plan)
-- `PrimeRobot.get_quiet_times()` and `set_quiet_times()` find the household of the robot themselves.
-  The first returns `QuietTimes` with a `start` and an `end`. The second is provisional: nobody has
-  seen it work yet.
+- `PrimeRobot.get_quiet_times()` finds the household of the robot itself and returns `QuietTimes` with a
+  `start` and an `end`. Setting them stays on the REST client, because nobody has seen it work yet.
 - `clean_rooms()` takes `options=CleaningOptions(mode="mop", passes="two")` on every robot that knows
   rooms, one for all or one for each room, and the schedules do, too. The words are the same for both
   kinds and the same as in the settings. What the robot does not take is refused.
   [`commands.md`](docs/protocol/commands.md#choose-how-to-clean)
+- `mop_wetness="wet"` for a room and as a setting, read and written as the same word. `pad_wetness` of 1.2
+  has the numbers for each pad.
+- `robot.supported_modes` lists the modes that `CleaningOptions` can have for this robot, and a Prime robot
+  refuses one that it does not have, as a Classic one does. `robot.software_version` is its software.
+  [`commands.md`](docs/protocol/commands.md#choose-how-to-clean)
+- `robot.list_parts()` lists its parts with `percent_used` and `minutes_left`, which are None when the
+  cloud does not count them. [`parts.md`](docs/protocol/parts.md#read-the-counters)
+- `robot.has_cloud_data` says whether history, parts, favorites, maps and rooms can be read.
+- `error_code` of a mission in the history is the error that ended it. It was always None until now,
+  because robots send it under another name.
+- What the calls of a robot take and return can be imported from `roombapy_prime`: `CleaningOptions`,
+  `RobotState`, `RobotSettings`, `Schedule`, `FloorPlan`, `MissionHistoryEntry`, `RobotPart`, `QuietTimes`.
 - `RobotSettings` has six settings of Classic robots: `stop_when_bin_full`, `clean_edges`,
   `gentle_mode`, `lane_overlap`, `obstacle_avoidance` and `charge_light`; and `passes`, `suction_mode`,
   `schedules_on_hold` beside the names of 1.2.

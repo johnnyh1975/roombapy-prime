@@ -24,7 +24,7 @@ __all__ = [
     "ObstacleAvoidance",
     "PadWashing",
     "PadWashingHeat",
-    "PadWetness",
+    "MopWetness",
     "Passes",
     "PrecheckStatus",
     "RobotSettings",
@@ -166,7 +166,7 @@ class SuctionPower(StrEnum):
     TURBO = "turbo"
 
 
-class PadWetness(StrEnum):
+class MopWetness(StrEnum):
     """How wet the robot mops."""
 
     DAMP = "damp"
@@ -219,8 +219,8 @@ class StainMode(StrEnum):
 
 
 #: The level on a pad plate, and on every pad of a Classic robot.
-PAD_WETNESS_LEVELS: dict[str, int] = {
-    PadWetness.DAMP: 1, PadWetness.MODERATE: 2, PadWetness.WET: 3}
+MOP_WETNESS_LEVELS: dict[str, int] = {
+    MopWetness.DAMP: 1, MopWetness.MODERATE: 2, MopWetness.WET: 3}
 
 #: What each choice is on the wire. Keys that stand together go out together: a Classic
 #: robot drops one that comes alone, without an answer.
@@ -317,7 +317,7 @@ class RobotSettings:
     pad_wash_time_interval: int | None = None
     pad_wetness: PadWetnessParam | None = None
     sched_hold: bool | None = None
-    scrub: int | None = None
+    scrub: bool | None = None
     suction_level: int | None = None
     svc_deployment_id: str | None = None
     timezone: str | None = None
@@ -363,6 +363,22 @@ class RobotSettings:
         if self.carpet_boost is None or self.vac_high is None:
             return None
         return SuctionMode.HIGH if self.vac_high else SuctionMode.NORMAL
+
+    @property
+    def mop_wetness(self) -> MopWetness | int | None:
+        """How wet it mops, from `pad_wetness`; as sent when it is none of the three. None
+        also when its two pads differ."""
+        pads = self.pad_wetness
+        if pads is None:
+            return None
+        # A Braava reports a pad plate beside its two pads, and has none. A Prime robot
+        # reports the plate alone.
+        level = pads.disposable if pads.reusable is None else pads.reusable
+        if level is None:
+            level = pads.pad_plate
+        elif pads.disposable not in (None, level):
+            return None
+        return next((one for one in MopWetness if MOP_WETNESS_LEVELS[one] == level), level)
 
     @property
     def schedules_on_hold(self) -> bool | None:
@@ -519,8 +535,10 @@ class CommonSettingsChanges(TypedDict, total=False):
     child_lock: bool
     eco_charge: bool
     passes: Passes | Literal["auto", "one", "two"]
-    #: For every pad. With `PadWetnessParam` one that you leave out stays as it is.
-    pad_wetness: PadWetness | Literal["damp", "moderate", "wet"] | PadWetnessParam
+    #: With whatever pad is on the robot.
+    mop_wetness: MopWetness | Literal["damp", "moderate", "wet"]
+    #: The same for each pad by itself; one that you leave out stays as it is.
+    pad_wetness: PadWetnessParam
     suction_mode: SuctionMode | Literal["normal", "carpet", "high"]
 
 

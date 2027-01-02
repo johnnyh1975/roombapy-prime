@@ -9097,6 +9097,33 @@ def test_the_dock_has_a_name_for_each_of_its_works() -> None:
     assert dock.drying_state is DockState.PAD_DRY_OKAY
 
 
+def test_a_dock_state_that_nobody_knows_stays_a_number() -> None:
+    """671 is a water tank that was taken out, seen on a Y351020."""
+    from roombapy_prime.models import DockStatus
+
+    dock = DockStatus.from_json({"pwState": 671, "pdState": 671, "frState": 671})
+
+    assert (dock.washing_state, dock.drying_state, dock.refill_state) == (671, 671, 671)
+
+
+@pytest.mark.parametrize(("sent", "percent", "minutes"), [
+    ({"counter": 60, "minutes_remaining": 720}, 60, 720),
+    ({"counter": 0, "minutes_remaining": 0}, 0, 0),
+    ({"counter": 130}, 130, None),
+    # A 980 sends this for what the cloud does not count.
+    ({"counter": -1, "minutes_remaining": -1}, None, None),
+    ({"counter": "60", "minutes_remaining": True}, None, None),
+])
+def test_a_part_that_is_not_counted_says_so(
+    sent: dict[str, Any], percent: int | None, minutes: int | None
+) -> None:
+    from roombapy_prime.models import RobotPart
+
+    part = RobotPart.from_json({"part_id": "35", **sent})
+
+    assert (part.percent_used, part.minutes_left) == (percent, minutes)
+
+
 def test_a_part_knows_when_it_was_updated() -> None:
     from datetime import UTC, datetime
 

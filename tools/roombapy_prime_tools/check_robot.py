@@ -133,7 +133,7 @@ async def check_reads(checks: Checks, home: Home, robot: Robot) -> RobotState | 
         "History", lambda: robot.list_missions(limit=10),
         lambda found: f"{len(found)} missions, the newest "
         f"{found[0].result if found else 'does not exist'}")
-    await checks.run("Parts", robot.get_parts, lambda found: f"{len(found.parts)} parts")
+    await checks.run("Parts", robot.list_parts, lambda found: f"{len(found)} parts")
     if isinstance(robot, SmartRobot):
         rooms = await checks.run(
             "Rooms", robot.list_rooms,

@@ -183,18 +183,18 @@ class DeprecatedRestCalls:
         return await self._rest.get_dnd_settings(household_id)
 
     async def set_dnd_settings(self, household_id: str, settings: dict[str, Any]) -> dict[str, Any]:
-        """Deprecated: use `robot.set_quiet_times(start, end)`, or `account.prime_rest().set_dnd_settings()`."""
+        """Deprecated: use `account.prime_rest().set_quiet_times(start, end)`, or its `set_dnd_settings()`."""
         warn_deprecated(
             "PrimeRobot.set_dnd_settings()",
-            "use robot.set_quiet_times(start, end), or account.prime_rest().set_dnd_settings(...); REST calls live on the REST client",
+            "use account.prime_rest().set_quiet_times(start, end), or its set_dnd_settings(...); REST calls live on the REST client",
         )
         return await self._rest.set_dnd_settings(household_id, settings)
 
     async def get_robot_parts(self) -> RobotPartsInfo:
-        """Deprecated: use `robot.get_parts()`, or `account.prime_rest().get_robot_parts()`."""
+        """Deprecated: use `robot.list_parts()`, or `account.prime_rest().get_robot_parts()`."""
         warn_deprecated(
             "PrimeRobot.get_robot_parts()",
-            "use robot.get_parts(), or account.prime_rest().get_robot_parts(blid); REST calls live on the REST client",
+            "use robot.list_parts(), or account.prime_rest().get_robot_parts(blid); REST calls live on the REST client",
         )
         return await self._rest.get_robot_parts(self.blid)
 

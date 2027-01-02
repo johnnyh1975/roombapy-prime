@@ -11,7 +11,13 @@ from typing import Any
 
 import pytest
 
-from roombapy_prime import ErrorReason, InvalidArgumentError, NotSupportedError
+from roombapy_prime import (
+    ErrorReason,
+    InvalidArgumentError,
+    NotSupportedError,
+    RobotLoginEntry,
+)
+from roombapy_prime.auth import RobotCapabilities
 from roombapy_prime.models import CleaningOptions, CommandParams, OperatingMode
 from roombapy_prime.tests.test_classic_local import _STATE, ADDRESS, _Robot
 from roombapy_prime.tests.test_classic_local import robots as robots  # noqa: F401 - a fixture
@@ -39,9 +45,9 @@ def _reports(monkeypatch: pytest.MonkeyPatch, **more: Any) -> None:
     # The app sends 6 to a Classic robot, 32 to a Prime robot.
     (CleaningOptions(mode=OperatingMode.VACUUM_AND_MOP), _AUTO, {**_AUTO, "operatingMode": 6}),
     (CleaningOptions(mode="vacuum_then_mop"), _AUTO, {**_AUTO, "operatingMode": 512}),
-    (CleaningOptions(scrub=True, pad_wetness="wet"), _AUTO,
+    (CleaningOptions(scrub=True, mop_wetness="wet"), _AUTO,
      {**_AUTO, "swScrub": 1, "padWetness": {"disposable": 3, "reusable": 3}}),
-    (CleaningOptions(pad_wetness="damp"), _AUTO,
+    (CleaningOptions(mop_wetness="damp"), _AUTO,
      {**_AUTO, "padWetness": {"disposable": 1, "reusable": 1}}),
     (CleaningOptions(gentle_mode=True), _ONE, {**_ONE, "gentleMode": 1}),
     (CleaningOptions(gentle_mode=False, scrub=False), _ONE,
@@ -69,7 +75,7 @@ async def test_how_to_clean_goes_out_with_each_room(
      {"operatingMode": 32, "suctionLevel": 3}),
     (CleaningOptions(mode="mop", passes="two", scrub=True),
      {"operatingMode": 4, "twoPass": True, "swScrub": 1}),
-    (CleaningOptions(mode="vacuum_then_mop", suction_power="low", pad_wetness="moderate"),
+    (CleaningOptions(mode="vacuum_then_mop", suction_power="low", mop_wetness="moderate"),
      {"operatingMode": 512, "suctionLevel": 1,
       "padWetness": {"disposable": 1, "reusable": 1, "padPlate": 2}}),
     (CleaningOptions(suction_power="turbo", scrub=False), {"suctionLevel": 4, "swScrub": 0}),
@@ -129,7 +135,7 @@ async def test_what_only_a_prime_robot_has_is_not_sent_to_a_classic_robot(
     (CleaningOptions(mode=4), "mode takes .*, not 4"),  # type: ignore[arg-type]
     (CleaningOptions(passes=2), "passes takes 'auto', 'one' or 'two', not 2"),  # type: ignore[arg-type]
     (CleaningOptions(suction_power="max"), "suction_power takes"),  # type: ignore[arg-type]
-    (CleaningOptions(pad_wetness=2), "pad_wetness takes"),  # type: ignore[arg-type]
+    (CleaningOptions(mop_wetness=2), "mop_wetness takes"),  # type: ignore[arg-type]
     (CleaningOptions(scrub=1), "scrub takes True or False, not 1"),  # type: ignore[arg-type]
     (CleaningOptions(gentle_mode="on"), "gentle_mode takes True or False"),  # type: ignore[arg-type]
 ])
@@ -176,3 +182,28 @@ async def test_a_mode_that_the_robot_does_not_have_is_refused(
 
     assert refused == cannot
     assert len(robots[0].sent) == len(OperatingMode) - len(cannot)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("able", "modes"), [
+    # Recorded: a Combo of the Prime kind, a Braava m6, an i7, a j7, a Combo Essential, a 980.
+    (550, ["vacuum", "mop", "vacuum_and_mop", "vacuum_then_mop"]),
+    (4, ["mop"]), (2, ["vacuum"]), (10, ["vacuum"]), (32, ["vacuum_and_mop"]), (None, None),
+    # SYNTHETIC
+    (0, None), ("2", None), (True, None),
+])
+async def test_the_modes_to_choose_from_are_those_that_are_taken(
+    fake: Any, able: Any, modes: list[str] | None  # noqa: F811
+) -> None:
+    _account_has(fake, _home())
+    fake.robot._own_entry = RobotLoginEntry(sku="G185020", cap=RobotCapabilities(o_mode=able))
+
+    assert fake.robot.supported_modes == modes
+
+    for mode in OperatingMode:
+        if modes is None or mode in modes:
+            await fake.robot.clean_rooms(["Kitchen"], options=CleaningOptions(mode=mode))
+        else:
+            with pytest.raises(NotSupportedError, match=f"cannot {mode.replace('_', ' ')}"):
+                await fake.robot.clean_rooms(["Kitchen"], options=CleaningOptions(mode=mode))
+    assert len(fake.commands) == (4 if modes is None else len(modes))

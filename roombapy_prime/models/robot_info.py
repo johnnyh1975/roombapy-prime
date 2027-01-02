@@ -117,7 +117,7 @@ __all__ = [
     "ObstacleAvoidance",
     "PadWashing",
     "PadWashingHeat",
-    "PadWetness",
+    "MopWetness",
     "Passes",
     "StainMode",
     "SuctionMode",

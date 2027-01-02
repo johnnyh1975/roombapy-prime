@@ -585,7 +585,7 @@ async def test_a_request_after_the_login_expired_logs_in_again() -> None:
     sim = SimulatedHome(["max"])
     async with at_home(sim) as home:
         sim.cloud.expire_logins()
-        assert len((await home.robots[0].get_parts()).parts) == 1
+        assert len(await home.robots[0].list_parts()) == 1
     assert sim.cloud.logins == 2
 
 

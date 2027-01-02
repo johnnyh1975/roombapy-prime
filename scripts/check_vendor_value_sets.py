@@ -103,7 +103,7 @@ NO_VENDOR_ENUM: dict[str, str] = {
     "SuctionPower": (
         "The library's own words for the numbers of suctionLevel, listed in SETTING_CHOICES."
     ),
-    "PadWetness": (
+    "MopWetness": (
         "The library's own words for the numbers of padWetness, listed in SETTING_CHOICES."
     ),
     "BinEmptying": (

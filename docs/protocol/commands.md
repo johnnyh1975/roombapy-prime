@@ -93,7 +93,7 @@ calls neither room nor zone.
 from roombapy_prime.models import CleaningOptions
 
 vacuum = CleaningOptions(mode="vacuum", suction_power="high")
-mop = CleaningOptions(mode="mop", passes="two", pad_wetness="moderate")
+mop = CleaningOptions(mode="mop", passes="two", mop_wetness="moderate")
 
 # the same for all rooms
 await robot.clean_rooms(["Kitchen", "Hall"], options=vacuum)
@@ -109,13 +109,15 @@ What you leave out, and a room with `None` in the list, is cleaned as the settin
 | `mode` | `"vacuum"`, `"mop"`, `"vacuum_and_mop"` for both at once, `"vacuum_then_mop"` | yes | yes |
 | `passes` | `"one"`, `"two"`; `"auto"` leaves it to the robot | `"one"`, `"two"` | yes |
 | `suction_power` | `"low"`, `"medium"`, `"high"`, `"turbo"` | yes | |
-| `pad_wetness` | `"damp"`, `"moderate"`, `"wet"`, for the pad that is on | yes | yes |
+| `mop_wetness` | `"damp"`, `"moderate"`, `"wet"`, with whatever pad is on | yes | yes |
 | `scrub` | `True`, `False` | yes | yes |
 | `gentle_mode` | `True` for less suction and brush | | yes |
 
-**What a kind of robot does not take raises `NotSupportedError`**, and so does a mode that a Classic
-robot does not have. Another value raises `InvalidArgumentError`. Nothing is sent then. Whether a Prime
-robot has the mode is not checked.
+**What a kind of robot does not take raises `NotSupportedError`**, and so does a mode that the robot does
+not have. Another value raises `InvalidArgumentError`. Nothing is sent then.
+
+`robot.supported_modes` lists the modes to choose from, for example for a menu. It is None when the robot
+does not say, as some do that only vacuum; then no mode is refused.
 
 What `clean_rooms()` cannot say goes into a `RoutineCommand` you build, with a `Region` for each room and
 its [`CommandParams`](#cleaning-parameters), for `robot.send_routine_command_via_cmd_topic()`; nothing is
@@ -269,7 +271,7 @@ What a Prime robot gets for each of the `CleaningOptions`:
 | `mode` | `operating_mode` | 2 vacuum, 4 mop, 32 both at once, 512 vacuum first, then mop |
 | `passes` | `two_pass` | the app has no key for `"auto"` in a command |
 | `suction_power` | `suction_level` | 1 to 4 |
-| `pad_wetness` | `pad_wetness` | all three pads, [each on its scale](#pad-wetness) |
+| `mop_wetness` | `pad_wetness` | all three pads, [each on its scale](#pad-wetness) |
 | `scrub` | `scrub` | 1 or 0 |
 
 And a Classic robot, in the `params` of each region:
@@ -278,7 +280,7 @@ And a Classic robot, in the `params` of each region:
 |---|---|---|
 | `mode` | `operatingMode`: 2, 4, 6 both at once, 512 | 4 seen on a Braava m6; the others from the app |
 | `passes` | `noAutoPasses` and `twoPass`, always both | seen on a j7 |
-| `pad_wetness` | `padWetness`: 1 to 3 for `disposable` and `reusable` | Roomba+ sends it |
+| `mop_wetness` | `padWetness`: 1 to 3 for `disposable` and `reusable` | Roomba+ sends it |
 | `scrub` | `swScrub`: 1 or 0 | Roomba+ sends it |
 | `gentle_mode` | `gentleMode`: 1 or 0 | seen in a schedule of a j7+ |
 
@@ -314,7 +316,7 @@ half. A robot on the dock reports 2, so look at `activity` as well.
 
 ### Pad wetness
 
-`pad_wetness="moderate"` is right for every pad. The numbers on the wire are not: on a Prime robot the
+`mop_wetness="moderate"` is right for every pad. The numbers on the wire are not: on a Prime robot the
 scales differ by one.
 
 | Attribute | 0 | 1 | 2 | 3 |

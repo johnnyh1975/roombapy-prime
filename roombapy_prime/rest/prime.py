@@ -539,11 +539,15 @@ class PrimeRestClient(CloudRestClient):
     ) -> None:
         """Keeps the robots of a household quiet every day from `start` to `end`:
         `set_quiet_times(time(22), time(7, 30))`. The household as in
-        `list_schedules()`.
+        `list_schedules()`. Raises InvalidArgumentError for anything but a time of day.
 
         Provisional: nobody has done it successfully yet, so a minor release may change this
         call. `get_dnd_settings()` says whether it took.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#set-quiet-times"""
+        for name, value in (("start", start), ("end", end)):
+            if not isinstance(value, time) or value.tzinfo is not None:
+                raise InvalidArgumentError(
+                    f"{name} is a datetime.time on the robots' clock, without a time zone; not {value!r}")
         quiet = DNDDailySchedule.from_clock(start.hour, start.minute, end.hour, end.minute)
         await self.set_dnd_settings(await self._household(household_id), quiet.to_json())
 

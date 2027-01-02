@@ -752,19 +752,19 @@ class DockStatus:
         return self.error
 
     @property
-    def washing_state(self) -> DockState | None:
-        """`pw_state`: washing the pad."""
+    def washing_state(self) -> DockState | int | None:
+        """`pw_state`: washing the pad. A plain number when the library does not know it."""
         return self.pw_state
 
     @property
-    def drying_state(self) -> DockState | None:
-        """`pd_state`: drying the pad."""
+    def drying_state(self) -> DockState | int | None:
+        """`pd_state`: drying the pad. As `washing_state`."""
         return self.pd_state
 
     @property
-    def refill_state(self) -> DockState | None:
-        """`fr_state`: filling up with water."""
-        state: DockState | None = _enum_or_none(DockState, self.fr_state)
+    def refill_state(self) -> DockState | int | None:
+        """`fr_state`: filling up with water. As `washing_state`."""
+        state: DockState | int | None = _enum_or_none(DockState, self.fr_state)
         return state
 
     @property

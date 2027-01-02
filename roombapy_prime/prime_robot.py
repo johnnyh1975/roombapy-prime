@@ -31,7 +31,6 @@ from ._commands import (
     DONE,
     Done,
     asked,
-    check_time,
     check_wait,
     check_new,
     check_when,
@@ -192,7 +191,7 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
         return "cloud"
 
     @property
-    def has_history(self) -> bool:
+    def has_cloud_data(self) -> bool:
         return not self._from_classic and (self._listed is None or self.on_account)
 
     def _cloud(self, what: str) -> PrimeRestClient:
@@ -475,7 +474,7 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
     ) -> RoutineCommand:
         map_id = one_map_of(rooms)
         entries = as_entries(rooms)
-        params = [prime_params(how) for how in options_by_room(entries, options)]
+        params = [prime_params(how, self._able) for how in options_by_room(entries, options)]
         rest = self._cloud(name)
         maps = [
             one for one in await rest.list_maps(self.blid)
@@ -513,18 +512,6 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
         rest = self._cloud("get_quiet_times()")
         stored = await rest.get_dnd_settings(await self._household())
         return QuietTimes(stored.start, stored.end, stored)
-
-    async def set_quiet_times(self, start: time, end: time) -> None:
-        """Keeps all robots of its household quiet every day from `start` to `end`:
-        `set_quiet_times(time(22), time(7, 30))`. Provisional: nobody has done it successfully
-        yet, so a minor release may change this call; `get_quiet_times()` says whether it took.
-        Raises as `get_quiet_times()`, and
-        InvalidArgumentError for anything but a time of day.
-        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#set-quiet-times"""
-        rest = self._cloud("set_quiet_times()")
-        check_time("start", start)
-        check_time("end", end)
-        await rest.set_quiet_times(start, end, await self._household())
 
     def _check_cleaning(self, schedule: Schedule) -> None:
         self._check_schedule(schedule, None, self.robot_id, self.blid)
@@ -566,7 +553,7 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
         command = None if rooms is None else await schedule_command(
             rest, await self._rooms_command("change_schedule()", rooms, ordered, options))
         kept = (schedule.rooms or []) if rooms is None and options is not None else []
-        params = [prime_params(how) for how in options_by_room(as_entries(kept), options)] if kept else []
+        params = [prime_params(how, self._able) for how in options_by_room(as_entries(kept), options)] if kept else []
 
         def change(stored: dict[str, Any]) -> dict[str, Any]:
             if kept:

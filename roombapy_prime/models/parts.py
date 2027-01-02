@@ -59,11 +59,15 @@ class RobotSerialInfo:
         )
 
 
+def _counted(number: object) -> int | None:
+    return number if type(number) is int and number >= 0 else None
+
+
 @dataclass(frozen=True)
 class RobotPart:
-    """The counter of a part. `counter` is percent used and can pass 100;
-    `count_type` says what `count_used` and `count_remaining` count. -1 means
-    that the cloud does not count it.
+    """How worn a part is: `percent_used` and `minutes_left`. `count_type` says what
+    `count_used` and `count_remaining` count. In those and in `counter` -1 means that the
+    cloud does not count it.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/parts.md#fields-of-a-counter"""
 
     part_id: str = ""
@@ -75,6 +79,16 @@ class RobotPart:
     count_used: int | None = None
     counter_category: str | None = None
     reset_by: str | None = None
+
+    @property
+    def percent_used(self) -> int | None:
+        """From `counter`: 0 is new, and more than 100 is overdue. None when it is not counted."""
+        return _counted(self.counter)
+
+    @property
+    def minutes_left(self) -> int | None:
+        """From `minutes_remaining`. None when it is not counted by time."""
+        return _counted(self.minutes_remaining)
 
     @property
     def last_updated_at(self) -> datetime | None:

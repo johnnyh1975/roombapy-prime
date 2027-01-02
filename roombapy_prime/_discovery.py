@@ -38,7 +38,7 @@ class DiscoveredRobot:
     address: str
     name: str | None
     sku: str | None
-    firmware: str | None
+    software_version: str | None
     kind: RobotKind
 
 
@@ -46,7 +46,7 @@ def _found(info: RoombaInfo) -> DiscoveredRobot:
     entry = RobotLoginEntry.from_json({"id": info.blid, "sku": info.sku, "cap": info.capabilities})
     return DiscoveredRobot(
         blid=info.blid, address=info.ip, name=info.robot_name or None, sku=info.sku or None,
-        firmware=info.firmware or None, kind=kind_of(entry))
+        software_version=info.firmware or None, kind=kind_of(entry))
 
 
 async def discover_robots(address: str | None = None, *, wait: float = 5.0) -> list[DiscoveredRobot]:

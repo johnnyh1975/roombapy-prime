@@ -36,13 +36,12 @@ async def show(robot: ClassicRobot) -> None:
               f"area={mission.square_feet_covered} sq ft")
 
     print("  part counters (percent used)")
-    for part in (await robot.get_parts()).parts:
-        # A Roomba 980 lists three parts with counter -1 and no minutes: the cloud
-        # does not track them.
-        if part.counter is None or part.counter < 0:
+    for part in await robot.list_parts():
+        # A Roomba 980 lists three parts that the cloud does not track.
+        if part.percent_used is None:
             print(f"    part {part.part_id}: not tracked by the cloud")
             continue
-        print(f"    part {part.part_id}: {part.counter} %  ({part.minutes_remaining} min left)")
+        print(f"    part {part.part_id}: {part.percent_used} %  ({part.minutes_left} min left)")
 
 
 async def main() -> None:

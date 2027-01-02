@@ -40,7 +40,7 @@ DTO: dict[str, dict[str, str]] = {
 #: (model, field) -> where the name it reads is confirmed.
 EVIDENCE: dict[tuple[str, str], str] = {
     # Guessed names, and left until a real case shows one.
-    ("MissionHistoryEntry", "error_code"): "none", ("MissionHistoryEntry", "rank_overlap"): "none",
+    ("MissionHistoryEntry", "rank_overlap"): "none",
     ("MissionHistoryEntry", "pad_category"): "none",
     # Recorded answers, newer than the extract.
     ("MissionHistoryEntry", "o_mode_stats"): "recorded",

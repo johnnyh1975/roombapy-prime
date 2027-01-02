@@ -12,7 +12,7 @@ from roombapy_prime._cleaning_options import classic_params, prime_params
 from roombapy_prime.models import (
     CleaningOptions,
     OperatingMode,
-    PadWetness,
+    MopWetness,
     Passes,
     Room,
     SuctionPower,
@@ -28,11 +28,11 @@ def _start(*regions: Any, **more: Any) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(("mode", "wet", "scrub"), list(itertools.product(
-    (None, *OperatingMode), (None, *PadWetness), (None, False, True))))
+    (None, *OperatingMode), (None, *MopWetness), (None, False, True))))
 def test_what_is_sent_for_a_room_is_read_as_it_was_given(
-    mode: OperatingMode | None, wet: PadWetness | None, scrub: bool | None
+    mode: OperatingMode | None, wet: MopWetness | None, scrub: bool | None
 ) -> None:
-    both = {"mode": mode, "pad_wetness": wet, "scrub": scrub}
+    both = {"mode": mode, "mop_wetness": wet, "scrub": scrub}
     for passes, suction in itertools.product((None, Passes.ONE, Passes.TWO), (None, *SuctionPower)):
         how = CleaningOptions(**both, passes=passes, suction_power=suction)
         sent = prime_params(how)
@@ -54,7 +54,7 @@ def test_a_value_that_nobody_knows_is_none(prime: bool) -> None:
 def test_a_prime_pad_plate_counts_from_one_and_the_pads_from_zero() -> None:
     """The scales are those of PadWetnessParam, from the app."""
     for sent in ({"padPlate": 3, "disposable": 0}, {"disposable": 2}, {"reusable": 2}):
-        assert read_options({"padWetness": sent}, prime=True).pad_wetness is PadWetness.WET
+        assert read_options({"padWetness": sent}, prime=True).mop_wetness is MopWetness.WET
 
 
 def test_a_room_that_says_nothing_is_cleaned_as_the_whole_cleaning() -> None:
