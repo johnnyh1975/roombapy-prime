@@ -5,22 +5,27 @@ from __future__ import annotations
 
 
 from dataclasses import dataclass
-from typing import Any, TypedDict
+from enum import StrEnum
+from typing import Any, Literal, TypedDict
 
 from .mission_control import PadWetnessParam
 
 from ._shape import _as_dict
 __all__ = [
     "CapabilityFlags",
+    "ChargeLight",
     "ClassicSettingsChanges",
     "CommonSettingsChanges",
     "CutHeightStatus",
     "DigiCap",
     "FilterPackStatus",
     "Langs2Status",
+    "ObstacleAvoidance",
+    "Passes",
     "PrecheckStatus",
     "RobotSettings",
     "PrimeSettingsChanges",
+    "SuctionMode",
 ]
 
 @dataclass(frozen=True)
@@ -110,6 +115,76 @@ class Langs2Status:
         )
 
 
+class Passes(StrEnum):
+    """How often the robot goes over the floor."""
+
+    #: The robot decides, more often where it is dirty.
+    AUTO = "auto"
+    ONE = "one"
+    TWO = "two"
+
+
+class SuctionMode(StrEnum):
+    """When the robot sucks more than usual. `suction_level` of a Prime robot is another
+    setting."""
+
+    NORMAL = "normal"
+    #: More on carpet.
+    CARPET = "carpet"
+    #: Always more.
+    HIGH = "high"
+
+
+class ObstacleAvoidance(StrEnum):
+    """What a Classic robot with a camera avoids."""
+
+    AUTO = "auto"
+    DOCKS_ONLY = "docks_only"
+    OFF = "off"
+
+
+class ChargeLight(StrEnum):
+    """When the light ring of a Classic robot shows something on the dock."""
+
+    DOCKING_AND_CHARGING = "docking_and_charging"
+    DOCKING = "docking"
+    OFF = "off"
+
+
+#: What each choice is on the wire. Keys that stand together go out together: a Classic
+#: robot drops one that comes alone, without an answer.
+SETTING_CHOICES: dict[str, dict[StrEnum, dict[str, bool | int]]] = {
+    "passes": {
+        Passes.AUTO: {"noAutoPasses": False, "twoPass": False},
+        Passes.ONE: {"noAutoPasses": True, "twoPass": False},
+        Passes.TWO: {"noAutoPasses": True, "twoPass": True},
+    },
+    "suction_mode": {
+        SuctionMode.NORMAL: {"carpetBoost": False, "vacHigh": False},
+        SuctionMode.CARPET: {"carpetBoost": True, "vacHigh": False},
+        SuctionMode.HIGH: {"carpetBoost": False, "vacHigh": True},
+    },
+    "obstacle_avoidance": {
+        ObstacleAvoidance.AUTO: {"odoaMode": 0},
+        ObstacleAvoidance.DOCKS_ONLY: {"odoaMode": 1},
+        ObstacleAvoidance.OFF: {"odoaMode": 2},
+    },
+    "charge_light": {
+        ChargeLight.DOCKING_AND_CHARGING: {"chrgLrPtrn": 0},
+        ChargeLight.DOCKING: {"chrgLrPtrn": 1},
+        ChargeLight.OFF: {"chrgLrPtrn": 2},
+    },
+}
+
+
+def _choice(name: str, number: object) -> Any:
+    """The choice with this number. One that this library does not know stays as it was sent."""
+    for choice, sent in SETTING_CHOICES[name].items():
+        if type(number) is int and [*sent.values()] == [number]:
+            return choice
+    return number
+
+
 @dataclass(frozen=True)
 class RobotSettings:
     """The settings of a robot. None means that it did not send that one, and a Prime and a
@@ -159,17 +234,44 @@ class RobotSettings:
     cut_height: CutHeightStatus | None = None
     languages: Langs2Status | None = None
     #: Classic, as the next five: whether a full bin ends the cleaning.
-    bin_pause: bool | None = None
-    #: True leaves out the edges of the rooms.
-    open_only: bool | None = None
+    stop_when_bin_full: bool | None = None
+    #: Whether it cleans the edges of the rooms, too.
+    clean_edges: bool | None = None
     #: Less suction and brush.
     gentle_mode: bool | None = None
     #: How far the lanes overlap: 15 on a vacuum, 67 or 85 on a Braava.
-    rank_overlap: int | None = None
-    #: How a robot with a camera avoids things: 0 automatic, 1 only docks, 2 not at all.
-    odoa_mode: int | None = None
-    #: What the light ring shows: 0 docking and charging, 1 docking, 2 nothing.
-    charge_light: int | None = None
+    lane_overlap: int | None = None
+    #: As sent, when it is a number this library does not know; so is the next one.
+    obstacle_avoidance: ObstacleAvoidance | int | None = None
+    charge_light: ChargeLight | int | None = None
+
+    @property
+    def passes(self) -> Passes | None:
+        """How often it goes over the floor, from `no_auto_passes` and `two_pass`."""
+        if self.no_auto_passes is False:
+            return Passes.AUTO
+        if self.no_auto_passes is None or self.two_pass is None:
+            return None
+        return Passes.TWO if self.two_pass else Passes.ONE
+
+    @property
+    def suction_mode(self) -> SuctionMode | None:
+        """When it sucks more, from `carpet_boost` and `vac_high`."""
+        if self.carpet_boost:
+            return SuctionMode.CARPET
+        if self.carpet_boost is None or self.vac_high is None:
+            return None
+        return SuctionMode.HIGH if self.vac_high else SuctionMode.NORMAL
+
+    @property
+    def schedules_on_hold(self) -> bool | None:
+        """`sched_hold`: no schedule starts a cleaning. A Prime robot ignores it."""
+        return self.sched_hold
+
+    @property
+    def bin_emptying(self) -> int | None:
+        """`autoevac_freq`: how often the dock empties the bin, 0 after each mission."""
+        return self.autoevac_freq
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> RobotSettings:
@@ -182,6 +284,7 @@ class RobotSettings:
         svc_endpoints = _as_dict(data.get("svcEndpoints"))
         # An i7 calls it `gentle`, an S9+ `gentleMode`; some send 1 for True. Where both are
         # there, a change goes to `gentleMode`.
+        open_only = data.get("openOnly")
         gentle = data.get("gentle") if data.get("gentleMode") is None else data.get("gentleMode")
         return cls(
             audio_volume=audio.get("volume"),
@@ -235,26 +338,22 @@ class RobotSettings:
                 if isinstance(data.get("langs2"), dict)
                 else None
             ),
-            bin_pause=data.get("binPause"),
-            open_only=data.get("openOnly"),
+            stop_when_bin_full=data.get("binPause"),
+            clean_edges=not open_only if isinstance(open_only, bool) else None,
             gentle_mode=bool(gentle) if isinstance(gentle, int) else None,
-            rank_overlap=data.get("rankOverlap"),
-            odoa_mode=data.get("odoaMode"),
-            charge_light=data.get("chrgLrPtrn"),
+            lane_overlap=data.get("rankOverlap"),
+            obstacle_avoidance=_choice("obstacle_avoidance", data.get("odoaMode")),
+            charge_light=_choice("charge_light", data.get("chrgLrPtrn")),
         )
 
 
 class CommonSettingsChanges(TypedDict, total=False):
     """What `change_settings()` takes on every robot, by the names of RobotSettings."""
 
-    carpet_boost: bool
     child_lock: bool
     eco_charge: bool
-    #: False lets the robot decide how often it goes over the floor.
-    no_auto_passes: bool
-    #: Counts only with `no_auto_passes=True`.
-    two_pass: bool
-    vac_high: bool
+    passes: Passes | Literal["auto", "one", "two"]
+    suction_mode: SuctionMode | Literal["normal", "carpet", "high"]
 
 
 class ClassicSettingsChanges(CommonSettingsChanges, total=False):
@@ -263,18 +362,17 @@ class ClassicSettingsChanges(CommonSettingsChanges, total=False):
     Values, and what was seen to work:
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#settings-of-a-classic-robot"""
 
-    bin_pause: bool
-    #: 0 docking and charging, 1 docking, 2 nothing.
-    charge_light: int
+    charge_light: ChargeLight | Literal["docking_and_charging", "docking", "off"]
+    clean_edges: bool
     gentle_mode: bool
-    #: 0 automatic, 1 only docks, 2 not at all.
-    odoa_mode: int
-    open_only: bool
+    #: 15 on a vacuum, 67 or 85 on a Braava.
+    lane_overlap: int
+    obstacle_avoidance: ObstacleAvoidance | Literal["auto", "docks_only", "off"]
     #: `disposable` and `reusable`; one that you leave out stays as it is.
     pad_wetness: PadWetnessParam
-    rank_overlap: int
     #: True: no schedule starts a cleaning. The app does not show it.
-    sched_hold: bool
+    schedules_on_hold: bool
+    stop_when_bin_full: bool
 
 
 class PrimeSettingsChanges(CommonSettingsChanges, total=False):
@@ -287,7 +385,7 @@ class PrimeSettingsChanges(CommonSettingsChanges, total=False):
     #: In percent.
     audio_volume: int
     #: How often the dock empties the bin: 0 after each mission, 4 at each return.
-    autoevac_freq: int
+    bin_emptying: int
     #: `DryDebrisMode`.
     dry_debris_mode: int
     map_upload_allowed: bool

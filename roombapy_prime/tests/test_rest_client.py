@@ -3559,6 +3559,10 @@ async def test_list_missions_is_the_same_call_for_both_kinds(client_class) -> No
     await client.get_missions("BLID1", include_canceled=True)
     assert "filterType" not in session.calls[2].params
 
+    session.queue_response(raw_body="[]")
+    await client.list_missions("BLID1", before=_dt.datetime(2026, 5, 28, 20, 26, 40, tzinfo=_dt.UTC))
+    assert session.calls[3].params["exclusiveStartTimestamp"] == "1780000000"
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("client_class", [PrimeRestClient, ClassicRestClient])

@@ -100,6 +100,20 @@ PARTIAL: dict[str, tuple[str, frozenset[str], str]] = {
 #: "I searched for the field name and found nothing" is NOT a reason --
 #: that is precisely the failure this file exists to prevent.
 NO_VENDOR_ENUM: dict[str, str] = {
+    "Passes": (
+        "The library's own words for noAutoPasses and twoPass, two yes/no keys."
+    ),
+    "SuctionMode": (
+        "The library's own words for carpetBoost and vacHigh, two yes/no keys."
+    ),
+    "ObstacleAvoidance": (
+        "The numbers of odoaMode of a Classic robot, as Roomba+ writes them. The Prime "
+        "reference has no such setting."
+    ),
+    "ChargeLight": (
+        "The numbers of chrgLrPtrn of a Classic robot, seen in recordings. The Prime "
+        "reference has no such setting."
+    ),
     "RobotKind": (
         "The library's own words for the three kinds of robots, never on the wire."
     ),

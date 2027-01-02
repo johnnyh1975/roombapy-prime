@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import time
+from datetime import datetime, time
 from enum import StrEnum
 from typing import Literal, Unpack, overload
 
@@ -188,10 +188,10 @@ class Robot:
     # --- from the cloud ---------------------------------------------------
 
     async def list_missions(
-        self, *, limit: int | None = None, before: int | None = None,
+        self, *, limit: int | None = None, before: datetime | int | None = None,
         include_cancelled: bool = False,
     ) -> list[MissionHistoryEntry]:
-        """The past missions, newest first. `before` is the `start_time` of one: only
+        """The past missions, newest first. `before` is the `started_at` of one: only
         older ones come back. Raises RestError, and NotSupportedError without
         `on_account`."""
         return await self._cloud("list_missions()").list_missions(

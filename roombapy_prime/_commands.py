@@ -29,6 +29,7 @@ from .models import (
     PrimeSettingsChanges,
 )
 from .models._shape import _as_list
+from .models.robot_settings import SETTING_CHOICES
 from .models.shadow_state import OPEN_CYCLES
 
 #: Whether the robot has done it, from the state before the command and the one now.
@@ -464,14 +465,12 @@ def favorite_command(blid: str, favorite: FavoriteV1) -> RoutineCommand:
 #: The key on the wire for each name in PrimeSettingsChanges; `pad_wetness` is apart.
 _SETTING_KEYS = {
     "audio_volume": "audio.volume",
-    "autoevac_freq": "autoevacFreq",
-    "carpet_boost": "carpetBoost",
+    "bin_emptying": "autoevacFreq",
     "child_lock": "childLock",
     "dry_debris_mode": "dryDMode",
     "eco_charge": "ecoCharge",
     "map_upload_allowed": "mapUploadAllowed",
     "name": "name",
-    "no_auto_passes": "noAutoPasses",
     "pad_dry_allowed": "padDryAllowed",
     "pad_dry_duration": "padDryDur",
     "pad_wash_allowed": "padWashAllowed",
@@ -484,8 +483,6 @@ _SETTING_KEYS = {
     "spray_mode": "sprayMode",
     "suction_level": "suctionLevel",
     "timezone": "timezone",
-    "two_pass": "twoPass",
-    "vac_high": "vacHigh",
 }
 
 
@@ -501,6 +498,12 @@ def check_setting(name: str, value: object, changes: type) -> None:
     can store it, report it back and do nothing with it."""
     if value is None:
         raise InvalidArgumentError(f"{name}=None is no value. For off use False or 0.")
+    if name in SETTING_CHOICES:
+        if value not in tuple(SETTING_CHOICES[name]):
+            *others, last = (repr(str(choice)) for choice in SETTING_CHOICES[name])
+            raise InvalidArgumentError(
+                f"{name} takes {', '.join(others)} or {last}, not {value!r}")
+        return
     kind = get_type_hints(changes)[name]
     if not isinstance(value, kind) or (kind is int and isinstance(value, bool)):
         raise InvalidArgumentError(
@@ -521,16 +524,19 @@ def settings_to_wire(changes: Mapping[str, Any]) -> dict[str, Any]:
                     "pad_wetness takes PadWetnessParam(pad_plate=...) and no other pad"
                 )
             desired["padWetness.padPlate"] = value.pad_plate
-        elif name == "sched_hold":
+        elif name == "schedules_on_hold":
             raise InvalidArgumentError(
-                "Robots store sched_hold and ignore it. Switch the schedule off instead."
+                "A Prime robot ignores schedules_on_hold. Turn each schedule off with "
+                "change_schedule(schedule, enabled=False)."
             )
+        elif name in PrimeSettingsChanges.__annotations__ and name in SETTING_CHOICES:
+            desired |= SETTING_CHOICES[name][value]
         elif name in _SETTING_KEYS:
             desired[_SETTING_KEYS[name]] = value
         else:
             raise InvalidArgumentError(
                 f"{name!r} cannot be changed. These can: "
-                f"{', '.join(sorted([*_SETTING_KEYS, 'pad_wetness']))}."
+                f"{', '.join(sorted(PrimeSettingsChanges.__annotations__))}."
             )
     return desired
 

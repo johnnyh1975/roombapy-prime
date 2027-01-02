@@ -127,7 +127,7 @@ One robot, with what all of them can.
 | `.can_control -> bool` (property) | Whether this robot's state and commands work here. |
 | `.connection -> Literal['local', 'cloud'] \| None` (property) | The way state and commands take, None where there is none. |
 | `.has_history -> bool` (property) | Whether the history, the parts and the rooms can be read here. |
-| `await .list_missions(*, limit: int \| None=None, before: int \| None=None, include_cancelled: bool=False) -> list[MissionHistoryEntry]` | The past missions, newest first. |
+| `await .list_missions(*, limit: int \| None=None, before: datetime \| int \| None=None, include_cancelled: bool=False) -> list[MissionHistoryEntry]` | The past missions, newest first. |
 | `await .get_parts() -> RobotPartsInfo` | How worn the parts are. |
 | `await .list_favorites() -> list[Favorite]` | The favorites of the app that are for this robot. |
 | `await .get_current_state() -> RobotState` | Battery, dock and what the robot is doing. |
@@ -255,7 +255,7 @@ Inherits: `Robot`.
 | Call | What it does |
 |---|---|
 | `await .use_local(address: str='', *, client: RoombaClient \| None=None) -> None` | Control it on the local network, without the cloud, at this address. |
-| `await .change_settings(*, wait: float \| None=None, **changes: Unpack[ClassicSettingsChanges]) -> RobotSettings \| None` | Changes settings, by their names in RobotSettings: `change_settings(bin_pause=False)`. |
+| `await .change_settings(*, wait: float \| None=None, **changes: Unpack[ClassicSettingsChanges]) -> RobotSettings \| None` | Changes settings, by their names in RobotSettings: `change_settings(passes="two")`. |
 
 ### `ClassicSmartRobot`
 
@@ -334,7 +334,7 @@ Inherits: `CloudRestClient`.
 | `await .update_favorite(favorite_id: str, favorite: FavoriteV1) -> dict[str, Any]` | Replace a favorite. |
 | `await .delete_favorite(favorite_id: str) -> dict[str, Any]` | Delete a favorite. |
 | `await .order_favorite(favorite_id: str, *, insert_at: int \| None=None, insert_before: str \| None=None, insert_after: str \| None=None) -> dict[str, Any]` | Move a favorite in the list. |
-| `await .list_missions(blid: str, *, limit: int \| None=None, before: int \| None=None, include_cancelled: bool=False) -> list[MissionHistoryEntry]` | The missions of a Prime robot as objects, in the order of the answer. |
+| `await .list_missions(blid: str, *, limit: int \| None=None, before: datetime \| int \| None=None, include_cancelled: bool=False) -> list[MissionHistoryEntry]` | The missions of a Prime robot as objects, in the order of the answer. |
 | `await .get_missions(blid: str, *, limit: int \| None=None, before: int \| None=None, include_canceled: bool=False) -> list[MissionHistoryEntry]` | The same as `list_missions()`, by its name in 1.2. |
 | `await .get_mission_history(blid: str, *, max_reports: int \| None=None, max_age: int \| None=None, filter_type: str \| None=None, exclusive_start_timestamp: int \| None=None, supported_done_codes: list[str] \| None=None) -> Any` | The missions of a Prime robot, as the list iRobot sends. |
 | `await .list_schedules(household_id: str \| None=None) -> list[Schedule]` | The schedules of a household: of the only one on the account, or of `household_id`. |
@@ -372,7 +372,7 @@ Inherits: `CloudRestClient`.
 
 | Call | What it does |
 |---|---|
-| `await .list_missions(blid: str, *, limit: int \| None=None, before: int \| None=None, include_cancelled: bool=False) -> list[MissionHistoryEntry]` | The missions of a Classic robot as objects, newest first. |
+| `await .list_missions(blid: str, *, limit: int \| None=None, before: datetime \| int \| None=None, include_cancelled: bool=False) -> list[MissionHistoryEntry]` | The missions of a Classic robot as objects, newest first. |
 | `await .get_missions(blid: str, *, limit: int \| None=None, before: int \| None=None, include_canceled: bool=False) -> list[MissionHistoryEntry]` | The same as `list_missions()`, by its name in 1.2. |
 | `await .get_mission_history(blid: str, *, app_id: str \| None=None, filter_type: str \| None=MISSION_HISTORY_FILTER, supported_done_codes: Sequence[str] \| None=MISSION_HISTORY_DONE_CODES, count: int \| None=MISSION_HISTORY_COUNT, before: int \| None=None) -> Any` | The recent missions of a Classic robot, as the list iRobot sends. |
 | `await .get_mission_history_page(blid: str, *, before: int \| None=None, page_size: int \| None=MISSION_HISTORY_COUNT, filter_type: str \| None=MISSION_HISTORY_FILTER, supported_done_codes: Sequence[str] \| None=MISSION_HISTORY_DONE_CODES) -> Any` | One page of the missions of a Classic robot, newest first, as the list iRobot sends. |
@@ -561,7 +561,7 @@ Inherits: `dict`.
 | Call | What it does |
 |---|---|
 | `.label -> str` (property) | Its name, in a few words: "Bumper stuck". |
-| `.content -> str \| None` (property) | What happened and what to do. |
+| `.advice -> str \| None` (property) | What happened and what to do. |
 | `.for_robot(name: str) -> ErrorText` | The same with this name where iRobot's texts have `@val`. |
 
 ### `MissionHistoryEntry`
@@ -670,12 +670,16 @@ The settings of a robot.
 | `.filter_pack: FilterPackStatus \| None` |  |
 | `.cut_height: CutHeightStatus \| None` |  |
 | `.languages: Langs2Status \| None` |  |
-| `.bin_pause: bool \| None` | Classic, as the next five: whether a full bin ends the cleaning. |
-| `.open_only: bool \| None` | True leaves out the edges of the rooms. |
+| `.stop_when_bin_full: bool \| None` | Classic, as the next five: whether a full bin ends the cleaning. |
+| `.clean_edges: bool \| None` | Whether it cleans the edges of the rooms, too. |
 | `.gentle_mode: bool \| None` | Less suction and brush. |
-| `.rank_overlap: int \| None` | How far the lanes overlap: 15 on a vacuum, 67 or 85 on a Braava. |
-| `.odoa_mode: int \| None` | How a robot with a camera avoids things: 0 automatic, 1 only docks, 2 not at all. |
-| `.charge_light: int \| None` | What the light ring shows: 0 docking and charging, 1 docking, 2 nothing. |
+| `.lane_overlap: int \| None` | How far the lanes overlap: 15 on a vacuum, 67 or 85 on a Braava. |
+| `.obstacle_avoidance: ObstacleAvoidance \| int \| None` | As sent, when it is a number this library does not know; so is the next one. |
+| `.charge_light: ChargeLight \| int \| None` |  |
+| `.passes -> Passes \| None` (property) | How often it goes over the floor, from `no_auto_passes` and `two_pass`. |
+| `.suction_mode -> SuctionMode \| None` (property) | When it sucks more, from `carpet_boost` and `vac_high`. |
+| `.schedules_on_hold -> bool \| None` (property) | `sched_hold`: no schedule starts a cleaning. |
+| `.bin_emptying -> int \| None` (property) | `autoevac_freq`: how often the dock empties the bin, 0 after each mission. |
 | `RobotSettings.from_json(data: dict[str, Any]) -> RobotSettings` |  |
 
 ### `FloorPlan`
@@ -887,6 +891,8 @@ Classes: `ClassicSettingsChanges`, `CommonSettingsChanges`,
 
 Dataclasses: `CapabilityFlags`, `CutHeightStatus`, `DigiCap`,
 `FilterPackStatus`, `Langs2Status`, `PrecheckStatus`, `RobotSettings`.
+
+Enums: `ChargeLight`, `ObstacleAvoidance`, `Passes`, `SuctionMode`.
 
 ### `robot_status`
 

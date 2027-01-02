@@ -9,7 +9,7 @@ import asyncio
 import json
 import math
 from collections.abc import Mapping, Sequence
-from datetime import time
+from datetime import datetime, time
 from typing import Any
 
 import aiohttp
@@ -48,6 +48,7 @@ from ..models import (
     parse_mission_history,
     parse_user_households,
 )
+from ..models._shape import _seconds
 from ..models.enums_common import _enum_or_none
 from ..models.p2map_info import RoomMetadataEntry, rooms_of_map
 from ..models.schedules_dnd import read_schedules
@@ -367,12 +368,12 @@ class PrimeRestClient(CloudRestClient):
         return await self._request_object("PUT", url, query=query)
 
     async def list_missions(
-        self, blid: str, *, limit: int | None = None, before: int | None = None,
+        self, blid: str, *, limit: int | None = None, before: datetime | int | None = None,
         include_cancelled: bool = False,
     ) -> list[MissionHistoryEntry]:
         """The missions of a Prime robot as objects, in the order of the answer.
 
-        `limit` is how many. `before` is the `start_time` of a mission: only
+        `limit` is how many. `before` is the `started_at` of a mission: only
         older ones come back.
 
         Missions cancelled right after the start are left out, as in the app,
@@ -380,7 +381,7 @@ class PrimeRestClient(CloudRestClient):
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#read-the-history"""
         return parse_mission_history(
             await self.get_mission_history(
-                blid, max_reports=limit, exclusive_start_timestamp=before,
+                blid, max_reports=limit, exclusive_start_timestamp=_seconds(before),
                 filter_type=None if include_cancelled else MISSION_HISTORY_FILTER,
                 supported_done_codes=list(MISSION_HISTORY_DONE_CODES),
             ),

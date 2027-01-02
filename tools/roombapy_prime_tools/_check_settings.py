@@ -19,19 +19,16 @@ RESTORE = 120.0
 RETRY = 2.0
 
 
+#: What the iRobot app calls them.
+_IN_THE_APP = {"auto": "automatic", "carpet": "automatic", "normal": "low"}
+
+
 def _plain(*values: object) -> str:
     """As a person would say it."""
     return ", ".join(
-        {True: "on", False: "off"}[value] if isinstance(value, bool) else str(value)
+        {True: "on", False: "off"}[value] if isinstance(value, bool)
+        else _IN_THE_APP.get(str(value), str(value))
         for value in values)
-
-
-def _passes(fixed: bool, two: bool) -> str:
-    return ("two" if two else "one") if fixed else "automatic"
-
-
-def _classic_suction(automatic: bool, high: bool) -> str:
-    return "automatic" if automatic else "high" if high else "low"
 
 
 @dataclass(frozen=True)
@@ -55,31 +52,33 @@ def _next_of(*values: int) -> Callable[[int], tuple[object, ...]]:
     return lambda now: (next(value for value in values if value != now),)
 
 
-def _other_passes(auto_off: bool, _two: bool) -> tuple[object, ...]:
+def _suction(now: str) -> tuple[object, ...]:
+    return ("normal" if now == "carpet" else "carpet",)
+
+
+def _passes(now: str) -> tuple[object, ...]:
     """One pass in place of automatic, and automatic in place of a fixed number."""
-    return (not auto_off, False)
+    return ("one" if now == "auto" else "auto",)
 
 
 #: By the names of `change_settings()`.
 _PRIME = (
     _Setting("Suction", ("suction_level",), lambda now: (now - 1 if now > 1 else now + 1,)),
-    _Setting("More suction", ("vac_high",), _opposite),
-    _Setting("More suction on carpet", ("carpet_boost",), _opposite),
-    _Setting("Passes", ("no_auto_passes", "two_pass"), _other_passes, _passes),
+    _Setting("More suction", ("suction_mode",), _suction),
+    _Setting("Passes", ("passes",), _passes),
     _Setting("Child lock", ("child_lock",), _opposite),
     _Setting("Volume", ("audio_volume",), lambda now: (now - 10 if now > 10 else now + 10,)),
     _Setting("Save energy on the dock", ("eco_charge",), _opposite, advanced=True),
-    _Setting("When the dock empties the bin", ("autoevac_freq",), _next_of(0, 1), advanced=True),
+    _Setting("When the dock empties the bin", ("bin_emptying",), _next_of(0, 1), advanced=True),
     _Setting("When the pad is washed", ("pad_wash_return",), _next_of(0, 2), advanced=True),
     _Setting("Hours of drying the pad", ("pad_dry_duration",), _next_of(4, 3), advanced=True),
 )
 _CLASSIC = (
-    _Setting("Suction", ("carpet_boost", "vac_high"), lambda boost, _high: (not boost, False),
-             _classic_suction),
-    _Setting("Passes", ("no_auto_passes", "two_pass"), _other_passes, _passes),
+    _Setting("Suction", ("suction_mode",), _suction),
+    _Setting("Passes", ("passes",), _passes),
     _Setting("Child lock", ("child_lock",), _opposite),
-    _Setting("Stop at a full bin", ("bin_pause",), _opposite),
-    _Setting("Edge cleaning", ("open_only",), _opposite, lambda off: _plain(not off)),
+    _Setting("Stop at a full bin", ("stop_when_bin_full",), _opposite),
+    _Setting("Edge cleaning", ("clean_edges",), _opposite),
     _Setting("Save energy on the dock", ("eco_charge",), _opposite, advanced=True),
 )
 
@@ -92,7 +91,8 @@ class _Way:
         self.known = known
 
     async def read(self) -> dict[str, Any]:
-        return dict(vars(await self._robot.get_current_settings()))
+        settings = await self._robot.get_current_settings()
+        return {name: getattr(settings, name) for one in self.known for name in one.names}
 
     async def change(self, values: Mapping[str, object]) -> None:
         await self._robot.change_settings(wait=SETTING, **cast(CommonSettingsChanges, values))
@@ -101,7 +101,7 @@ class _Way:
 def _of(one: _Setting, read: Mapping[str, Any]) -> dict[str, Any] | None:
     """What was read of this setting, None when the robot does not report it."""
     values = {name: read.get(name) for name in one.names}
-    return values if all(isinstance(value, int) for value in values.values()) else None
+    return values if None not in values.values() else None
 
 
 def _listed(known: tuple[_Setting, ...], read: Mapping[str, Any]) -> str:

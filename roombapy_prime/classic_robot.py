@@ -221,8 +221,8 @@ class ClassicRobot(Robot):
     async def change_settings(
         self, *, wait: float | None = None, **changes: Unpack[ClassicSettingsChanges]
     ) -> RobotSettings | None:
-        """Changes settings, by their names in RobotSettings: `change_settings(bin_pause=False)`.
-        Several go out together, and what the robot takes only in pairs goes out in pairs.
+        """Changes settings, by their names in RobotSettings: `change_settings(passes="two")`.
+        Several go out together.
 
         Without `wait` the call ends when the change went out. `wait=10` waits up to 10
         seconds until the robot reports the new values, and returns its settings. A robot

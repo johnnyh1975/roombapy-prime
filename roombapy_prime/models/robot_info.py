@@ -112,4 +112,8 @@ __all__ = [
     "parse_map_version_regions",
     "parse_robot_status_v2",
     "parse_user_households",
+    "ChargeLight",
+    "ObstacleAvoidance",
+    "Passes",
+    "SuctionMode",
 ]

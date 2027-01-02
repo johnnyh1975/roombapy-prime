@@ -9,8 +9,8 @@ What changed for a user of the library. What robots and the cloud send is in
 ### Added
 
 - `get_current_settings()`, `watch_current_settings()` and `change_settings()` work on every
-  robot, also on a Classic one on the local network. What a Classic robot takes only in pairs
-  goes out in pairs. A setting it does not have, and a value of the wrong type, raise
+  robot, also on a Classic one on the local network. The names say what
+  they do: `passes="two"`, `suction_mode="carpet"`, `clean_edges=False`. A setting it does not have, and a value of the wrong type, raise
   `InvalidArgumentError` or `NotSupportedError` and are not sent. [`settings.md`](docs/protocol/settings.md#settings-of-a-classic-robot) has the names.
 - `home.discover_local()` looks for the Classic robots of a home on the local network and controls those
   that answer, also at a new address. `discover_robots()` has every robot that answers, without an
@@ -40,9 +40,10 @@ What changed for a user of the library. What robots and the cloud send is in
   or two passes, gentle mode, scrubbing and how wet the pad is. `OperatingMode` has names for the
   modes. A mode that the robot does not have is refused.
   [`commands.md`](docs/protocol/commands.md#choose-how-to-clean)
-- `RobotSettings` has six settings of Classic robots: `bin_pause`, `open_only`, `gentle_mode`,
-  `rank_overlap`, `odoa_mode` and `charge_light`.
-- `error_text` and `not_ready_text` are an `ErrorText`: `print(text)` shows what it is, `text.content`
+- `RobotSettings` has six settings of Classic robots: `stop_when_bin_full`, `clean_edges`,
+  `gentle_mode`, `lane_overlap`, `obstacle_avoidance` and `charge_light`; and `passes`, `suction_mode`,
+  `schedules_on_hold` and `bin_emptying` beside the names of 1.2.
+- `error_text` and `not_ready_text` are an `ErrorText`: `print(text)` shows what it is, `text.advice`
   what to do, and `text.for_robot("Downstairs")` puts the name in. It is still the dictionary of 1.2.
   [`error-texts.md`](docs/protocol/error-texts.md#show-the-text-of-a-state)
 - Tools: simulated Classic robots answer a search on the network, and keep schedules.
@@ -53,7 +54,7 @@ What changed for a user of the library. What robots and the cloud send is in
   `CurrentStateShadow`, with `battery_percent` and `mission`; `started_at`, `square_feet_covered`,
   `error_code`, `mission_number` and `duration_minutes` for a mission, now or in the history;
   `washing_state`, `drying_state`, `refill_state` and `tank_level` for the dock; `rest.list_missions()` for
-  `rest.get_missions()`. [`UPGRADING-1.3.md`](docs/UPGRADING-1.3.md#old-call-new-call) has the table.
+  `rest.get_missions()`, with `before=` also as a `datetime`. [`UPGRADING-1.3.md`](docs/UPGRADING-1.3.md#old-call-new-call) has the table.
 - `Schedule.raw`: the entry of a Classic robot as it sent it. `ClassicFavorite.is_deleted`.
 
 - New reasons of errors: `INVALID_ARGUMENT` for every `InvalidArgumentError` without a closer one
@@ -115,6 +116,9 @@ Names of 1.3.0b1 and 1.3.0b2 that change before 1.3.0; nothing of 1.2.0 does:
   `SmartRobot`, and a `PrimeRobot` is one, too.
 - `robot.get_rooms()` is `list_rooms()` and `robot.get_missions()` is `list_missions()`, like
   `list_schedules()` and `list_favorites()`. Its argument is `include_cancelled`, as in `MissionResult`.
+- `change_settings()` takes `passes` and `suction_mode` in place of two switches each, and `clean_edges`,
+  `stop_when_bin_full`, `schedules_on_hold`, `lane_overlap`, `obstacle_avoidance` and `bin_emptying`.
+  [`UPGRADING-1.3.md`](docs/UPGRADING-1.3.md#from-a-beta-of-13) has each old name.
 - `rest.get_map_rooms(map_id)` is `rest.list_rooms(map_id)`, and `report.online` is `report.is_online`,
   like `robot.is_online()`.
 - `SettingsChanges` is `PrimeSettingsChanges`, beside `ClassicSettingsChanges`.

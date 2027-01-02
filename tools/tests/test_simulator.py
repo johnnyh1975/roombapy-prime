@@ -327,8 +327,8 @@ async def test_a_wrong_local_password_is_refused() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("model", "changes"), [
-    ("980", {"two_pass": True, "bin_pause": True}), ("j9", {"open_only": True, "vac_high": True}),
-    ("m6", {"pad_wetness": PadWetnessParam(disposable=1), "rank_overlap": 67}),
+    ("980", {"passes": "two", "stop_when_bin_full": True}), ("j9", {"clean_edges": False, "suction_mode": "high"}),
+    ("m6", {"pad_wetness": PadWetnessParam(disposable=1), "lane_overlap": 67}),
 ])
 async def test_settings_of_a_classic_robot(model: str, changes: dict[str, Any]) -> None:
     async with at_home(SimulatedHome([model])) as home:
