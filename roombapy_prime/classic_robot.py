@@ -68,6 +68,7 @@ from .robots import (
     check_enabled,
     check_rooms,
     classic_kind_of,
+    need_map,
     one_map_of,
 )
 
@@ -421,6 +422,7 @@ class ClassicSmartRobot(ClassicRobot, RoomRobot):
             one.map_id: one for one in await self._cloud(name).list_maps(self.blid)
             if one.map_id and map_id in (None, one.map_id)
         }
+        need_map(list(maps), rooms)
         chosen = map_with([as_prime_map(one) for one in maps.values()], entries)
         return classic_room_start(
             maps[chosen.p2map_id], entries,

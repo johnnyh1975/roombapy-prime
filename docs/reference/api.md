@@ -30,7 +30,7 @@ docstring and the README; the guide with examples is
 | `CloudError` | exception | Base of every error of this library, also for a robot on the local network. |
 | `CloudErrorReason` | enum | Why a CloudError was raised. |
 | `CloudRestClient` | class | What the clients of both kinds of robots share. |
-| `CommandError` | exception | A command was not confirmed (PUBLISH_NOT_DELIVERED), or the robot did not do in time what it was told (ROBOT_DID_NOT_REACT). |
+| `CommandError` | exception | A command was not confirmed (PUBLISH_NOT_DELIVERED), the robot is offline (ROBOT_OFFLINE), or it did not do in time what it was told (ROBOT_DID_NOT_REACT). |
 | `ConnectionToken` | dataclass | What opens an MQTT connection, for the robots in `devices`. |
 | `count_associated_robots` | function | How many robots an answer of `get_associated_robots_raw()` lists. |
 | `discover_robots` | async function | The robots that answer on the local network within `wait` seconds, by name. |
@@ -38,7 +38,7 @@ docstring and the README; the guide with examples is
 | `FoundRobot` | dataclass | A robot that answered on the local network. |
 | `Home` | class | The robots of an iRobot account, and those added with `add_local()`. |
 | `id_problem` | function | What is wrong with an id of a mission or deployment, None if nothing is. |
-| `InvalidArgumentError` | exception | An argument cannot be sent. |
+| `InvalidArgumentError` | exception | An argument cannot be used, and nothing was sent. |
 | `is_classic_sku` | function | Whether this is known to be a Classic robot. |
 | `is_prime_sku` | function | Whether this is known to be a Prime robot. |
 | `is_valid_id` | function | True if `value` is a well-formed id of a mission or deployment. |
@@ -212,23 +212,23 @@ Inherits: `RoomRobot`.
 | `await .watch_named_shadows_updates(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields every update of every named shadow, as the robot reports it. |
 | `.reconnect_log -> tuple[dict[str, Any], ...]` (property) | The last 20 reconnects, newest last: when, why, and the seconds each step took. |
 | `await .watch_live_map(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, keep_alive_interval: float=10.0) -> AsyncIterator[PositionUpdateMessage \| MapUpdateMessage]` | Positions and new floor plans while the robot drives, until the caller stops. |
-| `await .get_active_map_versions() -> list[dict[str, Any]]` | **Deprecated:** use account.prime_rest().get_active_map_versions(blid). |
-| `await .get_map_metadata(p2map_id: str) -> P2MapData` | **Deprecated:** use account.prime_rest().get_map_metadata(...). |
-| `await .get_map_region_names(map_id: str, map_version: str) -> dict[str, str]` | **Deprecated:** use account.prime_rest().get_map_region_names(map_id, map_version). |
-| `await .get_map_geojson_link(map_id: str, map_version: str) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().get_map_link(map_id, map_version), which returns a MapLink. |
+| `await .get_active_map_versions() -> list[dict[str, Any]]` | **Deprecated:** use robot.list_maps(), or account.prime_rest().get_active_map_versions(blid). |
+| `await .get_map_metadata(p2map_id: str) -> P2MapData` | **Deprecated:** use robot.list_maps(), or account.prime_rest().get_map_metadata(...). |
+| `await .get_map_region_names(map_id: str, map_version: str) -> dict[str, str]` | **Deprecated:** use robot.list_rooms(), or account.prime_rest().get_map_region_names(map_id, map_version). |
+| `await .get_map_geojson_link(map_id: str, map_version: str) -> dict[str, Any]` | **Deprecated:** use robot.get_floor_plan(robot_map), or account.prime_rest().get_map_link(map_id, map_version), which returns a MapLink. |
 | `await .download_map_bundle(url: str \| SignedUrl) -> bytes` | **Deprecated:** use account.prime_rest().download_map_bundle(url). |
-| `await .get_favorites(app_edition: str \| None='1') -> list[FavoriteV1]` | **Deprecated:** use account.prime_rest().get_favorites(). |
+| `await .get_favorites(app_edition: str \| None='1') -> list[FavoriteV1]` | **Deprecated:** use robot.list_favorites(), or account.prime_rest().get_favorites(). |
 | `await .get_favorites_raw(app_edition: str \| None='1') -> list[dict[str, Any]]` | **Deprecated:** use account.prime_rest().get_favorites_raw(). |
-| `await .get_mission_history(blid: str \| None=None, *, max_reports: int \| None=None, max_age: int \| None=None, filter_type: str \| None=None, exclusive_start_timestamp: int \| None=None, supported_done_codes: list[str] \| None=None) -> Any` | **Deprecated:** use account.prime_rest().get_mission_history(blid, ...). |
-| `await .get_schedules(household_id: str) -> SchedulesResponse` | **Deprecated:** use account.prime_rest().get_schedules(household_id). |
+| `await .get_mission_history(blid: str \| None=None, *, max_reports: int \| None=None, max_age: int \| None=None, filter_type: str \| None=None, exclusive_start_timestamp: int \| None=None, supported_done_codes: list[str] \| None=None) -> Any` | **Deprecated:** use robot.get_missions(), or account.prime_rest().get_mission_history(blid, ...). |
+| `await .get_schedules(household_id: str) -> SchedulesResponse` | **Deprecated:** use robot.list_schedules(), or account.prime_rest().get_schedules(household_id). |
 | `await .get_clean_score_raw(p2map_id: str) -> Any` | **Deprecated:** use account.prime_rest().get_clean_score_raw(p2map_id). |
 | `await .get_schedules_raw(household_id: str) -> Any` | **Deprecated:** use account.prime_rest().get_schedules_raw(household_id). |
-| `await .create_schedules(household_id: str, schedules: list[ScheduleOptions]) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().create_schedules(...). |
-| `await .update_schedules(household_id: str, household_schedule_id: str, schedules: list[HouseholdSchedule]) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().update_schedules(...). |
-| `await .delete_schedule(household_id: str, household_schedule_id: str) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().delete_schedule(...). |
-| `await .get_dnd_settings(household_id: str) -> DNDStatusResponse` | **Deprecated:** use account.prime_rest().get_dnd_settings(household_id). |
-| `await .set_dnd_settings(household_id: str, settings: dict[str, Any]) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().set_dnd_settings(...). |
-| `await .get_robot_parts() -> RobotPartsInfo` | **Deprecated:** use account.prime_rest().get_robot_parts(blid). |
+| `await .create_schedules(household_id: str, schedules: list[ScheduleOptions]) -> dict[str, Any]` | **Deprecated:** use robot.add_schedule(...), or account.prime_rest().create_schedules(...). |
+| `await .update_schedules(household_id: str, household_schedule_id: str, schedules: list[HouseholdSchedule]) -> dict[str, Any]` | **Deprecated:** use robot.change_schedule(...), or account.prime_rest().update_schedules(...). |
+| `await .delete_schedule(household_id: str, household_schedule_id: str) -> dict[str, Any]` | **Deprecated:** use robot.remove_schedule(schedule), or account.prime_rest().delete_schedule(...). |
+| `await .get_dnd_settings(household_id: str) -> DNDStatusResponse` | **Deprecated:** use robot.get_quiet_times(), or account.prime_rest().get_dnd_settings(household_id). |
+| `await .set_dnd_settings(household_id: str, settings: dict[str, Any]) -> dict[str, Any]` | **Deprecated:** use robot.set_quiet_times(start, end), or account.prime_rest().set_dnd_settings(...). |
+| `await .get_robot_parts() -> RobotPartsInfo` | **Deprecated:** use robot.get_parts(), or account.prime_rest().get_robot_parts(blid). |
 | `await .reset_robot_parts(part_ids: Sequence[str], counters: Mapping[str, int] \| None=None) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().reset_robot_parts(blid, part_ids). |
 | `await .get_serial_number_data() -> RobotSerialInfo` | **Deprecated:** use account.prime_rest().get_serial_number_data(blid). |
 | `await .get_time_estimates(smart_map_id: str \| None=None, region_id: str \| None=None, zone_id: str \| None=None) -> dict[str, Any]` | **Deprecated:** use account.prime_rest().get_time_estimates(blid, ...). |

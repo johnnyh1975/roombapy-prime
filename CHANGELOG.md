@@ -45,8 +45,20 @@ What changed for a user of the library. What robots and the cloud send is in
   middle of a mission.
 - `Schedule.raw`: the entry of a Classic robot as it sent it. `ClassicFavorite.is_deleted`.
 
+- New reasons of errors: `INVALID_ARGUMENT` for every `InvalidArgumentError` without a closer one
+  (before `REQUEST_REFUSED`, which is an answer of iRobot), `SCHEDULE_UNKNOWN`, and `ROBOT_OFFLINE`
+  for a command to a robot that the cloud does not reach (before `ROBOT_DID_NOT_REACT`).
+
 ### Fixed
 
+- `start(wait=60)` on a robot that is cleaning already returns after three seconds. Before, it
+  waited the whole minute and then raised `CommandError`.
+- `clean_rooms()` refuses on a Prime robot, too, what no robot takes: an unknown `operating_mode`,
+  a `suction_level` other than 1 to 4, values of another type. Before, they went out, and the cloud
+  dropped them without a word.
+- Wrong arguments are refused with a message that says what goes: `params=OperatingMode.MOP`,
+  `clean_rooms(None)`, `home.robot(0)`, the rooms of another robot, an address with `http://`, and
+  `open_home()` with a country that is not two letters.
 - A robot comes back when the cloud refuses its login although the login still has time left: it
   logs in again at the next attempt, for this reason at most every 15 minutes. Before, it could
   stay away for up to an hour.
@@ -63,6 +75,8 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ### Changed
 
+- The warnings of the calls deprecated since 1.0 name the call of the robot that replaces them, such
+  as `robot.list_favorites()`.
 - The errors of the connection to the cloud say in plain words what happened and what to do next.
   Topics and codes follow in brackets. `reason` is what to check in a program: it is unchanged,
   only the texts are new.

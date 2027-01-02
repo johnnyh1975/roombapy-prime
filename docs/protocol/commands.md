@@ -109,6 +109,9 @@ await robot.clean_rooms(["Kitchen", "Hall"], params=[vacuum, mop])
 | `VACUUM_AND_MOP` | 32 | both at once; a Classic robot gets 6, as from its app |
 | `VACUUM_THEN_MOP` | 512 | vacuum first, then mop |
 
+A number that is none of these, a `suction_level` other than 1 to 4 and a value of another type raise
+`InvalidArgumentError`, and nothing is sent. Whether a **Prime robot** has the mode is not checked.
+
 **On a Classic robot** these go, too. Another one raises `InvalidArgumentError`, and a mode that the
 robot does not have raises `NotSupportedError`; nothing is sent.
 
@@ -180,7 +183,8 @@ what was asked for:
 
 | Call | Ends when the robot |
 |---|---|
-| `start()`, `clean_rooms()`, `run_favorite()` | begins to clean, or its mission has a new number |
+| `start()` | begins to clean, or its mission has a new number; or cleans already, whatever it cleans |
+| `clean_rooms()`, `run_favorite()` | begins to clean, or its mission has a new number |
 | `pause()` | is paused or stands still |
 | `resume()` | cleans, or drives to the dock within its mission |
 | `stop()` | stands still or is on the dock, and the mission is over; emptying the bin between two rooms does not count |
@@ -188,11 +192,11 @@ what was asked for:
 
 If it seems to be there already, the call ends after three seconds without other news: the
 state can be older than a `start()` a moment before. When the cloud says that the robot is
-offline, its last state does not count, and `CommandError` is raised.
+offline, its last state does not count, and `CommandError` with `ROBOT_OFFLINE` is raised.
 
-While an older mission is open, paused for example, `start()` and `clean_rooms()` wait for
-a new one. A robot that goes on with the old one did not do what you asked; for that there
-is `resume()`.
+While an older mission is open, paused for example, `start()` waits for a new one, and for
+that there is `resume()`. `clean_rooms()` and `run_favorite()` need a new mission also when the robot
+cleans already: it may be in other rooms. The error then says that it is busy; `stop()` it first.
 
 `wait` counts from the moment the command is sent; connecting and reading the state before
 have their own limits. A robot can take its time, for example to
@@ -210,6 +214,8 @@ going on, stopping and going home. They have not been tried on a Prime robot yet
 | `CommandError` with `PUBLISH_NOT_DELIVERED`, or False from a `send_…` call | the broker did not confirm; the robot may not have got it | check the connection, send again |
 | `ShadowError`, `AuthError` | no connection, or no answer to what is read before the command; nothing was sent | `reason` says why, see [connection.md](connection.md#when-it-goes-wrong) |
 | `CommandError` with `ROBOT_DID_NOT_REACT` | the cloud took the command, the robot did not do it in time | the rows below; or give it more time |
+| `CommandError` with `ROBOT_OFFLINE` | the cloud does not reach the robot | look at its power and its Wi-Fi |
+| `CommandError` "is still busy with the mission from before" | it cleans or is paused, and did not take the new rooms | `stop()`, then again |
 | the whole house instead of a room | a command built by hand without `regions` or `map_id` | `clean_rooms()`, or set both |
 | sent, but nothing moves | the room's id may belong to another map | read the ids again |
 | sent, but nothing moves, and you built the JSON yourself | `initiator` is missing, or the room's key is `id` instead of `region_id` | use the library's call, it sets both |

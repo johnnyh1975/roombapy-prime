@@ -78,8 +78,10 @@ takes one local connection: close the one your program has with roombapy, or han
 
 ## New reasons of errors
 
-`CloudErrorReason` has five more than in 1.2: `not_supported`, `robot_did_not_react`,
-`local_password_rejected`, `room_unknown` and `favorite_unknown`. A program that shows a text for each reason needs
+`CloudErrorReason` has eight more than in 1.2: `not_supported`, `robot_did_not_react`, `robot_offline`,
+`local_password_rejected`, `room_unknown`, `favorite_unknown`, `schedule_unknown` and
+`invalid_argument`. An `InvalidArgumentError` had `request_refused` in 1.2, which now means a refusal
+by iRobot alone. A program that shows a text for each reason needs
 these, and one for a reason it does not know: every minor release may add some.
 
 ## Something does not work

@@ -657,6 +657,9 @@ async def test_what_use_local_refuses(
         await upstairs.use_local("")
     with pytest.raises(InvalidArgumentError, match="'192.0.2..20' is not an address"):
         await upstairs.use_local("192.0.2..20")
+    for address in ("http://192.0.2.20/", "user@192.0.2.20", "192.0.2.20 "):
+        with pytest.raises(InvalidArgumentError, match="host name alone"):
+            await upstairs.use_local(address)
     mine = _Robot(ADDRESS, CLASSIC, "local")
     with pytest.raises(InvalidArgumentError, match="client="):
         await upstairs.use_local(mine)

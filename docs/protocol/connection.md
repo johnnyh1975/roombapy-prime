@@ -168,6 +168,9 @@ connection per client id: a second one throws out the first. Therefore:
 | `ROBOT_UNKNOWN` | the account has no robot with this id | use a key of `account.robots` |
 | `ROOM_UNKNOWN` | no map of this robot has this room | the message lists the names it knows |
 | `FAVORITE_UNKNOWN` | no favorite of this robot has this name or id | the message lists the names it knows |
+| `SCHEDULE_UNKNOWN` | the schedule was deleted or changed meanwhile | read them again with `list_schedules()` |
+| `INVALID_ARGUMENT` | an argument cannot be used; nothing was sent | the message says what it takes |
+| `ROBOT_OFFLINE` | the command was sent, and the cloud does not reach the robot | look at its power and its Wi-Fi |
 | `NOT_CONNECTED` | `connect()` was not called, or the robot or the home was closed | call it, or open the home again |
 | `CONNECTION_BROKEN` on a shadow | the connection dropped before the answer | ask again; the next call reconnects |
 | `TIMEOUT` on a shadow | the robot has no such shadow, or the answer was lost; the two look the same | ask once more, then go on without it |

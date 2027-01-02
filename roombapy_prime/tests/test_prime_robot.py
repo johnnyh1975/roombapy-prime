@@ -1218,7 +1218,7 @@ async def test_get_favorites_delegates_and_warns() -> None:
     rest.delete_favorite.return_value = {"deleted": True}
     favorite = MagicMock()
 
-    with pytest.warns(DeprecationWarning, match=r"prime_rest\(\)\.get_favorites"):
+    with pytest.warns(DeprecationWarning, match=r"robot\.list_favorites\(\), or account\.prime_rest\(\)\.get_favorites"):
         assert await robot.get_favorites() == []
     rest.get_favorites.assert_awaited_once_with()
     del favorite

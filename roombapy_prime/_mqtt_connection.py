@@ -87,7 +87,8 @@ def _raise_connect_error(exc: MqttError, timeout: float) -> NoReturn:
     if str(exc) == "Operation timed out":
         raise ShadowError(
             f"iRobot's cloud did not answer the connection within {timeout:g} s. Try again in "
-            "a few minutes.", reason=CloudErrorReason.TIMEOUT
+            "a few minutes. Two programs on one account need an app_id each, or the cloud "
+            "keeps only one of them.", reason=CloudErrorReason.TIMEOUT
         ) from exc
     if isinstance(original, ssl.SSLError):
         _raise_clear_ssl_error(original)

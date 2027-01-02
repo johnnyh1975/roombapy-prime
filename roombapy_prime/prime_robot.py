@@ -36,6 +36,7 @@ from ._commands import (
     favorite_command,
     has_begun,
     map_with,
+    check_params,
     params_by_room,
     room_command,
     send_and_wait,
@@ -97,6 +98,7 @@ from .robots import (
     check_enabled,
     check_rooms,
     classic_kind_of,
+    need_map,
     one_map_of,
 )
 
@@ -454,11 +456,14 @@ class PrimeRobot(RoomRobot, DeprecatedRestCalls):
         map_id = one_map_of(rooms)
         entries = as_entries(rooms)
         how = params_by_room(entries, params)
+        for one_room in how:
+            check_params(one_room)
         rest = self._cloud(name)
         maps = [
             one for one in await rest.list_maps(self.blid)
             if one.p2map_id and map_id in (None, one.p2map_id)
         ]
+        need_map(maps, rooms)
         found = await asyncio.gather(*(rest._rooms_to_clean(one.p2map_id) for one in maps))
         maps = [
             replace(one, rooms_metadata=listed) for one, listed in zip(maps, found, strict=True)

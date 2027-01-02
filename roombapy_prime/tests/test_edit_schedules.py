@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from roombapy_prime import (
+    CloudErrorReason,
     CommandError,
     Home,
     InvalidArgumentError,
@@ -195,8 +196,9 @@ async def test_what_a_prime_robot_cannot_keep_sends_nothing(prime: Any, cloud: _
     with pytest.raises(InvalidArgumentError, match="ordered and params say how"):
         await prime.change_schedule(hall, start=time(8), params=CommandParams(two_pass=True))
     cloud.groups["G1"][0]["options"]["deleted"] = True
-    with pytest.raises(InvalidArgumentError, match="'Hall' is no longer there"):
+    with pytest.raises(InvalidArgumentError, match="'Hall' is no longer there") as caught:
         await prime.change_schedule(hall, name="Entry")
+    assert caught.value.reason is CloudErrorReason.SCHEDULE_UNKNOWN
     cloud.groups.pop("G1")
     with pytest.raises(InvalidArgumentError, match="'Hall' is no longer there"):
         await prime.change_schedule(hall, name="Entry")
@@ -352,9 +354,10 @@ async def test_what_one_time_a_day_cannot_hold_sends_nothing(
         await classic.change_schedule(monday, name="Early")
     await classic.set_schedule_enabled(monday, False)
     _SettingsRobot.written.clear()
-    with pytest.raises(InvalidArgumentError, match="'mon-0830' any more"):
+    with pytest.raises(InvalidArgumentError, match="'mon-0830' any more") as caught:
         await classic.remove_schedule(Schedule(
             "mon-0830", robot_id=classic.blid, start=time(9), raw={"days": [1]}))
+    assert caught.value.reason is CloudErrorReason.SCHEDULE_UNKNOWN
     assert _SettingsRobot.written == []
 
 

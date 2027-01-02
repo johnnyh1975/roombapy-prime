@@ -7,7 +7,7 @@ import unicodedata
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import time
-from typing import Any, get_type_hints
+from typing import Any, get_args, get_type_hints
 
 from .errors import CloudError, CloudErrorReason, CommandError, InvalidArgumentError
 from .models import (
@@ -15,6 +15,7 @@ from .models import (
     CurrentStateShadow,
     FavoriteV1,
     MissionCommandType,
+    OperatingMode,
     PadWetnessParam,
     P2MapVersion,
     Region,
@@ -103,9 +104,18 @@ def has_begun(before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
     return now.activity is RobotActivity.CLEANING and before.activity is not RobotActivity.CLEANING
 
 
+def cleans_all(before: CurrentStateShadow, now: CurrentStateShadow) -> bool:
+    """As `has_begun()`, for a start without rooms: a robot that is cleaning already has
+    nothing left to do for it."""
+    return has_begun(before, now) or (
+        before.activity is RobotActivity.CLEANING and now.activity is RobotActivity.CLEANING)
+
+
 #: When a robot has done a command, by the name of the method.
 DONE: dict[str, Done] = {
-    "start": has_begun, "pause": PAUSED, "resume": resumed, "stop": stopped, "dock": docking}
+    "start": cleans_all, "pause": PAUSED, "resume": resumed, "stop": stopped, "dock": docking}
+#: Those that need a new mission.
+_BEGINS = (has_begun, cleans_all)
 
 
 def check_wait(wait: object) -> None:
@@ -156,11 +166,17 @@ async def send_and_wait(
                 online = await is_online()
     if it_did and online is not False:
         return now
-    why = "is offline" if online is False else f"did not do it within {wait:g} s"
+    if online is False:
+        raise CommandError(
+            f"{name}() was sent, and the robot is offline. {_report(now)}",
+            reason=CloudErrorReason.ROBOT_OFFLINE, state=now)
+    why = f"did not do it within {wait:g} s"
+    if done in _BEGINS and _mission_is_open(before) and _mission_is_open(now):
+        why = ("is still busy with the mission from before; end that with stop() first, or go "
+               "on with it with resume()")
     raise CommandError(
         f"{name}() was sent, and the robot {why}. {_report(now)}",
-        reason=CloudErrorReason.ROBOT_DID_NOT_REACT, state=now,
-    )
+        reason=CloudErrorReason.ROBOT_DID_NOT_REACT, state=now)
 
 
 async def _last_state(
@@ -354,12 +370,43 @@ def params_by_room(
         )
     if params is None or isinstance(params, CommandParams):
         return [params] * len(rooms)
+    if not isinstance(params, Sequence) or not all(
+            isinstance(one, CommandParams | None) for one in params):
+        raise InvalidArgumentError(
+            "params is a CommandParams, such as CommandParams(operating_mode=OperatingMode.MOP), "
+            f"or a list with one for each room; not {params!r}")
     if len(params) != len(rooms):
         raise InvalidArgumentError(
             f"params has {len(params)} entries for {len(rooms)} rooms. Give one for each, "
             "None for the robot's own, or a single one for all."
         )
     return params
+
+
+def check_params(how: CommandParams | None) -> None:
+    """Raise InvalidArgumentError for a value that no robot can take. The cloud drops what it
+    does not know without a word."""
+    if how is None:
+        return
+    for name, kinds in get_type_hints(CommandParams).items():
+        value, (kind, _none) = getattr(how, name), get_args(kinds)
+        # 1 counts as True: that is how Python and some robots see it.
+        if value is None or isinstance(value, kind) or (
+                kind is bool and isinstance(value, int) and value in (0, 1)):
+            continue
+        raise InvalidArgumentError(f"{name} takes {_kind_text(kind)}, not {value!r}")
+    mode = how.operating_mode
+    # 6 is how the app says VACUUM_AND_MOP.
+    if mode is not None and mode != 6 and mode not in set(OperatingMode):
+        raise InvalidArgumentError(no_mode(mode))
+    if how.suction_level is not None and not 1 <= how.suction_level <= 4:
+        raise InvalidArgumentError(
+            f"suction_level takes 1 (low) to 4 (turbo), not {how.suction_level!r}")
+
+
+def no_mode(wanted: object) -> str:
+    return (f"operating_mode={wanted!r} is none of OperatingMode: "
+            f"{', '.join(f'{one.name} ({one.value})' for one in OperatingMode)}")
 
 
 def room_command(
@@ -458,6 +505,10 @@ _SETTING_KEYS = {
 _TAKES = {bool: "True or False", int: "a whole number", str: "a text"}
 
 
+def _kind_text(kind: type) -> str:
+    return _TAKES.get(kind, f"a {kind.__name__}")
+
+
 def check_setting(name: str, value: object, changes: type) -> None:
     """Raise InvalidArgumentError for a value of another type than `changes` names: a robot
     can store it, report it back and do nothing with it."""
@@ -466,7 +517,7 @@ def check_setting(name: str, value: object, changes: type) -> None:
     kind = get_type_hints(changes)[name]
     if not isinstance(value, kind) or (kind is int and isinstance(value, bool)):
         raise InvalidArgumentError(
-            f"{name} takes {_TAKES.get(kind, f'a {kind.__name__}')}, not {value!r}")
+            f"{name} takes {_kind_text(kind)}, not {value!r}")
 
 
 def settings_to_wire(changes: Mapping[str, Any]) -> dict[str, Any]:
