@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from ._shape import _as_dict, _as_list
+from ._shape import _as_dict, _as_list, _first
 
 __all__ = ["ClassicMap", "ClassicRoom"]
 
@@ -24,14 +24,13 @@ class ClassicRoom:
     def from_json(cls, data: Any) -> ClassicRoom:
         if not isinstance(data, dict):
             return cls()
-        # Which of the two an account gets differs, seen by Roomba+.
-        region_id = data.get("region_id")
-        if region_id is None:
-            region_id = data.get("id")
+        # Which of them an account gets differs. A `zone_id` beside another one can be 0, and is
+        # not the number that the robot knows (Roomba+).
+        region_id = _first(data, "region_id", "id", "zone_id")
         return cls(
             region_id=None if region_id is None else str(region_id),
             name=data.get("name"),
-            region_type=data.get("region_type"),
+            region_type=_first(data, "region_type", "zone_type"),
         )
 
 

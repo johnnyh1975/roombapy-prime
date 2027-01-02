@@ -74,6 +74,7 @@ def test_all_matches_actual_exports() -> None:
         "RobotActivity",
         "Home",
         "Robot",
+        "RobotMap",
         "Room",
         "Favorite",
         "FoundRobot",

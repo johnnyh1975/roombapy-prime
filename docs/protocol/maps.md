@@ -3,15 +3,14 @@
 How to read a robot's maps and rooms, draw them, follow the robot while it
 drives, and change a map.
 
-**Applies to:** Prime robots. For Classic robots the library only
-[reads the maps](#read-the-maps-of-a-classic-robot): they have another map
-system (`pmaps` instead of `p2maps`), and nothing else on this page works for
-them.
+**Applies to:** [List maps and rooms](#list-maps-and-rooms): every robot that keeps maps. The
+rest: Prime robots. Classic robots have another map system (`pmaps` instead of `p2maps`); how to
+read their floor plan is in [Classic robots](#read-the-maps-of-a-classic-robot).
 
 | I want to … | |
 |---|---|
-| list maps and rooms of a Prime robot | [List maps and rooms](#list-maps-and-rooms) |
-| read the maps of a Classic robot | [Classic robots](#read-the-maps-of-a-classic-robot) |
+| list maps and rooms | [List maps and rooms](#list-maps-and-rooms) |
+| read the floor plan of a Classic robot | [Classic robots](#read-the-maps-of-a-classic-robot) |
 | draw the floor plan | [Read the floor plan](#read-the-floor-plan) |
 | know where the robot is now | [Follow the robot](#follow-the-robot) |
 | know which room is dirty | [Find dirty rooms](#find-dirty-rooms) |
@@ -24,8 +23,9 @@ The examples need an [open home](home.md#open-a-home):
 
 ```text
 async with open_home(username, password, "DE") as home:
+    robot = home.robot("Downstairs", PrimeRobot)
     rest = home.account.prime_rest()
-    blid = home.robot("Downstairs").blid
+    blid = robot.blid
 ```
 
 `map_id` and `version` come from
@@ -37,29 +37,29 @@ iRobot's cloud. A complete program is
 ## List maps and rooms
 
 ```python
-for entry in await rest.list_maps(blid):
-    for room in await rest.get_map_rooms(entry.p2map_id):
-        print(entry.name, room.region_type, room.room_id, room.name)
+for one in await robot.get_maps():
+    for room in one.rooms:
+        print(one.name, "room", room.room_id, room.name)
+    for zone in one.zones:
+        print(one.name, "zone", zone.room_id, zone.name)
 ```
 
-`region_type` is `rid` for a room and `zid` for a zone. They have separate numbers:
-room 5 and zone 5 can be on one map.
+Rooms and zones have separate numbers: room 5 and zone 5 can be on one map. Each of them can go
+into [`clean_rooms()`](commands.md#clean-rooms) as it is. It is the same for Prime and Classic.
 
-**Use `get_map_rooms()`, not `rooms_metadata` of the map.** The list on the map can miss
-rooms, and keep rooms that were merged in the app. The document of the map's version has
-the rooms there are, but no zones. `get_map_rooms()` reads both.
-
-A map has an id that stays and a version that changes with every edit and often while
-the robot cleans. Other calls need it:
+A map has an id that stays and a version that changes with every edit. Other calls need both:
 
 ```python
-map_id = entry.p2map_id
-details = await rest.get_map_metadata(map_id)
-version = details.current_map_version
+map_id, version = one.map_id, one.version
 ```
 
-Robots differ in which of three fields they fill; `current_map_version` takes the right
-one.
+`one.stored` has what only one kind knows: a `P2MapData` or a `ClassicMap`, with the fields of
+[the reference](#fields-of-a-map).
+
+**With the REST client** use `get_map_rooms()`, not `rooms_metadata` of the map. The list on the
+map can miss rooms, and keep rooms that were merged in the app. The document of the map's version
+has the rooms there are, but no zones. `get_map_rooms()` and `robot.get_maps()` read both. Robots
+differ in which of three fields they fill with the version; `current_map_version` takes the right one.
 
 ## Read the maps of a Classic robot
 
@@ -256,7 +256,7 @@ A `ClassicMap`, from the answer of `/v1/{blid}/pmaps`. Seen on an i3+.
 | `user_map_version` | `user_pmapv_id`, or `last_user_pmapv_id` in `active_pmapv` | the last version a user made |
 | `robot_map_version` | `robot_pmapv_id` | the last version the robot saved |
 | `name` | `active_pmapv_details.map_header.name` | the name in the app |
-| `rooms`, `zones` | `regions`, `zones` in `active_pmapv_details` | a `ClassicRoom` each, with `region_id` (`region_id` or `id`, depending on the account), `name` and `region_type` (the kind of room). No zone was in the recorded answer, so its keys are assumed to be those of a room |
+| `rooms`, `zones` | `regions`, `zones` in `active_pmapv_details` | a `ClassicRoom` each, with `region_id` (`region_id` or `id`, depending on the account), `name` and `region_type` (the kind of room). No zone was in the recorded answer; a zone with neither takes its id from `zone_id`, and its kind from `zone_type`, two keys that Roomba+ knows |
 | `visible`, `state` | the same | shown in the app; `active` |
 | `create_time` | `create_time` | seconds since 1970 |
 | `learning_percentage` | in `map_header` | 100 when the robot knows the map |

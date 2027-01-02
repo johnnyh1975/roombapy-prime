@@ -66,7 +66,7 @@ from .errors import (
 from .classic_robot import ClassicEphemeralRobot, ClassicRobot, ClassicSmartRobot
 from .home import Home, RobotReport, open_home
 from .models import MissionResult, RobotActivity
-from .robots import Favorite, Robot, RobotKind, Room, RoomRobot
+from .robots import Favorite, Robot, RobotKind, RobotMap, Room, RoomRobot
 from .rest import (
     ClassicRestClient,
     CloudRestClient,
@@ -133,6 +133,7 @@ __all__ = [
     "RobotKind",
     "RobotLoginEntry",
     "RobotReport",
+    "RobotMap",
     "Room",
     "RoomRobot",
     "UnknownRobotError",

@@ -27,7 +27,13 @@ import pytest
 
 from roombapy_prime.auth import CloudCredentials
 from roombapy_prime.errors import CloudErrorReason, InvalidArgumentError, reason_for_status
-from roombapy_prime.models import ClassicMap, HouseholdSchedule, ScheduleFrequency, ScheduleOptions
+from roombapy_prime.models import (
+    ClassicMap,
+    ClassicRoom,
+    HouseholdSchedule,
+    ScheduleFrequency,
+    ScheduleOptions,
+)
 from roombapy_prime.rest_client import (
     ClassicRestClient,
     CloudRestClient,
@@ -3634,6 +3640,14 @@ def test_a_classic_map_has_its_zones() -> None:
     """SYNTHETIC: the recorded map has no zone. The second has no id."""
     found = ClassicMap.from_json({"active_pmapv_details": {"zones": [{"id": 7, "name": "Sofa"}, {}]}})
     assert [(zone.region_id, zone.name) for zone in found.zones] == [("7", "Sofa"), (None, None)]
+
+
+def test_the_id_of_a_classic_zone_can_have_a_key_of_its_own() -> None:
+    """SYNTHETIC, with the keys that Roomba+ reads (its robot_map.py)."""
+    zone = ClassicRoom.from_json({"zone_id": "21", "name": "Couch", "zone_type": "sofa"})
+
+    assert zone == ClassicRoom("21", "Couch", "sofa")
+    assert ClassicRoom.from_json({"id": "21", "zone_id": "0"}).region_id == "21"
 
 
 @pytest.mark.asyncio

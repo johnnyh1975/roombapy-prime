@@ -43,6 +43,8 @@ from .errors import (
 )
 from .models import (
     ClassicFavorite,
+    ClassicMap,
+    ClassicRoom,
     ClassicSettingsChanges,
     CommandParams,
     CurrentStateShadow,
@@ -57,6 +59,7 @@ from .robots import (
     Listed,
     Robot,
     RobotKind,
+    RobotMap,
     Room,
     RoomRobot,
     as_entries,
@@ -351,15 +354,13 @@ class ClassicSmartRobot(ClassicRobot, RoomRobot):
 
     kind = RobotKind.CLASSIC_SMART
 
-    async def get_rooms(self) -> list[Room]:
+    async def _maps(self, name: str) -> list[RobotMap]:
         return [
-            Room(
-                room_id=room.region_id, name=room.name, is_zone=is_zone,
-                map_id=one.map_id, map_name=one.name,
-            )
-            for one in await self._cloud("get_rooms()").list_maps(self.blid) if one.map_id
-            for is_zone, listed in ((False, one.rooms), (True, one.zones))
-            for room in listed if room.region_id is not None
+            RobotMap(
+                map_id=one.map_id, name=one.name or None, version=one.map_version, stored=one,
+                rooms=_rooms_of(one, one.map_id, one.rooms, is_zone=False),
+                zones=_rooms_of(one, one.map_id, one.zones, is_zone=True))
+            for one in await self._cloud(name).list_maps(self.blid) if one.map_id
         ]
 
     @overload
@@ -426,6 +427,16 @@ class ClassicEphemeralRobot(ClassicRobot):
     and e series and the Essentials."""
 
     kind = RobotKind.CLASSIC_EPHEMERAL
+
+
+def _rooms_of(
+    one: ClassicMap, map_id: str, listed: list[ClassicRoom], *, is_zone: bool
+) -> list[Room]:
+    return [
+        Room(room_id=room.region_id, name=room.name or None, is_zone=is_zone, map_id=map_id,
+             map_name=one.name or None)
+        for room in listed if room.region_id is not None
+    ]
 
 
 def _no_name(name: str | None) -> None:

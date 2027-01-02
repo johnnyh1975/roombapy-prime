@@ -322,9 +322,7 @@ def check_when(
         days = sorted(set(map(int, days)))
     if start is None:
         return days, None
-    if not isinstance(start, time) or start.tzinfo is not None:
-        raise InvalidArgumentError(
-            f"start is a datetime.time on the robot's clock, without a time zone; not {start!r}")
+    check_time("start", start)
     return days, time(start.hour, start.minute)
 
 
@@ -335,6 +333,12 @@ def check_new(weekdays: Iterable[int], start: time) -> tuple[list[int], time]:
     days, at = check_when(weekdays, start)
     assert days is not None and at is not None
     return days, at
+
+
+def check_time(name: str, value: object) -> None:
+    if not isinstance(value, time) or value.tzinfo is not None:
+        raise InvalidArgumentError(
+            f"{name} is a datetime.time on the robot's clock, without a time zone; not {value!r}")
 
 
 def params_by_room(

@@ -154,15 +154,18 @@ class PrimeRestClient(CloudRestClient):
 
         When the second cannot be read, that list alone, with a warning in the log.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#list-maps-and-rooms"""
+        return (await self._map_and_rooms(map_id))[1]
+
+    async def _map_and_rooms(self, map_id: str) -> tuple[P2MapData, list[RoomMetadataEntry]]:
         details = await self.get_map_metadata(map_id)
         try:
-            return await self._rooms_now(map_id, details)
+            return details, await self._rooms_now(map_id, details)
         except RestError as err:
             _LOGGER.warning(
                 "roombapy-prime: could not read the current version of map %s (%s); its rooms "
                 "may be out of date", mask_id(map_id), err,
             )
-            return list(details.rooms_metadata)
+            return details, list(details.rooms_metadata)
 
     async def _rooms_now(self, map_id: str, details: P2MapData) -> list[RoomMetadataEntry]:
         version = details.current_map_version

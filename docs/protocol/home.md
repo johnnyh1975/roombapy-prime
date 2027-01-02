@@ -82,8 +82,8 @@ Each robot is an object of its kind, and has only the calls that fit this kind:
 
 | Class | `robot.kind` | Robots | Over | More than the others |
 |---|---|---|---|---|
-| `PrimeRobot` | `prime` | Prime | the cloud | `get_rooms()`, `clean_rooms()`, live map, more settings |
-| `ClassicSmartRobot` | `classic_smart` | Classic with maps: i, j and s series, Braava m6 | the local network | `get_rooms()`, `clean_rooms()`, `use_local()` |
+| `PrimeRobot` | `prime` | Prime | the cloud | `get_maps()`, `get_rooms()`, `clean_rooms()`, live map, quiet times, more settings |
+| `ClassicSmartRobot` | `classic_smart` | Classic with maps: i, j and s series, Braava m6 | the local network | `get_maps()`, `get_rooms()`, `clean_rooms()`, `use_local()` |
 | `ClassicEphemeralRobot` | `classic_ephemeral` | Classic without a lasting map: 600 and 900 series, e series, Essentials | the local network | `use_local()` |
 | `Robot` | `unknown` | a model this library does not know | nothing | |
 
@@ -282,8 +282,8 @@ async with open_home() as home:
         print(report.robot.name, "online:", report.online)
 ```
 
-**What comes from iRobot's cloud is missing**: `get_missions()`, `get_parts()`, `get_rooms()`
-and `clean_rooms()` raise `NotSupportedError`. `robot.has_history` says so before.
+**What comes from iRobot's cloud is missing**: `get_missions()`, `get_parts()`, `get_maps()`,
+`get_rooms()` and `clean_rooms()` raise `NotSupportedError`. `robot.has_history` says so before.
 `robot.on_account` says whether the account has this robot, and `home.has_account` whether the home
 has an account at all.
 
@@ -322,15 +322,13 @@ from roombapy_prime import PrimeRobot
 
 robot = home.robot("Downstairs", PrimeRobot)
 settings = await robot.change_settings(eco_charge=True, wait=10)
-
-maps = await home.account.prime_rest().list_maps(robot.blid)
+maps = await robot.get_maps()
 ```
 
 Every robot has its [settings, schedules](settings.md) and [favorites](favorites.md#list-favorites).
 A [`PrimeRobot`](../API_REFERENCE.md#state-and-changes) also has mission and dock reports and the
 live map. `home.account` is the [`CloudAccount`](connection.md#choose-a-robot): its REST clients
-have maps and quiet times, and change favorites. Do not log in a second time for
-them.
+have floor plans, and change maps and favorites. Do not log in a second time for them.
 
 ## When it goes wrong
 

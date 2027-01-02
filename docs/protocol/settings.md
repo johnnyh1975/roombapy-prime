@@ -267,10 +267,9 @@ such as another frequency: `create_schedules()`, `update_schedules()` and `delet
 ```python
 from datetime import time
 
-await rest.set_quiet_times(time(22), time(7, 30))
+await robot.set_quiet_times(time(22), time(7, 30))
 
-household_id = await robot.get_household_id()
-quiet = await rest.get_dnd_settings(household_id)
+quiet = await robot.get_quiet_times()
 print(quiet.start, quiet.end)
 ```
 
@@ -278,8 +277,8 @@ print(quiet.start, quiet.end)
 only attempt sent both forms at once and was refused with HTTP 400. If it works
 for you, [tell us](https://github.com/johnnyh1975/roombapy-prime/issues).
 
-It applies to every robot of the household, every day. Several households: as in
-[Read the schedule](#read-the-schedule). For once, until a moment, there is `DNDEndsAt`
+It applies to every robot of the household, every day. `rest.get_dnd_settings()` and
+`rest.set_quiet_times()` do the same with the id of a household. For once, until a moment, there is `DNDEndsAt`
 for `rest.set_dnd_settings()`; never send both forms.
 
 ## When it goes wrong

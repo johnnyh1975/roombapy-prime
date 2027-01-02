@@ -82,8 +82,8 @@ classDiagram
     Robot : state, online, commands
     Robot : history, parts
     Robot : settings, schedules, favorites
-    RoomRobot : get_rooms(), clean_rooms()
-    PrimeRobot : live map, more settings
+    RoomRobot : get_maps(), get_rooms(), clean_rooms()
+    PrimeRobot : live map, quiet times, more settings
     ClassicRobot : use_local()
 ```
 

@@ -36,6 +36,7 @@ class _Cloud:
             "G1": [_entry("a", "Hall"), _entry("b", "Bath", end=None, brand_new={"x": 0})],
             "G2": [_entry("c", "Attic")],
         }
+        self.quiet: dict[str, Any] = {}
         self.sent: list[tuple[str, str]] = []
 
     async def answer(self, method: str, url: str, **kwargs: Any) -> Any:
@@ -61,9 +62,10 @@ class _Cloud:
         if method == "PUT" and "/settings/schedule/" in path:
             self.groups[path.rsplit("/", 1)[1]] = kwargs["body"]["schedules"]
             return {}
-        if method == "PUT" and path.endswith("/settings/dnd"):
-            self.quiet = kwargs["body"]
-            return {}
+        if path.endswith("/settings/dnd"):
+            if method == "PUT":
+                self.quiet = kwargs["body"]
+            return self.quiet
         raise AssertionError(f"{method} {path}")
 
     def account(self, monkeypatch: pytest.MonkeyPatch) -> CloudAccount:

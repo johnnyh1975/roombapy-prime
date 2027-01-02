@@ -16,11 +16,13 @@ from .auth import RobotCapabilities, RobotLoginEntry, is_classic_sku, is_prime_s
 from .errors import CloudErrorReason, InvalidArgumentError, NotSupportedError
 from .models import (
     ClassicFavorite,
+    ClassicMap,
     CommandParams,
     CommonSettingsChanges,
     CurrentStateShadow,
     FavoriteV1,
     MissionHistoryEntry,
+    P2MapData,
     RegionType,
     RobotPartsInfo,
     RobotSettings,
@@ -56,6 +58,23 @@ class Room:
     is_zone: bool
     map_id: str
     map_name: str | None
+
+
+@dataclass(frozen=True)
+class RobotMap:
+    """A map of a robot with its rooms, in the same form for both kinds.
+    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#list-maps-and-rooms"""
+
+    map_id: str
+    #: None when it was never named in the app.
+    name: str | None
+    rooms: list[Room]
+    zones: list[Room]
+    #: The one to read the floor plan with: the last that the user's edits made, where the
+    #: cloud names one. None for a map that is not ready.
+    version: str | None
+    #: The map as the account has it, with more than both kinds have in common.
+    stored: P2MapData | ClassicMap = field(repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -410,7 +429,17 @@ class RoomRobot(Robot):
     async def get_rooms(self) -> list[Room]:
         """The rooms and zones of all its maps; empty while it has no map. Raises as
         `get_missions()`."""
-        raise self._not_supported("get_rooms()")
+        return [
+            room for one in await self._maps("get_rooms()") for room in (*one.rooms, *one.zones)]
+
+    async def get_maps(self) -> list[RobotMap]:
+        """Its maps, each with its rooms and zones; empty while it has none. Raises as
+        `get_missions()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#list-maps-and-rooms"""
+        return await self._maps("get_maps()")
+
+    async def _maps(self, name: str) -> list[RobotMap]:
+        raise self._not_supported(name)
 
     @overload
     async def clean_rooms(
