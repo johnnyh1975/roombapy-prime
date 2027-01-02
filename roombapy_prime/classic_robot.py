@@ -31,6 +31,7 @@ from ._commands import (
     check_when,
     has_begun,
     map_with,
+    once_it_drives,
     send_and_wait,
     stopped,
 )
@@ -313,8 +314,8 @@ class ClassicRobot(Robot):
 
     async def _pause_first(self) -> None:
         """A Classic robot that cleans is paused before it is sent home, as Roomba+ does."""
-        self._way("dock()")
-        if (await self.get_current_state()).activity is not RobotActivity.CLEANING:
+        way = self._way("dock()")
+        if (await once_it_drives(way.watch())).activity is not RobotActivity.CLEANING:
             return
         try:
             await self._command("pause", _PAUSE_TIMEOUT, PAUSED)

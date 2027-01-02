@@ -151,6 +151,26 @@ async def test_a_980_reports_what_a_real_one_did() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("model", ["i7", "j9", "m6", "980"])
+async def test_a_classic_robot_can_be_sent_home_right_after_it_began(model: str) -> None:
+    """Recorded on those with maps: half a second at the dock with the mission open."""
+    sim = SimulatedHome([model], speed=1)
+    robot = sim.robots[0]
+    async with at_home(sim) as home:
+        (one,) = home.robots
+        began = await one.start(wait=10)
+        assert began.activity is RobotActivity.CLEANING
+        assert (await one.dock(wait=10)).activity is RobotActivity.RETURNING
+
+        await one.stop(wait=10)
+        await one.start()
+        async with asyncio.timeout(5):
+            while robot.mission is None:
+                await asyncio.sleep(0.01)
+        assert (await one.dock(wait=10)).activity is RobotActivity.RETURNING
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("model", ["max", "i7"])
 async def test_a_robot_stops_on_its_way_home(model: str) -> None:
     sim = SimulatedHome([model], speed=100)

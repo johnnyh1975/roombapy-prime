@@ -184,6 +184,10 @@ If it seems to be there already, the call ends after three seconds without other
 state can be older than a `start()` a moment before. When the cloud says that the robot is
 offline, its last state does not count, and `CommandError` with `ROBOT_OFFLINE` is raised.
 
+A Classic robot with maps says for half a second after a start that it stands at the dock with its mission
+open. `wait` goes on until it drives, three seconds at most, and `dock()` waits for that too: a robot
+that is about to leave would not hear it.
+
 While an older mission is open, paused for example, `start()` waits for a new one, and for
 that there is `resume()`. `clean_rooms()` and `run_favorite()` need a new mission also when the robot
 cleans already: it may be in other rooms. The error then says that it is busy; `stop()` it first.

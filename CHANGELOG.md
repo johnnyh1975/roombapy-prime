@@ -68,6 +68,8 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ### Fixed
 
+- `dock()` right after `start(wait=…)` or `clean_rooms(wait=…)` brings a Classic robot with maps home. Before,
+  the start returned with "recharging", and the robot, about to leave, ignored the way home.
 - `home.watch_current_states()` reports when iRobot's cloud cannot be reached any more, or refuses a new
   login: each Prime robot with the `error` and `is_online=None`, and with its state when the cloud is back.
   Before, the last report went on saying "online". `robot.watch_online()` yields None meanwhile.
