@@ -112,7 +112,8 @@ async def main():
 asyncio.run(main())
 ```
 
-No robot at hand, or not this one? The same program runs against simulated ones, without an account:
+No robot at hand, or not this one? The same program runs against simulated ones, whose account is
+`user@example.com` with the password `password`:
 `roombapy-prime-simulate i7 max -- quickstart.py`
 ([guide](https://github.com/johnnyh1975/roombapy-prime/blob/main/tools/SIMULATORS.md)).
 
