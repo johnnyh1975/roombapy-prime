@@ -128,6 +128,9 @@ async def test_a_change_leaves_the_rest_and_the_others_of_the_group(
     assert made == again
     assert (again.start, again.weekdays) == (time(10, 30), [2])
 
+    await prime.change_schedule(made, weekdays=[5, 6])
+    assert cloud.groups["G1"][1]["options"]["start"]["day"] == [0, 6]  # Sunday is the first.
+
 
 @pytest.mark.asyncio
 async def test_a_schedule_goes_off_and_moves_in_one_request(prime: Any, cloud: _Cloud) -> None:
@@ -170,6 +173,27 @@ async def test_a_room_that_stays_is_cleaned_as_before(prime: Any, cloud: _Cloud)
     # Said anew, also as "the robot's own", it counts.
     await prime.change_schedule(made, rooms=[hall], options=[None])
     assert regions() == [{"region_id": "5", "type": "rid"}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["prime", "classic"])
+async def test_a_room_of_another_map_is_not_the_same_room(
+    kind: str, prime: Any, classic: Any, monkeypatch: pytest.MonkeyPatch, cloud: _Cloud,  # noqa: F811
+) -> None:
+    """Its id counts for its own map: the way of that room would go to a strange one."""
+    robot = prime if kind == "prime" else classic
+    if kind == "classic":
+        _keeps(monkeypatch, cleanSchedule2=[{**_ROOMS, "cmd": {**_ROOMS["cmd"], "pmap_id": "OLD", "regions": [
+            {"region_id": "4", "type": "rid", "params": {"operatingMode": 4}}]}}])
+        (made,) = await classic.list_schedules()
+    else:
+        made = await prime.add_schedule(
+            [0], time(8), rooms=["Hall"], options=CleaningOptions(mode="mop"))
+        cloud.groups["NEW"][0]["options"]["commands"][0]["command"]["p2map_id"] = "OLD"
+
+    made = await robot.change_schedule(made, rooms=["Hall" if kind == "prime" else "Kuchnia"])
+
+    assert [how.mode if how else None for how in made.options] == [None]
 
 
 @pytest.mark.asyncio
@@ -446,6 +470,23 @@ async def test_other_rooms_replace_a_command_that_is_stored_as_text(
 
 
 @pytest.mark.asyncio
+async def test_other_options_replace_a_command_that_is_stored_as_text(
+    classic: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    """Two commands in one entry, and the robot may take the old one."""
+    text = json.dumps(_ROOMS["cmd"]).replace('"', "'")
+    _keeps(monkeypatch, cleanSchedule2=[
+        {**{key: value for key, value in _ROOMS.items() if key != "cmd"}, "cmdStr": text}])
+    (weekly,) = await classic.list_schedules()
+
+    await classic.change_schedule(weekly, options=CleaningOptions(passes="two"))
+
+    (entry,) = _written()
+    assert "cmdStr" not in entry
+    assert entry["cmd"]["regions"][0]["params"]["twoPass"] is True
+
+
+@pytest.mark.asyncio
 async def test_a_robot_that_stores_the_command_as_text_has_it_too(
     classic: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
 ) -> None:
@@ -657,6 +698,10 @@ async def test_the_rooms_of_a_schedule_get_other_options_alone(
 
     with pytest.raises(InvalidArgumentError, match="options has 1 entries for 2 rooms"):
         await robot.change_schedule(made, options=[CleaningOptions()])
+
+    # The robot's own way again: what was said before is gone.
+    made = await robot.change_schedule(made, options=[None, None])
+    assert [how.mode if how else None for how in made.options] == [None, None]
 
 
 @pytest.mark.asyncio
