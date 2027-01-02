@@ -53,15 +53,17 @@ document and in [What it can do](#what-it-can-do).
 | log in once for all robots of an account, and use them with the same calls | yes | yes | [All robots of a home](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md) |
 | battery, dock, state; be told of changes | yes | locally, with `[local]` | [Status](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md) |
 | start, stop, pause, dock, find | yes | locally, with `[local]` | [Commands](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md) |
-| clean single rooms and zones | yes | locally, with `[local]` | [Commands](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#clean-rooms) |
+| clean single rooms and zones by name | yes | locally, with `[local]` | [Commands](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#clean-rooms) |
+| say how: vacuum or mop, passes, suction, water | yes | what the robot can do | [How to clean](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#choose-how-to-clean) |
 | past missions | yes | yes | [Missions](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md) |
 | follow a mission and the position live | yes | no | [Missions](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/missions.md#follow-it-live), [Maps](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#follow-the-robot) |
 | read maps, rooms and floor plans | yes | yes | [Maps](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md) |
 | change rooms, zones and virtual walls | yes | no | [Maps](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#edit-commands) |
 | settings; read, add and change schedules | yes | locally, with `[local]` | [Settings](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md) |
-| quiet times | yes | no | [Settings](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#set-quiet-times) |
+| quiet times | read; nobody has set them yet | no | [Settings](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#set-quiet-times) |
 | list and run favorites | yes | locally, with `[local]` | [Favorites](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md) |
 | change favorites | yes | no | [Favorites](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md#change-a-favorite) |
+| find the robots on the local network | no | with `[local]` | [Find robots](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md#find-robots-on-your-network) |
 | parts and how worn they are | yes | yes | [Parts](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/parts.md) |
 | photos of obstacles | no | with a camera | [Obstacle photos](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/obstacle-images.md) |
 | error texts in eight languages | yes | yes | [Error texts](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/error-texts.md) |
@@ -69,7 +71,7 @@ document and in [What it can do](#what-it-can-do).
 ## Installation
 
 ```bash
-pip install "roombapy-prime>=1.3.0b2"   # with Classic robots: "roombapy-prime[local]>=1.3.0b2"
+pip install "roombapy-prime>=1.3.0b3"   # with Classic robots: "roombapy-prime[local]>=1.3.0b3"
 ```
 
 Python 3.11 or newer. Three extras: `[local]` to control Classic robots on the
@@ -80,7 +82,7 @@ This is the library only, without any command. The command-line tools are a
 package of their own, because some of them move a robot:
 
 ```bash
-pip install "roombapy-prime-tools>=1.3.0b2"
+pip install "roombapy-prime-tools>=1.3.0b3"
 ```
 
 It brings the library with it. **If you have the tools, upgrade the tools**
@@ -110,7 +112,8 @@ async def main():
 asyncio.run(main())
 ```
 
-No robot at hand, or not this one? The same program runs against simulated ones, without an account:
+No robot at hand, or not this one? The same program runs against simulated ones, whose account is
+`user@example.com` with the password `password`:
 `roombapy-prime-simulate i7 max -- quickstart.py`
 ([guide](https://github.com/johnnyh1975/roombapy-prime/blob/main/tools/SIMULATORS.md)).
 
@@ -127,10 +130,11 @@ await home.robot("Upstairs", ClassicRobot).use_local("192.0.2.20")  # when it wa
 Commands and changes are the same for both. **These move your robot:**
 
 ```python
-from roombapy_prime import SmartRobot
+from roombapy_prime import CleaningOptions, SmartRobot
 
 robot = home.robot("Downstairs", SmartRobot)  # one that knows rooms
 await robot.clean_rooms(["Kitchen"], wait=60)  # until it starts, at most a minute
+await robot.clean_rooms(["Hall"], options=CleaningOptions(passes="two"))  # and how
 await robot.dock(wait=30)
 
 async for report in home.watch_current_states():  # all robots, until cancelled
