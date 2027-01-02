@@ -68,6 +68,11 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ### Fixed
 
+- A robot that joins the account while a program runs is followed by `watch_current_states()` after the next
+  login, and can be controlled. Until now that took a new home.
+- `robot.name` is the new name after `change_settings(name=...)`, not only after the next login.
+- Closing a home leaves no "was never awaited" and no "exception was never retrieved" of its own in the log.
+  A failure that repeats is logged as a warning once, and without a traceback when the cloud is down.
 - Too many requests at once are `RATE_LIMITED`, and a fault of the cloud `SERVER_ERROR`, also for a state
   or a setting. Before, both were `SHADOW_REJECTED` with "check the names and values you sent".
 - A login that is answered with HTTP 4xx and no reason is `REQUEST_REFUSED`, not `RESPONSE_MALFORMED`.

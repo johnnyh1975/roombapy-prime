@@ -131,6 +131,10 @@ class PrimeMqttClient:
         self._channels.append(view)
         return view
 
+    def channels_in_use(self, view: RobotChannel) -> set[str]:
+        """The robots of this channel and of every other one that is open."""
+        return {c.blid for c in self._channels if c is view or c.opening or not c.closed_by_robot}
+
     def _release(self, view: RobotChannel) -> bool:
         """Whether the channel now closing is the last one that is open or about to be."""
         return not any(
@@ -487,6 +491,17 @@ class RobotChannel:
     @property
     def token_refused(self) -> bool:
         return self.connection.token_refused
+
+    @property
+    def covered(self) -> bool:
+        """Whether the token names this robot, or no robots at all. One that joined the
+        account later is not in the token of a connection that was there before."""
+        named = self._token.devices
+        return not named or self.blid in named
+
+    def would_do(self, token: ConnectionToken) -> bool:
+        """Whether this token names every robot that uses the connection."""
+        return self.connection.channels_in_use(self) <= set(token.devices or ())
 
     async def use_token(self, new_token: ConnectionToken) -> None:
         await self.connection.use_token(new_token)

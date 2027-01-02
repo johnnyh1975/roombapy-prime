@@ -53,6 +53,14 @@ def _raise_clear_connection_error(exc: OSError) -> NoReturn:
     ) from exc
 
 
+def _mind_its_end(client: aiomqtt.Client) -> None:
+    """A connection that was cut short can end with an error, and asyncio reports one that
+    nobody has read."""
+    ended = getattr(client, "_disconnected", None)
+    if isinstance(ended, asyncio.Future):
+        ended.add_done_callback(lambda end: end.cancelled() or end.exception())
+
+
 def _abandon(client: aiomqtt.Client) -> None:
     """Close what a failed connect may have left open, as well as possible.
 
@@ -325,6 +333,7 @@ class MqttConnection:
         )
         await self._settle_late_connection()
         client = self.build(timeout)
+        _mind_its_end(client)
         # A new session has no subscriptions.
         self.listener.forget()
         # Shielded: a cancelled caller must not leave a handshake behind that

@@ -87,10 +87,10 @@ def check_address(address: object) -> None:
         raise InvalidArgumentError(f"{address!r} is not an address") from None
 
 
-async def _in_time(connecting: Awaitable[None]) -> None:
+async def _in_time(connect: Callable[[], Awaitable[None]]) -> None:
     try:
         async with asyncio.timeout(CONNECT_TIMEOUT):
-            await connecting
+            await connect()
     except TimeoutError:
         raise ShadowConnectionError(
             f"No local connection to the robot within {CONNECT_TIMEOUT:g} s. Check its address, "
@@ -140,7 +140,7 @@ class ClassicLocal:
         client = await asyncio.to_thread(RoombaClient, *self._access)
         if self._closed.is_set():
             raise closed_error("The connection to the robot")
-        self._attempt = asyncio.ensure_future(_in_time(client.connect()))
+        self._attempt = asyncio.ensure_future(_in_time(client.connect))
         try:
             await self._attempt
         except asyncio.CancelledError:

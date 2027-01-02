@@ -328,6 +328,11 @@ reports its error once and is tried again, at first after five seconds, later ev
 minute; the others go on meanwhile. Not tried again are a refused login, a locked account,
 too many sessions and a refused local password; begin a new loop when that is solved. Robots that you add or give an address later are followed, too.
 
+**When the account gets a robot, loses one or renames one**, `home.robots` shows it after the next login,
+about once an hour, or after `await home.account.relogin()`. The loop then follows the new robot and
+leaves out the lost one. It sends no report for the lost one: compare `home.robots` with the robots that
+you show.
+
 `home.get_current_states()` asks all of them once, at the same time.
 
 ## Go deeper

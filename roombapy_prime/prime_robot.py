@@ -293,8 +293,8 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
     async def get_current_settings(self) -> RobotSettings:
         """The settings of the robot as an object. `change_settings()` changes them.
         Raises ShadowError and AuthError."""
-        return RobotSettings.from_json(reported_of((
-            await self.get_named_shadow(NamedShadow.SETTINGS)).payload))
+        return self._told(RobotSettings.from_json(reported_of((
+            await self.get_named_shadow(NamedShadow.SETTINGS)).payload)))
 
     async def get_state(self, timeout: float = 8.0) -> ShadowResponse:
         """Read the unnamed shadow: identity and capabilities of the robot.
@@ -680,7 +680,7 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
         last: RobotSettings | None = None
         async with contextlib.aclosing(self.watch_shadow(NamedShadow.SETTINGS)) as inner:
             async for reported in inner:
-                settings = RobotSettings.from_json(reported)
+                settings = self._told(RobotSettings.from_json(reported))
                 if settings != last:
                     last = settings
                     yield settings

@@ -26,16 +26,17 @@ _QueueItemT = TypeVar("_QueueItemT")
 
 
 def put_with_backpressure(
-    queue: asyncio.Queue[_QueueItemT], item: _QueueItemT, topic: str
+    queue: asyncio.Queue[_QueueItemT], item: _QueueItemT, topic: str, *, again: bool = False
 ) -> bool:
     """Put an item into a watcher's queue; a full one loses its oldest item,
-    which is logged. For state and position the newest counts. Returns whether
-    one was lost."""
+    which is logged unless it happens `again`. For state and position the newest
+    counts. Returns whether one was lost."""
     lost = queue.full()
     if lost:
         try:
             queue.get_nowait()
-            _LOGGER.warning(
+            _LOGGER.log(
+                logging.DEBUG if again else logging.WARNING,
                 "watch_*() queue for topic %s full -- oldest entry "
                 "dropped to make room (consumer is falling behind)",
                 redact_topic(topic),
@@ -88,7 +89,7 @@ class TopicWatch:
 
         def _put(response: ShadowResponse) -> None:
             nonlocal lost
-            lost = put_with_backpressure(queue, response, topic) or lost
+            lost = put_with_backpressure(queue, response, topic, again=lost) or lost
 
         def _on_message(response: ShadowResponse) -> None:
             loop.call_soon_threadsafe(_put, response)

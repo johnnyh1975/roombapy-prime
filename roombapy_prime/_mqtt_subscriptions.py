@@ -194,7 +194,7 @@ class MqttSubscriptions:
 
         self.last_unconfirmed = unconfirmed
         self.unconfirmed_count += len(unconfirmed)
-        if unconfirmed:
+        if unconfirmed and not self._connection.closed:
             _LOGGER.warning(
                 "roombapy-prime: no SUBACK within %.1fs for %s -- proceeding, but a "
                 "subscription that was never acknowledged delivers nothing and looks "

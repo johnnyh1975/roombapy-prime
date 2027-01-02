@@ -342,7 +342,7 @@ stand the fields of 1.2, which are still there to read.
 | `evac_allowed` | `evacAllowed` | emptying at the dock | seen | the app does not write it |
 | `languages` | `langs2` | [languages](#languages); `languages_raw` has it as sent | seen | `langs2.sLang` and others: app |
 | `map_upload_allowed` | `mapUploadAllowed` | send maps to iRobot | seen | app |
-| `name`, `timezone` | the same | name, time zone | seen | app |
+| `name`, `timezone` | the same | name, which `robot.name` is then, too; time zone | seen | app |
 | `country` | `country` | country | seen | not tried |
 | `cloud_env`, `svc_deployment_id` | `cloudEnv`, `svcEndpoints.svcDeplId` | which part of iRobot's cloud: `prod`, `int-test`, `prod-cn`, `stage-cn` | seen: `prod` | do not |
 | `stain_mode`, `boost_on_dirt`, `sanitize_next_mission` (`spray_mode`, `dry_debris_mode`, `sanitization_mode`) | `sprayMode`, `dryDMode`, `sanitizationMode` | [newer models](#values) | app 3.2.0 | app |
