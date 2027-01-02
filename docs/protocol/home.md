@@ -315,12 +315,15 @@ async for report in home.watch_current_states():
 
 It yields a `RobotReport` with the state of each robot that `can_control`: as it is now, and again whenever
 something changes or the robot goes on or offline. iRobot's cloud keeps the last state of a Prime robot
-that is offline: `online` is False, and `state` is there. A Classic robot that is offline has nobody to
-keep it: `online` is False, `state` None and `error` says why.
-`report.is_online` is None when that is not known. A report with an error has no state. A complete
+that is offline. The library keeps that of a Classic robot for as long as you follow it. So for both kinds
+`report.is_online is False` means offline, and `report.state` is the last one, or None when there was none;
+`report.error` says why then.
+
+`report.is_online` is None when nobody knows: a few seconds after iRobot's cloud cannot be reached any more,
+each Prime robot reports the error, without a state, and its state again when the cloud is back. A complete
 program is [`examples/follow_all.py`](../../examples/follow_all.py).
 
-The loop goes on until you leave it or close the home. A robot that cannot be reached
+The loop goes on until you leave it or close the home. A robot that cannot be reached, now or later,
 reports its error once and is tried again, at first after five seconds, later every
 minute; the others go on meanwhile. Not tried again are a refused login, a locked account,
 too many sessions and a refused local password; begin a new loop when that is solved. Robots that you add or give an address later are followed, too.

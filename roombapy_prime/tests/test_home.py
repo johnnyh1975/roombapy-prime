@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import functools
 import json
 import time
 from contextlib import aclosing
@@ -45,6 +46,7 @@ from roombapy_prime import (
     open_home,
 )
 from roombapy_prime._mqtt_connection import MqttConnection
+from roombapy_prime._prime_repair import ConnectionRepair
 from roombapy_prime._redact import mask_id
 from roombapy_prime.auth import CloudCredentials, LoginResult, RobotLoginEntry
 from roombapy_prime.models import (
@@ -111,6 +113,7 @@ def _prime_mock(blid: str = PRIME, name: str = "Downstairs") -> MagicMock:
         spec=PrimeRobot, blid=blid, connection="cloud", can_control=True, _own_entry=None)
     robot.name = name
     robot._source.return_value = robot
+    robot._states = functools.partial(Robot._states, robot)
     return robot
 
 
@@ -722,6 +725,56 @@ async def test_a_robot_that_goes_offline_is_reported_again(home: Home) -> None:
 
     assert [(one.state and one.state.bat_pct, one.is_online) for one in (first, second, third)] == [
         (80, True), (80, False), (79, False)]
+    await home.close()
+
+
+@pytest.mark.asyncio
+async def test_an_outage_of_the_cloud_is_reported_and_its_end_too(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ConnectionRepair, "OUTAGE_AFTER_SECONDS", 0.0)
+    broker = _broker_of(home)
+    _Cloud(broker).reported = {"batPct": 80, "connected": True}
+    robot = home.robot("Downstairs")
+    robot._repair._FIRST_RECONNECT_BACKOFF = 0.01
+
+    async with (asyncio.timeout(4), aclosing(home.watch_current_states()) as reports,
+                aclosing(robot.watch_online()) as changes):
+        seen, online = [await anext(reports)], [await anext(changes)]
+        broker.connect_fail = 4
+        broker.live.drop()
+        # Every attempt fails in the same way, and that is one report.
+        for one, other in [await asyncio.gather(anext(reports), anext(changes)) for _ in range(2)]:
+            seen.append(one)
+            online.append(other)
+
+    assert [(one.state and one.state.battery_percent, one.is_online) for one in seen] == [
+        (80, True), (None, None), (80, True)]
+    assert [one.error and one.error.reason for one in seen] == [
+        None, ErrorReason.CONNECTION_FAILED, None]
+    assert online == [True, None, True]
+    await home.close()
+
+
+@pytest.mark.asyncio
+async def test_a_short_drop_is_no_report(home: Home) -> None:
+    broker = _broker_of(home)
+    cloud = _Cloud(broker)
+    cloud.reported = {"batPct": 80, "connected": True}
+    robot = home.robot("Downstairs")
+    robot._repair._FIRST_RECONNECT_BACKOFF = robot._repair._SUBACK_RECHECK_SECONDS = 0.01
+
+    async with asyncio.timeout(4), aclosing(home.watch_current_states()) as reports:
+        await anext(reports)
+        broker.connect_fail = 1
+        broker.live.drop()
+        await _until(lambda: len(robot.reconnect_log) >= 1)
+        cloud.reported["batPct"] = 79
+        cloud.report(broker.live, batPct=79)
+        async for report in reports:
+            assert report.error is None
+            if report.state and report.state.battery_percent == 79:
+                break
     await home.close()
 
 

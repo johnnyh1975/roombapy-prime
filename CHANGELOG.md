@@ -68,6 +68,9 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ### Fixed
 
+- `home.watch_current_states()` reports when iRobot's cloud cannot be reached any more, or refuses a new
+  login: each Prime robot with the `error` and `is_online=None`, and with its state when the cloud is back.
+  Before, the last report went on saying "online". `robot.watch_online()` yields None meanwhile.
 - `home.close()` and leaving `watch_current_states()` leave no task behind. Before, one or two could
   wait up to three seconds for an answer that no longer came, which the test tools of Home Assistant
   report as an error.

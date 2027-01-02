@@ -10,7 +10,8 @@ from typing import Any
 from ._prime_session import PrimeSession
 from ._redact import redact_topic, redact_topics
 from ._tasks import first_of
-from .errors import closed_error
+from .auth import AuthCredentialsError, AuthRateLimitedError
+from .errors import RoombaError, closed_error
 
 #: The name that callers set a level for.
 _LOGGER = logging.getLogger("roombapy_prime.prime_robot")
@@ -44,6 +45,9 @@ class ConnectionRepair:
     #: When the restored subscriptions are looked at again after a reconnect.
     _SUBACK_RECHECK_SECONDS = 1.0
     _FIRST_RECONNECT_BACKOFF = 1.0
+    #: How long the repair may take before the watchers are told that nothing arrives. Most
+    #: drops are over after one attempt.
+    OUTAGE_AFTER_SECONDS = 5.0
     LOG_SIZE = 20
 
     def __init__(self, session: PrimeSession) -> None:
@@ -83,6 +87,7 @@ class ConnectionRepair:
                             "roombapy-prime: resuming %s on connection %d",
                             redact_topic(topic), current,
                         )
+                    self._session.share.set_outage(None)
                     return current
 
                 now_reason = mqtt.disconnect_reason or "unknown"
@@ -108,6 +113,7 @@ class ConnectionRepair:
                     if mqtt.closed:
                         break
                     timing.failed_attempts += 1
+                    self._tell_outage(exc, timing)
                     _LOGGER.warning(
                         "roombapy-prime: MQTT reconnect attempt failed (%s) -- retrying in %.0fs",
                         exc, backoff,
@@ -124,6 +130,7 @@ class ConnectionRepair:
                 started = time.monotonic()
                 await self._confirm_subscriptions(topic, backoff, max_reconnect_backoff)
                 timing.subscriptions = time.monotonic() - started
+                self._session.share.set_outage(None)
                 if reported:
                     self._resumed(topic, timing, reason, rebuilt_by="this_watcher")
                 return mqtt.generation
@@ -133,6 +140,14 @@ class ConnectionRepair:
         if self._session.closed:
             raise closed_error("This home")
         return mqtt.generation
+
+    def _tell_outage(self, error: Exception, timing: _ResumeTiming) -> None:
+        """A refused login at once, for no later attempt will do; anything else when it
+        lasts."""
+        refused = isinstance(error, (AuthCredentialsError, AuthRateLimitedError))
+        if isinstance(error, RoombaError) and (
+                refused or timing.since_start() >= self.OUTAGE_AFTER_SECONDS):
+            self._session.share.set_outage(error)
 
     def _report_drop(self, generation: int, reason: str, topic: str) -> bool:
         """Log the end of a connection, once for all watchers. Returns whether this

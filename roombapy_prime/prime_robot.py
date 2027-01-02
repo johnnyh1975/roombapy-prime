@@ -49,14 +49,19 @@ from ._prime_repair import ConnectionRepair
 from ._prime_schedules import changed_options, new_options, schedule_command
 from ._prime_session import PrimeSession
 from ._prime_session import Relogin as Relogin
-from ._prime_watch import TopicWatch
+from ._prime_watch import (
+    DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS,
+    DEFAULT_WATCH_QUEUE_MAXSIZE,
+    TopicWatch,
+)
 from ._robot_rest_calls import DeprecatedRestCalls
-from ._shadow_view import ShadowView, reported_of
+from ._shadow_view import reported_of
 from .errors import (
     ErrorReason,
     CommandError,
     InvalidArgumentError,
     NotSupportedError,
+    RoombaError,
 )
 from .errors import RobotNotReadyError as RobotNotReadyError
 from .models import (
@@ -79,7 +84,7 @@ from .models import (
 from .mqtt_client import (
     PrimeMqttClient,
     RobotChannel,
-    ShadowError,
+    ShadowError as ShadowError,
     ShadowResponse,
     closed_error,
 )
@@ -102,11 +107,6 @@ from .robots import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-
-
-#: Messages a slow caller may have waiting before the oldest is dropped.
-DEFAULT_WATCH_QUEUE_MAXSIZE = 100
-DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS = 60.0
 
 
 def _online_of(reported: dict[str, Any]) -> bool | None:
@@ -653,12 +653,21 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
         Raises ShadowError when the first read fails.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#follow-the-state"""
         last: RobotState | None = None
-        async with contextlib.aclosing(self.watch_shadow(NamedShadow.CURRENT_STATE)) as inner:
-            async for reported in inner:
-                state = RobotState.from_json(reported, from_classic=self._from_classic)
-                if state != last:
+        async with contextlib.aclosing(self._states()) as inner:
+            async for state in inner:
+                if isinstance(state, RobotState) and state != last:
                     last = state
                     yield state
+
+    async def _states(self) -> AsyncGenerator[RobotState | RoombaError, None]:
+        last: RobotState | RoombaError | None = None
+        async with contextlib.aclosing(self._watch_shadow(NamedShadow.CURRENT_STATE)) as inner:
+            async for reported in inner:
+                new = reported if isinstance(reported, RoombaError) else RobotState.from_json(
+                    reported, from_classic=self._from_classic)
+                if new != last:
+                    last = new
+                    yield new
 
     async def watch_current_settings(self) -> AsyncGenerator[RobotSettings, None]:
         """The settings: as they are now, and again whenever one changes, also from the
@@ -672,13 +681,15 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
                     yield settings
 
     async def watch_online(self) -> AsyncGenerator[bool | None, None]:
-        """`is_online()`: as it is now, and again whenever it changes. Otherwise like
+        """`is_online()`: as it is now, and again whenever it changes. None while iRobot's
+        cloud cannot be reached, because then nobody knows. Otherwise like
         `watch_current_state()`."""
         last: bool | None = None
         first = True
-        async with contextlib.aclosing(self.watch_shadow(NamedShadow.CONNECTION_STATUS)) as inner:
+        async with contextlib.aclosing(
+                self._watch_shadow(NamedShadow.CONNECTION_STATUS)) as inner:
             async for reported in inner:
-                online = _online_of(reported)
+                online = None if isinstance(reported, RoombaError) else _online_of(reported)
                 if first or online != last:
                     first, last = False, online
                     yield online
@@ -688,39 +699,13 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
         call of their own: as it is now, and again after each update. Each time the
         whole. Otherwise like `watch_current_state()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md#watch-for-changes"""
-        # Listens before it reads, so that nothing falls between the two. All names at
-        # once, because then the watchers share one subscription and no message comes
-        # twice.
-        view = ShadowView()
-        topic = f"$aws/things/{self.blid}/shadow/name/+/update/accepted"
-        wanted = f"/shadow/name/{name}/update/accepted"
-        have_read = False
-        incomplete = True
-        async with contextlib.aclosing(self._watch.messages_and_gaps(
-            topic, queue_maxsize=DEFAULT_WATCH_QUEUE_MAXSIZE,
-            max_reconnect_backoff=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS,
-        )) as inner:
-            async for message in inner:
-                if message is None:
-                    incomplete = True
-                elif not message.topic.endswith(wanted):
-                    continue
-                if incomplete:
-                    try:
-                        view.replace((await self.get_named_shadow(name)).payload)
-                        have_read, incomplete = True, False
-                    except ShadowError as exc:
-                        if not have_read:
-                            raise
-                        # The next update tries again.
-                        _LOGGER.warning(
-                            "roombapy-prime: could not read %s again after a gap (%s); "
-                            "what changed meanwhile is missing until the next update",
-                            name, exc,
-                        )
-                if message is not None:
-                    view.update(message.payload)
-                yield view.reported
+        async with contextlib.aclosing(self._watch_shadow(name)) as inner:
+            async for reported in inner:
+                if not isinstance(reported, RoombaError):
+                    yield reported
+
+    def _watch_shadow(self, name: str) -> AsyncGenerator[dict[str, Any] | RoombaError, None]:
+        return self._watch.shadow(self.blid, name, self.get_named_shadow)
 
     async def watch_mission(self) -> AsyncGenerator[MissionTimelineReport, None]:
         """What the robot reports about its mission while it runs: which room, what

@@ -106,22 +106,31 @@ class _Newest:
             self._connection_known = False
             self._connection = connection = self._started(self._watch_connection())
             try:
-                async with contextlib.aclosing(self._robot.watch_current_state()) as states:
+                async with contextlib.aclosing(self._robot._states()) as states:
                     async for state in states:
+                        if isinstance(state, RoombaError):
+                            self._cannot_be_reached(state)
+                            if _refused(state):
+                                return
+                            continue
                         pause = RETRY_FIRST
                         # A robot that reports here is there.
                         here = {"is_online": True} if self._robot.connection == "local" else {}
                         self._set(state=state, error=None, **here)
             except RoombaError as err:
-                # Once, and not again with every attempt.
-                if self._report.error is None or self._report.error.reason is not err.reason:
-                    self._set(state=None, is_online=_online_after(self._robot, err), error=err)
+                self._cannot_be_reached(err)
                 if _refused(err):
                     return
             finally:
                 await end(connection)
             await asyncio.sleep(pause)
             pause = min(2 * pause, RETRY_MOST)
+
+    def _cannot_be_reached(self, error: RoombaError) -> None:
+        """Report it once, and not again with every attempt."""
+        self._connection_known = False
+        if self._report.error is None or self._report.error.reason is not error.reason:
+            self._set(state=None, is_online=_online_after(self._robot, error), error=error)
 
     async def _watch_connection(self) -> None:
         pause = RETRY_FIRST
@@ -130,7 +139,8 @@ class _Newest:
                 async with contextlib.aclosing(self._robot.watch_online()) as changes:
                     async for online in changes:
                         pause = RETRY_FIRST
-                        self._connection_known = True
+                        # None beside an error is the same outage, no answer.
+                        self._connection_known = online is not None or self._report.error is None
                         self._set(is_online=online)
             except RoombaError as err:
                 _LOGGER.debug("roombapy-prime: whether %s is online is not known: %s",
@@ -383,9 +393,9 @@ class Home:
         whenever something in it changes or it goes on or offline. Ends when you leave it
         or the home is closed.
 
-        A robot that cannot be reached reports its `error` once and is tried again, first
-        after 5 seconds and later every minute; one that refuses the login or its password
-        is not. Robots that get controllable later are followed, too."""
+        A robot that cannot be reached, now or later, reports its `error` once and is tried
+        again, first after 5 seconds and later every minute; one that refuses the login or
+        its password is not. Robots that get controllable later are followed, too."""
         # One place for each robot: a slow caller gets the newest state of each, and
         # none is lost to a robot that reports more often.
         news = asyncio.Event()

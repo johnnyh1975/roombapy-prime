@@ -4,18 +4,23 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import Any, TypeVar
 
 from ._prime_repair import ConnectionRepair
 from ._prime_session import PrimeSession
 from ._redact import redact_topic
-from ._tasks import first_of
-from .errors import closed_error
+from ._shadow_view import ShadowView
+from ._tasks import end, first_of
+from .errors import RoombaError, ShadowError, closed_error
 from .mqtt_client import ShadowResponse
 
 #: The name that callers set a level for.
 _LOGGER = logging.getLogger("roombapy_prime.prime_robot")
+
+#: Messages a slow caller may have waiting before the oldest is dropped.
+DEFAULT_WATCH_QUEUE_MAXSIZE = 100
+DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS = 60.0
 
 _QueueItemT = TypeVar("_QueueItemT")
 
@@ -60,7 +65,7 @@ class TopicWatch:
             topic, queue_maxsize=queue_maxsize, max_reconnect_backoff=max_reconnect_backoff
         )) as inner:
             async for response in inner:
-                if response is not None:
+                if isinstance(response, ShadowResponse):
                     yield response
 
     async def messages_and_gaps(
@@ -69,12 +74,13 @@ class TopicWatch:
         *,
         queue_maxsize: int,
         max_reconnect_backoff: float,
-    ) -> AsyncGenerator[ShadowResponse | None, None]:
+    ) -> AsyncGenerator[ShadowResponse | RoombaError | None, None]:
         """The loop behind the `watch_*()` calls: yields the messages of a topic and
         carries on after a drop. Ends only when the caller leaves it.
 
         None stands where messages can be missing: at the start, after a drop of the
-        connection, and where a slow caller lost some."""
+        connection, and where a slow caller lost some. An error says that the connection
+        is down and why; None follows when it stands again."""
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue[ShadowResponse] = asyncio.Queue(maxsize=queue_maxsize)
 
@@ -107,12 +113,75 @@ class TopicWatch:
                     yield get_task.result()
                     continue
 
-                generation = await self._repair.resume_after_end(
-                    generation, self._session.moved(topic, prefix), max_reconnect_backoff
-                )
+                repair = asyncio.ensure_future(self._repair.resume_after_end(
+                    generation, self._session.moved(topic, prefix), max_reconnect_backoff))
+                try:
+                    async for outage in self._outages_until(repair):
+                        yield outage
+                    generation = repair.result()
+                finally:
+                    await end(repair)
                 yield None
         finally:
             await self._session.mqtt.unsubscribe(self._session.moved(topic, prefix), _on_message)
+
+    async def shadow(
+        self, blid: str, name: str, read: Callable[[str], Awaitable[ShadowResponse]],
+    ) -> AsyncGenerator[dict[str, Any] | RoombaError, None]:
+        """What the robot reports in this shadow, and the error while the connection cannot
+        be repaired."""
+        # Listens before it reads, so that nothing falls between the two. All names at
+        # once, because then the watchers share one subscription and no message comes
+        # twice.
+        view = ShadowView()
+        topic = f"$aws/things/{blid}/shadow/name/+/update/accepted"
+        wanted = f"/shadow/name/{name}/update/accepted"
+        have_read = False
+        incomplete = True
+        async with contextlib.aclosing(self.messages_and_gaps(
+            topic, queue_maxsize=DEFAULT_WATCH_QUEUE_MAXSIZE,
+            max_reconnect_backoff=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS,
+        )) as inner:
+            async for message in inner:
+                if isinstance(message, RoombaError):
+                    yield message
+                    continue
+                if message is None:
+                    incomplete = True
+                elif not message.topic.endswith(wanted):
+                    continue
+                if incomplete:
+                    try:
+                        view.replace((await read(name)).payload)
+                        have_read, incomplete = True, False
+                    except ShadowError as exc:
+                        if not have_read:
+                            raise
+                        # The next update tries again.
+                        _LOGGER.warning(
+                            "roombapy-prime: could not read %s again after a gap (%s); "
+                            "what changed meanwhile is missing until the next update",
+                            name, exc,
+                        )
+                if message is not None:
+                    view.update(message.payload)
+                yield view.reported
+
+    async def _outages_until(
+        self, repair: asyncio.Future[int]
+    ) -> AsyncGenerator[RoombaError, None]:
+        """Why the repair does not succeed, each reason once, until it has."""
+        known: RoombaError | None = None
+        while True:
+            news: asyncio.Future[Any] = asyncio.ensure_future(self._session.share.wait_for_outage(known))
+            try:
+                await asyncio.wait((repair, news), return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                news.cancel()
+            if repair.done():
+                return
+            known = news.result()
+            yield known
 
     def ends_of(self, generation: int) -> tuple[asyncio.Future[Any], ...]:
         """What ends the wait for a message: the end of this connection, or of the home."""
