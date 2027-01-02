@@ -57,7 +57,7 @@ class DoneCode(StrEnum):
 
 from .mission_control import CommandParams, PadCategory, Region
 
-from ._shape import _as_dict, _as_list, _first, _moment, _square_metres
+from ._shape import _as_dict, _as_list, _first, _moment, _readable, _square_metres
 __all__ = [
     "CommandEvent",
     "CoverageStrategy",
@@ -426,6 +426,12 @@ class MissionHistoryEntry:
     #: The library's own: whether a Classic robot sent it, whose error numbers mean something
     #: else. None when it was not said, see `parse_mission_history()`.
     from_classic: bool | None = field(default=None, kw_only=True, repr=False, compare=False)
+
+    def __repr__(self) -> str:
+        return _readable(self, {
+            "done_code": ("result",), "duration_m": ("duration_minutes",),
+            "end_error_code": ("error_code",), "start_time": ("started_at",),
+            "timestamp": ("ended_at",)})
 
     @property
     def started_at(self) -> datetime | None:
@@ -1149,6 +1155,9 @@ class MissionTimelineEvent:
     waypoint: WaypointEvent | None = None
     wet_out: WetOutEvent | None = None
     zone: ZoneEvent | None = None
+
+    def __repr__(self) -> str:
+        return _readable(self, {"start_time": ("started_at",), "end_time": ("ended_at",)})
 
     @property
     def started_at(self) -> datetime | None:

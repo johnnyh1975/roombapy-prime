@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
-from ._shape import _as_list, _moment
+from ._shape import _as_list, _moment, _readable
 
 
 __all__ = [
@@ -79,6 +79,11 @@ class RobotPart:
     count_used: int | None = None
     counter_category: str | None = None
     reset_by: str | None = None
+
+    def __repr__(self) -> str:
+        return _readable(self, {
+            "counter": ("percent_used",), "minutes_remaining": ("minutes_left",),
+            "last_updated_ts": ("last_updated_at",)})
 
     @property
     def percent_used(self) -> int | None:
