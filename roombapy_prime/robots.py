@@ -479,7 +479,7 @@ class SmartRobot(Robot):
         raise self._not_supported("get_floor_plan()")
 
     async def _with_room_names(self, found: list[_Cleans]) -> list[_Cleans]:
-        if not self.on_account or all(room.name for one in found for room in one.rooms or []):
+        if all(room.name for one in found for room in one.rooms or []):
             return found
         try:
             async with asyncio.timeout(_NAMES_TIMEOUT):

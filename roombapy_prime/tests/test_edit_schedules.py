@@ -713,3 +713,15 @@ async def test_a_classic_robot_has_its_schedules_while_the_cloud_is_down(
 
     changed = await classic.change_schedule(weekly, enabled=False)
     assert changed.rooms == weekly.rooms
+
+
+@pytest.mark.asyncio
+async def test_a_robot_without_an_account_has_the_ids_of_its_rooms(
+    monkeypatch: pytest.MonkeyPatch, robots: list[_Robot]  # noqa: F811
+) -> None:
+    _keeps(monkeypatch, cleanSchedule2=[_ROOMS])
+    async with Home() as home:
+        robot = await home.add_local("192.0.2.9", blid="0123456789ABCDEF", password="x", sku="i755840")
+        (weekly,) = await robot.list_schedules()
+
+    assert [(room.room_id, room.name) for room in weekly.rooms] == [("3", None)]

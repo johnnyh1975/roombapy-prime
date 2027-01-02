@@ -811,7 +811,7 @@ async def test_read_the_schedule(
     names, _ = _household_robot(monkeypatch)
     await _run("Read the schedule", "settings.md", **names)
     assert capsys.readouterr().out == (
-        "Hall True ['Sun'] 09:00:00 ['Corridor']\nKitchen True ['Mon'] 09:00:00 ['Corridor']\n")
+        "Hall True ['Sun'] 09:00:00 ['Hall']\nKitchen True ['Mon'] 09:00:00 ['Hall']\n")
 
 
 @pytest.mark.asyncio
