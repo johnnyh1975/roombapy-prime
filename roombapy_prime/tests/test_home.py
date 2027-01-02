@@ -862,6 +862,42 @@ async def test_leaving_that_is_cancelled_ends_every_watch(home: Home, ticks: int
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("closes", [True, False])
+async def test_nothing_runs_on_when_the_loop_has_ended(home: Home, closes: bool) -> None:
+    """A watch takes a moment to unsubscribe, and the loop waits for that."""
+    running: set[str] = set()
+
+    def states(name: str) -> Any:
+        async def watch() -> Any:
+            running.add(name)
+            try:
+                yield CurrentStateShadow(bat_pct=80)
+                await asyncio.Event().wait()
+            finally:
+                await asyncio.sleep(0.02)
+                running.discard(name)
+        return watch
+
+    robot = _prime_mock()
+    robot.watch_current_state, robot.watch_online = states("state"), states("online")
+    _put_in(home, robot)
+
+    async def follow() -> None:
+        async for _ in home.watch_current_states():
+            pass
+
+    caller = asyncio.ensure_future(follow())
+    await _until(lambda: len(running) == 2)
+    if closes:
+        await home.close()
+    else:
+        caller.cancel()
+    await asyncio.wait({caller})
+
+    assert running == set()
+
+
+@pytest.mark.asyncio
 async def test_a_refused_login_is_not_tried_again(
     home: Home, monkeypatch: pytest.MonkeyPatch
 ) -> None:

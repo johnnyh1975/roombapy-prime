@@ -56,6 +56,11 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ### Fixed
 
+- `home.close()` and leaving `watch_current_states()` leave no task behind. Before, one or two could
+  wait up to three seconds for an answer that no longer came, which the test tools of Home Assistant
+  report as an error.
+- A login that iRobot's servers answer with HTTP 429 or 5xx raises `AuthError` with `RATE_LIMITED` or
+  `SERVER_ERROR`. Before, it was `RESPONSE_MALFORMED`.
 - `start(wait=60)` on a robot that is cleaning already returns after three seconds. Before, it
   waited the whole minute and then raised `CommandError`.
 - `clean_rooms()` refuses on a Prime robot, too, what no robot takes: an unknown `operating_mode`,

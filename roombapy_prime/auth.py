@@ -978,10 +978,11 @@ async def _login_gigya(
                 # The password goes to this host and to no other.
                 allow_redirects=False,
             ) as resp:
-                text = await resp.text()
+                text, status = await resp.text(), resp.status
     except (aiohttp.ClientError, TimeoutError) as exc:
         _raise_transport_error(exc)
 
+    _raise_for_busy_server(status, text)
     try:
         result = json.loads(text)
     except (JSONDecodeError, RecursionError) as exc:
@@ -1023,6 +1024,18 @@ async def _login_gigya(
         }
     except KeyError as exc:
         raise AuthError(f"Gigya login response is missing {exc}", result) from exc
+
+
+def _raise_for_busy_server(status: int, text: str) -> None:
+    """Raise AuthError for HTTP 429 and 5xx, which say nothing about the login. An answer with
+    an `errorCode` does, whatever its status."""
+    if (status != 429 and status < 500) or '"errorCode"' in text:
+        return
+    reason = reason_for_status(status)
+    why = "asks for fewer requests" if status == 429 else "has a problem of its own"
+    raise AuthError(
+        f"iRobot's login service {why} (HTTP {status}). The user name and the password were not "
+        "refused. Try again in a few minutes.", reason=reason)
 
 
 def _refusal(result: dict[str, Any]) -> str:
@@ -1074,10 +1087,11 @@ async def _login_irobot(
                 json=payload,
                 allow_redirects=False,
             ) as resp:
-                text = await resp.text()
+                text, status = await resp.text(), resp.status
     except (aiohttp.ClientError, TimeoutError) as exc:
         _raise_transport_error(exc)
 
+    _raise_for_busy_server(status, text)
     try:
         result = json.loads(text)
     except (JSONDecodeError, RecursionError) as exc:

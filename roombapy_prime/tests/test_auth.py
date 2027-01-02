@@ -2351,6 +2351,36 @@ async def test_a_gigya_answer_it_cannot_use(body, kind, named, keeps) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "reason", "says"), [
+    (429, CloudErrorReason.RATE_LIMITED, "fewer requests"),
+    (503, CloudErrorReason.SERVER_ERROR, "problem of its own"),
+])
+@pytest.mark.parametrize("body", ["", "<html>", '{"message": "x"}'])
+@pytest.mark.parametrize("step", ["gigya", "irobot"])
+async def test_a_busy_login_service_is_not_a_malformed_answer(
+    status, reason, says, body, step
+) -> None:
+    first = [_FakeResp(200, json_body=_DISCOVERY_RESPONSE)]
+    if step == "irobot":
+        first.append(_FakeResp(200, text_body=json.dumps(_GIGYA_RESPONSE)))
+    session = _FakeSequentialSession([*first, _FakeResp(status, text_body=body)])
+
+    with pytest.raises(AuthError, match=says) as caught:
+        await login(session, "user@example.com", "hunter2", "US")
+
+    assert (type(caught.value), caught.value.reason) == (AuthError, reason)
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_with_such_a_status_stays_a_refusal() -> None:
+    session = _FakeSequentialSession([
+        _FakeResp(200, json_body=_DISCOVERY_RESPONSE),
+        _FakeResp(503, text_body=json.dumps({"errorCode": 403042, "errorMessage": "Invalid LoginID"}))])
+    with pytest.raises(AuthCredentialsError):
+        await login(session, "user@example.com", "hunter2", "US")
+
+
+@pytest.mark.asyncio
 async def test_a_gigya_answer_without_an_error_code_is_a_success() -> None:
     answer = {k: v for k, v in _GIGYA_RESPONSE.items() if k != "errorCode"}
     session = _FakeSequentialSession([
