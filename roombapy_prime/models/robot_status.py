@@ -28,7 +28,7 @@ class DockPadDryReport:
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/status.md#dock-reports"""
 
     report_type: str | None = None
-    robot_id: str | None = None
+    robot_id: str | None = field(default=None, repr=False)
     dock_id: str | None = None
     dock_pn: str | None = None
     dock_ver: str | None = None

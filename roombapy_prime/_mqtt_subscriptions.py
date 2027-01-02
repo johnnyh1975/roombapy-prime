@@ -32,6 +32,9 @@ class ShadowResponse:
     topic: str
     payload: dict[str, Any] | str
 
+    def __repr__(self) -> str:
+        return f"ShadowResponse(topic={redact_topic(self.topic)!r}, payload={self.payload!r})"
+
 
 def _suback_is_failure(reason_code: Any) -> bool:
     """Whether the broker refused the subscription (0x80 and above).

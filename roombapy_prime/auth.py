@@ -264,7 +264,7 @@ class CloudCredentials:
     access_key_id: str
     secret_key: str = field(repr=False)
     session_token: str = field(repr=False)
-    cognito_id: str
+    cognito_id: str = field(repr=False)
     expiration: datetime | None = None
 
     @classmethod
@@ -302,7 +302,7 @@ class ConnectionToken:
     iot_signature: str = field(repr=False)
     iot_authorizer_name: str
     expires: int | None
-    devices: list[str]
+    devices: list[str] = field(repr=False)
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> ConnectionToken:
@@ -580,7 +580,7 @@ class RobotLoginEntry:
     the repr; keep them out of logs as well. A Classic robot's `password` is the
     one for its local connection."""
 
-    robot_id: str | None = None
+    robot_id: str | None = field(default=None, repr=False)
     password: str | None = field(default=None, repr=False)
     sku: str | None = None
     software_version: str | None = None
@@ -634,7 +634,7 @@ class LoginResult:
     http_base: str
     http_base_auth: str
     credentials: CloudCredentials
-    robots: dict[str, RobotLoginEntry]
+    robots: dict[str, RobotLoginEntry] = field(repr=False)
     connection_tokens: list[ConnectionToken]
     #: The whole answer, with every secret in it.
     raw: dict[str, Any] = field(repr=False)
@@ -650,7 +650,7 @@ class LoginResult:
     gigya: GigyaSession | None = field(default=None, repr=False)
     #: Ids of robots that belong to another account. Known from the Classic app,
     #: not seen in an answer. Report their number, not the ids.
-    conflicted_robots: tuple[str, ...] = ()
+    conflicted_robots: tuple[str, ...] = field(default=(), repr=False)
     #: How many other accounts are involved, None when not said.
     conflicted_user_count: int | None = None
 

@@ -21,9 +21,9 @@ class HouseholdRobot:
     """A robot of a household. `robot_id` can differ from the id used everywhere else
     (BLID); `PrimeRobot.robot_id` has it. `entity_id` is `robot#{robot_id}`."""
 
-    household_id: str | None = None
-    entity_id: str | None = None
-    robot_id: str | None = None
+    household_id: str | None = field(default=None, repr=False)
+    entity_id: str | None = field(default=None, repr=False)
+    robot_id: str | None = field(default=None, repr=False)
     creation_timestamp: int | None = None
     pmap_sharing: bool | None = None
 
@@ -44,9 +44,9 @@ class HouseholdRobot:
 class HouseholdUser:
     """A user of a household. `entity_id` is `user#{cognito_id}`."""
 
-    household_id: str | None = None
-    entity_id: str | None = None
-    cognito_id: str | None = None
+    household_id: str | None = field(default=None, repr=False)
+    entity_id: str | None = field(default=None, repr=False)
+    cognito_id: str | None = field(default=None, repr=False)
     creation_timestamp: int | None = None
 
     @classmethod
@@ -66,7 +66,7 @@ class Household:
     """A household. Schedules and quiet times belong to it. Without a name given by
     the user, `household_name` is "#AUTO_GENERATED_HOUSEHOLD#"."""
 
-    household_id: str | None = None
+    household_id: str | None = field(default=None, repr=False)
     owner_cognito_id: str | None = None
     household_name: str | None = None
     has_precise_location: bool | None = None

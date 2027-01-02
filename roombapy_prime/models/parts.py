@@ -23,8 +23,8 @@ class RobotSerialInfo:
     not log `serial_number`, `robot_id` and `serial_history`.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/parts.md#fields-of-the-serial-number"""
 
-    robot_id: str | None = None
-    serial_number: str | None = None
+    robot_id: str | None = field(default=None, repr=False)
+    serial_number: str | None = field(default=None, repr=False)
     built_as_sku: str | None = None
     family_variant: str | None = None
     is_raas: bool | None = None
@@ -35,7 +35,7 @@ class RobotSerialInfo:
     sku: str | None = None
     series: str | None = None
     family: str | None = None
-    serial_history: list[dict[str, Any]] = field(default_factory=list)
+    serial_history: list[dict[str, Any]] = field(default_factory=list, repr=False)
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> RobotSerialInfo:
@@ -96,7 +96,7 @@ class RobotPart:
 class RobotPartsInfo:
     """The counters of a robot, from `get_robot_parts()`."""
 
-    robot_id: str | None = None
+    robot_id: str | None = field(default=None, repr=False)
     num_parts: int | None = None
     parts: list[RobotPart] = field(default_factory=list)
 

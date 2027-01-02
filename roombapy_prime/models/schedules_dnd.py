@@ -121,7 +121,7 @@ class ScheduleOptions:
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#fields-of-a-schedule"""
 
     #: `robot_id` on the wire.
-    asset_id: str | None = None
+    asset_id: str | None = field(default=None, repr=False)
     name: str | None = None
     frequency: ScheduleFrequency | None = None
     start: ScheduleTime | None = None

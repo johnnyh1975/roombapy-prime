@@ -7,7 +7,7 @@ import zlib
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, UTC
 from typing import Any
 
@@ -33,7 +33,7 @@ class LiveMapStreamInit:
     fixed topic; `mqtt_topic` is not needed to subscribe."""
 
     mqtt_topic: str = ""
-    initial_map_url: str | None = None
+    initial_map_url: str | None = field(default=None, repr=False)
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> LiveMapStreamInit:
@@ -118,8 +118,8 @@ class MapUpdateMessage:
 
     Both are signed addresses: do not log them."""
 
-    livemap_url: str | None = None
-    livemap_url_raw: str | None = None
+    livemap_url: str | None = field(default=None, repr=False)
+    livemap_url_raw: str | None = field(default=None, repr=False)
     timestamp: int | None = None
 
     @classmethod

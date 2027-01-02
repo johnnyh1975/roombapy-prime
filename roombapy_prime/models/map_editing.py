@@ -45,13 +45,13 @@ class MapEditResult:
     map: do not send it again. `raw` is the whole answer.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#answer-to-an-edit"""
 
-    map_url: str | None = None
+    map_url: str | None = field(default=None, repr=False)
     status: Any | None = None
     map_version_id: str | None = None
     map_metadata: Any | None = None
     error_code: int | None = None
     error_message: str | None = None
-    raw: dict[str, Any] = field(default_factory=dict)
+    raw: dict[str, Any] = field(default_factory=dict, repr=False)
 
     @property
     def is_error(self) -> bool:

@@ -85,6 +85,9 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ### Changed
 
+- Printed answers, such as `print(entry)` or `%s` in a log, no longer show robot ids, serial numbers, the
+  signed addresses of maps or the password hash. The fields themselves are as before. The search for
+  robots keeps ids and hardware addresses out of the log as well.
 - The examples work with every robot that can do it, Prime or Classic. New are `follow_all.py` and
   `floor_plan.py`; `schedules.py` adds and deletes, too. The
   [reference](docs/reference/api.md#what-the-calls-return) has the fields of what the calls return, and

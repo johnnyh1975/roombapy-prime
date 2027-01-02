@@ -40,13 +40,14 @@ def redact_topics(topics: Any) -> list[str]:
     return [redact_topic(t) for t in topics]
 
 
+_MAC = re.compile(r"\b(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\b")
 _LONG_ID = re.compile(r"(?<![0-9A-Za-z_-])(?=[A-Za-z_-]*\d)[0-9A-Za-z_-]{16,}(?![0-9A-Za-z_-])")
 
 
 def redact_ids(text: str) -> str:
     """A text of another library with the ids in it masked: 16 or more letters and digits
-    with at least one digit, and the robot id of a topic however short."""
-    return _LONG_ID.sub(lambda m: mask_id(m.group(0)), redact_topic(text))
+    with at least one digit, the robot id of a topic however short, and hardware addresses."""
+    return _MAC.sub("…", _LONG_ID.sub(lambda m: mask_id(m.group(0)), redact_topic(text)))
 
 
 #: A path segment that is an id: 16 or more letters and digits with at

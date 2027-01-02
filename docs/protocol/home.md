@@ -233,6 +233,11 @@ for robot in await discover_robots():
 It does not tell the password, and no connection is made. With `robot.address`, `robot.blid` and
 the password goes [`add_local()`](#a-robot-without-an-account).
 
+**Search only in a network that you trust.** A Classic robot signs its certificate itself, so nobody can
+check that the one who answers is your robot. The connection is encrypted, but a device that pretends to
+be the robot gets its local password at the first command. This holds for an address you type, too. The
+password is good for this robot alone, not for the account.
+
 - **A search does not reach another network**, such as a VLAN of its own. Ask the robot there
   directly with `discover_robots("192.0.2.20")`, or give its address to `use_local()`.
 - **One search at a time on a computer**: they all need UDP port 5678. When another program has
