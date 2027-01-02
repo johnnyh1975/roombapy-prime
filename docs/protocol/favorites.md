@@ -40,6 +40,10 @@ for favorite in await robot.list_favorites():
 These are the favorites for this robot, without the deleted ones and those that do not say for
 which robot they are. They come from the account,
 also for a Classic robot, and `robot.run_favorite("Evening")` [runs one](commands.md#run-a-favorite).
+`favorite.rooms` are the rooms it cleans, as entries of `list_rooms()`, and `favorite.options` says how,
+with a `CleaningOptions` for each. `favorite.cleans_all` is True for the whole house, and None when the
+library cannot read what it cleans.
+
 `favorite.stored` has everything the account knows about it: a `FavoriteV1` for a Prime robot, a
 `ClassicFavorite` for a Classic one.
 

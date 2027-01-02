@@ -21,6 +21,7 @@ from .obstacle_review import *  # noqa: F401,F403
 from .mission_history import *  # noqa: F401,F403
 from .robot_info import *  # noqa: F401,F403
 from .cleaning_options import *  # noqa: F401,F403
+from .rooms import *  # noqa: F401,F403
 
 # Named one by one, or a caller under `mypy --strict` is told that this package
 # does not export them.
@@ -44,6 +45,7 @@ from . import (  # noqa: E402
     mission_history as _mission_history,
     obstacle_review as _obstacle_review,
     robot_info as _robot_info,
+    rooms as _rooms,
     schedules_dnd as _schedules_dnd,
     time_estimates as _time_estimates,
 )
@@ -66,4 +68,5 @@ __all__ += _obstacle_review.__all__
 __all__ += _mission_history.__all__
 __all__ += _robot_info.__all__
 __all__ += _cleaning_options.__all__
+__all__ += _rooms.__all__
 __all__ += _time_estimates.__all__

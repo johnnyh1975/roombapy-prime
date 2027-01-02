@@ -4,12 +4,14 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import logging
 from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, time
 from enum import StrEnum
-from typing import Literal, Unpack, overload
+from typing import Any, Literal, TypeVar, Unpack, overload
 
 from ._commands import loosely
 from ._redact import mask_id
@@ -28,10 +30,16 @@ from .models import (
     RegionType,
     RobotPartsInfo,
     RobotSettings,
+    Room as Room,
     RoomMetadataEntry,
+    RoutineCommand,
     Schedule,
 )
+from .models.favorites import stored_command
+from .models.rooms import read_cleaning
 from .rest import ClassicRestClient, PrimeRestClient
+
+_LOGGER = logging.getLogger(__name__)
 
 #: The robots of the account by id, as the newest login lists them.
 Listed = Callable[[], Mapping[str, RobotLoginEntry]]
@@ -47,19 +55,6 @@ class RobotKind(StrEnum):
     CLASSIC_EPHEMERAL = "classic_ephemeral"
     #: A model that this library does not know.
     UNKNOWN = "unknown"
-
-
-@dataclass(frozen=True)
-class Room:
-    """A room or a zone. An id counts only on its map: room 5 of two maps are two
-    rooms, and a map can have a room 5 and a zone 5."""
-
-    room_id: str
-    #: None when it was never named in the app.
-    name: str | None
-    is_zone: bool
-    map_id: str
-    map_name: str | None
 
 
 @dataclass(frozen=True)
@@ -89,6 +84,17 @@ class Favorite:
     is_hidden: bool | None
     #: Everything the account has about it: a FavoriteV1 for a Prime robot.
     stored: FavoriteV1 | ClassicFavorite = field(repr=False)
+    #: The rooms and zones it cleans. None when it names none: see `cleans_all`.
+    rooms: list[Room] | None = None
+    #: How it cleans each of the `rooms`, in the same order.
+    options: list[CleaningOptions] = field(default_factory=list)
+    #: Whether it cleans the whole house. None when this library cannot read what it cleans.
+    cleans_all: bool | None = None
+
+
+_Cleans = TypeVar("_Cleans", Schedule, Favorite)
+#: How long a schedule, which a Classic robot has itself, waits for names from the cloud.
+_NAMES_TIMEOUT = 10.0
 
 
 class Robot:
@@ -222,7 +228,13 @@ class Robot:
         """The favorites of the app that are for this robot. Raises as `list_missions()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/favorites.md#list-favorites"""
         stored = await self._cloud("list_favorites()").list_favorites()
-        return [one for favorite in stored if (one := _favorite_for(self.blid, favorite))]
+        return await self._with_room_names(
+            [one for favorite in stored if (one := _favorite_for(self.blid, favorite))])
+
+    async def _with_room_names(self, found: list[_Cleans]) -> list[_Cleans]:
+        """The same with the rooms as `list_rooms()` has them. Only the ids are stored with a
+        cleaning. Without names when the account is not there to ask."""
+        return found
 
     # --- the robot itself -------------------------------------------------
 
@@ -466,6 +478,21 @@ class SmartRobot(Robot):
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#read-the-floor-plan"""
         raise self._not_supported("get_floor_plan()")
 
+    async def _with_room_names(self, found: list[_Cleans]) -> list[_Cleans]:
+        if not self.on_account or all(room.name for one in found for room in one.rooms or []):
+            return found
+        try:
+            async with asyncio.timeout(_NAMES_TIMEOUT):
+                listed = await self.list_rooms()
+        except (RoombaError, TimeoutError) as err:
+            _LOGGER.debug("roombapy-prime: no names for the rooms of %s: %s", self._label, err)
+            return found
+        known = {(room.map_id, room.room_id, room.is_zone): room for room in listed}
+        return [
+            one if one.rooms is None else replace(one, rooms=[
+                known.get((room.map_id, room.room_id, room.is_zone), room) for room in one.rooms])
+            for one in found]
+
     @staticmethod
     def _named(plan: FloorPlan, one: RobotMap) -> FloorPlan:
         """A plan can come without names that the list of the rooms has."""
@@ -534,8 +561,9 @@ class SmartRobot(Robot):
         options: CleaningOptions | Sequence[CleaningOptions | None] | None = None,
     ) -> Schedule:
         """Turns one of `list_schedules()` on or off with `enabled`, or gives it other days,
-        another time, another name or other rooms; what is not given stays. `ordered` and `options` belong to `rooms`; without
-        `options` a room that was in it is cleaned as before. Returns it as it is then. Raises
+        another time, another name or other rooms; what is not given stays. `options` alone
+        cleans the rooms that it has in another way; with `rooms` and without `options` a room
+        that was in it is cleaned as before. `ordered` belongs to `rooms`. Returns it as it is then. Raises
         as `add_schedule()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-schedule"""
         raise self._not_supported("change_schedule()")
@@ -546,15 +574,17 @@ def check_enabled(enabled: object) -> None:
         raise InvalidArgumentError(f"enabled is True or False, not {enabled!r}")
 
 
-def check_rooms(rooms: object, ordered: bool, options: object) -> None:
-    """`ordered` and `options` without `rooms` would be lost without a word."""
-    if rooms is None and (ordered or options is not None):
+def check_rooms(rooms: object, ordered: bool, options: object, schedule: Schedule | None = None) -> None:
+    """`ordered` and `options` without `rooms` would be lost without a word. A `schedule` can
+    have rooms of its own for the options."""
+    if rooms is None and (ordered or (
+            options is not None and not (schedule is not None and schedule.rooms))):
         raise InvalidArgumentError("ordered and options say how to clean rooms; pass rooms too")
 
 
 def check_change(*changes: object) -> None:
     if all(one is None for one in changes):
-        raise InvalidArgumentError("Say what to change: enabled, weekdays, start, name or rooms")
+        raise InvalidArgumentError("Say what to change: enabled, weekdays, start, name, rooms or options")
 
 
 def _favorite_for(blid: str, stored: FavoriteV1 | ClassicFavorite) -> Favorite | None:
@@ -563,8 +593,21 @@ def _favorite_for(blid: str, stored: FavoriteV1 | ClassicFavorite) -> Favorite |
         stored, FavoriteV1) else [one.robot_id for one in stored.commands]
     if stored.is_deleted or not stored.favorite_id or blid not in robots:
         return None
+    if isinstance(stored, FavoriteV1):
+        commands = [_sent(one) for one in stored.command_defs] + [None] * stored.unreadable_commands
+    else:
+        commands = [stored_command(one) for one in stored.raw.get("commanddefs") or []]
     return Favorite(
-        favorite_id=stored.favorite_id, name=stored.name, is_hidden=stored.is_hidden, stored=stored)
+        favorite_id=stored.favorite_id, name=stored.name, is_hidden=stored.is_hidden, stored=stored,
+        **read_cleaning(commands, prime=isinstance(stored, FavoriteV1))._asdict())
+
+
+def _sent(command: RoutineCommand) -> dict[str, Any] | None:
+    """None for a command that names a room without an id."""
+    try:
+        return command.to_json()
+    except ValueError:
+        return None
 
 
 def as_entries(rooms: Sequence[str | Room]) -> list[str | RoomMetadataEntry]:

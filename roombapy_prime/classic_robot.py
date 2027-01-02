@@ -237,7 +237,7 @@ class ClassicRobot(Robot):
         return await self._way("change_settings()").change_settings(changes, wait)
 
     async def list_schedules(self) -> list[Schedule]:
-        return await self._way("list_schedules()").schedules()
+        return await self._with_room_names(await self._way("list_schedules()").schedules())
 
     async def add_schedule(
         self, weekdays: Iterable[int], start: time, *, name: str | None = None,
@@ -266,29 +266,34 @@ class ClassicRobot(Robot):
         check_enabled(enabled)
         _no_name(name)
         command = await cleaning() if cleaning else None
-        return await way.edit_schedules(
-            lambda reported: _classic_schedule.added(
-                self.blid, reported, days, at, enabled=enabled, command=command))
+        return await self._edited(way, lambda reported: _classic_schedule.added(
+            self.blid, reported, days, at, enabled=enabled, command=command))
+
+    async def _edited(self, way: ClassicLocal, edit: Callable[..., _classic_schedule.Edit]) -> Schedule:
+        (schedule,) = await self._with_room_names([await way.edit_schedules(edit)])
+        return schedule
 
     async def _change(
         self, way: ClassicLocal, schedule: Schedule, weekdays: Iterable[int] | None,
         start: time | None, name: str | None, enabled: bool | None,
         cleaning: Callable[[], Awaitable[dict[str, Any]]] | None, *, keep_params: bool = False,
+        how: Sequence[CleaningOptions | None] | None = None,
     ) -> Schedule:
+        """`how` cleans the rooms that it has in another way."""
         self._check_schedule(schedule, self.blid)
         days, at = check_when(weekdays, start)
         _no_name(name)
         if enabled is not None:
             check_enabled(enabled)
-            if days is None and at is None and cleaning is None:
-                return await way.edit_schedules(
-                    lambda reported: _classic_schedule.switched(reported, schedule, enabled))
-        check_change(days, at, enabled, cleaning)
+            if days is None and at is None and cleaning is None and how is None:
+                return await self._edited(
+                    way, lambda reported: _classic_schedule.switched(reported, schedule, enabled))
+        check_change(days, at, enabled, cleaning, how)
         command = await cleaning() if cleaning else None
-        return await way.edit_schedules(
-            lambda reported: _classic_schedule.changed(
-                self.blid, reported, schedule, days, at, command, enabled=enabled,
-                keep_params=keep_params))
+        params = None if how is None else await way.room_params(how)
+        return await self._edited(way, lambda reported: _classic_schedule.changed(
+            self.blid, reported, schedule, days, at, command, enabled=enabled,
+            keep_params=keep_params, params=params))
 
     async def is_online(self) -> bool | None:
         return await self._way("is_online()").is_online()
@@ -406,10 +411,14 @@ class ClassicSmartRobot(ClassicRobot, SmartRobot):
         options: CleaningOptions | Sequence[CleaningOptions | None] | None = None,
     ) -> Schedule:
         way = self._way("change_schedule()")
-        check_rooms(rooms, ordered, options)
-        return await self._change(way, schedule, weekdays, start, name, enabled, None if rooms is None else (
-            partial(self._room_start, way, "change_schedule()", rooms, ordered, options)),
-            keep_params=options is None)
+        self._check_schedule(schedule, self.blid)
+        check_rooms(rooms, ordered, options, schedule)
+        return await self._change(
+            way, schedule, weekdays, start, name, enabled, None if rooms is None else (
+                partial(self._room_start, way, "change_schedule()", rooms, ordered, options)),
+            keep_params=options is None,
+            how=options_by_room(as_entries(schedule.rooms or []), options)
+            if rooms is None and options is not None else None)
 
     async def _room_start(
         self, way: ClassicLocal, name: str, rooms: Sequence[str | Room], ordered: bool,

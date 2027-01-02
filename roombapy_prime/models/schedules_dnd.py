@@ -8,8 +8,10 @@ from datetime import time
 from enum import StrEnum
 from typing import Any, overload
 
+from .cleaning_options import CleaningOptions
 from .enums_common import _enum_or_none
 from .mission_control import RoutineCommand
+from .rooms import Room, read_cleaning
 
 from ._shape import _as_list, _as_dict
 __all__ = [
@@ -315,6 +317,9 @@ def _clock_of(minutes: Any) -> time | None:
 class Schedule:
     """A schedule, as `robot.list_schedules()` and `rest.list_schedules()` give it. A Prime
     robot's belong to the household; a Classic robot keeps its own.
+
+    The `schedule_id` of a Classic robot's is made of its days and time and changes with them:
+    after a change take the one that `change_schedule()` returns.
     https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#read-the-schedule"""
 
     schedule_id: str
@@ -331,10 +336,14 @@ class Schedule:
     weekdays: list[int] = field(default_factory=list)
     #: On the robot's clock.
     start: time | None = None
-    #: Everything, as the cloud sent it; here 0 is Sunday. Empty for a Classic robot.
-    options: ScheduleOptions = field(default_factory=ScheduleOptions, repr=False)
-    #: What a Classic robot holds for it, as it sent it. None for a Prime robot.
-    raw: dict[str, Any] | None = field(default=None, repr=False)
+    #: The rooms and zones it cleans. None when it names none: see `cleans_all`.
+    rooms: list[Room] | None = None
+    #: How it cleans each of the `rooms`, in the same order.
+    options: list[CleaningOptions] = field(default_factory=list)
+    #: Whether it cleans the whole house. None when this library cannot read what it cleans.
+    cleans_all: bool | None = None
+    #: Everything, as the cloud has it (`ScheduleOptions`; there 0 is Sunday) or a Classic robot.
+    stored: ScheduleOptions | dict[str, Any] = field(default_factory=dict, repr=False)
 
     @classmethod
     def from_entry(
@@ -343,6 +352,7 @@ class Schedule:
         """One entry of a group."""
         options = entry.options
         days = options.start.day if options.start else []
+        cleans = read_cleaning(map(_as_dict, options.commands), prime=True)
         return cls(
             schedule_id=entry.schedule_id,
             household_schedule_id=household_schedule_id,
@@ -353,7 +363,8 @@ class Schedule:
             frequency=options.frequency,
             weekdays=sorted((day - 1) % 7 for day in days if type(day) is int and 0 <= day < 7),
             start=clock_time(options.start.hour, options.start.min) if options.start else None,
-            options=options,
+            rooms=cleans.rooms, options=cleans.options, cleans_all=cleans.cleans_all,
+            stored=options,
         )
 
 

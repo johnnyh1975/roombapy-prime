@@ -6,15 +6,16 @@ from __future__ import annotations
 
 import copy
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import time
 from typing import Any
 
-from ._commands import with_old_params
+from ._commands import with_new_params, with_old_params
 from .errors import ErrorReason, InvalidArgumentError, NotSupportedError
 from .models import Schedule, ScheduleFrequency
 from .models._shape import _as_list
+from .models.rooms import StoredCleaning, read_cleaning
 from .models.schedules_dnd import clock_time
 
 #: An object with one time for each weekday: the 900 series and older.
@@ -28,6 +29,7 @@ _ONCE = 1
 _MOST = 21
 #: Minutes between two cleanings of one day, in the firmware and in the app.
 _APART = 180
+_WHOLE_HOUSE = StoredCleaning(cleans_all=True)
 #: 0 is Sunday for the robot, and Monday here.
 _NAMES = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
@@ -54,20 +56,21 @@ def _by_day(held: Mapping[str, Any]) -> list[tuple[int, Any, Any, bool]]:
 
 
 def _schedule(blid: str, days: list[int], start: time, stored: dict[str, Any], *,
-              enabled: bool | None, once: bool = False) -> Schedule:
+              enabled: bool | None, once: bool = False,
+              cleans: StoredCleaning = _WHOLE_HOUSE) -> Schedule:
     weekdays = sorted(map(_ours, days))
     return Schedule(
         schedule_id=f"{'-'.join(_NAMES[day] for day in weekdays)}-{start:%H%M}",
         robot_id=blid, enabled=enabled,
         frequency=ScheduleFrequency.ONCE if once else ScheduleFrequency.WEEKLY,
-        weekdays=weekdays, start=start, raw=stored)
+        weekdays=weekdays, start=start, stored=stored, **cleans._asdict())
 
 
 def _read(blid: str, entry: dict[str, Any], days: list[int], start: time) -> Schedule:
     enabled = entry.get("enabled")
     return _schedule(
         blid, [day for day in days if _is_day(day)], start, entry, enabled=enabled if isinstance(enabled, bool) else None,
-        once=entry.get("type") == _ONCE)
+        once=entry.get("type") == _ONCE, cleans=read_cleaning([_command_of(entry)], prime=False))
 
 
 def _from_entry(blid: str, entry: Any) -> Schedule | None:
@@ -168,7 +171,7 @@ class Edit:
         """The schedule as the robot wrote it, which can be another form than the one sent."""
         entries = said.get(_ENTRIES)
         for entry in entries if isinstance(entries, list) else []:
-            if _what(entry) == _what(self.schedule.raw):
+            if _what(entry) == _what(self.schedule.stored):
                 return _from_entry(self.schedule.robot_id or "", copy.deepcopy(entry)) or self.schedule
         return self.schedule
 
@@ -179,9 +182,13 @@ def _gone(schedule: Schedule) -> InvalidArgumentError:
         "again with list_schedules().", reason=ErrorReason.SCHEDULE_UNKNOWN)
 
 
+def _stored(schedule: Schedule) -> dict[str, Any]:
+    return schedule.stored if isinstance(schedule.stored, dict) else {}
+
+
 def _place(held: list[Any], schedule: Schedule, enabled: bool | None = None) -> int:
     """Where the entry is. Of two that are alike, the one that is not `enabled` so yet."""
-    stored = schedule.raw or {}
+    stored = _stored(schedule)
     same = [place for place, entry in enumerate(held)
             if stored and _without_enabled(entry) == _without_enabled(stored)]
     # The robot may have written it in another way since.
@@ -210,7 +217,7 @@ def _week(held: Mapping[str, Any]) -> dict[str, list[Any]]:
 
 def _days_of(held: Mapping[str, Any], schedule: Schedule) -> list[int]:
     """The days of a schedule, as the robot counts them, when they are all still so."""
-    days: list[int] = (schedule.raw or {}).get("days") or []
+    days: list[int] = _stored(schedule).get("days") or []
     known = {day: clock_time(hour, minute) for day, hour, minute, _cleans in _by_day(held)}
     if not days or any(known.get(day) != schedule.start for day in days):
         raise _gone(schedule)
@@ -295,10 +302,11 @@ def added(
 def changed(
     blid: str, reported: Mapping[str, Any], schedule: Schedule, weekdays: Iterable[int] | None,
     start: time | None, command: Mapping[str, Any] | None, *, enabled: bool | None = None,
-    keep_params: bool = False,
+    keep_params: bool = False, params: Sequence[Mapping[str, Any]] | None = None,
 ) -> Edit:
-    """This one at another time, on other days, with other rooms, or on or off as well. With `keep_params` a room
-    that it has already is cleaned as before. Raises as `added()`."""
+    """This one at another time, on other days, with other rooms, or on or off as well. With
+    `keep_params` a room that it has already is cleaned as before. `params` is how to clean
+    the rooms that it has. Raises as `added()`."""
     key = _form(reported)
     held, before = reported[key], _listed(reported)
     then = start or schedule.start or time()
@@ -331,6 +339,10 @@ def changed(
             command = with_old_params(command, [_command_of(entry)], "pmap_id")
         entry.pop("cmdStr", None)
         entry["cmd"] = {"command": "start", **command}
+    elif params is not None:
+        command = with_new_params(_command_of(entry), params)
+        entry.pop("cmdStr", None)
+        entry["cmd"] = command
     return Edit({key: _with(held, place, entry)}, before, _read(blid, entry, days, then))
 
 

@@ -340,6 +340,17 @@ def with_old_params(
         for region in command["regions"]]}
 
 
+def with_new_params(
+    command: Mapping[str, Any], params: Sequence[Mapping[str, Any]]
+) -> dict[str, Any]:
+    """The command for the same rooms, each cleaned as its `params` say. It has as many
+    regions: they were read from it, or from one that was alike."""
+    return {**command, "regions": [
+        {**{key: value for key, value in region.items() if key != "params"},
+         **({"params": how} if how else {})}
+        for region, how in zip(command["regions"], params, strict=True)]}
+
+
 def check_when(
     weekdays: Iterable[int] | None, start: time | None
 ) -> tuple[list[int] | None, time | None]:
