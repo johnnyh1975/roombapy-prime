@@ -39,6 +39,7 @@ from .errors import (
 from .models import (
     ClassicFavorite,
     ClassicSettingsChanges,
+    CommandParams,
     CurrentStateShadow,
     RobotActivity,
     RobotSettings,
@@ -310,30 +311,32 @@ class ClassicSmartRobot(ClassicRobot, RoomRobot):
     @overload
     async def clean_rooms(
         self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: None = None,
+        params: CommandParams | Sequence[CommandParams | None] | None = None,
     ) -> None: ...
 
     @overload
     async def clean_rooms(
         self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: float,
+        params: CommandParams | Sequence[CommandParams | None] | None = None,
     ) -> CurrentStateShadow: ...
 
     async def clean_rooms(
-        self, rooms: Sequence[str | Room], *, ordered: bool = False,
-        wait: float | None = None,
+        self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: float | None = None,
+        params: CommandParams | Sequence[CommandParams | None] | None = None,
     ) -> CurrentStateShadow | None:
         way = self._way("clean_rooms()")
         map_id = one_map_of(rooms)
         entries = as_entries(rooms)
-        params_by_room(entries, None)  # Raises for no room at all.
+        how = params_by_room(entries, params)
         maps = {
             one.map_id: one for one in await self._cloud("clean_rooms()").list_maps(self.blid)
             if one.map_id and map_id in (None, one.map_id)
         }
         chosen = map_with([as_prime_map(one) for one in maps.values()], entries)
-        params = classic_room_start(
+        start = classic_room_start(
             maps[chosen.p2map_id], entries,
-            ordered=ordered, passes=await way.passes())
-        return await self._command("clean_rooms", wait, has_begun, params, verb="start")
+            ordered=ordered, params=await way.room_params(how))
+        return await self._command("clean_rooms", wait, has_begun, start, verb="start")
 
 
 class ClassicEphemeralRobot(ClassicRobot):

@@ -3,8 +3,8 @@
 How to make a robot do something, what to check when it does not, and
 what each value means.
 
-**Applies to:** the calls of [Simple commands](#simple-commands), `clean_rooms()` without
-`params`, [Run a favorite](#run-a-favorite) and [Know whether it worked](#know-whether-it-worked): both, a Classic robot after
+**Applies to:** the calls of [Simple commands](#simple-commands), [Clean rooms](#clean-rooms), [Choose
+how to clean](#choose-how-to-clean), [Run a favorite](#run-a-favorite) and [Know whether it worked](#know-whether-it-worked): both, a Classic robot after
 [`use_local()`](home.md#control-a-classic-robot). The rest: Prime robots, for the room
 commands of a Classic robot have other keys. One exception: the Vac Essential and Combo Essential count as Classic and
 took commands over the cloud, with `account.prime_robot(blid, allow_classic=True)`.
@@ -89,26 +89,42 @@ calls neither room nor zone.
 ## Choose how to clean
 
 ```python
-from roombapy_prime.models import CommandParams
+from roombapy_prime.models import CommandParams, OperatingMode
+
+vacuum = CommandParams(operating_mode=OperatingMode.VACUUM)
+mop = CommandParams(operating_mode=OperatingMode.MOP)
 
 # the same for all rooms
-await robot.clean_rooms(["Kitchen", "Hall"], params=CommandParams(operating_mode=2))
+await robot.clean_rooms(["Kitchen", "Hall"], params=vacuum)
 # or one for each room
-await robot.clean_rooms(
-    ["Kitchen", "Hall"], params=[CommandParams(operating_mode=2), CommandParams(operating_mode=4)]
-)
+await robot.clean_rooms(["Kitchen", "Hall"], params=[vacuum, mop])
 ```
 
-| `operating_mode` | |
-|---|---|
-| 2 | vacuum |
-| 4 | mop |
-| 32 | both at once |
-| 512 | vacuum first, then mop |
+`None` in the list leaves a room to the robot.
 
-More parameters: [below](#cleaning-parameters).
+| `OperatingMode` | Number | |
+|---|---|---|
+| `VACUUM` | 2 | vacuum |
+| `MOP` | 4 | mop |
+| `VACUUM_AND_MOP` | 32 | both at once; a Classic robot gets 6, as from its app |
+| `VACUUM_THEN_MOP` | 512 | vacuum first, then mop |
 
-`None` in the list leaves a room to the robot. What `clean_rooms()` cannot say goes into a
+**On a Classic robot** these go, too. Another one raises `InvalidArgumentError`, and a mode that the
+robot does not have raises `NotSupportedError`; nothing is sent.
+
+| You want | `CommandParams` | Known from |
+|---|---|---|
+| a mode | `operating_mode=` | seen: 4 on a Braava m6; the others from the app |
+| two passes, one pass | `two_pass=True`, `two_pass=False` | seen on a j7 |
+| the robot decides the passes | `no_auto_passes=False` | seen on a j7 |
+| less suction and brush | `gentle_mode=1` | seen in a schedule of a j7+ |
+| scrub | `scrub=1` | Roomba+ sends it |
+| how wet | `pad_wetness=PadWetnessParam(disposable=2, reusable=2)` | Roomba+ sends it; one of them counts for both |
+
+Without `params` a Classic robot gets its own setting for the passes. Parameters for a Prime robot:
+[below](#cleaning-parameters).
+
+What `clean_rooms()` cannot say goes into a
 `RoutineCommand` you build, with a `Region` for each room, for
 `robot.send_routine_command_via_cmd_topic()`; nothing is checked there.
 
@@ -255,6 +271,7 @@ from there.
 | `edge_only`, `heated_water`, `seal_force`, `spray` | 0 or 1; `cap.sealForce` and `cap.waterSpray` say whether a robot has the last two | app |
 | `quiet` | 0 or 1, only for the whole mission, not for a region | app |
 | `scrub` | scrubbing; key `swScrub` | seen |
+| `two_pass` | True two passes, False one | seen |
 | `no_auto_passes`, `no_persistent_pass` | two different settings | first seen, second app |
 | `routine_type` | a word such as `CLEAN_ALL`, never a number | `CLEAN_ALL`, `REPLAY` seen |
 | `routine_modified` | whether a favorite was changed; the app calculates it, so leave it as stored | app |

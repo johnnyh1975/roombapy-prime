@@ -103,6 +103,10 @@ NO_VENDOR_ENUM: dict[str, str] = {
     "RobotKind": (
         "The library's own words for the three kinds of robots, never on the wire."
     ),
+    "OperatingMode": (
+        "The four modes a command can carry, seen in commands and described at "
+        "OperatingModeBitmask, whose bits they are."
+    ),
     "RobotActivity": (
         "The library's own words for what a robot is doing, never on the wire."
     ),

@@ -151,7 +151,7 @@ Inherits: `Robot`.
 | Call | What it does |
 |---|---|
 | `await .get_rooms() -> list[Room]` | The rooms and zones of all its maps; empty while it has no map. |
-| `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None) -> CurrentStateShadow \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `get_rooms()`. |
+| `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> CurrentStateShadow \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `get_rooms()`. |
 
 ### `PrimeRobot`
 
@@ -501,9 +501,9 @@ Dataclasses: `CommandParams`, `CommandPolygon`, `CommandPolygonMetadata`,
 
 Enums: `CarpetBoostSettings`, `CleaningMode`, `CleaningPasses`,
 `LiquidAmountLevel`, `MissionCommandType`, `MissionPreferenceSwitcherType`,
-`MopInstallDetails`, `OperatingModeBitmask`, `PadCategory`, `RegionType`,
-`RobotReadinessState`, `RoutineTypeParam`, `SoftwareScrub`, `SuctionLevel`,
-`VacuumPowerLevel`.
+`MopInstallDetails`, `OperatingMode`, `OperatingModeBitmask`, `PadCategory`,
+`RegionType`, `RobotReadinessState`, `RoutineTypeParam`, `SoftwareScrub`,
+`SuctionLevel`, `VacuumPowerLevel`.
 
 ### `mission_history`
 
