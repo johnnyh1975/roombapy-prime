@@ -420,12 +420,16 @@ async def test_read_the_maps_of_a_classic_robot(capsys: pytest.CaptureFixture[st
 
 @pytest.mark.asyncio
 async def test_read_the_floor_plan_gives_the_outline_of_each_room(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    rest, _ = _map_rest(monkeypatch, _LINK)
+    rest, _ = _map_rest(monkeypatch, {
+        **_LINK, "/v1/p2maps": _MAPS, "/p2maps/MAP1": {**_MAPS[0], "user_p2mapv_id": _VERSION},
+        f"/versions/{_VERSION}": {}})
+    robot = PrimeRobot(blid=_BLID, mqtt_client=MagicMock(spec=PrimeMqttClient), rest_client=rest)
     scope, _ = await _run(
-        "Read the floor plan", "maps.md", rest=rest, map_id="MAP1", version=_VERSION
+        "Read the floor plan", "maps.md", robot=robot, rest=rest, map_id="MAP1", version=_VERSION
     )
+    assert capsys.readouterr().out.startswith("11 Kitchen [(")
     assert [tuple(p) for p in scope["outlines"]["Kitchen"]] == [tuple(p) for p in _SQUARE]
 
 

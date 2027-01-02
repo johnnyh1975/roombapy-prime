@@ -5,7 +5,7 @@ https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import time
 from enum import StrEnum
 from typing import Literal, Unpack, overload
@@ -21,6 +21,7 @@ from .models import (
     CommonSettingsChanges,
     CurrentStateShadow,
     FavoriteV1,
+    FloorPlan,
     MissionHistoryEntry,
     P2MapData,
     RegionType,
@@ -437,6 +438,28 @@ class RoomRobot(Robot):
         `get_missions()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#list-maps-and-rooms"""
         return await self._maps("get_maps()")
+
+    async def get_floor_plan(self, one: RobotMap) -> FloorPlan:
+        """The outlines of the rooms of one of `get_maps()`, in metres: x to the right, y
+        upwards. Raises RestError, also when the cloud has none for this map, and
+        InvalidArgumentError for a map without a version.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#read-the-floor-plan"""
+        raise self._not_supported("get_floor_plan()")
+
+    @staticmethod
+    def _named(plan: FloorPlan, one: RobotMap) -> FloorPlan:
+        """A plan can come without names that the list of the rooms has."""
+        names = {room.room_id: room.name for room in one.rooms}
+        return replace(plan, rooms=[
+            replace(room, name=room.name or names.get(room.room_id)) for room in plan.rooms])
+
+    def _plan_of(self, one: object) -> tuple[str, str]:
+        if not isinstance(one, RobotMap):
+            raise InvalidArgumentError(
+                f"A map is an entry of get_maps(), not a {type(one).__name__}")
+        if not one.version:
+            raise InvalidArgumentError("This map has no version yet, so there is nothing to draw")
+        return one.map_id, one.version
 
     async def _maps(self, name: str) -> list[RobotMap]:
         raise self._not_supported(name)

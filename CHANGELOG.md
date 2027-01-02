@@ -30,6 +30,9 @@ What changed for a user of the library. What robots and the cloud send is in
 - `get_maps()` on every robot that keeps maps: `RobotMap` has its name, rooms, zones and version
   in the same form for both kinds. `get_rooms()` lists the rooms of a map before its zones now.
   [`maps.md`](docs/protocol/maps.md#list-maps-and-rooms)
+- `get_floor_plan()` on every robot that keeps maps, and on both REST clients: `FloorPlan` has the
+  outline of each room in metres, in the same form for both kinds.
+  [`maps.md`](docs/protocol/maps.md#read-the-floor-plan)
 - `PrimeRobot.get_quiet_times()` and `set_quiet_times()` find the household of the robot themselves.
 - `clean_rooms()` takes `params` on every robot that knows rooms, also on a Classic one: the mode, one
   or two passes, gentle mode, scrubbing and how wet the pad is. `OperatingMode` has names for the

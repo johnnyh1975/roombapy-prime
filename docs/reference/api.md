@@ -156,6 +156,7 @@ Inherits: `Robot`.
 |---|---|
 | `await .get_rooms() -> list[Room]` | The rooms and zones of all its maps; empty while it has no map. |
 | `await .get_maps() -> list[RobotMap]` | Its maps, each with its rooms and zones; empty while it has none. |
+| `await .get_floor_plan(one: RobotMap) -> FloorPlan` | The outlines of the rooms of one of `get_maps()`, in metres: x to the right, y upwards. |
 | `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> CurrentStateShadow \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `get_rooms()`. |
 | `await .add_schedule(weekdays: Iterable[int], start: time, *, name: str \| None=None, enabled: bool=True, rooms: Sequence[str \| Room] \| None=None, ordered: bool=False, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> Schedule` | Plans a cleaning for every week: `add_schedule([0, 3], time(9, 30), rooms=["Hall"])` is each Monday and Thursday, on the robot's clock. |
 | `await .change_schedule(schedule: Schedule, *, weekdays: Iterable[int] \| None=None, start: time \| None=None, name: str \| None=None, rooms: Sequence[str \| Room] \| None=None, ordered: bool=False, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> Schedule` | Gives one of `list_schedules()` other days, another time, another name or other rooms; what is not given stays. |
@@ -303,6 +304,7 @@ Inherits: `CloudRestClient`.
 | `await .get_map_region_ids(map_id: str, map_version: str) -> list[str]` | The id of every room and zone of a map version, named or not. |
 | `await .get_map_geojson_link(map_id: str, map_version: str) -> dict[str, Any]` | The link to the floor plan as it was sent, under `map_url`; `get_map_link()` has it as an object. |
 | `await .get_map_link(map_id: str, map_version: str) -> MapLink` | The link to the floor plan, for `download_map_bundle()`. |
+| `await .get_floor_plan(map_id: str, map_version: str) -> FloorPlan` | The outlines of the rooms of a map version, in metres. |
 | `await .list_maps(blid: str) -> list[P2MapVersion]` | The maps of a robot. |
 | `await .get_map_rooms(map_id: str) -> list[RoomMetadataEntry]` | The rooms and zones a map has now, by the names of the app. |
 | `await .get_map_raw_link(map_id: str, map_version: str, response_type: str \| None='link') -> dict[str, Any]` | The link to a map version in iRobot's own format. |
@@ -370,6 +372,7 @@ Inherits: `CloudRestClient`.
 | `await .list_maps(blid: str) -> list[ClassicMap]` | The maps of a Classic robot, with their rooms and zones. |
 | `await .get_pmaps(blid: str) -> list[dict[str, Any]]` | The maps of a Classic robot as they were sent; `list_maps()` has them as objects. |
 | `await .get_pmap_umf(blid: str, pmap_id: str, version_id: str) -> dict[str, Any]` | A map version of a Classic robot with the shapes of its rooms. |
+| `await .get_floor_plan(blid: str, map_id: str, map_version: str) -> FloorPlan` | The outlines of the rooms of a map version, in metres. |
 | `await .set_robot_part_counter(blid: str, part_id: str, counter: int) -> dict[str, Any]` | Set the counter of a part, in percent used: 0 is new. |
 
 ### `LoginResult`
@@ -438,6 +441,12 @@ Enums: `FurnitureType`, `NamedShadow`, `RoomCategory`, `RoomType`,
 Dataclasses: `ClassicFavorite`, `FavoriteTimeEstimate`, `FavoriteV1`.
 
 Enums: `TimeEstimateConfidence`, `TimeEstimateTimeUnit`.
+
+### `floor_plan`
+
+Dataclasses: `FloorPlan`, `RoomOutline`.
+
+Type aliases: `Point2D`.
 
 ### `geometry`
 

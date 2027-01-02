@@ -5,8 +5,13 @@ How to move a program from `CloudAccount` and the untyped calls to `open_home()`
 **Applies to:** both, Prime and Classic robots.
 
 **You need not change anything.** Every call of the public API of 1.2 goes on working in 1.x and
-does the same. Only a program that has a text for each `CloudErrorReason` needs
-[more texts](#new-reasons-of-errors). Move the rest when you touch the code anyway.
+does the same. Look at two places:
+
+- A program that has a text for each `CloudErrorReason` needs [more texts](#new-reasons-of-errors).
+- `estimate`, `unit` and `confidence` of a `TimeEstimate` are None when the cloud did not send
+  them. Before they were 0.0 and an empty text, so check for None before you add them up.
+
+Move the rest when you touch the code anyway.
 
 ## From an account to a home
 
@@ -57,7 +62,10 @@ On `account.prime_rest()`:
 | 1.2 | 1.3 |
 |---|---|
 | `get_schedules()`, and writing back a whole group to turn one off | `list_schedules()`, `set_schedule_enabled()`; both on the robot, too, and there for both kinds |
-| `set_dnd_settings()` with minutes | `set_quiet_times()` with times of day |
+| `create_schedules()`, `update_schedules()`, `delete_schedule()` | on the robot `add_schedule()`, `change_schedule()`, `remove_schedule()` |
+| `set_dnd_settings()` with minutes | `set_quiet_times()` with times of day, on the robot too |
+| `get_active_map_versions()`, `get_map_metadata()` and `get_map_version()` for the rooms | `robot.get_maps()` |
+| `get_map_link()` and `parse_map_bundle()` for the outlines of the rooms | `robot.get_floor_plan()` |
 | `get_favorites()` | `list_favorites()`, for Classic accounts too |
 
 ## Classic robots

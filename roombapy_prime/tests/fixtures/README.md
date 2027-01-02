@@ -13,6 +13,7 @@ addresses are replaced, in the form of the real ones. Field names and values are
 | `shadow_update_accepted.json` | answer to a change that changes nothing | Classic, 980 |
 | `classic_pmaps_i3plus.json` | `GET /v1/{blid}/pmaps` with `visible=true`, `activeDetails=2` | Classic, i3+ |
 | `classic_missionhistory_i3plus.json` | `GET /v1/{blid}/missionhistory`: a list of three missions | Classic, i3+ |
+| `classic_umf_i3plus.json` | the shapes of a map, from `…/umf`: one unnamed room, without the cells that were cleaned | Classic, i3+ |
 | `classic_parts_i3plus.json` | `GET /v1/robots/{blid}/parts` | Classic, i3+ |
 | `prime_mission_775.json` | every report of `ro-currentstate` in one mission, stuck and resumed | Prime, Max 775 Combo |
 

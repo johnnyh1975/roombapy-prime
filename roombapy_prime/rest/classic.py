@@ -11,6 +11,7 @@ from ..errors import InvalidArgumentError
 from ..models import (
     ClassicFavorite,
     ClassicMap,
+    FloorPlan,
     MissionHistoryEntry,
     MissionImageReview,
     SignedUrl,
@@ -291,6 +292,11 @@ class ClassicRestClient(CloudRestClient):
                 raw_response=str(data)[:300],
             )
         return data
+
+    async def get_floor_plan(self, blid: str, map_id: str, map_version: str) -> FloorPlan:
+        """The outlines of the rooms of a map version, in metres. Raises as `get_pmap_umf()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#read-the-floor-plan"""
+        return FloorPlan.from_umf(await self.get_pmap_umf(blid, map_id, map_version))
 
     async def set_robot_part_counter(
         self, blid: str, part_id: str, counter: int

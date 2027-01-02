@@ -328,7 +328,7 @@ maps = await robot.get_maps()
 Every robot has its [settings, schedules](settings.md) and [favorites](favorites.md#list-favorites).
 A [`PrimeRobot`](../API_REFERENCE.md#state-and-changes) also has mission and dock reports and the
 live map. `home.account` is the [`CloudAccount`](connection.md#choose-a-robot): its REST clients
-have floor plans, and change maps and favorites. Do not log in a second time for them.
+change maps and favorites. Do not log in a second time for them.
 
 ## When it goes wrong
 

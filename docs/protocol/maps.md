@@ -4,13 +4,14 @@ How to read a robot's maps and rooms, draw them, follow the robot while it
 drives, and change a map.
 
 **Applies to:** [List maps and rooms](#list-maps-and-rooms): every robot that keeps maps. The
-rest: Prime robots. Classic robots have another map system (`pmaps` instead of `p2maps`); how to
-read their floor plan is in [Classic robots](#read-the-maps-of-a-classic-robot).
+rest: Prime robots, and the [floor plan](#read-the-floor-plan) for both. Classic robots have
+another map system (`pmaps` instead of `p2maps`), see
+[Classic robots](#read-the-maps-of-a-classic-robot).
 
 | I want to … | |
 |---|---|
 | list maps and rooms | [List maps and rooms](#list-maps-and-rooms) |
-| read the floor plan of a Classic robot | [Classic robots](#read-the-maps-of-a-classic-robot) |
+| read the maps of a Classic robot with the REST client | [Classic robots](#read-the-maps-of-a-classic-robot) |
 | draw the floor plan | [Read the floor plan](#read-the-floor-plan) |
 | know where the robot is now | [Follow the robot](#follow-the-robot) |
 | know which room is dirty | [Find dirty rooms](#find-dirty-rooms) |
@@ -78,11 +79,34 @@ for entry in await classic.list_maps(blid):
 made. The robot saves its own after each mission, and on many robots the cloud
 makes that the active one. A command for rooms with it ends with error 224.
 
-`list_maps()` has the [names](#fields-of-a-classic-map), `get_pmap_umf()` the
-shapes, in metres. The shapes come as iRobot sends them; there are no classes for
-them.
+`list_maps()` has the [names](#fields-of-a-classic-map), `get_pmap_umf()` everything about the
+shapes as iRobot sends it, in metres. The outlines of the rooms come ready to draw from
+`robot.get_floor_plan()`, or from `classic.get_floor_plan(blid, map_id, map_version)`.
 
 ## Read the floor plan
+
+The outlines of the rooms, for Prime and Classic:
+
+```python
+for one in await robot.get_maps():
+    plan = await robot.get_floor_plan(one)
+    for room in plan.rooms:
+        print(room.room_id, room.name, room.corners)
+```
+
+`corners` are the corners of the outer wall in order, as `(x, y)` in metres: x grows to the right
+and y upwards, while images count downwards, so turn y around when you draw. `room_id` is that of
+[the room](#list-maps-and-rooms). `plan.borders` has the border of the whole map, and `plan.raw`
+everything that came.
+
+A room of which a corner is missing is left out, for it would have another shape; compare the ids
+with `one.rooms`. Zones have no outline in `rooms`: on Prime they are the layer `cleanZones` in
+`raw`. How a Classic plan has them is not known: the list was empty in the recorded one.
+
+**Tried:** the form for Classic is a recording of an i3+. The one for Prime is that of
+[the layers](#layers-of-the-floor-plan), which were read on robots.
+
+The floor plan of a Prime robot has more layers:
 
 ```python
 from roombapy_prime.models import RoomFeature, parse_map_bundle
@@ -101,9 +125,6 @@ The download is an archive with one GeoJSON file per layer.
 [the table below](#layers-of-the-floor-plan) has the class for each. Which
 layers there are differs from map to map, so use `layers.get("borders")` for
 everything but `rooms`.
-
-Coordinates are metres. x grows to the right and y upwards, while images count
-downwards: turn y around when you draw.
 
 ## Follow the robot
 
@@ -202,6 +223,8 @@ server gives none. An empty list was never tried.
 | a doorway drawn as a wall | the layer `floorPlan` may hold inner walls, outer walls and doors | look at `floor_type` |
 | `floor_type` finds nothing in the file | the key is `type` | use `FloorTypeFeature` |
 | the live map stays empty | the robot is parked, or the server refuses the requests (log: "keep-alive ping failed") | wait; with HTTP 429, watch fewer robots of this account at once |
+| `InvalidArgumentError`, "has no version yet" from `get_floor_plan()` | the cloud names no version of this map | skip it, or wait until the robot has learned it |
+| `RestError` from `get_floor_plan()` | the cloud has no floor plan for this version, or it cannot be read | read `get_maps()` again; go on with the other maps |
 | an update without `livemap_url` | some robots send them about every ten seconds | skip it |
 | the picture is upside down | y grows upwards | turn it around; `decode_rawmap_to_png()` does it already |
 | an edit is refused with "not found" | the map changed in the meantime | read it again and repeat |

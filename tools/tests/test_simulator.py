@@ -386,6 +386,22 @@ async def test_favorites_and_schedules_of_every_kind_of_robot() -> None:
 
 
 @pytest.mark.asyncio
+async def test_the_floor_plan_has_the_rooms_of_the_map() -> None:
+    sim = SimulatedHome(["max", "i7"], speed=300)
+    async with at_home(sim) as home:
+        for robot in home.robots:
+            assert isinstance(robot, RoomRobot)
+            (one,) = await robot.get_maps()
+            plan = await robot.get_floor_plan(one)
+
+            assert [(room.room_id, room.name) for room in plan.rooms] == [
+                (room.room_id, room.name) for room in one.rooms]
+            assert [len(room.corners) for room in plan.rooms] == [4] * len(one.rooms)
+            (border,) = plan.borders
+            assert max(x for x, _y in border) == 4 * len(one.rooms)
+
+
+@pytest.mark.asyncio
 async def test_settings_rooms_and_the_live_map_of_a_prime_robot() -> None:
     sim = SimulatedHome(["max"], speed=300)
     async with at_home(sim) as home:
