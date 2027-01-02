@@ -9209,6 +9209,28 @@ def test_a_prime_map_has_its_id_under_the_name_of_a_classic_one() -> None:
         assert model.from_json({}).map_id is None
 
 
+def test_a_printed_list_of_missions_or_parts_has_the_names_to_go_on_with() -> None:
+    from roombapy_prime.models import (
+        DoneCode, MissionHistoryEntry, MissionTimelineEvent, RobotPart)
+
+    entry = MissionHistoryEntry(
+        start_time=1766000000, timestamp=1766001800, duration_m=30, done_code=DoneCode.OK,
+        end_error_code=17, error_code=17, mission_number=4)
+    assert repr(entry) == (
+        f"MissionHistoryEntry(started_at={entry.started_at!r}, ended_at={entry.ended_at!r}, "
+        f"duration_minutes=30, result={entry.result!r}, error_code=17, mission_number=4)")
+    # An ending without a name here stays as it was sent.
+    assert repr(MissionHistoryEntry(done_code="brandNew")) == (
+        "MissionHistoryEntry(done_code='brandNew')")
+    event = MissionTimelineEvent(start_time=1766000000, event_type="pause")
+    assert repr(event) == (
+        f"MissionTimelineEvent(started_at={event.started_at!r}, event_type='pause')")
+
+    # The dust bag is not counted by time.
+    part = RobotPart.from_json({"part_id": "36", "counter": 37, "minutes_remaining": -1})
+    assert repr(part) == "RobotPart(part_id='36', percent_used=37, minutes_remaining=-1)"
+
+
 def test_what_is_printed_has_the_names_to_go_on_with() -> None:
     from roombapy_prime.models import RobotSettings, RobotState
 

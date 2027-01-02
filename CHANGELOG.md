@@ -6,6 +6,11 @@ What changed for a user of the library. What robots and the cloud send is in
 
 ## [Unreleased]
 
+### Fixed
+
+- `print()` of a mission in the history, an event of its timeline and a part shows the names of 1.3, such as
+  `started_at`, `result` and `percent_used`, and leaves out what is None, as that of a state does.
+
 ## [1.3.0b3] - 2027-01-02
 
 ### Added
