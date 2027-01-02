@@ -17,7 +17,7 @@ from .errors import ErrorReason, InvalidArgumentError, NotSupportedError
 from .models import (
     ClassicFavorite,
     ClassicMap,
-    CommandParams,
+    CleaningOptions,
     CommonSettingsChanges,
     RobotState,
     FavoriteV1,
@@ -462,25 +462,25 @@ class SmartRobot(Robot):
     @overload
     async def clean_rooms(
         self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: None = None,
-        params: CommandParams | Sequence[CommandParams | None] | None = None,
+        options: CleaningOptions | Sequence[CleaningOptions | None] | None = None,
     ) -> None: ...
 
     @overload
     async def clean_rooms(
         self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: float,
-        params: CommandParams | Sequence[CommandParams | None] | None = None,
+        options: CleaningOptions | Sequence[CleaningOptions | None] | None = None,
     ) -> RobotState: ...
 
     async def clean_rooms(
         self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: float | None = None,
-        params: CommandParams | Sequence[CommandParams | None] | None = None,
+        options: CleaningOptions | Sequence[CleaningOptions | None] | None = None,
     ) -> RobotState | None:
         """Cleans these rooms or zones, and no others: names as in the app, or entries of
-        `list_rooms()`. `ordered=True` keeps this order. `params` says how to clean: one for
+        `list_rooms()`. `ordered=True` keeps this order. `options` says how to clean: one for
         all, or a list with one for each room; without it the robot decides. `wait` as in
         `start()`.
 
-        Raises InvalidArgumentError and sends nothing when a room is in doubt or `params` has
+        Raises InvalidArgumentError and sends nothing when a room is in doubt or `options` has
         something that this robot does not take, and NotSupportedError for a cleaning mode
         that it does not have; whether a Prime robot has it is not checked yet.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#choose-how-to-clean"""
@@ -489,10 +489,10 @@ class SmartRobot(Robot):
     async def add_schedule(
         self, weekdays: Iterable[int], start: time, *, name: str | None = None,
         enabled: bool = True, rooms: Sequence[str | Room] | None = None, ordered: bool = False,
-        params: CommandParams | Sequence[CommandParams | None] | None = None,
+        options: CleaningOptions | Sequence[CleaningOptions | None] | None = None,
     ) -> Schedule:
         """Plans a cleaning for every week: `add_schedule([0, 3], time(9, 30), rooms=["Hall"])`
-        is each Monday and Thursday, on the robot's clock. `rooms`, `ordered` and `params` as in
+        is each Monday and Thursday, on the robot's clock. `rooms`, `ordered` and `options` as in
         `clean_rooms()`; without `rooms` the whole house, which only a Classic robot can keep.
         Returns it as the account or the robot has it. Only a Prime robot keeps a `name`.
 
@@ -506,11 +506,11 @@ class SmartRobot(Robot):
         self, schedule: Schedule, *, weekdays: Iterable[int] | None = None,
         start: time | None = None, name: str | None = None, enabled: bool | None = None,
         rooms: Sequence[str | Room] | None = None, ordered: bool = False,
-        params: CommandParams | Sequence[CommandParams | None] | None = None,
+        options: CleaningOptions | Sequence[CleaningOptions | None] | None = None,
     ) -> Schedule:
         """Turns one of `list_schedules()` on or off with `enabled`, or gives it other days,
-        another time, another name or other rooms; what is not given stays. `ordered` and `params` belong to `rooms`; without
-        `params` a room that was in it is cleaned as before. Returns it as it is then. Raises
+        another time, another name or other rooms; what is not given stays. `ordered` and `options` belong to `rooms`; without
+        `options` a room that was in it is cleaned as before. Returns it as it is then. Raises
         as `add_schedule()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-schedule"""
         raise self._not_supported("change_schedule()")
@@ -521,10 +521,10 @@ def check_enabled(enabled: object) -> None:
         raise InvalidArgumentError(f"enabled is True or False, not {enabled!r}")
 
 
-def check_rooms(rooms: object, ordered: bool, params: object) -> None:
-    """`ordered` and `params` without `rooms` would be lost without a word."""
-    if rooms is None and (ordered or params is not None):
-        raise InvalidArgumentError("ordered and params say how to clean rooms; pass rooms too")
+def check_rooms(rooms: object, ordered: bool, options: object) -> None:
+    """`ordered` and `options` without `rooms` would be lost without a word."""
+    if rooms is None and (ordered or options is not None):
+        raise InvalidArgumentError("ordered and options say how to clean rooms; pass rooms too")
 
 
 def check_change(*changes: object) -> None:

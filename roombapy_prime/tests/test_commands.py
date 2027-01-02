@@ -26,13 +26,12 @@ from roombapy_prime import (
     ShadowError,
     _commands,
 )
-from roombapy_prime._commands import _SETTING_KEYS
+from roombapy_prime.models.robot_settings import SETTING_CHOICES
 from roombapy_prime.models import (
-    CommandParams,
+    CleaningOptions,
     RobotState,
     FavoriteV1,
     MissionCommandType,
-    OperatingMode,
     P2MapVersion,
     PadWetnessParam,
     RegionType,
@@ -383,7 +382,7 @@ async def test_clean_rooms_sends_names_entries_and_zones_as_regions_of_the_map(
 
     state = await fake.robot.clean_rooms(
         ["Sofa", Room("12", None, False, "MAP1", None), Room("14", None, False, "MAP1", None)],
-        ordered=True, params=CommandParams(operating_mode=2), wait=2,
+        ordered=True, options=CleaningOptions(mode="vacuum"), wait=2,
     )
 
     assert state is not None and state.activity is RobotActivity.CLEANING
@@ -497,61 +496,6 @@ async def test_clean_rooms_sends_nothing_when_a_room_is_in_doubt(
         await fake.robot.clean_rooms(rooms)
 
     assert fake.commands == []
-
-
-@pytest.mark.asyncio
-async def test_clean_rooms_takes_parameters_for_each_room(fake: _Robot) -> None:
-    _account_has(fake, _home())
-
-    await fake.robot.clean_rooms(
-        ["Kitchen", "Sofa"], params=[CommandParams(operating_mode=2), None])
-
-    assert fake.commands[0]["regions"] == [
-        {"region_id": "11", "type": "rid", "params": {"operatingMode": 2}},
-        {"region_id": "100", "type": "zid"},
-    ]
-    with pytest.raises(InvalidArgumentError, match="1 entries for 2 rooms"):
-        await fake.robot.clean_rooms(["Kitchen", "Sofa"], params=[None])
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("params", "says"), [
-    (OperatingMode.MOP, "params is a CommandParams, such as .*MOP"),
-    ({"operating_mode": 2}, "params is a CommandParams"),
-    ("m", "params is a CommandParams"),
-    (["mop"], "params is a CommandParams"),
-    (CommandParams(OperatingMode.MOP), "adaptive_cleaning takes True or False, not <OperatingMode.MOP"),  # type: ignore[arg-type]
-    (CommandParams(operating_mode="vacuum"), "operating_mode takes a whole number, not 'vacuum'"),  # type: ignore[arg-type]
-    (CommandParams(operating_mode=7), "operating_mode=7 is none of OperatingMode: VACUUM"),
-    (CommandParams(suction_level=0), "suction_level takes 1"),
-    (CommandParams(suction_level=5), "suction_level takes 1"),
-    (CommandParams(pad_wetness=2), "pad_wetness takes a PadWetnessParam, not 2"),  # type: ignore[arg-type]
-])
-async def test_parameters_that_no_robot_takes_are_refused(
-    fake: _Robot, params: Any, says: str
-) -> None:
-    _account_has(fake, _home())
-
-    with pytest.raises(InvalidArgumentError, match=says) as caught:
-        await fake.robot.clean_rooms(["Kitchen"], params=params)
-
-    assert caught.value.reason is ErrorReason.INVALID_ARGUMENT
-    assert fake.commands == []
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("params", [
-    *(CommandParams(operating_mode=mode) for mode in (*OperatingMode, 6)),
-    CommandParams(two_pass=1, suction_level=4),  # type: ignore[arg-type]
-])
-async def test_what_a_robot_may_take_is_sent(fake: _Robot, params: CommandParams) -> None:
-    _account_has(fake, _home())
-
-    await fake.robot.clean_rooms(["Kitchen"], params=params)
-
-    (region,) = fake.commands[0]["regions"]
-    assert region["params"] == params.to_json()
-    assert len(fake.commands) == 1
 
 
 @pytest.mark.asyncio
@@ -699,10 +643,14 @@ async def test_a_wait_that_is_no_time_sends_nothing(fake: _Robot, wait: Any) -> 
 @pytest.mark.asyncio
 async def test_change_settings_sends_the_keys_of_the_wire_together(fake: _Robot) -> None:
     answer = await fake.robot.change_settings(
-        child_lock=True, pad_dry_duration=3, pad_wetness=PadWetnessParam(pad_plate=2))
+        child_lock=True, pad_drying_hours=3, pad_wetness="moderate", suction_power="low", scrub=True,
+        pad_washing="by_area", pad_washing_square_feet=80, bin_emptying="by_area",
+        bin_emptying_square_feet=150)
 
     assert answer is None
-    assert fake.written == [{"childLock": True, "padDryDur": 3, "padWetness.padPlate": 2}]
+    assert fake.written == [{
+        "childLock": True, "padDryDur": 3, "padWetness.padPlate": 2, "suctionLevel": 1, "swScrub": 1,
+        "pwReturn": 2, "pwAreaInterval": 8, "autoevacFreq": 15}]
     assert fake.written_to == {f"$aws/things/{BLID}/shadow/name/rw-settings/update"}
 
 
@@ -756,11 +704,20 @@ async def test_a_setting_the_robot_does_not_report_is_an_error(fake: _Robot) -> 
     ({"child_lock": None}, "child_lock=None is no value"),
     ({"child_lock": True, "schedules_on_hold": True}, "ignores schedules_on_hold"),
     ({"passes": "both"}, "passes takes 'auto', 'one' or 'two', not 'both'"),
-    ({"pad_wetness": 2}, "takes a PadWetnessParam, not 2"),
+    ({"pad_wetness": 2}, "takes 'damp', 'moderate' or 'wet', not 2"),
     ({"child_lock": "yes"}, "child_lock takes True or False, not 'yes'"),
     ({"child_lock": 1}, "takes True or False"),
-    ({"suction_level": "3"}, "suction_level takes a whole number"),
-    ({"suction_level": True}, "suction_level takes a whole number"),
+    ({"suction_level": 3}, "'suction_level' cannot be changed. These can: .*suction_power"),
+    ({"suction_power": 3}, "suction_power takes 'low', 'medium', 'high' or 'turbo', not 3"),
+    ({"scrub": 1}, "scrub takes True or False, not 1"),
+    ({"pad_drying_hours": "3"}, "pad_drying_hours takes a whole number"),
+    ({"pad_drying_hours": True}, "pad_drying_hours takes a whole number"),
+    # 4 on the wire is every return to the dock, not 40 square feet.
+    ({"bin_emptying_square_feet": 40}, "steps of 10, from 100 on; not 40"),
+    ({"bin_emptying_square_feet": 155}, "steps of 10"),
+    ({"pad_washing_square_feet": 8}, "steps of 10, from 10 on; not 8"),
+    ({"bin_emptying": "by_area"}, "needs bin_emptying_square_feet"),
+    ({"bin_emptying": "every_mission", "bin_emptying_square_feet": 150}, "replace each other"),
     ({"name": 5}, "name takes a text"),
     ({"pad_wetness": PadWetnessParam(disposable=1, pad_plate=1)}, "pad_plate"),
 ])
@@ -773,27 +730,40 @@ async def test_change_settings_sends_nothing_it_does_not_know(
     assert fake.written == []
 
 
-def test_each_setting_is_written_to_the_key_it_is_read_from() -> None:
-    """One table writes, `RobotSettings.from_json` reads; they must agree."""
-    assert set(PrimeSettingsChanges.__annotations__) == {
-        *_SETTING_KEYS, "pad_wetness", "passes", "suction_mode"}
-    for name, key in _SETTING_KEYS.items():
-        outer, _, inner = key.partition(".")
-        answer = {outer: {inner: 1}} if inner else {key: 1}
-        assert getattr(RobotSettings.from_json(answer), name) == 1, name
+_SAMPLES: dict[str, list[Any]] = {
+    "name": ["x"], "timezone": ["x"], "pad_wetness": [PadWetnessParam(pad_plate=3)],
+    "bin_emptying_square_feet": [100, 150], "pad_washing_square_feet": [60, 200],
+}
 
 
-@pytest.mark.parametrize("name", sorted(set(PrimeSettingsChanges.__annotations__) - {"pad_wetness", "passes", "suction_mode"}))
+@pytest.mark.parametrize("name", sorted(PrimeSettingsChanges.__annotations__))
 def test_each_setting_is_read_where_it_is_written(name: str) -> None:
     """Two tables that have to agree: with another key the change would never be seen."""
-    other = {"name": "x", "timezone": "x"}
-    sample: Any = other.get(name, 1 if get_type_hints(PrimeSettingsChanges)[name] is int else True)
-    (key, value), = _commands.settings_to_wire({name: sample}).items()
-    reported: Any = value
-    for part in reversed(key.split(".")):
-        reported = {part: reported}
+    samples = _SAMPLES.get(name) or [*SETTING_CHOICES.get(name, {})] or (
+        [1] if get_type_hints(PrimeSettingsChanges)[name] is int else [True, False])
+    for sample in samples:
+        reported: dict[str, Any] = {}
+        for key, value in _commands.settings_to_wire({name: sample}).items():
+            outer, _, inner = key.partition(".")
+            reported[outer] = {inner: value} if inner else value
 
-    assert getattr(RobotSettings.from_json(reported), name) == sample
+        assert getattr(RobotSettings.from_json(reported), name) == sample
+
+
+@pytest.mark.parametrize(("sent", "name", "read"), [
+    ({"autoevacFreq": 15}, "bin_emptying", "by_area"),
+    ({"autoevacFreq": 4}, "bin_emptying_square_feet", None),
+    ({"autoevacFreq": 3}, "bin_emptying", 3),
+    ({"pwReturn": 103}, "pad_washing", 103),
+    ({"suctionLevel": 0}, "suction_power", 0),
+    ({}, "suction_power", None), ({}, "pad_washing_square_feet", None),
+    ({}, "pad_washing_allowed", None), ({"padDryAllowed": 0}, "pad_drying_allowed", False),
+    ({"swScrub": 2}, "scrub", 2), ({}, "scrub", None),
+])
+def test_what_is_no_choice_stays_as_it_was_sent(
+    sent: dict[str, Any], name: str, read: object
+) -> None:
+    assert getattr(RobotSettings.from_json(sent), name) == read
 
 
 @pytest.mark.parametrize(("phase", "cycle", "activity"), [

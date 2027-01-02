@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -191,3 +192,12 @@ def test_the_fields_hold_only_what_they_say(answer: dict[str, Any]) -> None:
 def test_every_event_reads_its_map_under_each_name(name, map_key, version_key) -> None:
     event = getattr(models, name).from_json({map_key: "M", version_key: "V"})
     assert (event.map_id, event.map_version) == ("M", "V")
+
+
+def test_areas_and_times_are_there_in_the_usual_units() -> None:
+    entry = _entry(sqft=320, eDock=1, timeline={"finEvents": [{"ts": 1767225600, "type": "room"}]})
+
+    assert (entry.square_metres_covered, entry.ended_on_dock) == (29.7, True)
+    (event,) = entry.timeline
+    assert (event.started_at, event.ended_at) == (datetime(2026, 1, 1, tzinfo=UTC), None)
+    assert _entry(done="ok").square_metres_covered is None

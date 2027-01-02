@@ -54,7 +54,7 @@ On the robot. The old calls stay, for what the new ones leave out.
 | 1.2 | 1.3 | What is better |
 |---|---|---|
 | `send_simple_command(MissionCommandType.START)` and the like | `start()`, `pause()`, `resume()`, `stop()`, `dock()`, `find()` | `wait=30` ends when the robot does it, and raises `CommandError` when it does not; not for `find()` |
-| a command with regions for `send_routine_command_via_cmd_topic()` | `clean_rooms(["Kitchen"])` | takes names and finds the map |
+| a command with regions for `send_routine_command_via_cmd_topic()` | `clean_rooms(["Kitchen"])` | takes names and finds the map; `options=CleaningOptions(mode="mop")` says how |
 | the command of a favorite, sent by you | `run_favorite("Evening")` | takes the name, and refuses one that could clean something else |
 | `get_named_shadow("ro-currentstate")` | `get_current_state()` | an object; `state.activity` says what the robot does |
 | `get_settings()`, `set_setting("childLock", True)` | `get_current_settings()`, `change_settings(child_lock=True)` | one name for reading and changing |
@@ -75,7 +75,15 @@ value:
 | `state.bat_pct`, `state.clean_mission_status` | `state.battery_percent`, `state.mission` |
 | `error`, `n_missions`, `sqft`, `mission_start_time` of the mission now | `error_code`, `mission_number`, `square_feet_covered`, `started_at`, as in the history |
 | `error`, `pw_state`, `pd_state`, `fr_state`, `tank_lvl` of the dock | `error_code`, `washing_state`, `drying_state`, `refill_state`, `tank_level` |
-| `settings.sched_hold`, `settings.autoevac_freq` | `settings.schedules_on_hold`, `settings.bin_emptying` |
+| `settings.sched_hold` | `settings.schedules_on_hold` |
+| `settings.autoevac_freq`: 0, 15 | `settings.bin_emptying`: `"every_mission"`, `"by_area"` with `bin_emptying_square_feet` 150 |
+| `settings.suction_level`: 3 | `settings.suction_power`: `"high"` |
+| `settings.pad_wash_return`, `pad_wash_heat` | `settings.pad_washing`, `pad_washing_heat`, in words |
+| `settings.pad_wash_area_interval`, `pad_wash_time_interval`, `pad_dry_duration` | `settings.pad_washing_square_feet`, `pad_washing_minutes`, `pad_drying_hours` |
+| `settings.pad_wash_allowed`, `pad_dry_allowed`: 1 | `settings.pad_washing_allowed`, `pad_drying_allowed`: True |
+| `settings.spray_mode`, `dry_debris_mode`, `sanitization_mode` | `settings.stain_mode`: `"ignore"`, `"avoid"`, `"clean"`; `boost_on_dirt`, `sanitize_next_mission`: True or False |
+| `operating_mode`, `expire_time`, `recharge_time` of the mission now | `mode`, `pause_ends_at`, `continues_at` |
+| `start_time`, `end_time` of an event in the timeline | `started_at`, `ended_at` |
 | `last_updated_ts` of a part | `last_updated_at`, a `datetime` |
 | `duration_m` of a mission in the history | `duration_minutes` |
 | `rest.get_missions(blid, include_canceled=True)` | `rest.list_missions(blid, include_cancelled=True)` |
@@ -106,8 +114,13 @@ These names of 1.3.0b1 and 1.3.0b2 are others now. Nothing of 1.2 went.
 | `change_settings(carpet_boost=…, vac_high=…)` | `change_settings(suction_mode="carpet")` |
 | `change_settings(open_only=True)` | `change_settings(clean_edges=False)` |
 | `change_settings(odoa_mode=2)`, `charge_light=1` | `change_settings(obstacle_avoidance="off")`, `charge_light="docking"` |
-| the settings `bin_pause`, `sched_hold`, `rank_overlap`, `autoevac_freq` | `stop_when_bin_full`, `schedules_on_hold`, `lane_overlap`, `bin_emptying` |
+| the settings `bin_pause`, `sched_hold`, `rank_overlap` | `stop_when_bin_full`, `schedules_on_hold`, `lane_overlap` |
 | `robot.get_missions(include_canceled=True)` | `robot.list_missions(include_cancelled=True)` |
+| `change_settings(suction_level=3, scrub=1)` | `change_settings(suction_power="high", scrub=True)` |
+| `change_settings(autoevac_freq=15)` | `change_settings(bin_emptying_square_feet=150)` |
+| `change_settings(pad_wash_return=2, pad_wash_area_interval=10)` | `change_settings(pad_washing="by_area", pad_washing_square_feet=100)` |
+| the settings `spray_mode`, `dry_debris_mode`, `sanitization_mode` | `stain_mode`, `boost_on_dirt`, `sanitize_next_mission` |
+| the settings `pad_wash_time_interval`, `pad_wash_heat`, `pad_wash_allowed`, `pad_dry_allowed`, `pad_dry_duration` | `pad_washing_minutes`, `pad_washing_heat`, `pad_washing_allowed`, `pad_drying_allowed`, `pad_drying_hours` |
 | `SettingsChanges` | `PrimeSettingsChanges` |
 | `home.add_local(address, blid, password)` | `home.add_local(address, blid=blid, password=password)` |
 

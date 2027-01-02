@@ -24,7 +24,6 @@ __all__ = [
     "MissionPreferenceSwitcher",
     "MissionPreferenceSwitcherType",
     "MopInstallDetails",
-    "OperatingMode",
     "OperatingModeBitmask",
     "PadCategory",
     "PadWetnessParam",
@@ -335,23 +334,6 @@ class CommandPolygon:
         return body
 
 
-class OperatingMode(IntEnum):
-    """What a robot does in a room: `CommandParams(operating_mode=OperatingMode.MOP)`. What
-    it is doing now has other numbers.
-    https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#choose-how-to-clean"""
-
-    VACUUM = 2
-    MOP = 4
-    #: A Classic robot gets 6 for it, as from its app.
-    VACUUM_AND_MOP = 32
-    VACUUM_THEN_MOP = 512
-
-    @classmethod
-    def of(cls, number: int) -> OperatingMode:
-        """The mode of a command, also of one of a Classic robot. Raises ValueError."""
-        return cls.VACUUM_AND_MOP if number == 6 else cls(number)
-
-
 class OperatingModeBitmask(IntFlag):
     """Operating modes as bits, to take a number apart or to build one.
 
@@ -503,7 +485,7 @@ class CommandParams:
     no_persistent_pass: bool | None = None
     odoa_mode: int | None = None
     open_only: bool | None = None
-    #: One of `OperatingMode`.
+    #: 2 vacuum, 4 mop, 32 both at once, 512 vacuum first, then mop.
     operating_mode: int | None = None
     pad_wash_after: int | None = None
     pad_wash_area: int | None = None

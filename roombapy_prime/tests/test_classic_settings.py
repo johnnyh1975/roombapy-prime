@@ -108,6 +108,9 @@ async def test_a_change_goes_out_in_one_message_and_pairs_together(
     ({"padWetness": {"disposable": 1, "reusable": 2, "padPlate": 0}},
      {"pad_wetness": PadWetnessParam(disposable=2)},
      {"padWetness": {"disposable": 2, "reusable": 2}}),
+    ({"padWetness": {"disposable": 0, "reusable": 2}}, {"pad_wetness": "wet"},
+     {"padWetness": {"disposable": 3, "reusable": 3}}),
+    ({"padWetness": {"padPlate": 2}}, {"pad_wetness": "damp"}, {"padWetness": {"padPlate": 1}}),
     ({"padWetness": {"disposable": 0, "reusable": 2}}, {"pad_wetness": PadWetnessParam(reusable=3)},
      {"padWetness": {"disposable": 0, "reusable": 3}}),
     # A Combo Essential has only this one.
@@ -138,7 +141,7 @@ async def test_what_models_call_differently_goes_out_as_this_one_says_it(
     ({"stop_when_bin_full": None}, InvalidArgumentError, "stop_when_bin_full=None"),
     ({"clean_edges": "yes"}, InvalidArgumentError, "clean_edges takes True or False, not 'yes'"),
     ({"lane_overlap": True}, InvalidArgumentError, "lane_overlap takes a whole number"),
-    ({"pad_wetness": 2}, InvalidArgumentError, "takes a PadWetnessParam"),
+    ({"pad_wetness": 2}, InvalidArgumentError, "takes 'damp', 'moderate' or 'wet', not 2"),
     ({"passes": "three"}, InvalidArgumentError, "passes takes 'auto', 'one' or 'two', not 'three'"),
     ({"passes": 2}, InvalidArgumentError, "passes takes 'auto', 'one' or 'two', not 2"),
     ({"suction_mode": ["high"]}, InvalidArgumentError, "suction_mode takes 'normal'"),
@@ -310,9 +313,12 @@ async def test_a_home_that_closes_ends_the_first_reading(
     assert caught.value.reason is ErrorReason.NOT_CONNECTED
 
 
+_CHOICES = {"passes", "suction_mode", "obstacle_avoidance", "charge_light"}
+
+
 def _all_keys() -> set[str]:
-    return {*_KEYS.values(), "openOnly",
-            *(key for choices in SETTING_CHOICES.values() for sent in choices.values() for key in sent)}
+    return {*_KEYS.values(), "openOnly", *(
+        key for name in _CHOICES for sent in SETTING_CHOICES[name].values() for key in sent)}
 
 
 def test_the_keys_are_those_of_a_recorded_robot() -> None:
@@ -325,7 +331,7 @@ def test_the_keys_are_those_of_a_recorded_robot() -> None:
 def test_each_setting_is_read_where_it_is_written() -> None:
     """Two tables that have to agree: with another key the change would never be seen."""
     assert set(ClassicSettingsChanges.__annotations__) == {
-        *_KEYS, *SETTING_CHOICES, "clean_edges", "gentle_mode", "pad_wetness"}
+        *_KEYS, *_CHOICES, "clean_edges", "gentle_mode", "pad_wetness"}
     for name, key in _KEYS.items():
         assert getattr(RobotSettings.from_json({key: 1}), name) == 1, name
     for name, choices in SETTING_CHOICES.items():

@@ -26,6 +26,7 @@ from dataclasses import replace
 from datetime import time
 from typing import Any, Literal, Self, Unpack, overload
 
+from ._cleaning_options import options_by_room, prime_params
 from ._commands import (
     DONE,
     Done,
@@ -36,8 +37,6 @@ from ._commands import (
     favorite_command,
     has_begun,
     map_with,
-    check_params,
-    params_by_room,
     room_command,
     send_and_wait,
     settings_not_in,
@@ -62,7 +61,7 @@ from .errors import (
 from .errors import RobotNotReadyError as RobotNotReadyError
 from .models import (
     ConnectionStatusShadow,
-    CommandParams,
+    CleaningOptions,
     RobotState,
     DockReport,
     FavoriteV1,
@@ -426,22 +425,22 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
     @overload
     async def clean_rooms(
         self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: None = None,
-        params: CommandParams | Sequence[CommandParams | None] | None = None,
+        options: CleaningOptions | Sequence[CleaningOptions | None] | None = None,
     ) -> None: ...
 
     @overload
     async def clean_rooms(
         self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: float,
-        params: CommandParams | Sequence[CommandParams | None] | None = None,
+        options: CleaningOptions | Sequence[CleaningOptions | None] | None = None,
     ) -> RobotState: ...
 
     async def clean_rooms(
         self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: float | None = None,
-        params: CommandParams | Sequence[CommandParams | None] | None = None,
+        options: CleaningOptions | Sequence[CleaningOptions | None] | None = None,
     ) -> RobotState | None:
         """Cleans these rooms or zones, and no others: names as in the app, or entries of
         `list_rooms()` for a room without a name and where two maps have the same names.
-        `ordered=True` keeps this order. `params` says how to clean: one for all, or a
+        `ordered=True` keeps this order. `options` says how to clean: one for all, or a
         list with one for each room; without it the robot decides. `wait` as in
         `start()`. The maps are read first, with two requests for each and one for their
         list.
@@ -450,19 +449,17 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
         or several have them all, or when one is there twice or is neither room nor
         zone. Raises RestError when the maps cannot be read. Otherwise as `start()`.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/commands.md#clean-rooms"""
-        command = await self._rooms_command("clean_rooms()", rooms, ordered, params)
+        command = await self._rooms_command("clean_rooms()", rooms, ordered, options)
         return await self._command(
             "clean_rooms", lambda: self.send_routine_command_via_cmd_topic(command), wait, has_begun)
 
     async def _rooms_command(
         self, name: str, rooms: Sequence[str | Room], ordered: bool,
-        params: CommandParams | Sequence[CommandParams | None] | None,
+        options: CleaningOptions | Sequence[CleaningOptions | None] | None,
     ) -> RoutineCommand:
         map_id = one_map_of(rooms)
         entries = as_entries(rooms)
-        how = params_by_room(entries, params)
-        for one_room in how:
-            check_params(one_room)
+        params = [prime_params(how) for how in options_by_room(entries, options)]
         rest = self._cloud(name)
         maps = [
             one for one in await rest.list_maps(self.blid)
@@ -474,7 +471,7 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
             replace(one, rooms_metadata=listed) for one, listed in zip(maps, found, strict=True)
         ]
         return room_command(
-            self.blid, map_with(maps, entries), entries, ordered=ordered, params=how)
+            self.blid, map_with(maps, entries), entries, ordered=ordered, params=params)
 
     async def list_schedules(self) -> list[Schedule]:
         rest = self._cloud("list_schedules()")
@@ -521,7 +518,7 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
     async def add_schedule(
         self, weekdays: Iterable[int], start: time, *, name: str | None = None,
         enabled: bool = True, rooms: Sequence[str | Room] | None = None, ordered: bool = False,
-        params: CommandParams | Sequence[CommandParams | None] | None = None,
+        options: CleaningOptions | Sequence[CleaningOptions | None] | None = None,
     ) -> Schedule:
         rest = self._cloud("add_schedule()")
         days, at = check_new(weekdays, start)
@@ -532,7 +529,7 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
                 "the rooms to clean: names, or entries of list_rooms()")
         household = await self._household()
         command = await schedule_command(
-            rest, await self._rooms_command("add_schedule()", rooms, ordered, params))
+            rest, await self._rooms_command("add_schedule()", rooms, ordered, options))
         return await add_entry(rest, household, new_options(
             self.blid, days, at, name, enabled, command))
 
@@ -540,20 +537,20 @@ class PrimeRobot(SmartRobot, DeprecatedRestCalls):
         self, schedule: Schedule, *, weekdays: Iterable[int] | None = None,
         start: time | None = None, name: str | None = None, enabled: bool | None = None,
         rooms: Sequence[str | Room] | None = None, ordered: bool = False,
-        params: CommandParams | Sequence[CommandParams | None] | None = None,
+        options: CleaningOptions | Sequence[CleaningOptions | None] | None = None,
     ) -> Schedule:
         rest = self._cloud("change_schedule()")
         self._check_cleaning(schedule)
         days, at = check_when(weekdays, start)
-        check_rooms(rooms, ordered, params)
+        check_rooms(rooms, ordered, options)
         if enabled is not None:
             check_enabled(enabled)
         check_change(days, at, name, enabled, rooms)
         command = None if rooms is None else await schedule_command(
-            rest, await self._rooms_command("change_schedule()", rooms, ordered, params))
+            rest, await self._rooms_command("change_schedule()", rooms, ordered, options))
         return await change_entry(
-            rest, schedule, lambda options: changed_options(
-                options, days, at, name, enabled, command, keep_params=params is None))
+            rest, schedule, lambda stored: changed_options(
+                stored, days, at, name, enabled, command, keep_params=options is None))
 
     async def remove_schedule(self, schedule: Schedule) -> None:
         rest = self._cloud("remove_schedule()")

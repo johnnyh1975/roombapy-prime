@@ -57,7 +57,7 @@ class DoneCode(StrEnum):
 
 from .mission_control import CommandParams, PadCategory, Region
 
-from ._shape import _as_dict, _as_list, _first, _moment
+from ._shape import _as_dict, _as_list, _first, _moment, _square_metres
 __all__ = [
     "CommandEvent",
     "CoverageStrategy",
@@ -392,7 +392,7 @@ class MissionHistoryEntry:
     number_of_evacuations: int | None = None
     number_of_dirt_detects: int | None = None
     docked_at_start: bool | None = None
-    ended_on_dock: int | None = None
+    ended_on_dock: bool | None = None
     command: MissionCommandRecord | None = None
     static_map_id: str | None = None
     coverage_strategy: CoverageStrategy | str | None = None
@@ -436,6 +436,11 @@ class MissionHistoryEntry:
     def ended_at(self) -> datetime | None:
         """`timestamp` as a time in UTC."""
         return _moment(self.timestamp)
+
+    @property
+    def square_metres_covered(self) -> float | None:
+        """`square_feet_covered` in square metres, to one decimal."""
+        return _square_metres(self.square_feet_covered)
 
     @property
     def duration_minutes(self) -> int | None:
@@ -489,6 +494,7 @@ class MissionHistoryEntry:
             timeline_data.get("finEvents") if isinstance(timeline_data, dict) else timeline_data
         )
         initiator = data.get("initiator")
+        on_dock = data.get("eDock")
         return cls(
             mission_id=data.get("missionId"),
             robot_id=data.get("robot_id"),
@@ -511,7 +517,7 @@ class MissionHistoryEntry:
                 else data.get("numberOfDirtDetects")
             ),
             docked_at_start=data.get("dockedAtStart"),
-            ended_on_dock=data.get("eDock"),
+            ended_on_dock=bool(on_dock) if type(on_dock) is int else on_dock,
             command=MissionCommandRecord.from_json(command_data) if command_data else None,
             static_map_id=(
                 data.get("map_id")
@@ -1136,6 +1142,16 @@ class MissionTimelineEvent:
     waypoint: WaypointEvent | None = None
     wet_out: WetOutEvent | None = None
     zone: ZoneEvent | None = None
+
+    @property
+    def started_at(self) -> datetime | None:
+        """`start_time` as a time in UTC."""
+        return _moment(self.start_time)
+
+    @property
+    def ended_at(self) -> datetime | None:
+        """`end_time` as a time in UTC, None while the event goes on."""
+        return _moment(self.end_time)
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> MissionTimelineEvent:

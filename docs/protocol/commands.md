@@ -90,47 +90,36 @@ calls neither room nor zone.
 ## Choose how to clean
 
 ```python
-from roombapy_prime.models import CommandParams, OperatingMode
+from roombapy_prime.models import CleaningOptions
 
-vacuum = CommandParams(operating_mode=OperatingMode.VACUUM)
-mop = CommandParams(operating_mode=OperatingMode.MOP)
+vacuum = CleaningOptions(mode="vacuum", suction_power="high")
+mop = CleaningOptions(mode="mop", passes="two", pad_wetness="moderate")
 
 # the same for all rooms
-await robot.clean_rooms(["Kitchen", "Hall"], params=vacuum)
+await robot.clean_rooms(["Kitchen", "Hall"], options=vacuum)
 # or one for each room
-await robot.clean_rooms(["Kitchen", "Hall"], params=[vacuum, mop])
+await robot.clean_rooms(["Kitchen", "Hall"], options=[vacuum, mop])
 ```
 
-`None` in the list leaves a room to the robot.
+What you leave out, and a room with `None` in the list, is cleaned as the settings of the robot say.
+[Schedules](settings.md#add-or-delete-a-schedule) take the same `options`.
 
-| `OperatingMode` | Number | |
-|---|---|---|
-| `VACUUM` | 2 | vacuum |
-| `MOP` | 4 | mop |
-| `VACUUM_AND_MOP` | 32 | both at once; a Classic robot gets 6, as from its app |
-| `VACUUM_THEN_MOP` | 512 | vacuum first, then mop |
+| `CleaningOptions` | Values | Prime | Classic |
+|---|---|---|---|
+| `mode` | `"vacuum"`, `"mop"`, `"vacuum_and_mop"` for both at once, `"vacuum_then_mop"` | yes | yes |
+| `passes` | `"one"`, `"two"`; `"auto"` leaves it to the robot | `"one"`, `"two"` | yes |
+| `suction_power` | `"low"`, `"medium"`, `"high"`, `"turbo"` | yes | |
+| `pad_wetness` | `"damp"`, `"moderate"`, `"wet"`, for the pad that is on | yes | yes |
+| `scrub` | `True`, `False` | yes | yes |
+| `gentle_mode` | `True` for less suction and brush | | yes |
 
-A number that is none of these, a `suction_level` other than 1 to 4 and a value of another type raise
-`InvalidArgumentError`, and nothing is sent. Whether a **Prime robot** has the mode is not checked.
+**What a kind of robot does not take raises `NotSupportedError`**, and so does a mode that a Classic
+robot does not have. Another value raises `InvalidArgumentError`. Nothing is sent then. Whether a Prime
+robot has the mode is not checked.
 
-**On a Classic robot** these go, too. Another one raises `InvalidArgumentError`, and a mode that the
-robot does not have raises `NotSupportedError`; nothing is sent.
-
-| You want | `CommandParams` | Known from |
-|---|---|---|
-| a mode | `operating_mode=` | seen: 4 on a Braava m6; the others from the app |
-| two passes, one pass | `two_pass=True`, `two_pass=False` | seen on a j7 |
-| the robot decides the passes | `no_auto_passes=False` | seen on a j7 |
-| less suction and brush | `gentle_mode=1` | seen in a schedule of a j7+ |
-| scrub | `scrub=1` | Roomba+ sends it |
-| how wet | `pad_wetness=PadWetnessParam(disposable=2, reusable=2)` | Roomba+ sends it; one of them counts for both |
-
-Without `params` a Classic robot gets its own setting for the passes. Parameters for a Prime robot:
-[below](#cleaning-parameters).
-
-What `clean_rooms()` cannot say goes into a
-`RoutineCommand` you build, with a `Region` for each room, for
-`robot.send_routine_command_via_cmd_topic()`; nothing is checked there.
+What `clean_rooms()` cannot say goes into a `RoutineCommand` you build, with a `Region` for each room and
+its [`CommandParams`](#cleaning-parameters), for `robot.send_routine_command_via_cmd_topic()`; nothing is
+checked there.
 
 ## Run a favorite
 
@@ -269,9 +258,31 @@ from there.
 
 ### Cleaning parameters
 
+What a Prime robot gets for each of the `CleaningOptions`:
+
+| `CleaningOptions` | `CommandParams` | |
+|---|---|---|
+| `mode` | `operating_mode` | 2 vacuum, 4 mop, 32 both at once, 512 vacuum first, then mop |
+| `passes` | `two_pass` | the app has no key for `"auto"` in a command |
+| `suction_power` | `suction_level` | 1 to 4 |
+| `pad_wetness` | `pad_wetness` | all three pads, [each on its scale](#pad-wetness) |
+| `scrub` | `scrub` | 1 or 0 |
+
+And a Classic robot, in the `params` of each region:
+
+| `CleaningOptions` | Key | Known from |
+|---|---|---|
+| `mode` | `operatingMode`: 2, 4, 6 both at once, 512 | 4 seen on a Braava m6; the others from the app |
+| `passes` | `noAutoPasses` and `twoPass`, always both | seen on a j7 |
+| `pad_wetness` | `padWetness`: 1 to 3 for `disposable` and `reusable` | Roomba+ sends it |
+| `scrub` | `swScrub`: 1 or 0 | Roomba+ sends it |
+| `gentle_mode` | `gentleMode`: 1 or 0 | seen in a schedule of a j7+ |
+
+All of a `RoutineCommand`:
+
 | `CommandParams` | Values | Known from |
 |---|---|---|
-| `operating_mode` | [see above](#choose-how-to-clean) | 2, 32, 512 seen; 4 app |
+| `operating_mode` | see above | 2, 32, 512 seen; 4 app |
 | `suction_level` | 1 low, 2 medium, 3 high, 4 turbo; 0 is an error, not "automatic" | app |
 | `carpet_boost` | True raises suction while the robot is on carpet | app |
 | `pad_wetness` | [levels](#pad-wetness) | seen |
@@ -291,20 +302,23 @@ The same name means something else in what the robot sends:
 
 | Where | Means | Values |
 |---|---|---|
-| `status.operating_mode` | what it is doing now | 2 vacuuming, 4 mopping, 6 both |
+| `mission.operating_mode` | what it is doing now; `mission.mode` has it in words | 2 vacuuming, 4 mopping, 6 both |
 | `cap.oMode` | what it can do, added up | 550 = 2 + 4 + 32 + 512 |
 
 A command with 32 is therefore answered with 6, and 512 with 4 in its second
-half. A robot on the dock reports 2, so look at `phase` as well.
+half. A robot on the dock reports 2, so look at `activity` as well.
 
 ### Pad wetness
 
-The scales differ by one:
+`pad_wetness="moderate"` is right for every pad. The numbers on the wire are not: on a Prime robot the
+scales differ by one.
 
 | Attribute | 0 | 1 | 2 | 3 |
 |---|---|---|---|---|
 | `disposable`, `reusable` | damp | moderate | wet | invalid |
 | `pad_plate` | invalid | damp | moderate | wet |
+
+A Classic robot counts from 1 to 3 on both of its pads, as Home Assistant and Roomba+ offer it.
 
 The app changes one level and sends all three back. `ppWetLvl` is the number
 of levels a robot offers; 0 seems to mean that there is no choice.

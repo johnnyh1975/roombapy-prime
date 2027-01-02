@@ -24,6 +24,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 import roombapy
 
+from roombapy_prime.models import RobotSettings
 from roombapy_prime import (
     AuthCredentialsError,
     ClassicSmartRobot,
@@ -341,7 +342,7 @@ async def test_all_parts_with_a_prime_robot_of_an_account(
     assert found["History"][1].endswith("1 missions, the newest completed")
     assert found["Rooms"][1].endswith("1 rooms, 1 zones, 1 maps")
     assert "20 reads" in found["Response times"][1]
-    assert found["Suction"][1].endswith("confirmed: suction_level=2 to suction_level=1")
+    assert found["Suction"][1].endswith("confirmed: suction_power=medium to suction_power=low")
     assert found["When the dock empties the bin"][0] == "OK"
     assert found["Long connection"][0] == "OK" and "problems: none" in found["Long connection"][1]
     shown = capsys.readouterr().out
@@ -550,8 +551,10 @@ async def test_a_typed_name_of_the_robot_in_the_network_is_hidden(
                          ids=lambda one: one.names[0])
 def test_the_other_value_of_a_setting_is_another_one(one: _check_settings._Setting) -> None:
     """Otherwise a robot that ignores the setting passes."""
-    numbers = {"suction_level": range(1, 5), "audio_volume": range(0, 101, 10)}
-    numbers |= dict.fromkeys(("bin_emptying", "pad_wash_return", "pad_dry_duration"), range(5))
+    numbers = {"suction_power": ("low", "medium", "high", "turbo"), "audio_volume": range(0, 101, 10)}
+    numbers |= {
+        "bin_emptying": ("every_mission", "every_second_mission", "every_return", "150 square feet"),
+        "pad_washing": ("every_room", "by_time", "by_area"), "pad_drying_hours": range(2, 7)}
     numbers |= {"passes": ("auto", "one", "two"), "suction_mode": ("normal", "carpet", "high")}
     for now in product(*(numbers.get(name, (False, True)) for name in one.names)):
         assert one.say(*one.other(*now)) != one.say(*now), now
@@ -1092,3 +1095,16 @@ def test_an_error_of_our_own_says_where() -> None:
         Checks(Report()).report.summary(1)  # type: ignore[call-arg]
     except TypeError as err:
         assert Checks(Report()).told(err).startswith("TypeError in test_check_robot.py:")
+
+
+@pytest.mark.asyncio
+async def test_an_area_for_the_bin_is_put_back_as_an_area() -> None:
+    """`by_area` alone would not say which."""
+    robot = AsyncMock()
+    robot.get_current_settings.return_value = RobotSettings.from_json({"autoevacFreq": 15})
+    way = _check_settings._Way(robot, _check_settings._PRIME)
+
+    before = (await way.read())["bin_emptying"]
+    await way.change({"bin_emptying": before})
+
+    robot.change_settings.assert_awaited_once_with(wait=10.0, bin_emptying_square_feet=150)

@@ -46,6 +46,11 @@ def _moment(seconds: Any) -> datetime | None:
         return None
 
 
+def _square_metres(square_feet: Any) -> float | None:
+    """An area as the robots send it, in square metres."""
+    return round(square_feet * 0.09290304, 1) if type(square_feet) in (int, float) else None
+
+
 def _seconds(moment: datetime | int | None) -> int | None:
     """The other way round, for an argument that takes both."""
     return int(moment.timestamp()) if isinstance(moment, datetime) else moment

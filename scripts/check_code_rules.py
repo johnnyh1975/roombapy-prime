@@ -69,7 +69,7 @@ LAYERS: dict[str, set[str]] = {
     },
     "prime_robot": _BASE | {
         "auth", "models", "rest", "mqtt_client", "_commands", "_robot_rest_calls",
-        "_shadow_view", "robots", "_prime_maps", "_prime_schedules",
+        "_shadow_view", "robots", "_prime_maps", "_prime_schedules", "_cleaning_options",
         "_prime_session", "_prime_repair", "_prime_watch", "_prime_live_map",
     },
     "robots": _BASE | {"auth", "models", "rest", "_commands"},
@@ -78,14 +78,14 @@ LAYERS: dict[str, set[str]] = {
     "account": _BASE | {"auth", "models", "rest", "mqtt_client", "prime_robot", "prime_factory"},
     "_classic_settings": _BASE | {"models", "_commands"},
     "_classic_heard": set(),
-    "_classic_params": _BASE | {"models", "_commands"},
+    "_cleaning_options": _BASE | {"models", "_commands"},
     "_classic_schedule": _BASE | {"_commands", "models"},
     "_classic_local": _BASE | {
-        "models", "mqtt_client", "_commands", "_classic_heard", "_classic_params",
+        "models", "mqtt_client", "_commands", "_classic_heard", "_cleaning_options",
         "_classic_schedule", "_classic_settings"},
     "classic_robot": _BASE | {
         "auth", "models", "rest", "mqtt_client", "_commands", "_classic_local",
-        "_classic_schedule", "robots"},
+        "_classic_schedule", "_cleaning_options", "robots"},
     "_discovery": _BASE | {
         "auth", "mqtt_client", "_commands", "_classic_local", "_mqtt_connection", "robots"},
     "home": _BASE | {

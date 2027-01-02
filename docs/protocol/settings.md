@@ -93,8 +93,8 @@ await robot.change_settings(passes="two", suction_mode="carpet")
 | `"high"` | always |
 
 They are the values of `Passes` and `SuctionMode` in `roombapy_prime.models`. Each goes out as two
-keys, because a Classic robot drops one that comes alone. A Prime robot has `suction_level`, too, from
-1 to 4. These are the settings for every cleaning; for a single one use
+keys, because a Classic robot drops one that comes alone. A Prime robot has `suction_power`, too:
+`"low"`, `"medium"`, `"high"` or `"turbo"`. These are the settings for every cleaning; for a single one use
 [`clean_rooms()`](commands.md#choose-how-to-clean).
 
 ## Settings of a Classic robot
@@ -330,14 +330,14 @@ stand the fields of 1.2, which are still there to read.
 | `eco_charge` | `ecoCharge` | save energy while charging | seen | stored |
 | `passes` (`no_auto_passes`, `two_pass`) | `noAutoPasses`, `twoPass` | [the passes](#choose-passes-and-suction) | seen | `noAutoPasses` stored; `twoPass` app |
 | `suction_mode` (`carpet_boost`, `vac_high`) | `carpetBoost`, `vacHigh` | [more suction](#choose-passes-and-suction) | seen | `vacHigh` stored; `carpetBoost` app |
-| `suction_level`, `scrub`, `pad_wetness` | `suctionLevel`, `swScrub`, `padWetness` | as in [commands.md](commands.md#cleaning-parameters); a parameter of a room wins over them | seen | app; `padWetness.padPlate` only |
+| `suction_power` (`suction_level`), `scrub`, `pad_wetness` | `suctionLevel`, `swScrub`, `padWetness` | as in [commands.md](commands.md#choose-how-to-clean); what a room says wins over them. `pad_wetness` reads as `PadWetnessParam`, and both forms can be written | seen | app; `padWetness.padPlate` only |
 | `audio_volume` | `audio.volume` | volume in percent; read inside `audio` | seen | app |
-| `bin_emptying` (`autoevac_freq`) | `autoevacFreq` | [when the dock empties the bin](#values) | seen | stored |
-| `pad_wash_return` | `pwReturn` | [when the pad is washed](#values) | seen | stored |
-| `pad_wash_area_interval`, `pad_wash_time_interval` | `pwAreaInterval`, `pwTimeInterval` | the interval for it | seen | stored |
-| `pad_wash_heat` | `pwHeat` | heat for washing | app | app |
-| `pad_dry_duration` | `padDryDur` | hours of drying | seen | stored |
-| `pad_wash_allowed`, `pad_dry_allowed` | `padWashAllowed`, `padDryAllowed` | washing and drying at the dock | seen | `padWashAllowed` stored |
+| `bin_emptying`, `bin_emptying_square_feet` (`autoevac_freq`) | `autoevacFreq` | [when the dock empties the bin](#values) | seen | stored |
+| `pad_washing` (`pad_wash_return`) | `pwReturn` | [when the pad is washed](#values) | seen | stored |
+| `pad_washing_square_feet`, `pad_washing_minutes` (`pad_wash_area_interval`, `pad_wash_time_interval`) | `pwAreaInterval`, `pwTimeInterval` | the interval for `"by_area"` and `"by_time"` | seen | stored |
+| `pad_washing_heat` (`pad_wash_heat`) | `pwHeat` | [heat for washing](#values) | app | app |
+| `pad_drying_hours` (`pad_dry_duration`) | `padDryDur` | hours of drying | seen | stored |
+| `pad_washing_allowed`, `pad_drying_allowed` (`pad_wash_allowed`, `pad_dry_allowed`) | `padWashAllowed`, `padDryAllowed` | washing and drying at the dock | seen | `padWashAllowed` stored |
 | `schedules_on_hold` (`sched_hold`) | `schedHold` | hold the schedule | seen | stored, **no effect** |
 | `evac_allowed` | `evacAllowed` | emptying at the dock | seen | the app does not write it |
 | `languages` | `langs2` | [languages](#languages); `languages_raw` has it as sent | seen | `langs2.sLang` and others: app |
@@ -345,7 +345,7 @@ stand the fields of 1.2, which are still there to read.
 | `name`, `timezone` | the same | name, time zone | seen | app |
 | `country` | `country` | country | seen | not tried |
 | `cloud_env`, `svc_deployment_id` | `cloudEnv`, `svcEndpoints.svcDeplId` | which part of iRobot's cloud: `prod`, `int-test`, `prod-cn`, `stage-cn` | seen: `prod` | do not |
-| `spray_mode`, `dry_debris_mode`, `sanitization_mode` | `sprayMode`, `dryDMode`, `sanitizationMode` | [newer models](#values) | app 3.2.0 | app |
+| `stain_mode`, `boost_on_dirt`, `sanitize_next_mission` (`spray_mode`, `dry_debris_mode`, `sanitization_mode`) | `sprayMode`, `dryDMode`, `sanitizationMode` | [newer models](#values) | app 3.2.0 | app |
 | `filter_pack` | `filterStatus` | filter life left in percent, last reset | app | |
 | `precheck` | `precheck` | whether the robot could start now | app | |
 | `cut_height` | `cutHeight` | cutting height in millimetres; for a mower | app | |
@@ -369,27 +369,31 @@ somebody saw the robot report it back, *written* that Roomba+ writes it.
 | `schedules_on_hold` | `schedHold` | no schedule starts a cleaning; the app does not show it | seen | written; the firmware asks for it before a scheduled start |
 | `gentle_mode` | `gentle` on an i7, `gentleMode` on an S9+ | less suction and brush; the library writes the name this robot uses | seen | written |
 | `lane_overlap` | `rankOverlap` | how far the lanes overlap: 15 seen on vacuums, 85 on a Braava; Roomba+ offers 25, 67 and 85 there | seen | written |
-| `pad_wetness` | `padWetness` | `PadWetnessParam(disposable=, reusable=)`; both go out. A robot that reports only `padPlate` takes `pad_plate=` | seen | written, but `padPlate` is not tried |
+| `pad_wetness` | `padWetness` | a word for both pads, or `PadWetnessParam(disposable=, reusable=)` with 1 to 3; both go out. For a robot that reports only `padPlate` a word, or `pad_plate=` | seen | written, but `padPlate` is not tried |
 | `obstacle_avoidance` | `odoaMode` | avoiding things: `"auto"` 0, `"docks_only"` 1, `"off"` 2 | Roomba+ | written |
 | `charge_light` | `chrgLrPtrn` | the light ring: `"docking_and_charging"` 0, `"docking"` 1, `"off"` 2 | seen | written |
 
 ### Values
 
-| Key | Values |
-|---|---|
-| `pwReturn`, when | 0 after each room, 1 by time, 2 by area |
-| `pwReturn`, how thoroughly | 100 before and after the mission, 101 also when refilling, 102 also between rooms |
-| `pwAreaInterval` | 6, 8, 10, 15, 20; times 10 is square feet |
-| `pwTimeInterval` | 10, 15, 20, 25 minutes |
-| `padDryDur` | 2, 3, 4, 5, 6 hours |
-| `pwHeat` | 0, 1, 2 |
-| `autoevacFreq` | 0 after each mission, 1 after every second, 2 after every third, 4 at each return to the dock; 10, 15, 25, 30, 50 by area, times 10 is square feet |
-| `sprayMode` | `SprayMode`: 0 ignore a stain, 1 avoid it, 2 clean it |
-| `dryDMode` | `DryDebrisMode`: 0 off, 1 more suction on dirt |
-| `sanitizationMode` | `SanitizationMode`: 0 off, 1 on for one mission, then off by itself |
+What you read and write, and the number for it on the wire. A number that is not here reads as it
+was sent.
 
-`pwReturn` holds one of the six; 0 to 2 and 100 to 102 replace each other. The
-interval counts only while the matching mode is set.
+| Attribute | Values | On the wire |
+|---|---|---|
+| `pad_washing` | `"every_room"`, `"by_time"`, `"by_area"` | `pwReturn`: 0, 1, 2 |
+| | `"every_mission"`: before and after it; `"every_refill"`: also when filling up; `"every_refill_and_room"`: also between rooms | 100, 101, 102 |
+| `pad_washing_square_feet` | 60, 80, 100, 150, 200 | `pwAreaInterval`: a tenth |
+| `pad_washing_minutes` | 10, 15, 20, 25 | `pwTimeInterval`: the same |
+| `pad_drying_hours` | 2, 3, 4, 5, 6 | `padDryDur`: the same |
+| `pad_washing_heat` | `"off"`, `"normal"`, `"high"` | `pwHeat`: 0, 1, 2 |
+| `bin_emptying` | `"every_mission"`, `"every_second_mission"`, `"every_third_mission"`, `"every_return"` to the dock | `autoevacFreq`: 0, 1, 2, 4 |
+| `bin_emptying_square_feet` | 100, 150, 250, 300, 500; `bin_emptying` is `"by_area"` then | `autoevacFreq`: a tenth |
+| `suction_power` | `"low"`, `"medium"`, `"high"`, `"turbo"` | `suctionLevel`: 1 to 4 |
+| `stain_mode` | `"ignore"`, `"avoid"`, `"clean"` | `sprayMode`: 0, 1, 2 |
+| `boost_on_dirt` | True: more suction on dirt | `dryDMode`: 1 |
+| `sanitize_next_mission` | True: on for one mission, then off by itself | `sanitizationMode`: 1 |
+
+The six of `pad_washing` replace each other. The interval counts only while the matching one is set.
 
 **Not every model takes every value.** `cap.autoevac` decides for
 `autoevacFreq`:

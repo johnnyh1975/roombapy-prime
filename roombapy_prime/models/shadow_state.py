@@ -13,9 +13,11 @@ from typing import Any
 
 from .enums_common import _enum_or_none
 from .error_texts import ErrorText, _as_text
+from .cleaning_options import OperatingMode
+from .mission_control import PadCategory
 from .robot_settings import CapabilityFlags, DigiCap
 
-from ._shape import _as_list, _moment
+from ._shape import _as_list, _moment, _square_metres
 __all__ = [
     "BinStatus",
     "ClassicShadowState",
@@ -332,6 +334,10 @@ _ACTIVITIES: dict[str, RobotActivity] = {
 }
 
 
+#: What the robot is doing, by `operatingMode`. A command has other numbers.
+_MODES = {
+    2: OperatingMode.VACUUM, 4: OperatingMode.MOP, 6: OperatingMode.VACUUM_AND_MOP}
+
 #: What `cycle` is while a mission is open. "clean" and "quick" are seen, "spot" is not.
 OPEN_CYCLES = frozenset({"clean", "quick", "spot"})
 
@@ -393,6 +399,27 @@ class CleanMissionStatus:
     def started_at(self) -> datetime | None:
         """`mission_start_time` as a time in UTC, None when there is none."""
         return _moment(self.mission_start_time)
+
+    @property
+    def mode(self) -> OperatingMode | None:
+        """Whether it vacuums, mops or does both, from `operating_mode`. None for what this
+        library does not know. On the dock it means nothing, so look at `activity` first."""
+        return _MODES.get(self.operating_mode) if type(self.operating_mode) is int else None
+
+    @property
+    def pause_ends_at(self) -> datetime | None:
+        """`expire_time`: when the robot gives up a pause. Seen on Classic only."""
+        return _moment(self.expire_time)
+
+    @property
+    def continues_at(self) -> datetime | None:
+        """`recharge_time`: when it goes on after charging. Seen on Classic only."""
+        return _moment(self.recharge_time)
+
+    @property
+    def square_metres_covered(self) -> float | None:
+        """`square_feet_covered` in square metres, to one decimal."""
+        return _square_metres(self.sqft)
 
     @property
     def square_feet_covered(self) -> int | None:
@@ -735,9 +762,10 @@ class DockStatus:
         return self.pd_state
 
     @property
-    def refill_state(self) -> int | None:
-        """`fr_state`: filling up with water; a plain number of `DockState`."""
-        return self.fr_state
+    def refill_state(self) -> DockState | None:
+        """`fr_state`: filling up with water."""
+        state: DockState | None = _enum_or_none(DockState, self.fr_state)
+        return state
 
     @property
     def tank_level(self) -> int | None:
@@ -923,7 +951,7 @@ class RobotState:
     bat_pct: int | None = None
     bin: BinStatus | None = None
     clean_mission_status: CleanMissionStatus | None = None
-    detected_pad: str | None = None
+    detected_pad: PadCategory | str | None = None
     #: Whether `raas` and `odoaLite` come in this shadow is not known.
     raas: RaasStatus | None = None
     odoa_lite: OdoaLiteStatus | None = None
@@ -984,7 +1012,7 @@ class RobotState:
                 )
                 if isinstance(mission_data, dict) else None
             ),
-            detected_pad=data.get("detectedPad"),
+            detected_pad=_enum_or_none(PadCategory, data.get("detectedPad")),
             raas=RaasStatus.from_json(data["raas"]) if isinstance(data.get("raas"), dict) else None,
             odoa_lite=(
                 OdoaLiteStatus.from_json(data["odoaLite"])

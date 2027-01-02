@@ -21,6 +21,7 @@ from ._classic_local import (
     need_roombapy,
     with_version,
 )
+from ._cleaning_options import options_by_room
 from ._commands import (
     DONE,
     PAUSED,
@@ -30,7 +31,6 @@ from ._commands import (
     check_when,
     has_begun,
     map_with,
-    params_by_room,
     send_and_wait,
     stopped,
 )
@@ -46,7 +46,7 @@ from .models import (
     ClassicMap,
     ClassicRoom,
     ClassicSettingsChanges,
-    CommandParams,
+    CleaningOptions,
     RobotState,
     FloorPlan,
     RobotActivity,
@@ -372,52 +372,52 @@ class ClassicSmartRobot(ClassicRobot, SmartRobot):
     @overload
     async def clean_rooms(
         self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: None = None,
-        params: CommandParams | Sequence[CommandParams | None] | None = None,
+        options: CleaningOptions | Sequence[CleaningOptions | None] | None = None,
     ) -> None: ...
 
     @overload
     async def clean_rooms(
         self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: float,
-        params: CommandParams | Sequence[CommandParams | None] | None = None,
+        options: CleaningOptions | Sequence[CleaningOptions | None] | None = None,
     ) -> RobotState: ...
 
     async def clean_rooms(
         self, rooms: Sequence[str | Room], *, ordered: bool = False, wait: float | None = None,
-        params: CommandParams | Sequence[CommandParams | None] | None = None,
+        options: CleaningOptions | Sequence[CleaningOptions | None] | None = None,
     ) -> RobotState | None:
-        start = await self._room_start(self._way("clean_rooms()"), "clean_rooms()", rooms, ordered, params)
+        start = await self._room_start(self._way("clean_rooms()"), "clean_rooms()", rooms, ordered, options)
         return await self._command("clean_rooms", wait, has_begun, start, verb="start")
 
     async def add_schedule(
         self, weekdays: Iterable[int], start: time, *, name: str | None = None,
         enabled: bool = True, rooms: Sequence[str | Room] | None = None, ordered: bool = False,
-        params: CommandParams | Sequence[CommandParams | None] | None = None,
+        options: CleaningOptions | Sequence[CleaningOptions | None] | None = None,
     ) -> Schedule:
         way = self._way("add_schedule()")
-        check_rooms(rooms, ordered, params)
+        check_rooms(rooms, ordered, options)
         return await self._add(way, weekdays, start, name, enabled, None if rooms is None else (
-            partial(self._room_start, way, "add_schedule()", rooms, ordered, params)))
+            partial(self._room_start, way, "add_schedule()", rooms, ordered, options)))
 
     async def change_schedule(
         self, schedule: Schedule, *, weekdays: Iterable[int] | None = None,
         start: time | None = None, name: str | None = None, enabled: bool | None = None,
         rooms: Sequence[str | Room] | None = None, ordered: bool = False,
-        params: CommandParams | Sequence[CommandParams | None] | None = None,
+        options: CleaningOptions | Sequence[CleaningOptions | None] | None = None,
     ) -> Schedule:
         way = self._way("change_schedule()")
-        check_rooms(rooms, ordered, params)
+        check_rooms(rooms, ordered, options)
         return await self._change(way, schedule, weekdays, start, name, enabled, None if rooms is None else (
-            partial(self._room_start, way, "change_schedule()", rooms, ordered, params)),
-            keep_params=params is None)
+            partial(self._room_start, way, "change_schedule()", rooms, ordered, options)),
+            keep_params=options is None)
 
     async def _room_start(
         self, way: ClassicLocal, name: str, rooms: Sequence[str | Room], ordered: bool,
-        params: CommandParams | Sequence[CommandParams | None] | None,
+        options: CleaningOptions | Sequence[CleaningOptions | None] | None,
     ) -> dict[str, Any]:
         """What a start for these rooms carries beside the command."""
         map_id = one_map_of(rooms)
         entries = as_entries(rooms)
-        how = params_by_room(entries, params)
+        how = options_by_room(entries, options)
         maps = {
             one.map_id: one for one in await self._cloud(name).list_maps(self.blid)
             if one.map_id and map_id in (None, one.map_id)
