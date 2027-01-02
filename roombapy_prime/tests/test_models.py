@@ -7353,7 +7353,7 @@ def test_robot_info_still_holds_every_name_after_the_split() -> None:
         module = importlib.import_module(f"roombapy_prime.models.{part}")
         for name in module.__all__:
             homes.setdefault(name, []).append(part)
-    assert len(robot_info.__all__) == 99
+    assert len(robot_info.__all__) == 103
     for name in robot_info.__all__:
         assert getattr(robot_info, name) is getattr(models, name), name
         assert len(homes.get(name, [])) == 1, (name, homes.get(name))

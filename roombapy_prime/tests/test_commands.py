@@ -707,6 +707,16 @@ async def test_change_settings_sends_the_keys_of_the_wire_together(fake: _Robot)
 
 
 @pytest.mark.asyncio
+async def test_passes_and_suction_go_out_as_two_keys_each(fake: _Robot) -> None:
+    settings = await fake.robot.change_settings(passes="two", suction_mode="high", wait=2)
+
+    assert fake.written == [
+        {"noAutoPasses": True, "twoPass": True, "carpetBoost": False, "vacHigh": True}]
+    assert settings is not None
+    assert (settings.passes, settings.suction_mode) == ("two", "high")
+
+
+@pytest.mark.asyncio
 async def test_with_wait_change_settings_ends_when_the_robot_reports_all(fake: _Robot) -> None:
     settings = await fake.robot.change_settings(child_lock=True, eco_charge=False, wait=2)
 
@@ -744,7 +754,8 @@ async def test_a_setting_the_robot_does_not_report_is_an_error(fake: _Robot) -> 
     ({}, "No setting"),
     ({"childLock": True}, "'childLock' cannot be changed. These can: .*child_lock"),
     ({"child_lock": None}, "child_lock=None is no value"),
-    ({"child_lock": True, "sched_hold": True}, "ignore it"),
+    ({"child_lock": True, "schedules_on_hold": True}, "ignores schedules_on_hold"),
+    ({"passes": "both"}, "passes takes 'auto', 'one' or 'two', not 'both'"),
     ({"pad_wetness": 2}, "takes a PadWetnessParam, not 2"),
     ({"child_lock": "yes"}, "child_lock takes True or False, not 'yes'"),
     ({"child_lock": 1}, "takes True or False"),
@@ -764,14 +775,15 @@ async def test_change_settings_sends_nothing_it_does_not_know(
 
 def test_each_setting_is_written_to_the_key_it_is_read_from() -> None:
     """One table writes, `RobotSettings.from_json` reads; they must agree."""
-    assert set(PrimeSettingsChanges.__annotations__) == {*_SETTING_KEYS, "pad_wetness"}
+    assert set(PrimeSettingsChanges.__annotations__) == {
+        *_SETTING_KEYS, "pad_wetness", "passes", "suction_mode"}
     for name, key in _SETTING_KEYS.items():
         outer, _, inner = key.partition(".")
         answer = {outer: {inner: 1}} if inner else {key: 1}
         assert getattr(RobotSettings.from_json(answer), name) == 1, name
 
 
-@pytest.mark.parametrize("name", sorted(set(PrimeSettingsChanges.__annotations__) - {"pad_wetness"}))
+@pytest.mark.parametrize("name", sorted(set(PrimeSettingsChanges.__annotations__) - {"pad_wetness", "passes", "suction_mode"}))
 def test_each_setting_is_read_where_it_is_written(name: str) -> None:
     """Two tables that have to agree: with another key the change would never be seen."""
     other = {"name": "x", "timezone": "x"}

@@ -42,7 +42,7 @@ does not start, both at `state.mission`; `state.dock` and a mission from
 | | |
 |---|---|
 | `text.label`, `str(text)` | what it is, in a few words |
-| `text.content` | what happened and what to do; None when iRobot has no more |
+| `text.advice` | what happened and what to do; None when iRobot has no more |
 | `text.for_robot("Downstairs")` | the same with this name where iRobot's texts have `@val` |
 
 They know which kind of robot sent the number. They are in English; for another language look up the

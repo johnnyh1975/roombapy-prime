@@ -215,7 +215,7 @@ async def test_what_does_not_come_back_is_named_last(
     shown = capsys.readouterr().out
     assert code == 1
     assert shown.rstrip().endswith("It was before:\n  Stop at a full bin: off")
-    assert "Stop at a full bin, put back — it was bin_pause=False; " in shown
+    assert "Stop at a full bin, put back — it was stop_when_bin_full=False; " in shown
     # No other setting is touched after it.
     assert {"openOnly": True} not in _settings_sent(robots[0])
 
@@ -551,7 +551,8 @@ async def test_a_typed_name_of_the_robot_in_the_network_is_hidden(
 def test_the_other_value_of_a_setting_is_another_one(one: _check_settings._Setting) -> None:
     """Otherwise a robot that ignores the setting passes."""
     numbers = {"suction_level": range(1, 5), "audio_volume": range(0, 101, 10)}
-    numbers |= dict.fromkeys(("autoevac_freq", "pad_wash_return", "pad_dry_duration"), range(5))
+    numbers |= dict.fromkeys(("bin_emptying", "pad_wash_return", "pad_dry_duration"), range(5))
+    numbers |= {"passes": ("auto", "one", "two"), "suction_mode": ("normal", "carpet", "high")}
     for now in product(*(numbers.get(name, (False, True)) for name in one.names)):
         assert one.say(*one.other(*now)) != one.say(*now), now
 

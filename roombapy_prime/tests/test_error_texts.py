@@ -16,8 +16,8 @@ def test_the_text_of_a_state_says_what_it_is_and_what_to_do() -> None:
     assert status is not None and status.error_text and status.not_ready_text
 
     assert (str(status.error_text), str(status.not_ready_text)) == ("Bumper stuck", "Low battery")
-    assert status.error_text.content is not None and "@val" in status.error_text.content
-    mine = status.error_text.for_robot("Downstairs").content
+    assert status.error_text.advice is not None and "@val" in status.error_text.advice
+    mine = status.error_text.for_robot("Downstairs").advice
     assert mine is not None and "Downstairs" in mine and "@val" not in mine
 
 
@@ -38,4 +38,4 @@ def test_the_label_is_the_closest_there_is(
     found: dict[str, str], label: str, content: str | None
 ) -> None:
     text = ErrorText(found)
-    assert (str(text), text.content) == (label, content)
+    assert (str(text), text.advice) == (label, content)

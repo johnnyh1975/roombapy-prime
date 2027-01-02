@@ -340,7 +340,7 @@ class ClassicLocal:
             desired = to_wire(changes, await self._everything())
 
             def done(said: Mapping[str, Any]) -> bool:
-                return not missing(changes, desired, said)
+                return not missing(changes, said)
 
             await self._write(desired, done)
         if wait is None:
@@ -350,7 +350,7 @@ class ClassicLocal:
             return _settings_of(client)
         raise CommandError(
             f"The change was sent, and the robot did not report it within {wait:g} s: "
-            f"{', '.join(missing(changes, desired, client.reported))}.",
+            f"{', '.join(missing(changes, client.reported))}.",
             reason=ErrorReason.ROBOT_DID_NOT_REACT)
 
     async def schedules(self) -> list[Schedule]:

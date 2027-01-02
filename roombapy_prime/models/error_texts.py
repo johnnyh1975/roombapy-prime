@@ -21,7 +21,7 @@ class ErrorText(dict[str, str]):
         return self.get("label") or self.get("title") or self.get("content") or ""
 
     @property
-    def content(self) -> str | None:
+    def advice(self) -> str | None:
         """What happened and what to do. None when iRobot has no more than the name."""
         return self.get("content")
 

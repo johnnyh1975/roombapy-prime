@@ -13,6 +13,7 @@ is in [Settings](#settings-of-a-classic-robot) and
 |---|---|
 | read the settings | [Read the settings](#read-the-settings) |
 | change one | [Change a setting](#change-a-setting) |
+| choose one or two passes, and more suction | [Choose passes and suction](#choose-passes-and-suction) |
 | change one of a Classic robot | [Settings of a Classic robot](#settings-of-a-classic-robot) |
 | know what this robot can do | [Ask what a robot can do](#ask-what-a-robot-can-do) |
 | read the cleaning schedule | [Read the schedule](#read-the-schedule) |
@@ -72,6 +73,30 @@ For a key that has no name here a Prime robot has `set_setting(key, value)`, wit
 on the wire. Some keys have a dot, such as `padWetness.padPlate`: send it as it is, it
 is one key. Nothing is checked there.
 
+## Choose passes and suction
+
+On every robot:
+
+```python
+await robot.change_settings(passes="two", suction_mode="carpet")
+```
+
+| `passes` | The robot goes over the floor |
+|---|---|
+| `"auto"` | as often as it decides, more where it is dirty |
+| `"one"`, `"two"` | once, twice |
+
+| `suction_mode` | More suction |
+|---|---|
+| `"normal"` | never |
+| `"carpet"` | on carpet |
+| `"high"` | always |
+
+They are the values of `Passes` and `SuctionMode` in `roombapy_prime.models`. Each goes out as two
+keys, because a Classic robot drops one that comes alone. A Prime robot has `suction_level`, too, from
+1 to 4. These are the settings for every cleaning; for a single one use
+[`clean_rooms()`](commands.md#choose-how-to-clean).
+
 ## Settings of a Classic robot
 
 The same calls, after [`use_local()`](home.md#control-a-classic-robot):
@@ -82,29 +107,14 @@ from roombapy_prime import ClassicRobot
 robot = home.robot("Upstairs", ClassicRobot)
 settings = await robot.get_current_settings()
 
-if settings.bin_pause:
-    await robot.change_settings(bin_pause=False, wait=10)
+if settings.stop_when_bin_full:
+    await robot.change_settings(stop_when_bin_full=False, wait=10)
 ```
 
 - **A robot has only the settings that it reports.** One that it does not report is None, and
   raises `NotSupportedError` when you change it.
 - **Use `wait`.** A Classic robot can drop a change without an answer, and only `wait`
   shows it.
-- **Two settings go in pairs**, `no_auto_passes` with `two_pass` and `carpet_boost` with
-  `vac_high`: the robot drops one that comes alone. Give the one in the middle, and the other
-  goes out with it, so that the two fit:
-
-| You want | Change | Goes out with it |
-|---|---|---|
-| two passes | `two_pass=True` | `no_auto_passes` True |
-| the robot decides, more often where it is dirty | `no_auto_passes=False` | `two_pass` False |
-| one pass | `no_auto_passes=True, two_pass=False` | |
-| always more suction | `vac_high=True` | `carpet_boost` False |
-| more suction on carpet | `carpet_boost=True` | `vac_high` False |
-| less suction | `carpet_boost=False, vac_high=False` | |
-
-  Otherwise the other one goes out as it is now. Two that contradict each other, such as
-  `two_pass=True, no_auto_passes=False`, raise `InvalidArgumentError`.
 
 Every name is in [the reference](#settings-for-classic).
 
@@ -311,24 +321,24 @@ from iRobot's app and not seen on a robot.
 The attributes of `RobotSettings`. *Writing* says how far a write was
 followed: *works* means the effect was seen, *stored* that the value came back,
 *app* that the app writes this key and nobody has tried it here.
-`change_settings()` takes the attributes with one of these, except `sched_hold`.
+`change_settings()` takes the attributes with one of these, except `schedules_on_hold`. In brackets
+stand the fields of 1.2, which are still there to read.
 
 | Attribute | Key | Is | Known from | Writing |
 |---|---|---|---|---|
 | `child_lock` | `childLock` | child lock | seen | works: in the app, and the robot said so |
 | `eco_charge` | `ecoCharge` | save energy while charging | seen | stored |
-| `no_auto_passes`, `two_pass` | `noAutoPasses`, `twoPass` | one or two passes instead of automatic | seen | `noAutoPasses` stored; `twoPass` app |
-| `vac_high` | `vacHigh` | more suction | seen | stored |
-| `carpet_boost` | `carpetBoost` | more suction on carpet | seen | app |
+| `passes` (`no_auto_passes`, `two_pass`) | `noAutoPasses`, `twoPass` | [the passes](#choose-passes-and-suction) | seen | `noAutoPasses` stored; `twoPass` app |
+| `suction_mode` (`carpet_boost`, `vac_high`) | `carpetBoost`, `vacHigh` | [more suction](#choose-passes-and-suction) | seen | `vacHigh` stored; `carpetBoost` app |
 | `suction_level`, `scrub`, `pad_wetness` | `suctionLevel`, `swScrub`, `padWetness` | as in [commands.md](commands.md#cleaning-parameters); a parameter of a room wins over them | seen | app; `padWetness.padPlate` only |
 | `audio_volume` | `audio.volume` | volume in percent; read inside `audio` | seen | app |
-| `autoevac_freq` | `autoevacFreq` | [when the dock empties the bin](#values) | seen | stored |
+| `bin_emptying` (`autoevac_freq`) | `autoevacFreq` | [when the dock empties the bin](#values) | seen | stored |
 | `pad_wash_return` | `pwReturn` | [when the pad is washed](#values) | seen | stored |
 | `pad_wash_area_interval`, `pad_wash_time_interval` | `pwAreaInterval`, `pwTimeInterval` | the interval for it | seen | stored |
 | `pad_wash_heat` | `pwHeat` | heat for washing | app | app |
 | `pad_dry_duration` | `padDryDur` | hours of drying | seen | stored |
 | `pad_wash_allowed`, `pad_dry_allowed` | `padWashAllowed`, `padDryAllowed` | washing and drying at the dock | seen | `padWashAllowed` stored |
-| `sched_hold` | `schedHold` | hold the schedule | seen | stored, **no effect** |
+| `schedules_on_hold` (`sched_hold`) | `schedHold` | hold the schedule | seen | stored, **no effect** |
 | `evac_allowed` | `evacAllowed` | emptying at the dock | seen | the app does not write it |
 | `languages` | `langs2` | [languages](#languages); `languages_raw` has it as sent | seen | `langs2.sLang` and others: app |
 | `map_upload_allowed` | `mapUploadAllowed` | send maps to iRobot | seen | app |
@@ -342,7 +352,7 @@ followed: *works* means the effect was seen, *stored* that the value came back,
 | `nsmip` | `nsmip` | not known | seen | |
 
 The app also writes `detergent` and `odoaMode`, and neither has been seen in an answer of a Prime
-robot. There is no attribute for `detergent`; `odoa_mode` is [for Classic](#settings-for-classic).
+robot. There is no attribute for `detergent`; `obstacle_avoidance` is [for Classic](#settings-for-classic).
 
 ### Settings for Classic
 
@@ -351,17 +361,17 @@ somebody saw the robot report it back, *written* that Roomba+ writes it.
 
 | Attribute | Key | Is | Known from | Writing |
 |---|---|---|---|---|
-| `no_auto_passes`, `two_pass` | `noAutoPasses`, `twoPass` | [the passes](#settings-of-a-classic-robot), only together | seen | works, on an i3 |
-| `carpet_boost`, `vac_high` | `carpetBoost`, `vacHigh` | [the suction](#settings-of-a-classic-robot), only together; an i3 dropped each one alone | seen | written |
-| `bin_pause` | `binPause` | a full bin ends the cleaning | seen | works, on an i3 |
-| `open_only` | `openOnly` | leaves out the edges | seen | works, on an i3 |
+| `passes` | `noAutoPasses`, `twoPass` | [the passes](#choose-passes-and-suction); the robot takes the two keys only together | seen | works, on an i3 |
+| `suction_mode` | `carpetBoost`, `vacHigh` | [the suction](#choose-passes-and-suction), only together, too; an i3 dropped each one alone | seen | written |
+| `stop_when_bin_full` | `binPause` | a full bin ends the cleaning | seen | works, on an i3 |
+| `clean_edges` | `openOnly`, the other way round | cleans the edges, too | seen | works, on an i3 |
 | `child_lock`, `eco_charge` | `childLock`, `ecoCharge` | child lock, save energy on the dock | seen | written |
-| `sched_hold` | `schedHold` | no schedule starts a cleaning; the app does not show it | seen | written; the firmware asks for it before a scheduled start |
+| `schedules_on_hold` | `schedHold` | no schedule starts a cleaning; the app does not show it | seen | written; the firmware asks for it before a scheduled start |
 | `gentle_mode` | `gentle` on an i7, `gentleMode` on an S9+ | less suction and brush; the library writes the name this robot uses | seen | written |
-| `rank_overlap` | `rankOverlap` | how far the lanes overlap: 15 seen on vacuums, 85 on a Braava; Roomba+ offers 25, 67 and 85 there | seen | written |
+| `lane_overlap` | `rankOverlap` | how far the lanes overlap: 15 seen on vacuums, 85 on a Braava; Roomba+ offers 25, 67 and 85 there | seen | written |
 | `pad_wetness` | `padWetness` | `PadWetnessParam(disposable=, reusable=)`; both go out. A robot that reports only `padPlate` takes `pad_plate=` | seen | written, but `padPlate` is not tried |
-| `odoa_mode` | `odoaMode` | avoiding things: 0 automatic, 1 only docks, 2 off | Roomba+ | written |
-| `charge_light` | `chrgLrPtrn` | the light ring: 0 docking and charging, 1 docking, 2 nothing | seen | written |
+| `obstacle_avoidance` | `odoaMode` | avoiding things: `"auto"` 0, `"docks_only"` 1, `"off"` 2 | Roomba+ | written |
+| `charge_light` | `chrgLrPtrn` | the light ring: `"docking_and_charging"` 0, `"docking"` 1, `"off"` 2 | seen | written |
 
 ### Values
 

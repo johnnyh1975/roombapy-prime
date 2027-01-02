@@ -27,6 +27,7 @@ from roombapy_prime import (
 )
 from roombapy_prime._classic_settings import _KEYS
 from roombapy_prime.models import ClassicSettingsChanges, PadWetnessParam, RobotSettings
+from roombapy_prime.models.robot_settings import SETTING_CHOICES
 from roombapy_prime.tests.test_classic_local import ADDRESS, _Robot, _STATE
 from roombapy_prime.tests.test_classic_local import robots as robots  # noqa: F401 - a fixture
 from roombapy_prime.tests.test_classic_local import upstairs as upstairs  # noqa: F401
@@ -70,25 +71,26 @@ async def classic(
 async def test_the_settings_are_read_also_those_that_come_late(classic: Any) -> None:
     settings = await classic.get_current_settings()
 
-    assert (settings.no_auto_passes, settings.carpet_boost, settings.vac_high) == (False, True, False)
-    assert (settings.bin_pause, settings.open_only, settings.sched_hold) == (False, False, False)
+    assert (settings.passes, settings.suction_mode) == ("auto", "carpet")
+    assert (settings.stop_when_bin_full, settings.clean_edges, settings.schedules_on_hold) == (
+        False, True, False)
     assert settings.timezone == "Europe/Berlin"
     # What a 980 does not have is None, and not off.
-    assert (settings.child_lock, settings.gentle_mode, settings.rank_overlap) == (None, None, None)
+    assert (settings.child_lock, settings.gentle_mode, settings.lane_overlap) == (None, None, None)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("changes", "sent"), [
-    ({"bin_pause": True}, {"binPause": True}),
-    ({"two_pass": True}, {"twoPass": True, "noAutoPasses": True}),
-    ({"no_auto_passes": True, "two_pass": True}, {"twoPass": True, "noAutoPasses": True}),
-    ({"vac_high": True, "carpet_boost": False}, {"vacHigh": True, "carpetBoost": False}),
-    # The second of a pair counts only with the first like this.
-    ({"vac_high": True}, {"vacHigh": True, "carpetBoost": False}),
-    ({"vac_high": False}, {"vacHigh": False, "carpetBoost": True}),
-    ({"carpet_boost": True}, {"carpetBoost": True, "vacHigh": False}),
-    ({"no_auto_passes": False}, {"noAutoPasses": False, "twoPass": False}),
-    ({"two_pass": False}, {"twoPass": False, "noAutoPasses": False}),
+    ({"stop_when_bin_full": True}, {"binPause": True}),
+    ({"clean_edges": False}, {"openOnly": True}),
+    ({"passes": "one"}, {"noAutoPasses": True, "twoPass": False}),
+    ({"passes": "two"}, {"noAutoPasses": True, "twoPass": True}),
+    ({"passes": "auto"}, {"noAutoPasses": False, "twoPass": False}),
+    ({"suction_mode": "normal"}, {"carpetBoost": False, "vacHigh": False}),
+    ({"suction_mode": "carpet"}, {"carpetBoost": True, "vacHigh": False}),
+    ({"suction_mode": "high"}, {"carpetBoost": False, "vacHigh": True}),
+    ({"passes": "two", "schedules_on_hold": True},
+     {"noAutoPasses": True, "twoPass": True, "schedHold": True}),
 ])
 async def test_a_change_goes_out_in_one_message_and_pairs_together(
     classic: Any, changes: dict[str, Any], sent: dict[str, Any]
@@ -111,9 +113,10 @@ async def test_a_change_goes_out_in_one_message_and_pairs_together(
     # A Combo Essential has only this one.
     ({"padWetness": {"padPlate": 2}}, {"pad_wetness": PadWetnessParam(pad_plate=1)},
      {"padWetness": {"padPlate": 1}}),
-    # Two passes stay two when the robot no longer decides.
-    ({"noAutoPasses": True, "twoPass": True}, {"no_auto_passes": True},
-     {"noAutoPasses": True, "twoPass": True}),
+    # As a j7 and a j9 report it.
+    ({"openOnly": None}, {"clean_edges": False}, {"openOnly": True}),
+    ({"odoaMode": 0}, {"obstacle_avoidance": "docks_only"}, {"odoaMode": 1}),
+    ({"chrgLrPtrn": 0}, {"charge_light": "off"}, {"chrgLrPtrn": 2}),
 ])
 async def test_what_models_call_differently_goes_out_as_this_one_says_it(
     classic: Any, monkeypatch: pytest.MonkeyPatch,
@@ -131,15 +134,15 @@ async def test_what_models_call_differently_goes_out_as_this_one_says_it(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("changes", "error", "says"), [
     ({}, InvalidArgumentError, "No setting"),
-    ({"suction_level": 3}, InvalidArgumentError, "'suction_level' .* These can: bin_pause"),
-    ({"bin_pause": None}, InvalidArgumentError, "bin_pause=None"),
-    ({"bin_pause": "yes"}, InvalidArgumentError, "bin_pause takes True or False, not 'yes'"),
-    ({"rank_overlap": True}, InvalidArgumentError, "rank_overlap takes a whole number"),
+    ({"suction_level": 3}, InvalidArgumentError, "'suction_level' .* These can: charge_light"),
+    ({"stop_when_bin_full": None}, InvalidArgumentError, "stop_when_bin_full=None"),
+    ({"clean_edges": "yes"}, InvalidArgumentError, "clean_edges takes True or False, not 'yes'"),
+    ({"lane_overlap": True}, InvalidArgumentError, "lane_overlap takes a whole number"),
     ({"pad_wetness": 2}, InvalidArgumentError, "takes a PadWetnessParam"),
-    ({"two_pass": True, "no_auto_passes": False}, InvalidArgumentError,
-     "two_pass=True counts only with no_auto_passes=True"),
-    ({"vac_high": True, "carpet_boost": True}, InvalidArgumentError,
-     "vac_high=True counts only with carpet_boost=False"),
+    ({"passes": "three"}, InvalidArgumentError, "passes takes 'auto', 'one' or 'two', not 'three'"),
+    ({"passes": 2}, InvalidArgumentError, "passes takes 'auto', 'one' or 'two', not 2"),
+    ({"suction_mode": ["high"]}, InvalidArgumentError, "suction_mode takes 'normal'"),
+    ({"two_pass": True}, InvalidArgumentError, "'two_pass' .* These can: .*passes"),
     ({"child_lock": True}, NotSupportedError, "does not report child_lock"),
     ({"gentle_mode": True}, NotSupportedError, "does not report gentle_mode"),
 ])
@@ -164,32 +167,32 @@ async def test_the_wetness_is_for_the_pads_of_a_classic_robot(
 
 
 @pytest.mark.asyncio
-async def test_half_a_pair_without_the_other_is_refused(
+async def test_a_robot_that_lacks_half_of_a_setting_does_not_have_it(
     classic: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
         _Robot, "first", {key: value for key, value in _STATE.items() if key != "twoPass"})
 
-    with pytest.raises(NotSupportedError, match="only together with twoPass"):
-        await classic.change_settings(no_auto_passes=True)
+    with pytest.raises(NotSupportedError, match="does not report passes"):
+        await classic.change_settings(passes="one")
 
 
 @pytest.mark.asyncio
 async def test_changes_right_after_each_other_all_last(
     classic: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An i3 took 0.65 s to report a change, and the second message carries the other half."""
+    """An i3 took 0.65 s to report a change, and the second message carries the other pad."""
     monkeypatch.setattr(_Robot, "first", {**_STATE, "padWetness": {"disposable": 1, "reusable": 1}})
     monkeypatch.setattr(_SettingsRobot, "echo", 0.05)
 
-    await classic.change_settings(no_auto_passes=True)
-    await classic.change_settings(two_pass=False)
+    await classic.change_settings(passes="two")
+    await classic.change_settings(passes="one")
     await asyncio.gather(
         classic.change_settings(pad_wetness=PadWetnessParam(disposable=3), wait=1),
         classic.change_settings(pad_wetness=PadWetnessParam(reusable=3), wait=1))
 
     settings = await classic.get_current_settings()
-    assert (settings.no_auto_passes, settings.two_pass) == (True, False)
+    assert settings.passes == "one"
     assert settings.pad_wetness == PadWetnessParam(disposable=3, reusable=3)
 
 
@@ -199,14 +202,13 @@ async def test_a_change_that_was_dropped_does_not_hold_up_the_next_for_long(
 ) -> None:
     monkeypatch.setattr(_classic_local, "_ECHO_TIMEOUT", 0.05)
     monkeypatch.setattr(_SettingsRobot, "deaf", True)
-    await classic.change_settings(no_auto_passes=True)
+    await classic.change_settings(passes="two")
     monkeypatch.setattr(_SettingsRobot, "deaf", False)
 
     async with asyncio.timeout(1):
-        settings = await classic.change_settings(two_pass=False, wait=1)
+        settings = await classic.change_settings(suction_mode="high", wait=1)
 
-    # Built on what the robot says, and not on what it dropped.
-    assert (settings.no_auto_passes, settings.two_pass) == (False, False)
+    assert (settings.passes, settings.suction_mode) == ("auto", "high")
 
 
 @pytest.mark.asyncio
@@ -228,7 +230,7 @@ async def test_a_connection_that_breaks_off_is_not_the_end_of_what_the_robot_say
     robots[0]._connected = True
     await robots[0]._notify_state(connected=True, error=None)
     robots[0].report(_STATE)
-    assert await classic.change_settings(bin_pause=True, wait=1)
+    assert await classic.change_settings(stop_when_bin_full=True, wait=1)
 
 
 @pytest.mark.asyncio
@@ -246,7 +248,7 @@ async def test_a_robot_that_never_falls_silent_is_read_all_the_same(
     talking = asyncio.ensure_future(talk())
     try:
         async with asyncio.timeout(1):
-            assert (await classic.get_current_settings()).bin_pause is False
+            assert (await classic.get_current_settings()).stop_when_bin_full is False
     finally:
         talking.cancel()
 
@@ -257,12 +259,12 @@ async def test_a_change_that_the_robot_drops_is_an_error_only_with_wait(
 ) -> None:
     monkeypatch.setattr(_SettingsRobot, "deaf", True)
 
-    assert await classic.change_settings(bin_pause=True) is None
-    with pytest.raises(CommandError, match="within 0.05 s: bin_pause") as caught:
-        await classic.change_settings(wait=0.05, bin_pause=True, open_only=False)
+    assert await classic.change_settings(stop_when_bin_full=True) is None
+    with pytest.raises(CommandError, match="within 0.05 s: stop_when_bin_full") as caught:
+        await classic.change_settings(wait=0.05, stop_when_bin_full=True, clean_edges=False)
     assert caught.value.reason is ErrorReason.ROBOT_DID_NOT_REACT
     with pytest.raises(InvalidArgumentError):
-        await classic.change_settings(wait="30", bin_pause=True)
+        await classic.change_settings(wait="30", stop_when_bin_full=True)
 
 
 @pytest.mark.asyncio
@@ -276,7 +278,7 @@ async def test_a_change_during_a_lost_connection_is_an_error(
 
     monkeypatch.setattr(robots[0], "_publish", gone)
     with pytest.raises(ShadowConnectionError, match="Try again") as caught:
-        await classic.change_settings(bin_pause=True)
+        await classic.change_settings(stop_when_bin_full=True)
     assert caught.value.reason is ErrorReason.PUBLISH_NOT_DELIVERED
 
 
@@ -308,24 +310,38 @@ async def test_a_home_that_closes_ends_the_first_reading(
     assert caught.value.reason is ErrorReason.NOT_CONNECTED
 
 
+def _all_keys() -> set[str]:
+    return {*_KEYS.values(), "openOnly",
+            *(key for choices in SETTING_CHOICES.values() for sent in choices.values() for key in sent)}
+
+
 def test_the_keys_are_those_of_a_recorded_robot() -> None:
     """Recorded on an i7 and a 980. Roomba+ writes the two that neither of them has."""
     recorded = json.loads((_FIXTURES / "shadow_get_rw_settings_smart_tier.json").read_text())
-    reported = {**_STATE, **recorded["state"]["reported"]}
 
-    assert {name for name, key in _KEYS.items() if key not in reported} == {
-        "odoa_mode", "rank_overlap"}
-    for name, key in _KEYS.items():
-        if key in reported:
-            assert getattr(RobotSettings.from_json(reported), name) == reported[key], name
+    assert _all_keys() - {*_STATE, *recorded["state"]["reported"]} == {"odoaMode", "rankOverlap"}
 
 
 def test_each_setting_is_read_where_it_is_written() -> None:
     """Two tables that have to agree: with another key the change would never be seen."""
-    names = set(ClassicSettingsChanges.__annotations__)
-    assert names == {*_KEYS, "gentle_mode", "pad_wetness"}
+    assert set(ClassicSettingsChanges.__annotations__) == {
+        *_KEYS, *SETTING_CHOICES, "clean_edges", "gentle_mode", "pad_wetness"}
     for name, key in _KEYS.items():
         assert getattr(RobotSettings.from_json({key: 1}), name) == 1, name
+    for name, choices in SETTING_CHOICES.items():
+        for choice, sent in choices.items():
+            assert getattr(RobotSettings.from_json(dict(sent)), name) is choice
+    assert RobotSettings.from_json({"openOnly": True}).clean_edges is False
+
+
+def test_what_is_not_known_of_a_setting_is_not_guessed() -> None:
+    nothing = RobotSettings.from_json({})
+    assert (nothing.passes, nothing.suction_mode, nothing.clean_edges, nothing.charge_light) == (
+        None, None, None, None)
+    assert RobotSettings.from_json({"noAutoPasses": True}).passes is None
+    assert RobotSettings.from_json({"carpetBoost": False}).suction_mode is None
+    new = RobotSettings.from_json({"odoaMode": 7, "chrgLrPtrn": True})
+    assert (new.obstacle_avoidance, new.charge_light) == (7, True)
 
 
 @pytest.mark.parametrize(("sent", "gentle"), [

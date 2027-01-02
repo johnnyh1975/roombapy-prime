@@ -10,32 +10,17 @@ from typing import Any
 from ._commands import check_setting
 from .errors import InvalidArgumentError, NotSupportedError
 from .models import ClassicSettingsChanges, PadWetnessParam
+from .models.robot_settings import SETTING_CHOICES
 
-#: The key for each name in ClassicSettingsChanges; `gentle_mode` and `pad_wetness` are apart.
+#: The key for each name in ClassicSettingsChanges whose value goes out as it is.
 _KEYS = {
-    "bin_pause": "binPause",
-    "carpet_boost": "carpetBoost",
-    "charge_light": "chrgLrPtrn",
     "child_lock": "childLock",
     "eco_charge": "ecoCharge",
-    "no_auto_passes": "noAutoPasses",
-    "odoa_mode": "odoaMode",
-    "open_only": "openOnly",
-    "rank_overlap": "rankOverlap",
-    "sched_hold": "schedHold",
-    "two_pass": "twoPass",
-    "vac_high": "vacHigh",
+    "lane_overlap": "rankOverlap",
+    "schedules_on_hold": "schedHold",
+    "stop_when_bin_full": "binPause",
 }
-#: The robot drops one of these that comes alone, without an answer. The second counts only
-#: with the first as it is here.
-_PAIRS = (("noAutoPasses", True, "twoPass"), ("carpetBoost", False, "vacHigh"))
 _PADS = ("disposable", "reusable")
-
-
-def _key_of(name: str, reported: Mapping[str, Any]) -> str:
-    if name == "gentle_mode":
-        return "gentleMode" if "gentleMode" in reported else "gentle"
-    return "padWetness" if name == "pad_wetness" else _KEYS[name]
 
 
 def _wetness(value: PadWetnessParam, reported: Mapping[str, Any]) -> dict[str, Any]:
@@ -52,23 +37,18 @@ def _wetness(value: PadWetnessParam, reported: Mapping[str, Any]) -> dict[str, A
     return {pad: both[pad] for pad in pads if both.get(pad) is not None}
 
 
-def _in_pairs(desired: dict[str, Any], reported: Mapping[str, Any]) -> dict[str, Any]:
-    """The other one of a pair: so that the change has an effect, else as the robot has it."""
-    for first, needed, second in _PAIRS:
-        for half, other in ((first, second), (second, first)):
-            if half in desired and other not in desired and reported.get(other) is None:
-                raise NotSupportedError(
-                    f"The robot takes {half} only together with {other}, and does not report "
-                    "that one")
-        if desired.get(second) is True and desired.get(first, needed) is not needed:
-            names = {key: name for name, key in _KEYS.items()}
-            raise InvalidArgumentError(
-                f"{names[second]}=True counts only with {names[first]}={needed}")
-        if first in desired and second not in desired:
-            desired[second] = bool(reported[second]) and desired[first] is needed
-        elif second in desired and first not in desired:
-            desired[first] = needed if desired[second] else reported[first]
-    return desired
+def _wire(name: str, value: Any, reported: Mapping[str, Any]) -> dict[str, Any]:
+    """One setting by the keys of this robot. What stands together goes out together."""
+    if name in SETTING_CHOICES:
+        return dict(SETTING_CHOICES[name][value])
+    if name == "clean_edges":
+        return {"openOnly": not value}
+    if name == "pad_wetness":
+        return {"padWetness": _wetness(value, reported)}
+    if name == "gentle_mode":
+        key = "gentleMode" if "gentleMode" in reported else "gentle"
+        return {key: int(value) if type(reported.get(key)) is int else value}
+    return {_KEYS[name]: value}
 
 
 def to_wire(changes: Mapping[str, Any], reported: Mapping[str, Any]) -> dict[str, Any]:
@@ -78,30 +58,28 @@ def to_wire(changes: Mapping[str, Any], reported: Mapping[str, Any]) -> dict[str
         raise InvalidArgumentError("No setting was given")
     desired: dict[str, Any] = {}
     for name, value in changes.items():
-        if name not in _KEYS and name not in ("gentle_mode", "pad_wetness"):
+        if name not in ClassicSettingsChanges.__annotations__:
             raise InvalidArgumentError(
                 f"{name!r} cannot be changed on a Classic robot. These can: "
-                f"{', '.join(sorted([*_KEYS, 'gentle_mode', 'pad_wetness']))}.")
+                f"{', '.join(sorted(ClassicSettingsChanges.__annotations__))}.")
         check_setting(name, value, ClassicSettingsChanges)
-        key = _key_of(name, reported)
-        if key not in reported:
+        wire = _wire(name, value, reported)
+        # A j7 and a j9 say null for `openOnly`. Of two that stand together both have to have
+        # a value.
+        if any(reported.get(key) is None if len(wire) > 1 else key not in reported for key in wire):
             raise NotSupportedError(
                 f"This robot does not report {name}, so it does not have that setting")
-        if name == "pad_wetness":
-            value = _wetness(value, reported)
-        elif name == "gentle_mode" and type(reported[key]) is int:
-            value = int(value)
-        desired[key] = value
-    return _in_pairs(desired, reported)
+        desired |= wire
+    return desired
 
 
-def missing(changes: Mapping[str, Any], desired: Mapping[str, Any],
-            reported: Mapping[str, Any]) -> list[str]:
+def missing(changes: Mapping[str, Any], reported: Mapping[str, Any]) -> list[str]:
     """The names whose new value the robot does not report yet."""
-    def has(key: str) -> bool:
-        now, wanted = reported.get(key), desired.get(key)
+    def has(key: str, wanted: object) -> bool:
+        now = reported.get(key)
         if isinstance(now, dict) and isinstance(wanted, dict):
             return all(now.get(part) == value for part, value in wanted.items())
         return bool(now == wanted)
 
-    return [name for name in changes if not has(_key_of(name, reported))]
+    return [name for name, value in changes.items()
+            if not all(has(key, wanted) for key, wanted in _wire(name, value, reported).items())]

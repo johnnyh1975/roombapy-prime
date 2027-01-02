@@ -44,3 +44,8 @@ def _moment(seconds: Any) -> datetime | None:
         return datetime.fromtimestamp(seconds, UTC)
     except (OverflowError, OSError, ValueError):
         return None
+
+
+def _seconds(moment: datetime | int | None) -> int | None:
+    """The other way round, for an argument that takes both."""
+    return int(moment.timestamp()) if isinstance(moment, datetime) else moment

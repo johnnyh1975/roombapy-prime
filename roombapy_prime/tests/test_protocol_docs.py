@@ -219,7 +219,7 @@ async def test_read_the_history_of_a_classic_robot_pages_from_the_oldest() -> No
     )
     assert [m.square_feet_covered for m in scope["missions"]] == [78, 112, 228]
     oldest = min(m["startTime"] for m in recorded)
-    assert classic.list_missions.await_args.kwargs["before"] == oldest
+    assert classic.list_missions.await_args.kwargs["before"].timestamp() == oldest
 
 
 @pytest.mark.asyncio
@@ -558,15 +558,24 @@ async def test_change_a_setting_only_where_the_robot_has_it(
 
 
 @pytest.mark.asyncio
+async def test_choose_passes_and_suction() -> None:
+    robot, update = _settings_robot({})
+    await _run("Choose passes and suction", "settings.md", robot=robot)
+    assert update.await_args.args[:2] == ({
+        "noAutoPasses": True, "twoPass": True, "carpetBoost": True, "vacHigh": False},
+        "rw-settings")
+
+
+@pytest.mark.asyncio
 async def test_settings_of_a_classic_robot() -> None:
     robot = MagicMock(spec=ClassicSmartRobot)
-    robot.get_current_settings.return_value = RobotSettings(bin_pause=True)
+    robot.get_current_settings.return_value = RobotSettings(stop_when_bin_full=True)
     home = MagicMock(spec=Home)
     home.robot.return_value = robot
 
     await _run("Settings of a Classic robot", "settings.md", home=home)
 
-    robot.change_settings.assert_awaited_once_with(bin_pause=False, wait=10)
+    robot.change_settings.assert_awaited_once_with(stop_when_bin_full=False, wait=10)
 
 
 @pytest.mark.asyncio

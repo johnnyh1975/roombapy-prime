@@ -32,7 +32,7 @@ for mission in missions:
           mission.square_feet_covered, "sq ft")
 ```
 
-`started_at` and `ended_at` are times in UTC; `.astimezone()` makes them local. With `before=missions[-1].start_time`, the same in seconds since 1970, you
+`started_at` and `ended_at` are times in UTC; `.astimezone()` makes them local. With `before=missions[-1].started_at` you
 get older ones. Missions cancelled right after the start are left out, as in
 the app, unless a schedule started them; `include_cancelled=True` asks for them
 too. The list as iRobot sends it is `get_mission_history()`;
@@ -43,7 +43,7 @@ too. The list as iRobot sends it is `get_mission_history()`;
 ```python
 classic = home.account.classic_rest()
 missions = await classic.list_missions(blid, limit=10)
-older = await classic.list_missions(blid, limit=10, before=missions[-1].start_time)
+older = await classic.list_missions(blid, limit=10, before=missions[-1].started_at)
 ```
 
 The call, its arguments and the objects are the same as for Prime. Without `limit` you get all

@@ -58,6 +58,7 @@ On the robot. The old calls stay, for what the new ones leave out.
 | the command of a favorite, sent by you | `run_favorite("Evening")` | takes the name, and refuses one that could clean something else |
 | `get_named_shadow("ro-currentstate")` | `get_current_state()` | an object; `state.activity` says what the robot does |
 | `get_settings()`, `set_setting("childLock", True)` | `get_current_settings()`, `change_settings(child_lock=True)` | one name for reading and changing |
+| `settings.no_auto_passes` with `two_pass`, `carpet_boost` with `vac_high` | `settings.passes`, `settings.suction_mode` | one value for one thing: `"auto"`, `"one"`, `"two"` |
 | `watch_named_shadows_updates()` | `watch_current_state()`, `watch_current_settings()`, `watch_shadow(name)` | begins with the state now, and each step has all of it |
 | one loop for each robot | `home.watch_current_states()` | all robots, and which of them is offline |
 | `watch_mission_timeline()`, `watch_dock_reports()` | `watch_mission()`, `watch_dock()` | objects |
@@ -74,6 +75,7 @@ value:
 | `state.bat_pct`, `state.clean_mission_status` | `state.battery_percent`, `state.mission` |
 | `error`, `n_missions`, `sqft`, `mission_start_time` of the mission now | `error_code`, `mission_number`, `square_feet_covered`, `started_at`, as in the history |
 | `error`, `pw_state`, `pd_state`, `fr_state`, `tank_lvl` of the dock | `error_code`, `washing_state`, `drying_state`, `refill_state`, `tank_level` |
+| `settings.sched_hold`, `settings.autoevac_freq` | `settings.schedules_on_hold`, `settings.bin_emptying` |
 | `last_updated_ts` of a part | `last_updated_at`, a `datetime` |
 | `duration_m` of a mission in the history | `duration_minutes` |
 | `rest.get_missions(blid, include_canceled=True)` | `rest.list_missions(blid, include_cancelled=True)` |
@@ -99,6 +101,12 @@ These names of 1.3.0b1 and 1.3.0b2 are others now. Nothing of 1.2 went.
 | `robot.get_rooms()`, `robot.get_missions()` | `robot.list_rooms()`, `robot.list_missions()` |
 | `rest.get_map_rooms(map_id)` | `rest.list_rooms(map_id)` |
 | `report.online` | `report.is_online` |
+| `text.content` of an error text | `text.advice` |
+| `change_settings(no_auto_passes=…, two_pass=…)` | `change_settings(passes="two")` |
+| `change_settings(carpet_boost=…, vac_high=…)` | `change_settings(suction_mode="carpet")` |
+| `change_settings(open_only=True)` | `change_settings(clean_edges=False)` |
+| `change_settings(odoa_mode=2)`, `charge_light=1` | `change_settings(obstacle_avoidance="off")`, `charge_light="docking"` |
+| the settings `bin_pause`, `sched_hold`, `rank_overlap`, `autoevac_freq` | `stop_when_bin_full`, `schedules_on_hold`, `lane_overlap`, `bin_emptying` |
 | `robot.get_missions(include_canceled=True)` | `robot.list_missions(include_cancelled=True)` |
 | `SettingsChanges` | `PrimeSettingsChanges` |
 | `home.add_local(address, blid, password)` | `home.add_local(address, blid=blid, password=password)` |

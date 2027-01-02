@@ -15,11 +15,14 @@ reports the new value, not when the cloud took it.
 """
 
 import asyncio
-import dataclasses
 import os
 import sys
 
 from roombapy_prime import CommandError, open_home
+from roombapy_prime.models import ClassicSettingsChanges, PrimeSettingsChanges
+
+#: The names that `change_settings()` takes, of both kinds of robots.
+NAMES = sorted({*PrimeSettingsChanges.__annotations__, *ClassicSettingsChanges.__annotations__})
 
 
 async def main() -> None:
@@ -41,10 +44,10 @@ async def main() -> None:
         if not robot.can_control:  # a Classic robot, which has to be found on the local network
             await home.discover_local()
         settings = await robot.get_current_settings()
-        for field in dataclasses.fields(settings):
-            value = getattr(settings, field.name)
+        for name in NAMES:
+            value = getattr(settings, name)
             if value is not None:
-                print(f"  {field.name:28s} {value!r}")
+                print(f"  {name:28s} {value}")
 
         if not write:
             print("\nRead-only. Pass --write to change one and change it back.")

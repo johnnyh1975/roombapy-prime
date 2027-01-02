@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any
 
 import aiohttp
@@ -19,6 +20,7 @@ from ..models import (
 )
 
 from .._redact import mask_id
+from ..models._shape import _seconds
 from ._transport import _path_segment
 from . import cloud
 from .cloud import CloudRestClient, Relogin
@@ -56,13 +58,13 @@ class ClassicRestClient(CloudRestClient):
         self.app_id = app_id
 
     async def list_missions(
-        self, blid: str, *, limit: int | None = None, before: int | None = None,
+        self, blid: str, *, limit: int | None = None, before: datetime | int | None = None,
         include_cancelled: bool = False,
     ) -> list[MissionHistoryEntry]:
         """The missions of a Classic robot as objects, newest first.
 
         Without `limit` and `before` all recent ones. `limit` is how many.
-        `before` is the `start_time` of a mission: only older ones come back,
+        `before` is the `started_at` of a mission: only older ones come back,
         100 at most unless `limit` says otherwise. Treat an error with
         `before` as "no more missions".
 
@@ -74,7 +76,7 @@ class ClassicRestClient(CloudRestClient):
             answer = await self.get_mission_history(blid, filter_type=filter_type)
         else:
             answer = await self.get_mission_history_page(
-                blid, before=before,
+                blid, before=_seconds(before),
                 page_size=self.MISSION_HISTORY_COUNT if limit is None else limit,
                 filter_type=filter_type,
             )
