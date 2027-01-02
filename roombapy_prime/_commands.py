@@ -62,6 +62,25 @@ def _mission_is_open(state: RobotState) -> bool:
     return status is not None and isinstance(status.cycle, str) and status.cycle in OPEN_CYCLES
 
 
+def is_starting(state: RobotState) -> bool:
+    """Whether a mission has been taken and the robot stands at the dock still. Classic
+    robots with maps say so for half a second, without the time the mission began."""
+    return (state.activity is RobotActivity.RECHARGING
+            and state.clean_mission_status is not None
+            and state.clean_mission_status.started_at is None)
+
+
+async def once_it_drives(states: AsyncGenerator[RobotState, None]) -> RobotState:
+    """The state now, or the next one when the robot is just starting."""
+    async with contextlib.aclosing(states):
+        state = await anext(states)
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(_SETTLE):
+                while is_starting(state):
+                    state = await anext(states)
+    return state
+
+
 def stopped(_before: RobotState, now: RobotState) -> bool:
     """Whether the mission is over. A robot also goes to its dock in the middle of one,
     to empty its bin or to wash the pad."""
@@ -190,7 +209,8 @@ async def _last_state(
     """The state with which the robot has done it, or the last one within `wait`.
 
     One that seems to have done it before the command was sent can still be about to
-    leave that state, after a start() a moment ago. So it gets `_SETTLE` to say so."""
+    leave that state, after a start() a moment ago. So it gets `_SETTLE` to say so. The
+    same for one that has taken a mission and does not drive yet."""
     clock = asyncio.get_running_loop().time
     now, settled = before, clock() + (_SETTLE if done(before, before) else 0)
     coming: asyncio.Future[RobotState] | None = None
@@ -201,7 +221,12 @@ async def _last_state(
                 await asyncio.wait(
                     {coming}, timeout=settled - clock() if done(before, now) else None)
                 if coming.done():
+                    was_starting = is_starting(now)
                     now, coming = coming.result(), None
+                    if done in _BEGINS and is_starting(now) and not was_starting:
+                        settled = clock() + _SETTLE
+                    elif was_starting and not is_starting(now):
+                        settled = clock()
     except TimeoutError:
         pass
     finally:
