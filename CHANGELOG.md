@@ -9,7 +9,8 @@ What changed for a user of the library. What robots and the cloud send is in
 ### Added
 
 - `rest.edit_schedule(schedule, edit)` changes what `robot.change_schedule()` has no argument for, such
-  as the frequency, and leaves the rest of the schedule and its group as it is.
+  as the frequency, and leaves the rest of the schedule and its group as it is. `rest.remove_schedule(schedule)`
+  deletes one and keeps the others of its group.
   [`settings.md`](docs/protocol/settings.md#change-a-schedule)
 
 ### Fixed

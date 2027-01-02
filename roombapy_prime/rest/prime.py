@@ -51,7 +51,7 @@ from ..models import (
 from ..models.enums_common import _enum_or_none
 from ..models.p2map_info import RoomMetadataEntry, rooms_of_map
 from ..models.schedules_dnd import read_schedules
-from ._schedules import change_entry, edited_options
+from ._schedules import change_entry, edited_options, remove_entry
 from ._transport import _LOGGER, _page, _path_segment
 from .errors import RestError
 from .._redact import mask_id
@@ -475,6 +475,12 @@ class PrimeRestClient(CloudRestClient):
         Reads, waits and raises as `set_schedule_enabled()`. Nothing is sent when `edit` raises.
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#change-a-schedule"""
         return await change_entry(self, schedule, lambda options: edited_options(options, edit))
+
+    async def remove_schedule(self, schedule: Schedule) -> None:
+        """Deletes one schedule of `list_schedules()`. The others of its group stay, which
+        `delete_schedule()` deletes too. Reads, waits and raises as `set_schedule_enabled()`.
+        https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/settings.md#add-or-delete-a-schedule"""
+        await remove_entry(self, schedule)
 
     async def _put_schedules(
         self, household_id: str, household_schedule_id: str, schedules: list[dict[str, Any]]

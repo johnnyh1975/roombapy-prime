@@ -297,7 +297,8 @@ such as a new one with another frequency: `create_schedules()`, `update_schedule
   answered with HTTP 500, which does not say which are missing.
 - **One schedule per call.** With several, the server answers 200 and keeps only the last. The
   library logs a warning.
-- **Two ids look alike.** Delete with `household_schedule_id`. The `schedule_id` inside has a
+- **`remove_schedule()` deletes one**, `delete_schedule()` its whole group.
+- **Two ids look alike.** Delete a group with `household_schedule_id`. The `schedule_id` inside has a
   suffix more, and deleting with it gives HTTP 500.
 - **`update_schedules()` replaces the whole group.** Send every entry of it back; what is missing
   is deleted. What the library does not know in an entry (`options.unknown_fields`) is sent too.

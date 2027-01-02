@@ -170,6 +170,19 @@ async def test_a_frequency_from_a_newer_app_survives_an_edit(monkeypatch: pytest
     assert (hall["name"], hall["frequency"]) == ("Moon", "EVERY_MOON")
 
 
+@pytest.mark.asyncio
+async def test_removing_a_schedule_keeps_the_others_of_its_group(monkeypatch: pytest.MonkeyPatch) -> None:
+    cloud = _Cloud()
+    rest = cloud.account(monkeypatch).prime_rest()
+    hall, _, attic = await rest.list_schedules()
+    bath = copy.deepcopy(cloud.groups["G1"][1])
+
+    await rest.remove_schedule(hall)
+    await rest.remove_schedule(attic)
+
+    assert cloud.groups == {"G1": [bath]}
+
+
 def test_what_a_newer_app_wrote_is_sent_back() -> None:
     region = {"region_id": "3", "type": "newid"}
     assert Region.from_json(region).to_json() == region
