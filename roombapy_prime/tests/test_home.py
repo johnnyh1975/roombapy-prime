@@ -596,6 +596,14 @@ async def test_a_closed_home_says_so_also_for_what_the_cloud_keeps(home: Home, n
 
 
 @pytest.mark.asyncio
+async def test_a_closed_home_is_not_followed(home: Home) -> None:
+    await home.close()
+
+    with pytest.raises(ShadowConnectionError, match="This home was closed"):
+        await anext(home.watch_current_states())
+
+
+@pytest.mark.asyncio
 async def test_a_closed_home_looks_up_no_household(home: Home) -> None:
     robot = home.robot("Downstairs", PrimeRobot)
     await home.close()

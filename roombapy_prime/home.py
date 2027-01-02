@@ -395,7 +395,11 @@ class Home:
 
         A robot that cannot be reached, now or later, reports its `error` once and is tried
         again, first after 5 seconds and later every minute; one that refuses the login or
-        its password is not. Robots that get controllable later are followed, too."""
+        its password is not. Robots that get controllable later are followed, too.
+
+        Raises ShadowConnectionError when the home is closed already."""
+        if self._closed:  # Ending here would let a loop around this spin.
+            raise closed_error("This home")
         # One place for each robot: a slow caller gets the newest state of each, and
         # none is lost to a robot that reports more often.
         news = asyncio.Event()
