@@ -11,7 +11,7 @@ from aiomqtt.exceptions import MqttConnectError
 from paho.mqtt.packettypes import PacketTypes
 from paho.mqtt.reasoncodes import ReasonCode
 
-from roombapy_prime import CloudErrorReason, NotSupportedError, ShadowError, UnknownRobotError
+from roombapy_prime import ErrorReason, NotSupportedError, ShadowError, UnknownRobotError
 from roombapy_prime import account as account_module
 from roombapy_prime._mqtt_connection import MqttConnection
 from roombapy_prime.account import CLASSIC, PRIME, CloudAccount
@@ -110,7 +110,7 @@ def test_generation_has_three_answers_and_refuses_a_foreign_blid() -> None:
     assert account.generation(_UNKNOWN_BLID) is None
     with pytest.raises(UnknownRobotError) as caught:
         account.generation("NOT-ON-THIS-ACCOUNT")
-    assert caught.value.reason is CloudErrorReason.ROBOT_UNKNOWN
+    assert caught.value.reason is ErrorReason.ROBOT_UNKNOWN
     assert str(caught.value) == "…OUNT is not a robot on this account"
 
 
@@ -380,7 +380,7 @@ class TestOneLoginForEveryPrimeRobot:
 
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("reason", [CloudErrorReason.ACCOUNT_LOCKED, CloudErrorReason.CREDENTIALS_REJECTED])
+    @pytest.mark.parametrize("reason", [ErrorReason.ACCOUNT_LOCKED, ErrorReason.CREDENTIALS_REJECTED])
     async def test_a_refused_login_is_not_tried_again_for_a_quarter_of_an_hour(self, reason) -> None:
         """A robot with auto_refresh asks every minute; each attempt counts
         towards the lock of the account."""
@@ -868,7 +868,7 @@ class TestATokenRefusedBeforeItsTime:
                 account_module, "login", AsyncMock(return_value=_prime_login("new", 3600))) as fake:
             with pytest.raises(ShadowError) as caught:
                 await robot.connect()
-            assert caught.value.reason is CloudErrorReason.CONNECT_REFUSED
+            assert caught.value.reason is ErrorReason.CONNECT_REFUSED
             await robot.connect()
         assert fake.await_count == 1
         await account.close()

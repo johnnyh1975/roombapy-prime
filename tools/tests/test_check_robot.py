@@ -28,8 +28,8 @@ from roombapy_prime import (
     AuthCredentialsError,
     ClassicSmartRobot,
     CloudAccount,
-    CloudError,
-    CloudErrorReason,
+    RoombaError,
+    ErrorReason,
     Home,
     NotSupportedError,
     RobotLoginEntry,
@@ -887,7 +887,7 @@ def test_a_name_within_another_leaves_nothing_of_it() -> None:
     (NotSupportedError("not with this robot"), "SKIPPED"),
     (RobotNotReadyError("no topic prefix"), "FAILED"),
 ])
-async def test_what_a_robot_does_not_have_is_no_failure(error: CloudError, status: str) -> None:
+async def test_what_a_robot_does_not_have_is_no_failure(error: RoombaError, status: str) -> None:
     checks = Checks(Report())
     assert await checks.run("Parts", AsyncMock(side_effect=error), str) is None
     assert checks.report.results[0].status == status
@@ -1080,7 +1080,7 @@ def test_what_to_do_about_a_certificate_is_on_the_screen_only(
 ) -> None:
     advice = "run '/Applications/Python 3.13/Install Certificates.command'"
     checks = Checks(Report())
-    told = checks.told(CloudError(advice, reason=CloudErrorReason.SSL_LOCAL_TRUST_STORE))
+    told = checks.told(RoombaError(advice, reason=ErrorReason.SSL_LOCAL_TRUST_STORE))
     check_robot._last_words(_args(), checks)
     assert "Applications" not in told and "ssl_local_trust_store" in told
     assert advice in capsys.readouterr().out

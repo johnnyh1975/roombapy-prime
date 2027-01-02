@@ -39,7 +39,7 @@ async def main() -> None:
 
         print("\nThe state now and after each change (Ctrl+C to stop)...")
         async for state in robot.watch_current_state():
-            print(f"Battery: {state.bat_pct} %, {state.activity or 'unknown'}")
+            print(f"Battery: {state.battery_percent} %, {state.activity or 'unknown'}")
 
 
 if __name__ == "__main__":

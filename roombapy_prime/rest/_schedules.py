@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from ..errors import CloudErrorReason, InvalidArgumentError
+from ..errors import ErrorReason, InvalidArgumentError
 from ..models import HouseholdSchedule, Schedule, ScheduleOptions
 from .errors import RestError
 
@@ -90,7 +90,7 @@ async def _group_of(rest: PrimeRestClient, schedule: Schedule) -> list[dict[str,
         one["schedule_id"] for one in readable if one["options"].get("deleted") is not True]:
         raise InvalidArgumentError(
             f"The schedule {schedule.name!r} is no longer there; read them again with "
-            "list_schedules().", reason=CloudErrorReason.SCHEDULE_UNKNOWN)
+            "list_schedules().", reason=ErrorReason.SCHEDULE_UNKNOWN)
     if len(readable) != len(entries):
         raise RestError(
             "The group of this schedule holds an entry that cannot be read, and sending "

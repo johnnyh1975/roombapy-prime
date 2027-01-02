@@ -13,7 +13,7 @@ from typing import Literal, Unpack, overload
 from ._commands import loosely
 from ._redact import mask_id
 from .auth import RobotCapabilities, RobotLoginEntry, is_classic_sku, is_prime_sku
-from .errors import CloudErrorReason, InvalidArgumentError, NotSupportedError
+from .errors import ErrorReason, InvalidArgumentError, NotSupportedError
 from .models import (
     ClassicFavorite,
     ClassicMap,
@@ -189,13 +189,13 @@ class Robot:
 
     async def list_missions(
         self, *, limit: int | None = None, before: int | None = None,
-        include_canceled: bool = False,
+        include_cancelled: bool = False,
     ) -> list[MissionHistoryEntry]:
         """The past missions, newest first. `before` is the `start_time` of one: only
         older ones come back. Raises RestError, and NotSupportedError without
         `on_account`."""
         return await self._cloud("list_missions()").list_missions(
-            self.blid, limit=limit, before=before, include_canceled=include_canceled)
+            self.blid, limit=limit, before=before, include_cancelled=include_cancelled)
 
     async def get_parts(self) -> RobotPartsInfo:
         """How worn the parts are. Raises as `list_missions()`."""
@@ -411,7 +411,7 @@ class Robot:
         names = ", ".join(sorted(repr(one.name) for one in known if one.name)) or "none"
         raise InvalidArgumentError(
             f"{self._label} has no favorite {wanted!r}. It has: {names}.",
-            reason=CloudErrorReason.FAVORITE_UNKNOWN)
+            reason=ErrorReason.FAVORITE_UNKNOWN)
 
     async def find(self) -> None:
         """Makes the robot chime."""
@@ -576,7 +576,7 @@ def need_map(maps: Sequence[object], rooms: Sequence[str | Room]) -> None:
         raise InvalidArgumentError(
             f"This robot has no map {named.map_name or named.map_id!r}: the rooms are those of "
             "another robot, or the map is gone. Take them from list_rooms() of this one.",
-            reason=CloudErrorReason.ROOM_UNKNOWN)
+            reason=ErrorReason.ROOM_UNKNOWN)
 
 
 #: First letters of Classic models that keep no map, for a robot that does not say: seen

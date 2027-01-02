@@ -21,7 +21,7 @@ from roombapy_prime import (
     AuthRateLimitedError,
     AuthSSLError,
     AuthTimeoutError,
-    CloudErrorReason,
+    ErrorReason,
     Home,
     RestError,
     open_home,
@@ -59,7 +59,7 @@ def advice(err: AuthError) -> str:
     if isinstance(err, AuthCredentialsError):
         # The reason decides: a locked account needs ten quiet minutes, and a new
         # password does not help.
-        if err.reason is CloudErrorReason.ACCOUNT_LOCKED:
+        if err.reason is ErrorReason.ACCOUNT_LOCKED:
             return "Account locked after too many attempts: wait ten minutes."
         return "Login rejected: check the username and password."
     if isinstance(err, AuthRateLimitedError):

@@ -18,7 +18,7 @@ from ._mqtt_connection import MqttConnection
 from ._mqtt_turns import Turns
 from ._redact import redact_topic, redact_topics
 from ._tasks import first_of
-from .errors import CloudErrorReason, ShadowError, SubscriptionRejectedError
+from .errors import ErrorReason, ShadowError, SubscriptionRejectedError
 
 #: The name that callers set a level for.
 _LOGGER = logging.getLogger("roombapy_prime.mqtt_client")
@@ -154,7 +154,7 @@ class MqttSubscriptions:
             raise ShadowError(
                 "The connection to iRobot's cloud is down, so nothing can be listened to. Try "
                 "again in a few minutes.",
-                reason=CloudErrorReason.CONNECTION_FAILED,
+                reason=ErrorReason.CONNECTION_FAILED,
             )
         tasks: dict[str, asyncio.Task[Any]] = {}
         for topic in topics:
@@ -210,7 +210,7 @@ class MqttSubscriptions:
                 "Could not listen to the robot: the connection to iRobot's cloud had just "
                 "dropped. Try again. (SUBSCRIBE not sent, paho rc by topic: "
                 f"{ {redact_topic(t): c for t, c in not_sent.items()} })",
-                reason=CloudErrorReason.SUBSCRIPTION_NOT_SENT,
+                reason=ErrorReason.SUBSCRIPTION_NOT_SENT,
             )
         if rejected:
             raise SubscriptionRejectedError(

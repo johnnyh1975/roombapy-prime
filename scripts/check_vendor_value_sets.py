@@ -183,7 +183,7 @@ NO_VENDOR_ENUM: dict[str, str] = {
     "CleaningPasses": "Public API vocabulary; the wire field is twoPass, a bool.",
     "LiquidAmountLevel": "Public API vocabulary for pad wetness levels.",
     "SoftwareScrub": "Public API on/off wrapper over the swScrub integer.",
-    "CloudErrorReason": (
+    "ErrorReason": (
         "This library's classification of its own failures -- transport, "
         "account, HTTP -- for callers to translate. Never on the wire."
     ),

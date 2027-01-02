@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from roombapy_prime import (
-    CloudErrorReason,
+    ErrorReason,
     CommandError,
     InvalidArgumentError,
     NotSupportedError,
@@ -193,7 +193,7 @@ async def test_a_robot_that_keeps_its_old_schedule_is_an_error(
     with pytest.raises(CommandError, match="did not report it within 0.05 s") as caught:
         await classic.change_schedule(first, enabled=False)
 
-    assert caught.value.reason is CloudErrorReason.ROBOT_DID_NOT_REACT
+    assert caught.value.reason is ErrorReason.ROBOT_DID_NOT_REACT
 
 
 @pytest.mark.asyncio

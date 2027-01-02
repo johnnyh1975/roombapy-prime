@@ -32,7 +32,7 @@ async with open_home(username, password, "DE") as home:
 
 ```python
 state = await robot.get_current_state()
-print(state.bat_pct, "%", state.activity)
+print(state.battery_percent, "%", state.activity)
 ```
 
 `activity` is a [`RobotActivity`](missions.md#status-now), such as `cleaning`,
@@ -60,7 +60,7 @@ network.
 
 ```python
 async for state in robot.watch_current_state():
-    print(state.bat_pct, "%", state.activity)
+    print(state.battery_percent, "%", state.activity)
 ```
 
 The first state comes at once, the next whenever something changed. Each one is
@@ -174,8 +174,8 @@ The attributes of `RobotState`, shadow `ro-currentstate`.
 
 | Attribute | Key | Is | Known from |
 |---|---|---|---|
-| `bat_pct` | `batPct` | battery in percent | seen |
-| `clean_mission_status` | `cleanMissionStatus` | [what the robot does](missions.md#status-now) | seen |
+| `battery_percent` (`bat_pct`) | `batPct` | battery in percent | seen |
+| `mission` (`clean_mission_status`) | `cleanMissionStatus` | [what the robot does](missions.md#status-now) | seen |
 | `dock` | `dock` | [the dock](#dock) | seen |
 | `bin.present` | `bin.present` | the bin is in | seen |
 | `bin.full` | `bin.full` | the bin is full | Classic |

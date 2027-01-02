@@ -9,8 +9,8 @@ arguments. What calls return or raise differs in a few places. Look for these in
 
 | You use | New in 1.3 | What to do |
 |---|---|---|
-| a text for each `CloudErrorReason` | eight more reasons, and another one for wrong arguments | [add the texts](#new-reasons-of-errors) |
-| `PrimeRobot.connect()` with `auto_refresh=True`, and `except ShadowError` | it can raise an `AuthError` when the login has to be renewed and is refused; before, that came as a `ShadowError` | catch `CloudError`, or `AuthError` too |
+| a text for each `ErrorReason` | eight more reasons, and another one for wrong arguments | [add the texts](#new-reasons-of-errors) |
+| `PrimeRobot.connect()` with `auto_refresh=True`, and `except ShadowError` | it can raise an `AuthError` when the login has to be renewed and is refused; before, that came as a `ShadowError` | catch `RoombaError`, or `AuthError` too |
 | `estimate`, `unit`, `confidence` of a `TimeEstimate` | None when the cloud did not send them; before 0.0 and an empty text | check for None before you add them up |
 | `is_default`, `is_deleted`, `is_hidden` of a `FavoriteV1` | None when the cloud did not say; before False | `if favorite.is_hidden:` stays right, `is False` does not |
 | `str(status.error_text)`, or all keys of it | `str()` is the name of the error, and there is one key more, `label` | take `text["title"]` and `text["content"]` as before |
@@ -64,6 +64,18 @@ On the robot. The old calls stay, for what the new ones leave out.
 | `rest.get_mission_history(blid)`, `rest.get_robot_parts(blid)` | `robot.list_missions()`, `robot.get_parts()` | the same for both kinds of robots |
 | a guess from the age of the state | `is_online()`, `watch_online()` | |
 
+Names of 1.2 with a clearer one beside them. The old ones stay valid, as the same class or the same
+value:
+
+| 1.2 | 1.3 |
+|---|---|
+| `CloudError`, `CloudErrorReason` | `RoombaError`, `ErrorReason`: they also come from a robot on the local network |
+| `CurrentStateShadow` | `RobotState` |
+| `state.bat_pct`, `state.clean_mission_status` | `state.battery_percent`, `state.mission` |
+| `sqft`, `mission_start_time` of the mission now | `square_feet_covered`, `started_at`, as in the history |
+| `duration_m` of a mission in the history | `duration_minutes` |
+| `rest.get_missions(blid, include_canceled=True)` | `rest.list_missions(blid, include_cancelled=True)` |
+
 On `account.prime_rest()`:
 
 | 1.2 | 1.3 |
@@ -83,6 +95,7 @@ These names of 1.3.0b1 and 1.3.0b2 are others now. Nothing of 1.2 went.
 |---|---|
 | `RoomRobot` | `SmartRobot` |
 | `robot.get_rooms()`, `robot.get_missions()` | `robot.list_rooms()`, `robot.list_missions()` |
+| `robot.get_missions(include_canceled=True)` | `robot.list_missions(include_cancelled=True)` |
 | `SettingsChanges` | `PrimeSettingsChanges` |
 | `home.add_local(address, blid, password)` | `home.add_local(address, blid=blid, password=password)` |
 
@@ -96,7 +109,7 @@ takes one local connection: close the one your program has with roombapy, or han
 
 ## New reasons of errors
 
-`CloudErrorReason` has eight more than in 1.2: `not_supported`, `robot_did_not_react`, `robot_offline`,
+`ErrorReason` has eight more than in 1.2: `not_supported`, `robot_did_not_react`, `robot_offline`,
 `local_password_rejected`, `room_unknown`, `favorite_unknown`, `schedule_unknown` and
 `invalid_argument`. An `InvalidArgumentError` had `request_refused` in 1.2, which now means a refusal
 by iRobot alone. A program that shows a text for each reason needs

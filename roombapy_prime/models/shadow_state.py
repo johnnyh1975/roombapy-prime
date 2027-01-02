@@ -7,6 +7,7 @@ from ..vendor_errors import _labelled_error
 from ..vendor_errors_classic import classic_dock_text, classic_not_ready_text, classic_vendor_error
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import IntEnum, StrEnum
 from typing import Any
 
@@ -14,7 +15,7 @@ from .enums_common import _enum_or_none
 from .error_texts import ErrorText, _as_text
 from .robot_settings import CapabilityFlags, DigiCap
 
-from ._shape import _as_list
+from ._shape import _as_list, _moment
 __all__ = [
     "BinStatus",
     "ClassicShadowState",
@@ -387,6 +388,16 @@ class CleanMissionStatus:
             # The phase can stay at the way home when the robot is there.
             return RobotActivity.DOCKED
         return known
+
+    @property
+    def started_at(self) -> datetime | None:
+        """`mission_start_time` as a time in UTC, None when there is none."""
+        return _moment(self.mission_start_time)
+
+    @property
+    def square_feet_covered(self) -> int | None:
+        """`sqft`: cleaned so far, in square feet."""
+        return self.sqft
 
     @property
     def error_text(self) -> ErrorText | None:
@@ -898,6 +909,16 @@ class RobotState:
     pmap_share: PmapShareStatus | None = None
     hw_debugger: HwDebugStatus | None = None
     streaming_video: StreamingVideoStatus | None = None
+
+    @property
+    def battery_percent(self) -> int | None:
+        """`bat_pct`: how full the battery is."""
+        return self.bat_pct
+
+    @property
+    def mission(self) -> CleanMissionStatus | None:
+        """`clean_mission_status`: the mission now, its error and what keeps it from starting."""
+        return self.clean_mission_status
 
     @property
     def activity(self) -> RobotActivity | None:

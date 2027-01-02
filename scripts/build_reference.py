@@ -291,6 +291,8 @@ def build() -> str:
         doc = inspect.getdoc(obj) if not isinstance(obj, (str, tuple, frozenset)) else ""
         if _kind(obj) == "constant":
             doc = ""
+        if isinstance(obj, type) and obj.__name__ != name:
+            doc = f"`{obj.__name__}`, by its name in 1.2."
         out.append(f"| `{name}` | {_kind(obj)} | {_summary(doc)} |")
     out += ["", *_entry_points(pkg), "## Clients", ""]
     for name in CLIENTS:

@@ -36,7 +36,7 @@ async def main() -> None:
 
         print("\n== Recent mission history ==")
         for entry in await robot.list_missions(limit=5):
-            duration = f"{entry.duration_m} min" if entry.duration_m is not None else "?"
+            duration = f"{entry.duration_minutes} min" if entry.duration_minutes is not None else "?"
             coverage = f"{entry.square_feet_covered} sq ft" if entry.square_feet_covered is not None else "?"
             print(f"  - {entry.started_at}: {entry.result or entry.done_code}, {duration}, {coverage}")
             if entry.error_text is not None:

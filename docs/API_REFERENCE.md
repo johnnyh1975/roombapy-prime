@@ -193,15 +193,15 @@ Many models have the answer they were read from in `raw`.
 
 ## Errors
 
-Everything the cloud can do wrong is a `CloudError`:
+Every error of this library is a `RoombaError` (in 1.2 `CloudError`, which stays valid):
 
 ```python
-from roombapy_prime import CloudError, CloudErrorReason
+from roombapy_prime import ErrorReason, RoombaError
 
 try:
     maps = await rest.list_maps(blid)
-except CloudError as err:
-    if err.reason is CloudErrorReason.RATE_LIMITED:
+except RoombaError as err:
+    if err.reason is ErrorReason.RATE_LIMITED:
         wait = getattr(err, "retry_after", None) or 60
     print(err.reason)       # a fixed name, made for translating
 ```

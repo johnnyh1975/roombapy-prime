@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import PurePath
 from typing import TypeVar
 
-from roombapy_prime import CloudError, CloudErrorReason, CommandError
+from roombapy_prime import RoombaError, ErrorReason, CommandError
 from roombapy_prime.models import RobotState
 
 from ._stop import Stopper
@@ -73,10 +73,10 @@ class Checks:
         kind = type(err).__name__
         if isinstance(err, CheckError):
             return str(err)
-        if isinstance(err, CloudError):
+        if isinstance(err, RoombaError):
             self.unreachable |= err.reason in (
-                CloudErrorReason.CONNECTION_FAILED, CloudErrorReason.CONNECT_REFUSED)
-            self.refused |= err.reason is CloudErrorReason.CREDENTIALS_REJECTED
+                ErrorReason.CONNECTION_FAILED, ErrorReason.CONNECT_REFUSED)
+            self.refused |= err.reason is ErrorReason.CREDENTIALS_REJECTED
             if err.reason.startswith("ssl_"):  # Has paths of this computer, so not in the report.
                 self.advice = str(err)
             seen = f" ({shown(err.state)})" if isinstance(err, CommandError) and err.state else ""
@@ -99,15 +99,15 @@ class Checks:
             return answer
         except Exception as err:  # noqa: BLE001 - whatever fails is the result
             took, self.error = time.monotonic() - begun, err
-            missing = isinstance(err, CloudError) and err.reason is CloudErrorReason.NOT_SUPPORTED
+            missing = isinstance(err, RoombaError) and err.reason is ErrorReason.NOT_SUPPORTED
             self.add(name, "SKIPPED" if missing else "FAILED", f"{took:.2f} s, {self.told(err)}")
             return None
 
 
 def shown(state: RobotState) -> str:
-    mission = state.clean_mission_status
+    mission = state.mission
     return (
-        f"{state.activity or 'unknown'}, battery {state.bat_pct} %, "
+        f"{state.activity or 'unknown'}, battery {state.battery_percent} %, "
         f"phase={mission and mission.phase} cycle={mission and mission.cycle} "
         f"error={mission and mission.error}"
     )

@@ -19,7 +19,7 @@ What changed for a user of the library. What robots and the cloud send is in
   that are for it, by name, id or as listed. A Classic robot gets the command over the local
   network, with the newest version of its map. `run_favorite()` of a `PrimeRobot` still takes a
   `FavoriteV1`. An unknown name raises `InvalidArgumentError` with the new reason
-  `CloudErrorReason.FAVORITE_UNKNOWN`. [`commands.md`](docs/protocol/commands.md#run-a-favorite)
+  `ErrorReason.FAVORITE_UNKNOWN`. [`commands.md`](docs/protocol/commands.md#run-a-favorite)
 - `list_schedules()` works on every robot: on Prime those of the household that are for it, on
   Classic those that the robot keeps itself. `change_schedule(schedule, enabled=False)` turns one off.
   [`settings.md`](docs/protocol/settings.md#schedules-of-a-classic-robot)
@@ -48,8 +48,11 @@ What changed for a user of the library. What robots and the cloud send is in
 - Tools: simulated Classic robots answer a search on the network, and keep schedules.
 - Tools: a simulated Max 775 Combo (`775`), which empties its bin and fills its water in the
   middle of a mission.
-- `RobotState` is the new name of `CurrentStateShadow`, beside `RobotSettings`. The old one is the same
-  class and stays. `rest.list_missions()` is `rest.get_missions()` by the name that the robot has for it.
+- Clearer names beside those of 1.2, which all stay valid: `RoombaError` and `ErrorReason` for `CloudError`
+  and `CloudErrorReason`, because the errors also come from a robot on the local network; `RobotState` for
+  `CurrentStateShadow`, with `battery_percent` and `mission`; `started_at`, `square_feet_covered` and
+  `duration_minutes` for a mission, now and in the history; `rest.list_missions()` for
+  `rest.get_missions()`. [`UPGRADING-1.3.md`](docs/UPGRADING-1.3.md#old-call-new-call) has the table.
 - `Schedule.raw`: the entry of a Classic robot as it sent it. `ClassicFavorite.is_deleted`.
 
 - New reasons of errors: `INVALID_ARGUMENT` for every `InvalidArgumentError` without a closer one
@@ -110,7 +113,7 @@ Names of 1.3.0b1 and 1.3.0b2 that change before 1.3.0; nothing of 1.2.0 does:
 - `RoomRobot` is `SmartRobot`: a robot with lasting maps. `ClassicSmartRobot` is a `ClassicRobot` and a
   `SmartRobot`, and a `PrimeRobot` is one, too.
 - `robot.get_rooms()` is `list_rooms()` and `robot.get_missions()` is `list_missions()`, like
-  `list_schedules()` and `list_favorites()`.
+  `list_schedules()` and `list_favorites()`. Its argument is `include_cancelled`, as in `MissionResult`.
 - `SettingsChanges` is `PrimeSettingsChanges`, beside `ClassicSettingsChanges`.
 - `add_local("192.0.2.20", blid, password)` is `add_local("192.0.2.20", blid=blid, password=password)`:
   an id and a password given the wrong way round were not noticed.

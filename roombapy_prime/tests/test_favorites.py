@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from roombapy_prime import CloudErrorReason, Home, InvalidArgumentError, NotSupportedError
+from roombapy_prime import ErrorReason, Home, InvalidArgumentError, NotSupportedError
 from roombapy_prime.models import ClassicFavorite, FavoriteV1
 from roombapy_prime.rest import PrimeRestClient
 from roombapy_prime.robots import Favorite
@@ -192,7 +192,7 @@ async def test_a_favorite_by_its_name(
         InvalidArgumentError, match="has no favorite 'Attic'. It has: 'KITCHEN ', 'Kitchen', 'Twice', 'Twice'",
     ) as caught:
         await upstairs.run_favorite("Attic")
-    assert caught.value.reason is CloudErrorReason.FAVORITE_UNKNOWN
+    assert caught.value.reason is ErrorReason.FAVORITE_UNKNOWN
     with pytest.raises(InvalidArgumentError, match="A favorite is a name"):
         await upstairs.run_favorite(7)
     assert [one for robot in robots for one in robot.sent] == []

@@ -66,7 +66,7 @@ photos = decrypt_mission_images(files, review, registration.key(), app_id)
 - `app_id` must be the app id of the login that asks for the photos later. Keep
   it and the `registration` together, as safe as the password.
 - The account must be registered with the robot already (`user_cert` is true in
-  the login). Otherwise `register_device()` raises a `CloudError` with the reason
+  the login). Otherwise `register_device()` raises a `RoombaError` with the reason
   `not_supported` and writes nothing.
 - `cloud_env` is the robot's own `cloudEnv`.
 
@@ -81,7 +81,7 @@ in any release. A complete program is the tool `roombapy-prime-obstacle-images`.
 | `ReviewStatus.TIME_EXPIRED` | older than 7 days; the app stops showing it then | the data may still be there |
 | HTTP 404 right after the mission | the cloud has not processed the photos yet | try again later |
 | `get_mission_images_url()` is None though photos are listed | this app id has no registered key | register first |
-| `CloudError` with the reason `not_supported` | the login does not list the account as registered with the robot | nothing this library can do; it does not change the registration of a robot |
+| `RoombaError` with the reason `not_supported` | the login does not list the account as registered with the robot | nothing this library can do; it does not change the registration of a robot |
 | `ImageBundleError`: no image key for this app id | the mission was before the registration | take a later mission |
 | `ImageBundleError`: unknown layout | nobody has seen the real one yet | report the message; it holds no secrets |
 | fewer photos than `review.images` | a photo without key or file is left out | nothing to do |

@@ -22,7 +22,7 @@ from typing import Any, NamedTuple, NoReturn
 import aiohttp
 
 from ._redact import mask_id, redact_secrets
-from .errors import CloudError, CloudErrorReason, reason_for_status
+from .errors import RoombaError, ErrorReason, reason_for_status
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -77,17 +77,17 @@ async def _get_discovery(
     return disc
 
 
-class AuthError(CloudError):
+class AuthError(RoombaError):
     """The login failed. `reason` says why; the subclasses name the causes an
     application usually treats differently.
 
     A plain AuthError means that an answer had an unexpected shape.
     `raw_response` is that answer, with passwords and tokens removed."""
 
-    reason: CloudErrorReason = CloudErrorReason.RESPONSE_MALFORMED
+    reason: ErrorReason = ErrorReason.RESPONSE_MALFORMED
 
     def __init__(
-        self, message: str, raw_response: Any = None, *, reason: CloudErrorReason | None = None
+        self, message: str, raw_response: Any = None, *, reason: ErrorReason | None = None
     ) -> None:
         super().__init__(message, reason=reason)
         self.raw_response = redact_secrets(raw_response)
@@ -97,21 +97,21 @@ class AuthCredentialsError(AuthError):
     """The login was refused: wrong user name or password, or, with the
     reason ACCOUNT_LOCKED, a locked account. Do not retry on your own."""
 
-    reason: CloudErrorReason = CloudErrorReason.CREDENTIALS_REJECTED
+    reason: ErrorReason = ErrorReason.CREDENTIALS_REJECTED
 
 
 class AuthRateLimitedError(AuthError):
     """Too many programs use this account. Closing the iRobot app helps, a
     new password does not."""
 
-    reason: CloudErrorReason = CloudErrorReason.TOO_MANY_SESSIONS
+    reason: ErrorReason = ErrorReason.TOO_MANY_SESSIONS
 
 
 class AuthSSLError(AuthError):
     """iRobot's certificate could not be checked. `reason` tells a problem of
     this computer from an expired certificate."""
 
-    reason: CloudErrorReason = CloudErrorReason.SSL_UNVERIFIED
+    reason: ErrorReason = ErrorReason.SSL_UNVERIFIED
 
 
 class AuthConnectionError(AuthError):
@@ -119,13 +119,13 @@ class AuthConnectionError(AuthError):
     answer was complete (CONNECTION_BROKEN). The cause may be iRobot's side or the
     local network."""
 
-    reason: CloudErrorReason = CloudErrorReason.CONNECTION_FAILED
+    reason: ErrorReason = ErrorReason.CONNECTION_FAILED
 
 
 class AuthTimeoutError(AuthError):
     """iRobot's cloud did not answer in time."""
 
-    reason: CloudErrorReason = CloudErrorReason.TIMEOUT
+    reason: ErrorReason = ErrorReason.TIMEOUT
 
 
 def _raise_transport_error(exc: BaseException) -> NoReturn:
@@ -148,11 +148,11 @@ def _raise_transport_error(exc: BaseException) -> NoReturn:
         "The connection to iRobot's cloud broke off during login "
         f"({type(exc).__name__}). This is usually temporary -- please try "
         "again in a few minutes.",
-        reason=CloudErrorReason.CONNECTION_BROKEN,
+        reason=ErrorReason.CONNECTION_BROKEN,
     ) from exc
 
 
-def _ssl_diagnosis(exc: BaseException) -> tuple[CloudErrorReason, str]:
+def _ssl_diagnosis(exc: BaseException) -> tuple[ErrorReason, str]:
     """The reason for a certificate problem, and a text saying what to do.
     Login, REST and MQTT all use it.
 
@@ -171,7 +171,7 @@ def _ssl_diagnosis(exc: BaseException) -> tuple[CloudErrorReason, str]:
     )
 
     if reason and ("local issuer" in reason or "self signed" in reason or "self-signed" in reason or "unable to get" in reason):
-        return CloudErrorReason.SSL_LOCAL_TRUST_STORE, (
+        return ErrorReason.SSL_LOCAL_TRUST_STORE, (
             "Could not verify iRobot's cloud server certificate, because this machine "
             "has no trusted root certificate to check it against. This is a LOCAL setup "
             "problem, not an iRobot outage -- waiting will not fix it.\n\n"
@@ -185,13 +185,13 @@ def _ssl_diagnosis(exc: BaseException) -> tuple[CloudErrorReason, str]:
         )
 
     if reason and "expired" in reason:
-        return CloudErrorReason.SSL_CERTIFICATE_EXPIRED, (
+        return ErrorReason.SSL_CERTIFICATE_EXPIRED, (
             "iRobot's cloud server certificate has expired. This is on their end, not "
             "yours -- nothing to fix locally; it usually resolves within a few hours "
             "once they renew it." + hint
         )
 
-    return CloudErrorReason.SSL_UNVERIFIED, (
+    return ErrorReason.SSL_UNVERIFIED, (
         "Could not verify iRobot's cloud server certificate. Two causes are roughly "
         "equally likely and this error alone cannot tell them apart:\n"
         "  1. This machine's trusted-root store -- on macOS with Python from "
@@ -711,7 +711,7 @@ class LoginResult:
                 "Login succeeded but no robots were returned"
                 + _ownership_hint(self.conflicted_robots, self.conflicted_user_count),
                 self.raw,
-                reason=CloudErrorReason.NO_ROBOTS,
+                reason=ErrorReason.NO_ROBOTS,
             )
         if len(self.robots) > 1:
             listed = "\n".join(
@@ -724,7 +724,7 @@ class LoginResult:
                 f"target -- please name one explicitly:\n{listed}\n"
                 "The full ids are the keys of `robots`.",
                 self.raw,
-                reason=CloudErrorReason.ROBOT_AMBIGUOUS,
+                reason=ErrorReason.ROBOT_AMBIGUOUS,
             )
         return next(iter(self.robots.keys()))
 
@@ -1004,7 +1004,7 @@ async def _login_gigya(
                 "again now can extend it. Wait ten minutes without any "
                 f"attempt, then log in once. ({message})",
                 result,
-                reason=CloudErrorReason.ACCOUNT_LOCKED,
+                reason=ErrorReason.ACCOUNT_LOCKED,
             )
 
         if result.get("errorCode") == _GIGYA_WRONG_LOGIN_CODE:

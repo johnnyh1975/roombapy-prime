@@ -21,8 +21,8 @@ from roombapy_prime import (
     AuthRateLimitedError,
     AuthTimeoutError,
     CloudAccount,
-    CloudError,
-    CloudErrorReason,
+    RoombaError,
+    ErrorReason,
     Home,
     PrimeRobot,
     RobotActivity,
@@ -227,7 +227,7 @@ async def test_a_drop_ends_a_read_at_once_and_the_next_call_reconnects() -> None
             await read
         cloud.silent = False
         assert (await robot.get_current_state()).bat_pct == 80
-    assert caught.value.reason is CloudErrorReason.CONNECTION_BROKEN
+    assert caught.value.reason is ErrorReason.CONNECTION_BROKEN
     await home.close()
 
 
@@ -273,7 +273,7 @@ async def test_a_home_closed_during_a_login_opens_no_connection(
 
     with pytest.raises(ShadowConnectionError) as caught:
         await call
-    assert caught.value.reason is CloudErrorReason.NOT_CONNECTED
+    assert caught.value.reason is ErrorReason.NOT_CONNECTED
     assert broker.conns == []
 
 
@@ -299,7 +299,7 @@ async def test_closing_the_home_ends_its_watchers(disconnected_before: bool) -> 
     for task in watches:
         error = task.exception()
         assert isinstance(error, ShadowError)
-        assert error.reason is CloudErrorReason.NOT_CONNECTED
+        assert error.reason is ErrorReason.NOT_CONNECTED
 
 
 @pytest.mark.asyncio
@@ -396,9 +396,9 @@ def quick(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(CloudAccount, "REFUSAL_REUSE_SECONDS", 0.0)
 
 
-async def _attempts(home: Home, login: AsyncMock) -> tuple[int, list[CloudErrorReason]]:
+async def _attempts(home: Home, login: AsyncMock) -> tuple[int, list[ErrorReason]]:
     """How many logins watching asks for in a while, and the reasons it reports."""
-    reasons: list[CloudErrorReason] = []
+    reasons: list[ErrorReason] = []
 
     async def run() -> None:
         async with aclosing(home.watch_current_states()) as reports:
@@ -417,11 +417,11 @@ async def _attempts(home: Home, login: AsyncMock) -> tuple[int, list[CloudErrorR
 @pytest.mark.asyncio
 @pytest.mark.parametrize("error", [
     AuthCredentialsError("refused"),
-    AuthCredentialsError("locked", reason=CloudErrorReason.ACCOUNT_LOCKED),
+    AuthCredentialsError("locked", reason=ErrorReason.ACCOUNT_LOCKED),
     AuthRateLimitedError("too many sessions"),
 ])
 async def test_watching_asks_for_no_login_after_a_refused_one(
-    quick: None, monkeypatch: pytest.MonkeyPatch, error: CloudError,
+    quick: None, monkeypatch: pytest.MonkeyPatch, error: RoombaError,
 ) -> None:
     home = _home()
     _broker_of(home, expires=int(time.time()) - 60)
@@ -441,7 +441,7 @@ async def test_watching_goes_on_after_a_login_that_got_no_answer(
 
     more, reasons = await _attempts(home, _next_login(monkeypatch, AuthTimeoutError("none")))
 
-    assert more > 1 and reasons == [CloudErrorReason.TIMEOUT]
+    assert more > 1 and reasons == [ErrorReason.TIMEOUT]
     await home.close()
 
 
@@ -460,7 +460,7 @@ async def test_a_lost_answer_about_online_is_asked_for_again(
         nonlocal asked
         asked += 1
         if asked == 1:
-            raise ShadowError("no answer", reason=CloudErrorReason.TIMEOUT)
+            raise ShadowError("no answer", reason=ErrorReason.TIMEOUT)
         async for one in really():
             yield one
 

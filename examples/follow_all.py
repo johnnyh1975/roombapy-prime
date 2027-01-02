@@ -18,10 +18,10 @@ def shown(report: RobotReport) -> str:
     name = report.robot.name
     if report.state is None:  # it cannot be reached; the library goes on trying
         return f"{name}: {report.error}"
-    text = f"{name}: {report.state.bat_pct} %, {report.state.activity or 'unknown'}"
+    text = f"{name}: {report.state.battery_percent} %, {report.state.activity or 'unknown'}"
     if report.online is False:
         text += " (offline, its last state)"
-    status = report.state.clean_mission_status
+    status = report.state.mission
     if status is not None and status.error:
         text += f", error {status.error}"
         if status.error_text is not None:

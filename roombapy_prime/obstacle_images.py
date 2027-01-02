@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 import aiohttp
 
 from .auth import DEFAULT_REQUEST_TIMEOUT, GigyaSession, LoginResult
-from .errors import CloudError, CloudErrorReason, InvalidArgumentError, UnknownRobotError
+from .errors import RoombaError, ErrorReason, InvalidArgumentError, UnknownRobotError
 from .models._unpack import unpack
 from .models.obstacle_review import MissionImageReview, ObstacleImage
 from .rest._transport import send
@@ -71,12 +71,12 @@ MAX_BUNDLE_FILES = 256
 MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 
 
-class ImageBundleError(CloudError, ValueError):
+class ImageBundleError(RoombaError, ValueError):
     """A bundle that cannot be read or decrypted as expected -- including
     a layout this library has not seen. The message names what was
     found (sizes, keys), never key material."""
 
-    reason = CloudErrorReason.RESPONSE_MALFORMED
+    reason = ErrorReason.RESPONSE_MALFORMED
 
 
 def _crypto() -> Any:
@@ -244,9 +244,9 @@ def certificate_from_reply(data: Any) -> str:
     certificate = data.get("certification") if isinstance(data, Mapping) else None
     if not isinstance(certificate, str) or not certificate:
         keys = sorted(data) if isinstance(data, Mapping) else type(data).__name__
-        raise CloudError(
+        raise RoombaError(
             f"The certificate answer has no certification text (keys: {keys})",
-            reason=CloudErrorReason.RESPONSE_MALFORMED,
+            reason=ErrorReason.RESPONSE_MALFORMED,
         )
     return certificate
 
@@ -278,9 +278,9 @@ async def _post_cca(
     try:
         return json.loads(text)
     except json.JSONDecodeError as exc:
-        raise CloudError(
+        raise RoombaError(
             f"{url.rsplit('/', 1)[-1]} answered no JSON ({len(text)} characters)",
-            reason=CloudErrorReason.RESPONSE_MALFORMED,
+            reason=ErrorReason.RESPONSE_MALFORMED,
         ) from exc
 
 
@@ -330,19 +330,19 @@ async def register_device(
         raise InvalidArgumentError("The login carries no Gigya session (GigyaSession)")
     base = login.deployment.get("httpProdSecBaseAuth")
     if not isinstance(base, str) or not base:
-        raise CloudError(
+        raise RoombaError(
             "The discovery has no httpProdSecBaseAuth for the certificate service",
-            reason=CloudErrorReason.RESPONSE_MALFORMED,
+            reason=ErrorReason.RESPONSE_MALFORMED,
         )
     base = base.rstrip("/")
     robot = login.robots.get(blid)
     if robot is None:
         raise UnknownRobotError("The account has no robot with this id")
     if not robot.user_cert:
-        raise CloudError(
+        raise RoombaError(
             "The login does not list this account as registered with the robot "
             "(user_cert), and registering it is not supported",
-            reason=CloudErrorReason.NOT_SUPPORTED,
+            reason=ErrorReason.NOT_SUPPORTED,
         )
     key = key or DeviceKey.generate()
     app_certificate = certificate_from_reply(await _post_cca(

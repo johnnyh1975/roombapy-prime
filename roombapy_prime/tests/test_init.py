@@ -62,6 +62,8 @@ def test_all_matches_actual_exports() -> None:
         "CloudAccount",
         "CloudError",
         "CloudErrorReason",
+        "RoombaError",
+        "ErrorReason",
         "CloudRestClient",
         "CommandError",
         "ClassicEphemeralRobot",

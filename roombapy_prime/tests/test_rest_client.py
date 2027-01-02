@@ -26,7 +26,7 @@ from typing import Any
 import pytest
 
 from roombapy_prime.auth import CloudCredentials
-from roombapy_prime.errors import CloudErrorReason, InvalidArgumentError, reason_for_status
+from roombapy_prime.errors import ErrorReason, InvalidArgumentError, reason_for_status
 from roombapy_prime.models import (
     ClassicMap,
     ClassicRoom,
@@ -856,7 +856,7 @@ async def test_non_json_success_response_raises_rest_error() -> None:
     with pytest.raises(RestError, match="Non-JSON") as excinfo:
         await client.get_map_metadata("map123")
 
-    assert excinfo.value.reason is CloudErrorReason.RESPONSE_MALFORMED
+    assert excinfo.value.reason is ErrorReason.RESPONSE_MALFORMED
 
 
 # --- reactive 403 -> relogin -> retry (ported from cloud_api.py's _aws_get) --
@@ -1169,7 +1169,7 @@ async def test_request_chokepoint_ssl_error_gets_clear_message() -> None:
     # "certificate has expired" -- since 0.4.0 diagnosed as login does,
     # no longer one fixed "almost always temporary" for every cause.
     assert "certificate has expired" in str(excinfo.value)
-    assert excinfo.value.reason is CloudErrorReason.SSL_CERTIFICATE_EXPIRED
+    assert excinfo.value.reason is ErrorReason.SSL_CERTIFICATE_EXPIRED
     assert isinstance(excinfo.value.__cause__, aiohttp.ClientSSLError)
 
 
@@ -1233,21 +1233,21 @@ async def test_download_map_bundle_timeout_error_gets_clear_message() -> None:
 # Measured before this: against a local server, a connection dropped
 # mid-answer escaped as aiohttp.ServerDisconnectedError and a timeout from
 # the caller's session as a bare TimeoutError -- past every `except
-# RestError` and `except CloudError`.
+# RestError` and `except RoombaError`.
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("exc", "expected", "reason"),
     [
-        (aiohttp.ServerDisconnectedError(), RestConnectionError, CloudErrorReason.CONNECTION_BROKEN),
+        (aiohttp.ServerDisconnectedError(), RestConnectionError, ErrorReason.CONNECTION_BROKEN),
         (aiohttp.ClientPayloadError("transfer cut short"), RestConnectionError,
-         CloudErrorReason.CONNECTION_BROKEN),
+         ErrorReason.CONNECTION_BROKEN),
         (aiohttp.ClientOSError(104, "Connection reset by peer"), RestConnectionError,
-         CloudErrorReason.CONNECTION_BROKEN),
+         ErrorReason.CONNECTION_BROKEN),
         (aiohttp.ClientConnectorError(None, OSError("Name or service not known")), RestConnectionError,
-         CloudErrorReason.CONNECTION_FAILED),
-        (TimeoutError(), RestTimeoutError, CloudErrorReason.TIMEOUT),
+         ErrorReason.CONNECTION_FAILED),
+        (TimeoutError(), RestTimeoutError, ErrorReason.TIMEOUT),
     ],
     ids=["server-disconnected", "payload-cut", "connection-reset", "no-connection", "bare-timeout"],
 )
@@ -1256,7 +1256,7 @@ async def test_every_transport_failure_is_a_cloud_error(exc, expected, reason, c
     """`reason` separates the two RestConnectionError cases a person is
     told different things about: a connection that broke off, and none
     at all."""
-    from roombapy_prime.errors import CloudError
+    from roombapy_prime.errors import RoombaError
 
     client = PrimeRestClient(_NetworkFailingSession(exc), HTTP_BASE_AUTH, _dummy_credentials())
 
@@ -1266,7 +1266,7 @@ async def test_every_transport_failure_is_a_cloud_error(exc, expected, reason, c
         else:
             await client.download_map_bundle("https://presigned.example.invalid/bundle.tar.gz")
 
-    assert isinstance(excinfo.value, CloudError)
+    assert isinstance(excinfo.value, RoombaError)
     assert excinfo.value.__cause__ is exc
     assert excinfo.value.reason is reason
 
@@ -1275,9 +1275,9 @@ async def test_every_transport_failure_is_a_cloud_error(exc, expected, reason, c
 @pytest.mark.parametrize(
     ("status", "expected", "reason"),
     [
-        (502, RestServerError, CloudErrorReason.SERVER_ERROR),
-        (404, RestClientError, CloudErrorReason.REQUEST_REFUSED),
-        (200, RestError, CloudErrorReason.RESPONSE_MALFORMED),
+        (502, RestServerError, ErrorReason.SERVER_ERROR),
+        (404, RestClientError, ErrorReason.REQUEST_REFUSED),
+        (200, RestError, ErrorReason.RESPONSE_MALFORMED),
     ],
     ids=["502", "404", "200-not-json"],
 )
@@ -2117,7 +2117,7 @@ async def test_classic_get_pmap_umf_without_a_map_is_an_error_not_an_empty_map(b
     with pytest.raises(RestError, match="not a non-empty object") as excinfo:
         await client.get_pmap_umf("BLID1", "PM1", "V1")
 
-    assert excinfo.value.reason is CloudErrorReason.RESPONSE_MALFORMED
+    assert excinfo.value.reason is ErrorReason.RESPONSE_MALFORMED
 
 
 @pytest.mark.asyncio
@@ -2428,10 +2428,10 @@ async def test_robot_parts_raw_keeps_every_key_the_model_would_drop() -> None:
 @pytest.mark.parametrize(
     ("openssl_says", "reason", "wording"),
     [
-        ("unable to get local issuer certificate", CloudErrorReason.SSL_LOCAL_TRUST_STORE,
+        ("unable to get local issuer certificate", ErrorReason.SSL_LOCAL_TRUST_STORE,
          "waiting will not fix it"),
-        ("certificate has expired", CloudErrorReason.SSL_CERTIFICATE_EXPIRED, "on their end"),
-        ("some unfamiliar TLS failure", CloudErrorReason.SSL_UNVERIFIED, "trusted-root store"),
+        ("certificate has expired", ErrorReason.SSL_CERTIFICATE_EXPIRED, "on their end"),
+        ("some unfamiliar TLS failure", ErrorReason.SSL_UNVERIFIED, "trusted-root store"),
     ],
     ids=["local-trust-store", "expired", "unknown"],
 )
@@ -2461,11 +2461,11 @@ async def test_a_certificate_failure_is_diagnosed_as_login_diagnoses_it(
 @pytest.mark.parametrize(
     ("status", "reason"),
     [
-        (None, CloudErrorReason.RESPONSE_MALFORMED),
-        (200, CloudErrorReason.RESPONSE_MALFORMED),
-        (404, CloudErrorReason.REQUEST_REFUSED),
-        (429, CloudErrorReason.RATE_LIMITED),
-        (502, CloudErrorReason.SERVER_ERROR),
+        (None, ErrorReason.RESPONSE_MALFORMED),
+        (200, ErrorReason.RESPONSE_MALFORMED),
+        (404, ErrorReason.REQUEST_REFUSED),
+        (429, ErrorReason.RATE_LIMITED),
+        (502, ErrorReason.SERVER_ERROR),
     ],
 )
 def test_a_plain_rest_error_takes_its_reason_from_its_status(status, reason) -> None:
@@ -2475,16 +2475,16 @@ def test_a_plain_rest_error_takes_its_reason_from_its_status(status, reason) -> 
 
 
 def test_a_rest_error_subclass_keeps_its_own_reason_whatever_the_status() -> None:
-    assert RestConnectionError("x", status=502).reason is CloudErrorReason.CONNECTION_FAILED
-    assert RestSSLError("x", status=404).reason is CloudErrorReason.SSL_UNVERIFIED
-    assert RestRateLimitedError("x").reason is CloudErrorReason.RATE_LIMITED
-    assert RestHTTPError("x", 404).reason is CloudErrorReason.REQUEST_REFUSED
-    assert RestHTTPError("x", 503).reason is CloudErrorReason.SERVER_ERROR
+    assert RestConnectionError("x", status=502).reason is ErrorReason.CONNECTION_FAILED
+    assert RestSSLError("x", status=404).reason is ErrorReason.SSL_UNVERIFIED
+    assert RestRateLimitedError("x").reason is ErrorReason.RATE_LIMITED
+    assert RestHTTPError("x", 404).reason is ErrorReason.REQUEST_REFUSED
+    assert RestHTTPError("x", 503).reason is ErrorReason.SERVER_ERROR
 
 
 def test_an_explicit_reason_wins_over_the_status() -> None:
-    error = RestError("x", status=502, reason=CloudErrorReason.CONNECTION_BROKEN)
-    assert error.reason is CloudErrorReason.CONNECTION_BROKEN
+    error = RestError("x", status=502, reason=ErrorReason.CONNECTION_BROKEN)
+    assert error.reason is ErrorReason.CONNECTION_BROKEN
 
 
 # ── The Prime app's device list (0.7.1) ────────────────────────────────────
@@ -3555,6 +3555,10 @@ async def test_list_missions_is_the_same_call_for_both_kinds(client_class) -> No
     assert await client.get_missions("BLID1", limit=3, before=1780000000) == missions
     assert session.calls[1].params == call.params
 
+    session.queue_response(raw_body="[]")
+    await client.get_missions("BLID1", include_canceled=True)
+    assert "filterType" not in session.calls[2].params
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("client_class", [PrimeRestClient, ClassicRestClient])
@@ -3564,7 +3568,7 @@ async def test_list_missions_can_include_the_cancelled_ones(client_class, limit)
     session.queue_response(raw_body="[]")
     client = client_class(session, HTTP_BASE_AUTH, _dummy_credentials())
 
-    await client.list_missions("BLID1", limit=limit, include_canceled=True)
+    await client.list_missions("BLID1", limit=limit, include_cancelled=True)
 
     assert "filterType" not in session.calls[0].params
     assert session.calls[0].params["supportedDoneCodes"] == "dndEnd,returnHomeEnd"

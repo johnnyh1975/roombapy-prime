@@ -12,7 +12,7 @@ from datetime import time
 from typing import Any
 
 from ._commands import with_old_params
-from .errors import CloudErrorReason, InvalidArgumentError, NotSupportedError
+from .errors import ErrorReason, InvalidArgumentError, NotSupportedError
 from .models import Schedule, ScheduleFrequency
 from .models._shape import _as_list
 from .models.schedules_dnd import clock_time
@@ -176,7 +176,7 @@ class Edit:
 def _gone(schedule: Schedule) -> InvalidArgumentError:
     return InvalidArgumentError(
         f"The robot does not have the schedule {schedule.schedule_id!r} any more; read them "
-        "again with list_schedules().", reason=CloudErrorReason.SCHEDULE_UNKNOWN)
+        "again with list_schedules().", reason=ErrorReason.SCHEDULE_UNKNOWN)
 
 
 def _place(held: list[Any], schedule: Schedule, enabled: bool | None = None) -> int:

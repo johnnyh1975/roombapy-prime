@@ -28,7 +28,7 @@ import aiohttp
 
 from roombapy_prime._redact import mask_id
 from roombapy_prime.account import CloudAccount
-from roombapy_prime.errors import CloudError
+from roombapy_prime.errors import RoombaError
 from roombapy_prime.rest_client import ClassicRestClient, RestHTTPError
 
 from ._cli import add_account_arguments, require_blid, resolve_credentials, run_and_keep
@@ -244,7 +244,7 @@ async def _ask(
         else:
             entry["error"] = exc.reason.value if exc.reason else None
             entry["message"] = error_message(exc.raw_response)
-    except CloudError as exc:
+    except RoombaError as exc:
         entry["status"] = None
         entry["error"] = exc.reason.value if exc.reason else type(exc).__name__
     else:

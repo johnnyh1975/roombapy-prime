@@ -14,7 +14,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import CloudError, open_home
+from roombapy_prime import RoombaError, open_home
 
 
 async def main() -> None:
@@ -29,11 +29,11 @@ async def main() -> None:
         try:
             robot = await home.add_local(address, blid=blid, password=password)
             state = await robot.get_current_state()
-        except CloudError as err:
+        except RoombaError as err:
             # Another program may hold the robot's only local connection.
             print(f"The robot did not answer ({err.reason}): {err}", file=sys.stderr)
             sys.exit(1)
-        print(f"{robot.name} ({robot.sku}): {state.bat_pct} %, {state.activity or 'unknown'}")
+        print(f"{robot.name} ({robot.sku}): {state.battery_percent} %, {state.activity or 'unknown'}")
 
 
 if __name__ == "__main__":

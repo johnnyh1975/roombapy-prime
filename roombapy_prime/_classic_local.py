@@ -20,7 +20,7 @@ from ._classic_heard import Heard
 from ._classic_params import classic_params
 from ._classic_settings import missing, to_wire
 from ._commands import room_on
-from .errors import CloudErrorReason, CommandError, InvalidArgumentError
+from .errors import ErrorReason, CommandError, InvalidArgumentError
 from .models import (
     ClassicFavorite,
     ClassicMap,
@@ -95,7 +95,7 @@ async def _in_time(connecting: Awaitable[None]) -> None:
         raise ShadowConnectionError(
             f"No local connection to the robot within {CONNECT_TIMEOUT:g} s. Check its address, "
             "that it has power, and that no other program is connected to it.",
-            reason=CloudErrorReason.TIMEOUT) from None
+            reason=ErrorReason.TIMEOUT) from None
 
 
 class ClassicLocal:
@@ -174,8 +174,8 @@ class ClassicLocal:
                 raise ShadowConnectionError(
                     "The local connection to the robot is down at the moment. Try again shortly."
                     if self._given is None else "The RoombaClient is not connected; call its connect()",
-                    reason=(CloudErrorReason.CONNECTION_FAILED if self._given is None
-                            else CloudErrorReason.NOT_CONNECTED),
+                    reason=(ErrorReason.CONNECTION_FAILED if self._given is None
+                            else ErrorReason.NOT_CONNECTED),
                 )
             return self._client
 
@@ -351,7 +351,7 @@ class ClassicLocal:
         raise CommandError(
             f"The change was sent, and the robot did not report it within {wait:g} s: "
             f"{', '.join(missing(changes, desired, client.reported))}.",
-            reason=CloudErrorReason.ROBOT_DID_NOT_REACT)
+            reason=ErrorReason.ROBOT_DID_NOT_REACT)
 
     async def schedules(self) -> list[Schedule]:
         """Raises NotSupportedError and ShadowError."""
@@ -378,7 +378,7 @@ class ClassicLocal:
             raise CommandError(
                 "The schedule was sent, and the robot did not report it within "
                 f"{_SCHEDULE_TIMEOUT:g} s. Look with list_schedules() before you send it again.",
-                reason=CloudErrorReason.ROBOT_DID_NOT_REACT)
+                reason=ErrorReason.ROBOT_DID_NOT_REACT)
         return held[0]
 
     @contextlib.contextmanager
@@ -433,7 +433,7 @@ class ClassicLocal:
             self._unreported = None
             raise ShadowConnectionError(
                 "The change did not go out, for the connection to the robot broke off. Try again.",
-                reason=CloudErrorReason.PUBLISH_NOT_DELIVERED) from err
+                reason=ErrorReason.PUBLISH_NOT_DELIVERED) from err
 
     async def room_params(
         self, params: Sequence[CommandParams | None]
@@ -458,7 +458,7 @@ class ClassicLocal:
             raise ShadowError(
                 f"The robot is connected and did not say within {_KEYS_TIMEOUT:g} s what it is. "
                 "Try again.",
-                reason=CloudErrorReason.TIMEOUT,
+                reason=ErrorReason.TIMEOUT,
             )
         _address, blid, password = self._access
         said = {key: reported.get(key) for key in ("name", "sku", "cap", "softwareVer")}
@@ -499,11 +499,11 @@ def _settings_of(client: RoombaClient) -> RobotSettings:
 def _said_nothing() -> ShadowError:
     return ShadowError(
         f"The robot is connected and did not send its state within {FIRST_STATE_TIMEOUT:g} s. "
-        "Try again.", reason=CloudErrorReason.TIMEOUT)
+        "Try again.", reason=ErrorReason.TIMEOUT)
 
 
 def _refused(err: Exception) -> ShadowError:
-    return ShadowError(str(err), reason=CloudErrorReason.LOCAL_PASSWORD_REJECTED)
+    return ShadowError(str(err), reason=ErrorReason.LOCAL_PASSWORD_REJECTED)
 
 
 def as_prime_map(one: ClassicMap) -> P2MapVersion:

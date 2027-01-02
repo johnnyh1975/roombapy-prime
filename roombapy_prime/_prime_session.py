@@ -10,7 +10,7 @@ from typing import Any
 from ._redact import mask_id
 from ._tasks import first_of
 from .auth import LoginResult
-from .errors import CloudError, CloudErrorReason, RobotNotReadyError, closed_error, copy_of
+from .errors import RoombaError, ErrorReason, RobotNotReadyError, closed_error, copy_of
 from .mqtt_client import ConnectionShare, PrimeMqttClient, RobotChannel, ShadowResponse
 
 #: The name that callers set a level for.
@@ -35,7 +35,7 @@ class PrimeSession:
         self._is_closed = is_closed
         self._connecting = asyncio.Lock()
         #: How often connecting has failed, and why the last time.
-        self._failed_connects: tuple[int, CloudError | None] = (0, None)
+        self._failed_connects: tuple[int, RoombaError | None] = (0, None)
         #: Set when the home is closed.
         self.gone = asyncio.Event()
         #: Set when this connection still listens to the topics of an old prefix; the
@@ -91,7 +91,7 @@ class PrimeSession:
                 else:
                     # The connection may have been down for longer than its token lasts.
                     await self._renew_spent_token()
-            except CloudError as err:
+            except RoombaError as err:
                 self._failed_connects = (failed + 1, copy_of(err))
                 raise
             if self.closed:
@@ -269,8 +269,8 @@ class PrimeSession:
             # Edge of a background task: whatever fails, the next try follows.
             except Exception as exc:  # noqa: BLE001
                 # Expected now and then, so no traceback.
-                reason = exc.reason if isinstance(exc, CloudError) else None
-                if isinstance(exc, TimeoutError) or reason is CloudErrorReason.TIMEOUT:
+                reason = exc.reason if isinstance(exc, RoombaError) else None
+                if isinstance(exc, TimeoutError) or reason is ErrorReason.TIMEOUT:
                     _LOGGER.warning(
                         "roombapy-prime: token refresh for %s timed out -- "
                         "retrying in %.0fs (the refresh runs %.0fs before "

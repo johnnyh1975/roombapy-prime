@@ -30,8 +30,8 @@ from .auth import (
 )
 from .classic_robot import ClassicRobot, classic_robot, local_way, refuse_prime, who
 from .errors import (
-    CloudError,
-    CloudErrorReason,
+    RoombaError,
+    ErrorReason,
     InvalidArgumentError,
     NotSupportedError,
     UnknownRobotError,
@@ -52,24 +52,24 @@ class RobotReport:
 
     robot: Robot
     state: RobotState | None = None
-    error: CloudError | None = None
+    error: RoombaError | None = None
     #: As `Robot.is_online()`; None when that is not known. The state of a robot that
     #: is not online is its last one.
     online: bool | None = None
 
 
-def _online_after(robot: Robot, error: CloudError) -> bool | None:
+def _online_after(robot: Robot, error: RoombaError) -> bool | None:
     """What an error says about `online`: a local robot that cannot be reached is not."""
     lost = robot.connection == "local" and error.reason in (
-        CloudErrorReason.CONNECTION_FAILED, CloudErrorReason.NOT_CONNECTED)
+        ErrorReason.CONNECTION_FAILED, ErrorReason.NOT_CONNECTED)
     return False if lost else None
 
 
-def _refused(error: CloudError) -> bool:
+def _refused(error: RoombaError) -> bool:
     """Whether trying again does harm: each login counts towards locking the account, and
     keeps a locked one locked; each is a session more when there are too many."""
     return (isinstance(error, (AuthCredentialsError, AuthRateLimitedError))
-            or error.reason is CloudErrorReason.LOCAL_PASSWORD_REJECTED)
+            or error.reason is ErrorReason.LOCAL_PASSWORD_REJECTED)
 
 
 class _Newest:
@@ -112,7 +112,7 @@ class _Newest:
                         # A robot that reports here is there.
                         here = {"online": True} if self._robot.connection == "local" else {}
                         self._set(state=state, error=None, **here)
-            except CloudError as err:
+            except RoombaError as err:
                 # Once, and not again with every attempt.
                 if self._report.error is None or self._report.error.reason is not err.reason:
                     self._set(state=None, online=_online_after(self._robot, err), error=err)
@@ -132,7 +132,7 @@ class _Newest:
                         pause = RETRY_FIRST
                         self._connection_known = True
                         self._set(online=online)
-            except CloudError as err:
+            except RoombaError as err:
                 _LOGGER.debug("roombapy-prime: whether %s is online is not known: %s",
                               mask_id(self._robot.blid), err)
                 # The state does not wait for a connection that nobody can name.
@@ -361,7 +361,7 @@ class Home:
             raise NotSupportedError(f"No {of_type.__name__} here: {others}{why}")
         raise InvalidArgumentError(
             f"Several robots fit; say which by its name or id: {known}.",
-            reason=CloudErrorReason.ROBOT_AMBIGUOUS)
+            reason=ErrorReason.ROBOT_AMBIGUOUS)
 
     async def get_current_states(self) -> list[RobotReport]:
         """The state of every robot that `can_control`, asked for at the same time. A robot
@@ -369,11 +369,11 @@ class Home:
         async def ask(robot: Robot) -> RobotReport:
             try:
                 state = await robot.get_current_state()
-            except CloudError as err:
+            except RoombaError as err:
                 return RobotReport(robot, online=_online_after(robot, err), error=err)
             try:
                 return RobotReport(robot, state=state, online=await robot.is_online())
-            except CloudError:
+            except RoombaError:
                 return RobotReport(robot, state=state)
 
         return list(await asyncio.gather(*(ask(one) for one in self.robots if one.can_control)))

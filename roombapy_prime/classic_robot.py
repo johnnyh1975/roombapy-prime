@@ -36,7 +36,7 @@ from ._commands import (
 )
 from .auth import RobotLoginEntry, is_prime_sku
 from .errors import (
-    CloudErrorReason,
+    ErrorReason,
     CommandError,
     InvalidArgumentError,
     NotSupportedError,
@@ -319,7 +319,7 @@ class ClassicRobot(Robot):
         try:
             await self._command("pause", _PAUSE_TIMEOUT, PAUSED)
         except CommandError as err:
-            if err.reason is not CloudErrorReason.ROBOT_DID_NOT_REACT:
+            if err.reason is not ErrorReason.ROBOT_DID_NOT_REACT:
                 raise
             await self._command("stop", None, stopped)
 

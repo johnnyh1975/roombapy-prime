@@ -27,16 +27,16 @@ with `CloudAccount` when your program keeps the login itself.
 ## Log in
 
 ```python
-from roombapy_prime import AuthError, CloudAccount, CloudErrorReason
+from roombapy_prime import AuthError, CloudAccount, ErrorReason
 
 try:
     account = await CloudAccount.login(session, username, password, "DE")
 except AuthError as err:
-    if err.reason is CloudErrorReason.ACCOUNT_LOCKED:
+    if err.reason is ErrorReason.ACCOUNT_LOCKED:
         advice = "wait ten minutes, do not enter the password again"
-    elif err.reason is CloudErrorReason.CREDENTIALS_REJECTED:
+    elif err.reason is ErrorReason.CREDENTIALS_REJECTED:
         advice = "check user name and password"
-    elif err.reason is CloudErrorReason.TOO_MANY_SESSIONS:
+    elif err.reason is ErrorReason.TOO_MANY_SESSIONS:
         advice = "close the iRobot app"
     else:
         advice = "try again later"
@@ -190,7 +190,8 @@ connection per client id: a second one throws out the first. Therefore:
 
 ### Errors
 
-Everything the cloud can do wrong is a `CloudError` with a `reason`.
+Everything that can go wrong is a `RoombaError` with a `reason`. In 1.2 they were `CloudError` and
+`CloudErrorReason`; these names stay valid.
 
 | Class | Means | Try again? |
 |---|---|---|
@@ -216,7 +217,7 @@ Everything the cloud can do wrong is a `CloudError` with a `reason`.
 you catch several, put the base last.
 
 The reasons are described at
-[`CloudErrorReason`](../../roombapy_prime/errors.py).
+[`ErrorReason`](../../roombapy_prime/errors.py).
 
 | `errorCode` of the login service | Means | Raised as | Known from |
 |---|---|---|---|

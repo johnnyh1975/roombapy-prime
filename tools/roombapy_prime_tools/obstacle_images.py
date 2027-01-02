@@ -37,7 +37,7 @@ import aiomqtt
 from roombapy_prime import obstacle_images as oi
 from roombapy_prime._redact import mask_id
 from roombapy_prime.account import CloudAccount
-from roombapy_prime.errors import CloudError
+from roombapy_prime.errors import RoombaError
 from roombapy_prime.rest_client import RestHTTPError
 
 from ._cli import add_account_arguments, require_blid, resolve_credentials, run_and_keep
@@ -145,7 +145,7 @@ def load_registration(path: Path) -> oi.DeviceRegistration:
     )
 
 
-def _refusal(exc: CloudError) -> dict[str, Any]:
+def _refusal(exc: RoombaError) -> dict[str, Any]:
     if isinstance(exc, RestHTTPError):
         return {"status": exc.status, "message": error_message(exc.raw_response)}
     return {"error": exc.reason.value if exc.reason else type(exc).__name__}
@@ -199,7 +199,7 @@ async def _register(
                     session, account.login_result, blid,
                     app_id=app_id, cloud_env=env,
                 )
-            except CloudError as exc:
+            except RoombaError as exc:
                 return {"robot": mask_id(blid), "registered": False, **_refusal(exc)}
     save_registration(key_file, registration)
     return {
@@ -228,7 +228,7 @@ async def fetch(
         try:
             review = await client.get_mission_image_review(blid, mission)
             url = await client.get_mission_images_url(blid, mission)
-        except CloudError as exc:
+        except RoombaError as exc:
             return {**report, "review": _refusal(exc)}
         report["review"] = {
             "status": review.status().value,
@@ -242,7 +242,7 @@ async def fetch(
             return {**report, "bundle": "none (404)"}
         try:
             bundle = await client.download_mission_images(url)
-        except CloudError as exc:
+        except RoombaError as exc:
             return {**report, "bundle": _refusal(exc)}
     files = oi.read_bundle(bundle)
     report["bundle"] = {"bytes": len(bundle), "files": len(files)}

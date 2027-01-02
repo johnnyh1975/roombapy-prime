@@ -207,7 +207,7 @@ async def noted_states(checks: Checks, robot: Robot) -> AsyncIterator[None]:
         begun = time.monotonic()
         async with aclosing(robot.watch_current_state()) as states:
             async for state in states:
-                mission = state.clean_mission_status
+                mission = state.mission
                 now = f"{mission and mission.phase}/{mission and mission.cycle} {state.activity}"
                 if not seen or not seen[-1].endswith(now):
                     seen.append(f"{time.monotonic() - begun:.0f} s {now}")

@@ -140,7 +140,7 @@ from roombapy_prime import SmartRobot
 
 robot = home.robot("Downstairs", SmartRobot)
 state = await robot.get_current_state()
-print(state.bat_pct, state.activity)
+print(state.battery_percent, state.activity)
 
 await robot.clean_rooms(["Kitchen"], wait=60)
 await robot.dock(wait=30)
@@ -257,7 +257,7 @@ from roombapy_prime import open_home
 async with open_home() as home:
     robot = await home.add_local("192.0.2.20", blid="0123456789ABCDEF", password=":1:1234567890:abcdefgh")
     state = await robot.get_current_state()
-    print(robot.name, robot.sku, state.bat_pct)
+    print(robot.name, robot.sku, state.battery_percent)
 ```
 
 After the address come the robot's id (BLID) and its local password, which is not the one of the
@@ -310,7 +310,7 @@ async for report in home.watch_current_states():
     elif report.online is False:
         print(report.robot.name, "is offline")
     elif report.state is not None:
-        print(report.robot.name, report.state.bat_pct, report.state.activity)
+        print(report.robot.name, report.state.battery_percent, report.state.activity)
 ```
 
 It yields a `RobotReport` with the state of each robot that `can_control`: as it is now, and again whenever
@@ -345,7 +345,7 @@ change maps and favorites. Do not log in a second time for them.
 ## Handle errors
 
 ```python
-from roombapy_prime import AuthError, CloudError, CommandError, InvalidArgumentError, NotSupportedError
+from roombapy_prime import AuthError, CommandError, InvalidArgumentError, NotSupportedError, RoombaError
 
 try:
     await home.robot("Downstairs", SmartRobot).clean_rooms(["Kitchen"], wait=60)
@@ -355,12 +355,12 @@ except CommandError as err:
     print("The robot did not do it:", err)
 except AuthError as err:
     print("Log in again:", err.reason)
-except CloudError as err:
+except RoombaError as err:
     print("Try again later:", err.reason)
 ```
 
-Every error of the library is a `CloudError`, also for a robot on the local network. The text is for
-people and can change; a program asks for the class or for `err.reason`, a `CloudErrorReason`.
+Every error of the library is a `RoombaError`, also for a robot on the local network. The text is for
+people and can change; a program asks for the class or for `err.reason`, an `ErrorReason`.
 
 | Class | What happened | What a program does |
 |---|---|---|
