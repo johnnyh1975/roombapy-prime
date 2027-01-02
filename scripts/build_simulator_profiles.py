@@ -36,6 +36,9 @@ ROBOTS = {
 MISHAPS = {"775": (4191.0, 4321.0)}
 #: What a course shows. Everything else stays as on the dock.
 BLOCKS = ("cleanMissionStatus", "batPct", "bin", "dock", "detectedPad", "tankLvl", "tankPresent")
+#: Seconds before the robot says that it cleans. Recorded: a dock that dries the pad says
+#: 0.1 seconds before that it has stopped.
+JUST_BEFORE = 1.0
 #: What belongs to one mission or one home.
 FILLED_IN = ("missionId", "mssnStrtTm", "nMssn", "initiator", "expireTm", "rechrgTm", "sqft")
 
@@ -83,12 +86,12 @@ def _course(
     seen: dict[str, Any] = {}
     over = False
     for t, said in states:
-        if t < begin or left_out <= t - begin < goes_on:
+        if t < begin - JUST_BEFORE or left_out <= t - begin < goes_on:
             continue
         status = said.get("cleanMissionStatus")
         if over and status and status["cycle"] == "clean":
             break
-        change = {key: said[key] for key in BLOCKS if key in said}
+        change = {key: said[key] for key in BLOCKS if key in said and (t >= begin or key == "dock")}
         if status:
             change["cleanMissionStatus"] = _status(status)
             over = over or status["cycle"] == "none"
@@ -96,7 +99,7 @@ def _course(
         if change:
             seen.update(change)
             lost = goes_on - left_out if t - begin >= goes_on else 0.0
-            course.append((round(t - begin - lost, 1), change))
+            course.append((round(max(t - begin, 0.0) - lost, 1), change))
     return course
 
 

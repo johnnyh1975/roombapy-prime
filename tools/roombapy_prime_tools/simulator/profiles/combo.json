@@ -89,6 +89,27 @@
   [
    0.0,
    {
+    "dock": {
+     "cap": {
+      "evac": 1,
+      "fr": 2,
+      "pd": 3,
+      "pw": 2,
+      "pwo": 1
+     },
+     "error": 0,
+     "frState": 401,
+     "fwVer": "56",
+     "known": true,
+     "pdState": 701,
+     "pwState": 601,
+     "state": 301
+    }
+   }
+  ],
+  [
+   0.0,
+   {
     "cleanMissionStatus": {
      "condNotReady": [],
      "cycle": "clean",

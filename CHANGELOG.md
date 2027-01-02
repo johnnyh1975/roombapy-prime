@@ -58,6 +58,8 @@ What changed for a user of the library. What robots and the cloud send is in
   was read (before False). A type checker may now ask you to handle None.
 - Tools: a simulated Prime robot takes commands also when the same program had a simulated home
   without one before.
+- Tools: the dock of the simulated `combo` stops drying the pad when the robot leaves, as the
+  recorded one did. Before, it dried through the whole mission.
 
 ### Changed
 
