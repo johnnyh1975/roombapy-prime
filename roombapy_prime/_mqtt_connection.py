@@ -479,7 +479,8 @@ class MqttConnection:
         if self.connected or self.closed:
             return
         with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(self._state_changed.wait(), timeout)
+            async with asyncio.timeout(timeout):
+                await self._state_changed.wait()
 
     async def wait_until_open(self) -> None:
         """Return once the client is not closed."""

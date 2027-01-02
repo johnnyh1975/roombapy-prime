@@ -121,9 +121,8 @@ class LiveMap:
                 await asyncio.sleep(backoff)
             else:
                 try:
-                    await asyncio.wait_for(
-                        reconnected.wait(), timeout=expiry.next_delay(interval)
-                    )
+                    async with asyncio.timeout(expiry.next_delay(interval)):
+                        await reconnected.wait()
                 except TimeoutError:
                     pass
             reconnected.clear()

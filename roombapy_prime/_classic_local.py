@@ -217,7 +217,8 @@ class ClassicLocal:
                     last = False
                     yield False
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self._closed.wait(), pause)
+                async with asyncio.timeout(pause):
+                    await self._closed.wait()
             pause = min(2 * pause, RETRY_MOST)
 
     async def _changes(
@@ -306,7 +307,8 @@ class ClassicLocal:
                 async with asyncio.timeout(_KEYS_TIMEOUT):
                     while client.connected and not self._closed.is_set():
                         news.clear()
-                        await asyncio.wait_for(news.wait(), _SILENCE)
+                        async with asyncio.timeout(_SILENCE):
+                            await news.wait()
             if self._closed.is_set():
                 raise closed_error("The connection to the robot")
             if not client.connected or not heard.has("batPct"):

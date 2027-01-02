@@ -11,6 +11,8 @@
 - Each module of `models/` names what it exports in `__all__`.
 - A `ShadowError` names its `reason`, `ErrorReason.UNKNOWN` stays in errors.py,
   and nothing outside the parsers raises a plain RuntimeError or ValueError.
+- The library limits a wait with `asyncio.timeout()`, not `asyncio.wait_for()`: on Python 3.11
+  that loses a cancellation that comes together with the result.
 - The tools read wire data with `field()`, not `getattr()`: on a dict that gives the
   default without a word. A tool that talks over MQTT asks for the connection, and
   neither tools nor examples use the deprecated `PrimeFactory`.
@@ -246,6 +248,12 @@ def unclear_errors(tree: ast.Module, part: str) -> Iterator[Finding]:
             yield node.lineno, "plain error", "raise a RoombaError, such as InvalidArgumentError"
 
 
+def lossy_waits(tree: ast.Module) -> Iterator[Finding]:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and _name_of(node.func) == "wait_for":
+            yield node.lineno, "lossy wait", "use asyncio.timeout(), not asyncio.wait_for()"
+
+
 def tool_habits(tree: ast.Module) -> Iterator[Finding]:
     calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
     over_mqtt = {node.func.attr for node in calls if isinstance(node.func, ast.Attribute)} & _MQTT_METHODS
@@ -288,7 +296,7 @@ def check_text(path: str, text: str) -> list[Finding]:
     found = [*long_functions(tree), *large_classes(tree, text), *silent_catches(tree, text), *loose_strings(tree)]
     if path.startswith(f"{LIBRARY}/"):
         module = path.removeprefix(f"{LIBRARY}/").removesuffix(".py").replace("/", ".")
-        found += wrong_imports(tree, module)
+        found += [*wrong_imports(tree, module), *lossy_waits(tree)]
         if module != "errors":
             found += unclear_errors(tree, module.split(".")[0])
         if module.startswith("models.") and module != "models.__init__":
