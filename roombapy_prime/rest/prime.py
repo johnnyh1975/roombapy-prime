@@ -162,7 +162,7 @@ class PrimeRestClient(CloudRestClient):
         https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/maps.md#list-maps-and-rooms"""
         return parse_active_map_versions(await self.get_active_map_versions(blid))
 
-    async def get_map_rooms(self, map_id: str) -> list[RoomMetadataEntry]:
+    async def list_rooms(self, map_id: str) -> list[RoomMetadataEntry]:
         """The rooms and zones a map has now, by the names of the app. Two requests: the
         list on the map alone can miss rooms, and keep some that were merged.
 
@@ -188,7 +188,7 @@ class PrimeRestClient(CloudRestClient):
         return rooms_of_map(details, await self.get_map_version(map_id, version))
 
     async def _rooms_to_clean(self, map_id: str) -> list[RoomMetadataEntry]:
-        """`get_map_rooms()` for a command: an id from a list that is out of date can be
+        """`list_rooms()` for a command: an id from a list that is out of date can be
         another room by now, so this raises RestError instead."""
         return await self._rooms_now(map_id, await self.get_map_metadata(map_id))
 

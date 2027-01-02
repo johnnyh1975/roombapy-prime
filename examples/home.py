@@ -42,7 +42,7 @@ async def main() -> None:
                 if report.state is not None:
                     print(f"  {report.robot.name}: {report.state.battery_percent} %, "
                           f"{report.state.activity or 'unknown'}"
-                          f"{' (offline, its last state)' if report.online is False else ''}")
+                          f"{' (offline, its last state)' if report.is_online is False else ''}")
                 else:
                     print(f"  {report.robot.name}: {report.error}")
     except AuthError as err:

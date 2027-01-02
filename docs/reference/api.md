@@ -319,7 +319,7 @@ Inherits: `CloudRestClient`.
 | `await .get_map_link(map_id: str, map_version: str) -> MapLink` | The link to the floor plan, for `download_map_bundle()`. |
 | `await .get_floor_plan(map_id: str, map_version: str) -> FloorPlan` | The outlines of the rooms of a map version, in metres. |
 | `await .list_maps(blid: str) -> list[P2MapVersion]` | The maps of a robot. |
-| `await .get_map_rooms(map_id: str) -> list[RoomMetadataEntry]` | The rooms and zones a map has now, by the names of the app. |
+| `await .list_rooms(map_id: str) -> list[RoomMetadataEntry]` | The rooms and zones a map has now, by the names of the app. |
 | `await .get_map_raw_link(map_id: str, map_version: str, response_type: str \| None='link') -> dict[str, Any]` | The link to a map version in iRobot's own format. |
 | `await .download_map_bundle(url: str \| SignedUrl) -> bytes` | The floor plan behind a link, as bytes for `parse_map_bundle()`. |
 | `await .set_map_name(p2map_id: str, name: str) -> dict[str, Any]` | Renames a map. |
@@ -475,7 +475,7 @@ What one robot of a home reports: its state, or why there is none.
 | `.robot: Robot` |  |
 | `.state: RobotState \| None` |  |
 | `.error: RoombaError \| None` |  |
-| `.online: bool \| None` | As `Robot.is_online()`; None when that is not known. The state of a robot that is not online is its last one. |
+| `.is_online: bool \| None` | As `Robot.is_online()`; None when that is not known. The state of a robot that is not online is its last one. |
 
 ### `DiscoveredRobot`
 
@@ -546,6 +546,8 @@ What the robot is doing now (`cleanMissionStatus`).
 | `.activity -> RobotActivity \| None` (property) | What the robot is doing, from `phase` and `cycle`. |
 | `.started_at -> datetime \| None` (property) | `mission_start_time` as a time in UTC, None when there is none. |
 | `.square_feet_covered -> int \| None` (property) | `sqft`: cleaned so far, in square feet. |
+| `.error_code -> int \| None` (property) | `error`: the number of the error now, 0 for none. |
+| `.mission_number -> int \| None` (property) | `n_missions`: the robot's own counter. |
 | `.error_text -> ErrorText \| None` (property) | iRobot's text for `error`, or None for a number it does not document: its `label` says what it is, its `content` what to do. |
 | `.not_ready_text -> ErrorText \| None` (property) | Why a Classic robot does not start, from `not_ready`, as `error_text`. |
 | `CleanMissionStatus.from_json(data: dict[str, Any], *, from_classic: bool=False, sku: str \| None=None) -> CleanMissionStatus` |  |

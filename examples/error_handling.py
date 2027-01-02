@@ -37,7 +37,7 @@ async def use(home: Home) -> None:
         if report.error is not None:
             # A ShadowError: no connection, or no answer in time.
             print(f"{name} did not answer: {report.error}")
-        elif report.online is False:
+        elif report.is_online is False:
             # Normal for a robot that is switched off, not a bug. The cloud still has
             # its last state.
             print(f"{name} is offline")

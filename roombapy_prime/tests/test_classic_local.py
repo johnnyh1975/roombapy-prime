@@ -489,7 +489,7 @@ async def test_a_home_without_an_account_has_the_robots_that_are_added(
             ADDRESS, CLASSIC, "local")
         (report,) = await home.get_current_states()
         assert report.state is not None
-        assert (report.robot, report.state.bat_pct, report.online) == (garage, 80, True)
+        assert (report.robot, report.state.bat_pct, report.is_online) == (garage, 80, True)
         await garage.start(wait=1)
 
         # Everything from the cloud says that there is none.
@@ -952,15 +952,15 @@ async def test_a_robot_that_is_known_is_added_while_it_is_switched_off(
         assert robots == []
         assert (type(seven), seven.name, seven.sku) == (ClassicSmartRobot, "Seven", "i755640")
         (report,) = await home.get_current_states()
-        assert (report.state, report.online) == (None, False)
+        assert (report.state, report.is_online) == (None, False)
         assert isinstance(report.error, ShadowConnectionError)
 
         async with asyncio.timeout(2), aclosing(home.watch_current_states()) as reports:
             off = await anext(reports)
             monkeypatch.setattr(_Robot, "refuse", None)
             on = await anext(reports)
-        assert (off.online, off.error is None) == (False, False)
-        assert (on.online, on.error, on.state and on.state.bat_pct) == (True, None, 80)
+        assert (off.is_online, off.error is None) == (False, False)
+        assert (on.is_online, on.error, on.state and on.state.bat_pct) == (True, None, 80)
 
         again = await home.add_local("192.0.2.21", blid=CLASSIC, password="pw", sku="i755640", name="Nr. 7")
         assert (again is seven, seven.name) == (True, "Nr. 7")

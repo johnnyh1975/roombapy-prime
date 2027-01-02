@@ -2849,7 +2849,7 @@ async def test_the_rooms_of_a_map_come_from_its_list_and_its_version(
     )
 
     async def rooms() -> list[tuple[str, str | None, str | None]]:
-        return [(r.room_id, r.name, r.region_type) for r in await client.get_map_rooms("MAP-1")]
+        return [(r.room_id, r.name, r.region_type) for r in await client.list_rooms("MAP-1")]
 
     assert await rooms() == [
         ("4", "Hall", "rid"), ("6", "Bath", "rid"), ("7", "Rug", "zid"),

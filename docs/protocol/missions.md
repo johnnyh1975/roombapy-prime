@@ -285,7 +285,8 @@ it stood on its dock.
 |---|---|
 | `started_at` | when the mission started, a `datetime` in UTC; None without a mission |
 | `square_feet_covered` | cleaned so far, in square feet |
-| `error`, `error_text` | the number, and iRobot's text for it; None when iRobot has none |
+| `mission_number` | the robot's own counter |
+| `error_code`, `error_text` | the number, and iRobot's text for it; None when iRobot has none |
 | `not_ready`, `cond_not_ready` | [why it refuses to start](commands.md#why-a-robot-refuses-to-start) |
 | `operating_mode` | [what it is doing](commands.md#operating-mode-in-answers) |
 | `expire_time`, `recharge_time` | when a pause ends, when it continues after charging; seconds since 1970, 0 for none. Seen on Classic, not on Prime |

@@ -400,6 +400,16 @@ class CleanMissionStatus:
         return self.sqft
 
     @property
+    def error_code(self) -> int | None:
+        """`error`: the number of the error now, 0 for none."""
+        return self.error
+
+    @property
+    def mission_number(self) -> int | None:
+        """`n_missions`: the robot's own counter."""
+        return self.n_missions
+
+    @property
     def error_text(self) -> ErrorText | None:
         """iRobot's text for `error`, or None for a number it does not document: its `label`
         says what it is, its `content` what to do."""
@@ -708,6 +718,31 @@ class DockStatus:
     tank_lvl: int | None = None
     #: The library's own: whose numbers these are, for `error_text`.
     from_classic: bool = field(default=False, kw_only=True, repr=False, compare=False)
+
+    @property
+    def error_code(self) -> int | None:
+        """`error`: the number of a fault, 0 for none."""
+        return self.error
+
+    @property
+    def washing_state(self) -> DockState | None:
+        """`pw_state`: washing the pad."""
+        return self.pw_state
+
+    @property
+    def drying_state(self) -> DockState | None:
+        """`pd_state`: drying the pad."""
+        return self.pd_state
+
+    @property
+    def refill_state(self) -> int | None:
+        """`fr_state`: filling up with water; a plain number of `DockState`."""
+        return self.fr_state
+
+    @property
+    def tank_level(self) -> int | None:
+        """`tank_lvl`: the clean water. Not every dock sends it."""
+        return self.tank_lvl
 
     @property
     def error_text(self) -> ErrorText | None:

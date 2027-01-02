@@ -288,7 +288,7 @@ async with open_home() as home:
     await home.add_local(
         "192.0.2.20", blid="0123456789ABCDEF", password=":1:1234567890:abcdefgh", sku="R980040", name="Garage")
     for report in await home.get_current_states():
-        print(report.robot.name, "online:", report.online)
+        print(report.robot.name, "online:", report.is_online)
 ```
 
 **What comes from iRobot's cloud is missing**: `list_missions()`, `get_parts()`, `list_maps()`,
@@ -307,7 +307,7 @@ A complete program is [`examples/classic_local.py`](../../examples/classic_local
 async for report in home.watch_current_states():
     if report.error:
         print(report.robot.name, "cannot be watched:", report.error)
-    elif report.online is False:
+    elif report.is_online is False:
         print(report.robot.name, "is offline")
     elif report.state is not None:
         print(report.robot.name, report.state.battery_percent, report.state.activity)
@@ -317,7 +317,7 @@ It yields a `RobotReport` with the state of each robot that `can_control`: as it
 something changes or the robot goes on or offline. iRobot's cloud keeps the last state of a Prime robot
 that is offline: `online` is False, and `state` is there. A Classic robot that is offline has nobody to
 keep it: `online` is False, `state` None and `error` says why.
-`report.online` is None when that is not known. A report with an error has no state. A complete
+`report.is_online` is None when that is not known. A report with an error has no state. A complete
 program is [`examples/follow_all.py`](../../examples/follow_all.py).
 
 The loop goes on until you leave it or close the home. A robot that cannot be reached
@@ -392,7 +392,7 @@ A missing extra, such as `roombapy-prime[local]`, is an `ImportError` that names
 | `UnknownRobotError` | no robot has this name or id | the message lists the names |
 | `InvalidArgumentError` "No local password is known" from `use_local()` | the account did not give one for this robot | `home.add_local(address, blid=blid, password=password)`, with the password from the robot |
 | `InvalidArgumentError` with `ROBOT_AMBIGUOUS` from `home.robot()` | several robots fit | use the id, `robot.blid` |
-| a state that does not change, and commands without effect | the robot is offline; the cloud keeps its last state | look at `report.online`, or ask `robot.is_online()` |
+| a state that does not change, and commands without effect | the robot is offline; the cloud keeps its last state | look at `report.is_online`, or ask `robot.is_online()` |
 | `CommandError`, `ShadowError` | the robot or the cloud did not answer | [commands.md](commands.md#when-it-goes-wrong), [connection.md](connection.md#when-it-goes-wrong) |
 
 ## Where this comes from

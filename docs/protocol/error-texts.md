@@ -30,9 +30,9 @@ see [connection.md](connection.md#errors).
 ```python
 state = await robot.get_current_state()
 status = state.mission
-if status is not None and status.error:
+if status is not None and status.error_code:
     text = status.error_text
-    print(text.for_robot(robot.name).label if text else f"Error {status.error}")
+    print(text.for_robot(robot.name).label if text else f"Error {status.error_code}")
 ```
 
 `error_text` is there for a fault of the robot, `not_ready_text` for the reason why a Classic robot

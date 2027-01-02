@@ -469,7 +469,7 @@ async def test_a_lost_answer_about_online_is_asked_for_again(
 
     async def run() -> None:
         async for one in home.watch_current_states():
-            online.append(one.online)
+            online.append(one.is_online)
 
     task = asyncio.ensure_future(run())
     await _until(lambda: False in online)

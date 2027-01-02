@@ -109,5 +109,5 @@ def shown(state: RobotState) -> str:
     return (
         f"{state.activity or 'unknown'}, battery {state.battery_percent} %, "
         f"phase={mission and mission.phase} cycle={mission and mission.cycle} "
-        f"error={mission and mission.error}"
+        f"error={mission and mission.error_code}"
     )

@@ -72,7 +72,9 @@ value:
 | `CloudError`, `CloudErrorReason` | `RoombaError`, `ErrorReason`: they also come from a robot on the local network |
 | `CurrentStateShadow` | `RobotState` |
 | `state.bat_pct`, `state.clean_mission_status` | `state.battery_percent`, `state.mission` |
-| `sqft`, `mission_start_time` of the mission now | `square_feet_covered`, `started_at`, as in the history |
+| `error`, `n_missions`, `sqft`, `mission_start_time` of the mission now | `error_code`, `mission_number`, `square_feet_covered`, `started_at`, as in the history |
+| `error`, `pw_state`, `pd_state`, `fr_state`, `tank_lvl` of the dock | `error_code`, `washing_state`, `drying_state`, `refill_state`, `tank_level` |
+| `last_updated_ts` of a part | `last_updated_at`, a `datetime` |
 | `duration_m` of a mission in the history | `duration_minutes` |
 | `rest.get_missions(blid, include_canceled=True)` | `rest.list_missions(blid, include_cancelled=True)` |
 
@@ -95,6 +97,8 @@ These names of 1.3.0b1 and 1.3.0b2 are others now. Nothing of 1.2 went.
 |---|---|
 | `RoomRobot` | `SmartRobot` |
 | `robot.get_rooms()`, `robot.get_missions()` | `robot.list_rooms()`, `robot.list_missions()` |
+| `rest.get_map_rooms(map_id)` | `rest.list_rooms(map_id)` |
+| `report.online` | `report.is_online` |
 | `robot.get_missions(include_canceled=True)` | `robot.list_missions(include_cancelled=True)` |
 | `SettingsChanges` | `PrimeSettingsChanges` |
 | `home.add_local(address, blid, password)` | `home.add_local(address, blid=blid, password=password)` |

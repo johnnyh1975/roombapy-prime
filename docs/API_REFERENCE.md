@@ -149,7 +149,7 @@ chime, and nothing is known to answer `robot.send_umi_get_request()`.
 | Topic | Read | Change | Examples |
 |---|---|---|---|
 | missions | `list_missions()` | | [missions.md](protocol/missions.md) |
-| maps | `list_maps()`, `get_map_rooms()`, `get_map_metadata()`, `get_map_region_names()`, `get_map_region_ids()` | `set_map_name()`, `set_map_orientation()`, `delete_map()` | [maps.md](protocol/maps.md) |
+| maps | `list_maps()`, `list_rooms()`, `get_map_metadata()`, `get_map_region_names()`, `get_map_region_ids()` | `set_map_name()`, `set_map_orientation()`, `delete_map()` | [maps.md](protocol/maps.md) |
 | floor plan | `get_map_link()`, `download_map_bundle()` with `parse_map_bundle()` | | [maps.md](protocol/maps.md#read-the-floor-plan) |
 | rooms, zones, furniture | | `edit_map_checked()` with a command ending in `V1` | [maps.md](protocol/maps.md#edit-commands) |
 | dirt per room | `get_clean_score()` | | [maps.md](protocol/maps.md#find-dirty-rooms) |

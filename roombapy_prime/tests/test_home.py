@@ -675,11 +675,11 @@ async def test_the_states_of_all_robots_with_the_one_that_does_not_answer(home: 
     assert downstairs.state is not None
     assert (downstairs.robot.name, downstairs.state.bat_pct, downstairs.error) == ("Downstairs", 80, None)
     assert (other.robot.name, other.state, other.error) == ("Max", None, failure)
-    assert (downstairs.online, other.online) == (False, None)
+    assert (downstairs.is_online, other.is_online) == (False, None)
 
     good.is_online.side_effect = ShadowError("no answer")
     downstairs, _ = await home.get_current_states()
-    assert (downstairs.state is not None, downstairs.online, downstairs.error) == (True, None, None)
+    assert (downstairs.state is not None, downstairs.is_online, downstairs.error) == (True, None, None)
     assert downstairs.robot is home.robot("Downstairs")
 
 
@@ -720,7 +720,7 @@ async def test_a_robot_that_goes_offline_is_reported_again(home: Home) -> None:
         cloud.report(broker.live, batPct=79)
         third = await anext(reports)
 
-    assert [(one.state and one.state.bat_pct, one.online) for one in (first, second, third)] == [
+    assert [(one.state and one.state.bat_pct, one.is_online) for one in (first, second, third)] == [
         (80, True), (80, False), (79, False)]
     await home.close()
 
@@ -739,7 +739,7 @@ async def test_a_robot_that_does_not_say_whether_it_is_online_is_followed(home: 
     async with asyncio.timeout(1), aclosing(home.watch_current_states()) as reports:
         report = await anext(reports)
 
-    assert (report.online, report.error) == (None, None)
+    assert (report.is_online, report.error) == (None, None)
 
 
 @pytest.mark.asyncio
@@ -789,7 +789,7 @@ async def test_a_robot_that_cannot_be_watched_is_tried_again(
 
     # The same error twice is one report.
     assert [one.error for one in seen] == [down, gone, None]
-    assert (seen[2].state and seen[2].state.bat_pct, seen[2].online) == (80, True)
+    assert (seen[2].state and seen[2].state.bat_pct, seen[2].is_online) == (80, True)
 
 
 @pytest.mark.asyncio

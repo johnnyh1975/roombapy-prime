@@ -50,8 +50,9 @@ What changed for a user of the library. What robots and the cloud send is in
   middle of a mission.
 - Clearer names beside those of 1.2, which all stay valid: `RoombaError` and `ErrorReason` for `CloudError`
   and `CloudErrorReason`, because the errors also come from a robot on the local network; `RobotState` for
-  `CurrentStateShadow`, with `battery_percent` and `mission`; `started_at`, `square_feet_covered` and
-  `duration_minutes` for a mission, now and in the history; `rest.list_missions()` for
+  `CurrentStateShadow`, with `battery_percent` and `mission`; `started_at`, `square_feet_covered`,
+  `error_code`, `mission_number` and `duration_minutes` for a mission, now or in the history;
+  `washing_state`, `drying_state`, `refill_state` and `tank_level` for the dock; `rest.list_missions()` for
   `rest.get_missions()`. [`UPGRADING-1.3.md`](docs/UPGRADING-1.3.md#old-call-new-call) has the table.
 - `Schedule.raw`: the entry of a Classic robot as it sent it. `ClassicFavorite.is_deleted`.
 
@@ -114,6 +115,8 @@ Names of 1.3.0b1 and 1.3.0b2 that change before 1.3.0; nothing of 1.2.0 does:
   `SmartRobot`, and a `PrimeRobot` is one, too.
 - `robot.get_rooms()` is `list_rooms()` and `robot.get_missions()` is `list_missions()`, like
   `list_schedules()` and `list_favorites()`. Its argument is `include_cancelled`, as in `MissionResult`.
+- `rest.get_map_rooms(map_id)` is `rest.list_rooms(map_id)`, and `report.online` is `report.is_online`,
+  like `robot.is_online()`.
 - `SettingsChanges` is `PrimeSettingsChanges`, beside `ClassicSettingsChanges`.
 - `add_local("192.0.2.20", blid, password)` is `add_local("192.0.2.20", blid=blid, password=password)`:
   an id and a password given the wrong way round were not noticed.

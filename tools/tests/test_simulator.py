@@ -289,7 +289,7 @@ async def test_a_classic_robot_with_an_old_map_version_stays_on_its_dock() -> No
         with pytest.raises(CommandError) as caught:
             await robot.clean_rooms(rooms[:1], wait=1)  # type: ignore[attr-defined]
     assert caught.value.reason is ErrorReason.ROBOT_DID_NOT_REACT
-    assert caught.value.state is not None and caught.value.state.mission.error == 224
+    assert caught.value.state is not None and caught.value.state.mission.error_code == 224
 
 
 @pytest.mark.asyncio
@@ -461,7 +461,7 @@ async def test_a_stuck_robot_that_is_freed_goes_on_as_the_recorded_one() -> None
                     simulated.get_stuck(error)
                     status = (await robot.get_current_state()).clean_mission_status
                     assert status is not None
-                    reported.append((status.phase, status.cycle, status.error, status.not_ready))
+                    reported.append((status.phase, status.cycle, status.error_code, status.not_ready))
                 resumed = (await robot.resume(wait=10)).clean_mission_status
                 reports = [await first, *[await anext(timeline) for _ in range(3)]]
             after = await counters(robot)

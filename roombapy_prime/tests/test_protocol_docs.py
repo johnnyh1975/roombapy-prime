@@ -105,7 +105,7 @@ async def _run(
     )
     rest = MagicMock(spec=PrimeRestClient)
     rest.list_maps = AsyncMock(return_value=parse_active_map_versions(_MAPS))
-    rest._rooms_to_clean = rest.get_map_rooms = AsyncMock(
+    rest._rooms_to_clean = rest.list_rooms = AsyncMock(
         return_value=rest.list_maps.return_value[0].rooms_metadata)
     rest._map_and_rooms = AsyncMock(return_value=(
         P2MapData.from_json(_MAPS[0]), rest.list_maps.return_value[0].rooms_metadata))

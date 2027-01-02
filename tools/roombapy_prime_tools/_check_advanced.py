@@ -138,9 +138,9 @@ async def check_connection(checks: Checks, home: Home, robot: Robot) -> None:
                 states += one.state is not None
                 if one.error is not None:
                     problems.append(str(one.error.reason))
-                elif online is not False and one.online is False:
+                elif online is not False and one.is_online is False:
                     problems.append("offline")
-                online = one.online
+                online = one.is_online
 
     async def hold() -> RobotState:
         known = len(robot.reconnect_log) if isinstance(robot, PrimeRobot) else 0

@@ -55,11 +55,11 @@ class RobotReport:
     error: RoombaError | None = None
     #: As `Robot.is_online()`; None when that is not known. The state of a robot that
     #: is not online is its last one.
-    online: bool | None = None
+    is_online: bool | None = None
 
 
 def _online_after(robot: Robot, error: RoombaError) -> bool | None:
-    """What an error says about `online`: a local robot that cannot be reached is not."""
+    """What an error says about `is_online`: a local robot that cannot be reached is not."""
     lost = robot.connection == "local" and error.reason in (
         ErrorReason.CONNECTION_FAILED, ErrorReason.NOT_CONNECTED)
     return False if lost else None
@@ -110,12 +110,12 @@ class _Newest:
                     async for state in states:
                         pause = RETRY_FIRST
                         # A robot that reports here is there.
-                        here = {"online": True} if self._robot.connection == "local" else {}
+                        here = {"is_online": True} if self._robot.connection == "local" else {}
                         self._set(state=state, error=None, **here)
             except RoombaError as err:
                 # Once, and not again with every attempt.
                 if self._report.error is None or self._report.error.reason is not err.reason:
-                    self._set(state=None, online=_online_after(self._robot, err), error=err)
+                    self._set(state=None, is_online=_online_after(self._robot, err), error=err)
                 if _refused(err):
                     return
             finally:
@@ -131,7 +131,7 @@ class _Newest:
                     async for online in changes:
                         pause = RETRY_FIRST
                         self._connection_known = True
-                        self._set(online=online)
+                        self._set(is_online=online)
             except RoombaError as err:
                 _LOGGER.debug("roombapy-prime: whether %s is online is not known: %s",
                               mask_id(self._robot.blid), err)
@@ -370,9 +370,9 @@ class Home:
             try:
                 state = await robot.get_current_state()
             except RoombaError as err:
-                return RobotReport(robot, online=_online_after(robot, err), error=err)
+                return RobotReport(robot, is_online=_online_after(robot, err), error=err)
             try:
-                return RobotReport(robot, state=state, online=await robot.is_online())
+                return RobotReport(robot, state=state, is_online=await robot.is_online())
             except RoombaError:
                 return RobotReport(robot, state=state)
 
