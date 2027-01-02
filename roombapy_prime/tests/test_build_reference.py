@@ -38,6 +38,16 @@ def test_every_public_name_and_client_method_is_on_the_page(ref):
         assert f".{method}(" in page, method
 
 
+def test_a_loop_is_shown_as_a_loop_and_an_answer_with_its_fields(ref):
+    page = ref.build()
+    for name in ("watch_current_state", "watch_live_map", "watch_state"):
+        assert f"`async for … in .{name}(" in page, name
+    assert "| `.version: str \\| None` | The one to read the floor plan with" in page
+    assert "| `.blid: str` |" in page
+    # Out of the constructor's positions: the library's own.
+    assert "from_classic: bool" not in page.split("## What the calls return")[1].split("from_json")[0]
+
+
 def test_a_deprecated_method_shows_its_replacement(ref):
     page = ref.build()
     row = next(line for line in page.splitlines() if "`await .get_map_metadata(" in line

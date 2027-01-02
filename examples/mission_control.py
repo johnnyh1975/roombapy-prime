@@ -7,6 +7,8 @@ WARNING: this moves your robot. It asks before it sends anything.
     python examples/mission_control.py start
     python examples/mission_control.py stop
 
+For every robot; a Classic one needs the extra `roombapy-prime[local]`.
+
 Available commands: start, stop, pause, resume, dock. To clean single
 rooms see clean_regions.py. When a robot does not react, see "When it goes
 wrong" in docs/protocol/commands.md.
@@ -16,7 +18,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import CommandError, PrimeRobot, open_home
+from roombapy_prime import CommandError, open_home
 
 AVAILABLE_COMMANDS = ("start", "stop", "pause", "resume", "dock")
 
@@ -38,13 +40,15 @@ async def main() -> None:
         sys.exit(1)
 
     confirm = input(f"This will send a real '{command}' command to your robot. Continue? [y/N] ")
-    if confirm.strip().lower() != "y":
+    if confirm.strip().lower() not in ("y", "yes"):
         print("Aborted.")
         return
 
     async with open_home(username, password, country_code) as home:
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
-        robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"), PrimeRobot)
+        robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"))
+        if not robot.can_control:  # a Classic robot, which has to be found on the local network
+            await home.find_local()
         calls = {
             "start": robot.start, "stop": robot.stop, "pause": robot.pause,
             "resume": robot.resume, "dock": robot.dock,
@@ -55,7 +59,7 @@ async def main() -> None:
         except CommandError as err:
             print(err)
             return
-        print(f"The robot reports: {state.activity if state else 'unknown'}")
+        print(f"The robot reports: {state.activity or 'unknown'}")
 
 
 if __name__ == "__main__":

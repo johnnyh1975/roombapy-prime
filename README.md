@@ -156,6 +156,8 @@ async with open_home() as home:
     print((await robot.get_current_state()).bat_pct)
 ```
 
+Does another program use the same account? Give each one a name of its own: `open_home(app_id="my_program")`.
+
 More: [All robots of a home](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/home.md).
 A program that manages the login itself starts with
 [`CloudAccount`](https://github.com/johnnyh1975/roombapy-prime/blob/main/docs/protocol/connection.md).
@@ -167,14 +169,16 @@ environment variables, and those that change something ask for a flag.
 |---|---|
 | `home.py` | All robots of an account, both kinds: rooms, history, state |
 | `classic_local.py` | A Classic robot on the local network, without an iRobot account |
-| `basic_usage.py` | One Prime robot: connect, read the state, watch for updates |
+| `follow_all.py` | All robots live, with what is wrong with one that stops |
+| `basic_usage.py` | One robot: read the state, watch for updates |
 | `classic_cloud.py` | Classic robots' cloud side: maps, mission history, part counters |
-| `clean_regions.py` | List the rooms and zones of a robot, and clean some of them by name |
+| `clean_regions.py` | List the rooms and zones of a robot, and clean or mop some of them by name |
 | `mission_control.py` | Start, pause, resume, dock |
-| `schedules.py` | Reading and writing cleaning schedules |
+| `schedules.py` | The cleanings of every week: list, add, turn off, delete |
 | `favorites_and_history.py` | Saved favorites and past missions |
 | `settings.py` | Robot settings |
-| `maps.py` | Map versions, region names, downloading the bundle |
+| `floor_plan.py` | The rooms of a map as a picture (SVG) |
+| `maps.py` | The map data of a Prime robot in detail: versions, layers |
 | `maintenance.py` | Consumable part counters, and resetting them |
 | `do_not_disturb.py` | Quiet times |
 | `watching.py` | Live position and dock reports |

@@ -1,4 +1,6 @@
-"""Basic usage: log in, read the state, watch for updates.
+"""Basic usage: log in, read the state of one robot, watch for updates.
+
+For every robot; a Classic one needs the extra `roombapy-prime[local]`.
 
 Credentials come from environment variables so this is safe to commit
 and share — nothing sensitive is hardcoded:
@@ -14,7 +16,7 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import PrimeRobot, open_home
+from roombapy_prime import open_home
 
 
 async def main() -> None:
@@ -30,7 +32,9 @@ async def main() -> None:
         for one in home.robots:
             print(f"On this account: {one.name}, id {one.blid}")
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
-        robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"), PrimeRobot)
+        robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"))
+        if not robot.can_control:  # a Classic robot, which has to be found on the local network
+            await home.find_local()
         print(f"Following {robot.name}")
 
         print("\nThe state now and after each change (Ctrl+C to stop)...")

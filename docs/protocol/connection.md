@@ -160,6 +160,7 @@ connection per client id: a second one throws out the first. Therefore:
 |---|---|---|
 | `ACCOUNT_LOCKED` | too many attempts | wait about ten minutes; a new password does not help |
 | `TOO_MANY_SESSIONS` | too many programs use the account | close the iRobot app, try again |
+| `RATE_LIMITED`, `SERVER_ERROR` | iRobot's cloud or its login is busy or has a fault; your password is not the reason | try again after minutes, each time later |
 | `SSL_LOCAL_TRUST_STORE` | this computer has no usable root certificates; common with Python from python.org on a Mac | run `Install Certificates.command`, or point `SSL_CERT_FILE` at the file `python -m certifi` prints; waiting does not help |
 | `SSL_CERTIFICATE_EXPIRED` | iRobot's certificate has expired | wait some hours |
 | `NO_ROBOTS` | the account has none, or they belong to another account | look at `login_result.has_ownership_conflict()` |

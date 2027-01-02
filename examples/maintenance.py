@@ -1,4 +1,4 @@
-"""Reading and resetting the part counters of a Prime robot.
+"""Reading the part counters of any robot, and resetting one of a Prime robot.
 
     export ROOMBAPY_PRIME_USERNAME=you@example.com
     export ROOMBAPY_PRIME_PASSWORD=hunter2
@@ -34,11 +34,8 @@ async def main() -> int:
 
     async with open_home(username, password, country) as home:
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
-        blid = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"), PrimeRobot).blid
-        # Everything here is REST: the account's REST client, no robot
-        # connection needed.
-        rest = home.account.prime_rest()
-        info = await rest.get_robot_parts(blid)
+        robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"))
+        info = await robot.get_parts()
         print(f"{info.num_parts} part(s):\n")
 
         for part in info.parts:
@@ -65,10 +62,14 @@ async def main() -> int:
             print(f"\nThis robot has no part {reset_id}.")
             return 1
 
+        if not isinstance(robot, PrimeRobot):
+            print("\nOnly the counters of a Prime robot can be reset here.")
+            return 1
+
         # WRITES TO IROBOT'S CLOUD. The app will show the new value
         # too, and there is no undo — the previous counter is gone.
         print(f"\nResetting part {reset_id}...")
-        result = await rest.reset_robot_parts(blid, part_ids=[reset_id])
+        result = await home.account.prime_rest().reset_robot_parts(robot.blid, part_ids=[reset_id])
         print(f"Response: {result}")
 
     return 0

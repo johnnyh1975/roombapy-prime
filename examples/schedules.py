@@ -1,65 +1,80 @@
-"""Reading and changing cleaning schedules.
+"""The cleanings a robot does by itself every week: list, add, turn off, delete.
 
     export ROOMBAPY_PRIME_USERNAME=you@example.com
     export ROOMBAPY_PRIME_PASSWORD=hunter2
-    python examples/schedules.py              # lists them
-    python examples/schedules.py --disable ID # turns one off
+    python examples/schedules.py                                # lists them
+    python examples/schedules.py --add Mon,Thu 09:30 Kitchen    # without a room: the whole house
+    python examples/schedules.py --disable ID                   # --enable ID turns it on again
+    python examples/schedules.py --remove ID
 
-READ-ONLY BY DEFAULT.
-
-Another time or other days: docs/protocol/settings.md, "Change a schedule".
+For every robot; a Classic one needs the extra `roombapy-prime[local]`, and has to be at home.
+A Prime robot needs at least one room. Read-only without one of the flags.
 """
 
 import asyncio
 import os
 import sys
+from datetime import time
 
-from roombapy_prime import open_home
+from roombapy_prime import InvalidArgumentError, NotSupportedError, Robot, RoomRobot, open_home
+from roombapy_prime.models import Schedule
 
 _DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def shown(schedule: Schedule) -> str:
+    days = ",".join(_DAYS[day] for day in schedule.weekdays)
+    state = "on " if schedule.enabled else "off"
+    return f"[{state}] {schedule.schedule_id}  {schedule.name or ''}  {days} {schedule.start or ''}"
+
+
+async def add(robot: Robot, days: str, start: str, rooms: list[str]) -> Schedule:
+    weekdays, at = [_DAYS.index(day) for day in days.split(",")], time.fromisoformat(start)
+    if not rooms:
+        return await robot.add_schedule(weekdays, at)
+    if not isinstance(robot, RoomRobot):
+        raise NotSupportedError(f"{robot.name} keeps no maps, so it cannot clean single rooms")
+    return await robot.add_schedule(weekdays, at, rooms=rooms)
 
 
 async def main() -> None:
     username = os.environ.get("ROOMBAPY_PRIME_USERNAME")
     password = os.environ.get("ROOMBAPY_PRIME_PASSWORD")
     country_code = os.environ.get("ROOMBAPY_PRIME_COUNTRY", "US")
-
-    disable_id = None
-    if "--disable" in sys.argv:
-        disable_id = sys.argv[sys.argv.index("--disable") + 1]
-
     if not username or not password:
-        print(
-            "Set ROOMBAPY_PRIME_USERNAME and ROOMBAPY_PRIME_PASSWORD first.",
-            file=sys.stderr,
-        )
+        print("Set ROOMBAPY_PRIME_USERNAME and ROOMBAPY_PRIME_PASSWORD first.", file=sys.stderr)
         sys.exit(1)
+    flag, *values = sys.argv[1:] or [""]
 
     async with open_home(username, password, country_code) as home:
-        rest = home.account.prime_rest()  # no robot connection needed
+        # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
+        robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"))
+        if not robot.can_control:  # a Classic robot, which has to be found on the local network
+            await home.find_local()
 
-        # With several households on the account: rest.list_schedules(household_id)
-        schedules = await rest.list_schedules()
-        if not schedules:
-            print("No schedules.")
+        if flag == "--add" and len(values) >= 2:
+            try:
+                print("Added:", shown(await add(robot, values[0], values[1], values[2:])))
+            except (InvalidArgumentError, NotSupportedError) as err:
+                print(f"Nothing added: {err}")
+            return
+
+        schedules = await robot.list_schedules()
+        for schedule in schedules:
+            print(" ", shown(schedule))
+        if flag not in ("--disable", "--enable", "--remove") or not values:
+            print("No schedules." if not schedules else "\nRead-only. --add, --disable, --enable "
+                  "and --remove change something.")
             return
         for schedule in schedules:
-            days = ", ".join(_DAYS[day] for day in schedule.weekdays)
-            state = "on " if schedule.enabled else "off"
-            print(
-                f"  [{state}] {schedule.schedule_id}  {schedule.name or '(unnamed)'}  "
-                f"{days or '-'} {schedule.start or ''}"
-            )
-
-        if not disable_id:
-            print("\nRead-only. Pass --disable ID to turn one off.")
-            return
-        for schedule in schedules:
-            if schedule.schedule_id == disable_id:
-                await rest.set_schedule_enabled(schedule, False)
-                print(f"\n{schedule.name or disable_id} is off.")
+            if schedule.schedule_id == values[0]:
+                if flag == "--remove":
+                    await robot.remove_schedule(schedule)
+                else:
+                    await robot.set_schedule_enabled(schedule, flag == "--enable")
+                print(f"\nDone: {flag} {values[0]}")
                 return
-        print(f"\nNo schedule with id {disable_id}.")
+        print(f"\nNo schedule with the id {values[0]}.")
 
 
 if __name__ == "__main__":

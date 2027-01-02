@@ -44,6 +44,12 @@ CLIENTS = (
     "LoginResult",
     "PrimeFactory",
 )
+#: What callers get and read, with their fields, in this order.
+ANSWERS = (
+    "Room", "RobotMap", "Favorite", "RobotReport", "FoundRobot", "CurrentStateShadow",
+    "CleanMissionStatus", "ErrorText", "MissionHistoryEntry", "Schedule", "RobotSettings", "FloorPlan",
+    "RoomOutline", "QuietTimes",
+)
 #: Methods kept for the language, not for callers.
 _SKIP = {"__init__", "__aenter__", "__aexit__", "__repr__", "__post_init__"}
 
@@ -119,6 +125,26 @@ def _is_classmethod(fn: ast.AST) -> bool:
     )
 
 
+def _field_rows(obj: type) -> list[str]:
+    """The public attributes that a class declares, with the `#:` comment above each."""
+    source = Path(inspect.getsourcefile(obj) or "").read_text(encoding="utf-8").splitlines()
+    rows = []
+    for node in _class_node(obj).body:
+        if not isinstance(node, ast.AnnAssign) or not isinstance(node.target, ast.Name):
+            continue
+        # What is out of the constructor's positions is the library's own.
+        if node.target.id.startswith("_") or "kw_only=True" in ast.unparse(node):
+            continue
+        above, line = [], node.lineno - 2
+        while line >= 0 and source[line].strip().startswith("#:"):
+            above.insert(0, source[line].strip()[2:].strip())
+            line -= 1
+        field = f"`.{node.target.id}: {ast.unparse(node.annotation)}`"
+        rows.append(f"| {field} | {' '.join(above)} |".replace(
+            field, field.replace("|", "\\|")))
+    return rows
+
+
 def _client_section(name: str, obj: type) -> list[str]:
     node = _class_node(obj)
     # A base from a private module is no name of its own: its calls are
@@ -130,7 +156,7 @@ def _client_section(name: str, obj: type) -> list[str]:
         lines += [summary, ""]
     if bases:
         lines += [f"Inherits: {', '.join(f'`{b}`' for b in bases)}.", ""]
-    rows = []
+    rows = _field_rows(obj)
     for fn in [*node.body, *(fn for b in private for fn in _class_node(b).body)]:
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
@@ -149,7 +175,8 @@ def _client_section(name: str, obj: type) -> list[str]:
             call = f"`.{fn.name}{ret}` (property)"
         else:
             prefix = "await " if isinstance(fn, ast.AsyncFunctionDef) else ""
-            if "AsyncGenerator[" in (ast.unparse(fn.returns) if fn.returns else ""):
+            if fn.returns is not None and ast.unparse(fn.returns).startswith(
+                    ("AsyncGenerator[", "AsyncIterator[")):
                 prefix = "async for … in "
             owner = name if _is_classmethod(fn) else ""
             call = f"`{prefix}{owner}.{fn.name}{_signature(fn, method=True)}`"
@@ -246,6 +273,10 @@ def build() -> str:
     out += ["", *_entry_points(pkg), "## Clients", ""]
     for name in CLIENTS:
         out += _client_section(name, getattr(pkg, name))
+    out += ["## What the calls return", "", "The answers a program meets first, with their fields. "
+            "The names of all others are [below](#roombapy_primemodels).", ""]
+    for name in ANSWERS:
+        out += _client_section(name, getattr(pkg, name, None) or getattr(models, name))
     out += [
         "## `roombapy_prime.content`",
         "",

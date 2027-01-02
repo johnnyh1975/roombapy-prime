@@ -4,6 +4,9 @@
     export ROOMBAPY_PRIME_PASSWORD=hunter2
     python examples/clean_regions.py                          # lists rooms and zones
     python examples/clean_regions.py --clean Kitchen Hall     # actually cleans
+    python examples/clean_regions.py --mop --clean Kitchen    # only mops there
+
+For every robot that keeps maps; a Classic one needs the extra `roombapy-prime[local]`.
 
 READ-ONLY BY DEFAULT. Without `--clean` it prints what the maps of your robot have and
 stops.
@@ -17,7 +20,8 @@ import asyncio
 import os
 import sys
 
-from roombapy_prime import CommandError, InvalidArgumentError, PrimeRobot, open_home
+from roombapy_prime import CommandError, InvalidArgumentError, NotSupportedError, RoomRobot, open_home
+from roombapy_prime.models import CommandParams, OperatingMode
 
 
 async def main() -> None:
@@ -38,7 +42,7 @@ async def main() -> None:
 
     async with open_home(username, password, country_code) as home:
         # The robot to use, by name or id: ROOMBAPY_PRIME_ROBOT, or the account's only one.
-        robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"), PrimeRobot)
+        robot = home.robot(os.environ.get("ROOMBAPY_PRIME_ROBOT"), RoomRobot)
 
         rooms = await robot.list_rooms()
         if not rooms:
@@ -51,11 +55,15 @@ async def main() -> None:
         if not wanted:
             print("\nRead-only. Pass --clean NAME [NAME ...] to send a command.")
             return
+        if not robot.can_control:  # a Classic robot, which has to be found on the local network
+            await home.find_local()
+        # Without params the robot decides how it cleans.
+        mop = CommandParams(operating_mode=OperatingMode.MOP) if "--mop" in sys.argv else None
         try:
             print("\nSending, and waiting up to a minute for the robot ...")
-            state = await robot.clean_rooms(wanted, wait=60)
+            state = await robot.clean_rooms(wanted, params=mop, wait=60)
             print(f"The robot has started: {state.activity}.")
-        except InvalidArgumentError as err:
+        except (InvalidArgumentError, NotSupportedError) as err:
             print(f"Nothing sent: {err}")
         except CommandError as err:
             print(err)
