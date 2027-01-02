@@ -171,40 +171,44 @@ Inherits: `RoomRobot`.
 
 | Call | What it does |
 |---|---|
-| `.irbt_topic_prefix -> str \| None` (property) | The start of this robot's topics, from the login. |
-| `.svc_deployment_id -> str \| None` (property) | The part of iRobot's cloud this robot lives in; decides its prefix. |
-| `.svc_deployment_id(value: str \| None) -> None` | **Deprecated:** pass it to PrimeRobot(). |
-| `.deployment -> dict[str, Any]` (property) | What the login said about that part, for diagnostics. |
-| `.deployment(value: dict[str, Any]) -> None` | **Deprecated:** pass it to PrimeRobot(). |
-| `.token_expires_at -> float \| None` (property) | When the MQTT token expires, in epoch seconds. |
-| `.token_seconds_remaining(now: float \| None=None) -> float \| None` | Seconds until the MQTT token expires. |
-| `.topic_prefix_changed -> bool` (property) | Whether a newer login gave this robot another topic prefix. |
-| `.set_topic_prefix_changed_callback(callback: Callable[[], None] \| None) -> None` | Call `callback` when `topic_prefix_changed` becomes True, at once if it is already. |
 | `await .connect(timeout: float=10.0) -> None` | Open the connection and, with automatic renewal, keep its token fresh. |
 | `await .disconnect() -> None` | Close the connection of this robot. |
 | `await .get_current_state() -> CurrentStateShadow` | Battery, dock, bin and what the robot is doing, as an object. |
 | `await .is_online() -> bool \| None` | Whether the robot is connected to iRobot's cloud, None when it did not say. |
 | `await .get_current_settings() -> RobotSettings` | The settings of the robot as an object. |
-| `await .get_state(timeout: float=8.0) -> ShadowResponse` | Read the unnamed shadow: identity and capabilities of the robot. |
-| `await .get_settings(timeout: float=8.0) -> ShadowResponse` | Read the shadow `rw-settings` as it was sent. |
-| `await .get_named_shadow(name: str, timeout: float=8.0) -> ShadowResponse` | Read a shadow by name, see `NamedShadow`. |
 | `await .change_settings(*, wait: float \| None=None, **changes: Unpack[PrimeSettingsChanges]) -> RobotSettings \| None` | Changes settings, by their names in RobotSettings: `change_settings(child_lock=True)`. |
-| `await .set_setting(key: str, value: object, timeout: float=8.0) -> ShadowResponse` | Changes one setting by its key on the wire, for what `change_settings()` does not know. |
-| `await .trigger_echo_via_shadow(value: object=True, timeout: float=8.0) -> ShadowResponse` | Writes `echo` to the shadow `rw-constatus`. |
-| `await .send_simple_command(command: str, initiator: str='localApp') -> bool` | Sends any command by its name, see `MissionCommandType`; it can move the robot. |
 | `await .clean_rooms(rooms: Sequence[str \| Room], *, ordered: bool=False, wait: float \| None=None, params: CommandParams \| Sequence[CommandParams \| None] \| None=None) -> CurrentStateShadow \| None` | Cleans these rooms or zones, and no others: names as in the app, or entries of `list_rooms()` for a room without a name and where two maps have the same names. |
 | `await .get_quiet_times() -> QuietTimes` | When the robots of its household stay quiet, for all of them together: `start` and `end` are None when no time is set. |
 | `await .set_quiet_times(start: time, end: time) -> None` | Keeps all robots of its household quiet every day from `start` to `end`: `set_quiet_times(time(22), time(7, 30))`. |
 | `await .run_favorite(favorite: str \| Favorite \| FavoriteV1, *, wait: float \| None=None) -> CurrentStateShadow \| None` | Runs a favorite: one of `list_favorites()`, or its name or id, or a FavoriteV1 of `rest.list_favorites()`. |
-| `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Sends a command you built, such as one with other parameters for each room. |
-| `await .send_umi_get_request(args: list[str], request_id: int=1) -> None` | EXPERIMENTAL. |
-| `await .get_household_id() -> str \| None` | The id of the household this robot belongs to, for schedules and quiet times. |
 | `async for … in .watch_current_state() -> AsyncGenerator[CurrentStateShadow, None]` | Battery, dock and what the robot is doing: as it is now, and again whenever something in it changes. |
 | `async for … in .watch_current_settings() -> AsyncGenerator[RobotSettings, None]` | The settings: as they are now, and again whenever one changes, also from the app. |
 | `async for … in .watch_online() -> AsyncGenerator[bool \| None, None]` | `is_online()`: as it is now, and again whenever it changes. |
-| `async for … in .watch_shadow(name: str) -> AsyncGenerator[dict[str, Any], None]` | What the robot reports in any shadow (`NamedShadow`), for those without a call of their own: as it is now, and again after each update. |
 | `async for … in .watch_mission() -> AsyncGenerator[MissionTimelineReport, None]` | What the robot reports about its mission while it runs: which room, what came before. |
 | `async for … in .watch_dock() -> AsyncGenerator[DockReport, None]` | What the dock reports about its work, such as drying the pad. |
+| `async for … in .watch_live_map(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, keep_alive_interval: float=10.0) -> AsyncIterator[PositionUpdateMessage \| MapUpdateMessage]` | Positions and new floor plans while the robot drives, until the caller stops. |
+
+**For special cases:** raw data, single topics and the login. Look above first.
+
+| Call | What it does |
+|---|---|
+| `.irbt_topic_prefix -> str \| None` (property) | The start of this robot's topics, from the login. |
+| `.svc_deployment_id -> str \| None` (property) | The part of iRobot's cloud this robot lives in; decides its prefix. |
+| `.deployment -> dict[str, Any]` (property) | What the login said about that part, for diagnostics. |
+| `.token_expires_at -> float \| None` (property) | When the MQTT token expires, in epoch seconds. |
+| `.token_seconds_remaining(now: float \| None=None) -> float \| None` | Seconds until the MQTT token expires. |
+| `.topic_prefix_changed -> bool` (property) | Whether a newer login gave this robot another topic prefix. |
+| `.set_topic_prefix_changed_callback(callback: Callable[[], None] \| None) -> None` | Call `callback` when `topic_prefix_changed` becomes True, at once if it is already. |
+| `await .get_state(timeout: float=8.0) -> ShadowResponse` | Read the unnamed shadow: identity and capabilities of the robot. |
+| `await .get_settings(timeout: float=8.0) -> ShadowResponse` | Read the shadow `rw-settings` as it was sent. |
+| `await .get_named_shadow(name: str, timeout: float=8.0) -> ShadowResponse` | Read a shadow by name, see `NamedShadow`. |
+| `await .set_setting(key: str, value: object, timeout: float=8.0) -> ShadowResponse` | Changes one setting by its key on the wire, for what `change_settings()` does not know. |
+| `await .trigger_echo_via_shadow(value: object=True, timeout: float=8.0) -> ShadowResponse` | Writes `echo` to the shadow `rw-constatus`. |
+| `await .send_simple_command(command: str, initiator: str='localApp') -> bool` | Sends any command by its name, see `MissionCommandType`; it can move the robot. |
+| `await .send_routine_command_via_cmd_topic(command: RoutineCommand) -> bool` | Sends a command you built, such as one with other parameters for each room. |
+| `await .send_umi_get_request(args: list[str], request_id: int=1) -> None` | EXPERIMENTAL. |
+| `await .get_household_id() -> str \| None` | The id of the household this robot belongs to, for schedules and quiet times. |
+| `async for … in .watch_shadow(name: str) -> AsyncGenerator[dict[str, Any], None]` | What the robot reports in any shadow (`NamedShadow`), for those without a call of their own: as it is now, and again after each update. |
 | `async for … in .watch_state(named: str \| None=None, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what differs between the wanted and the reported state of one shadow; `named=None` is the unnamed one. |
 | `await .request_mission_timeline() -> int` | Asks the robot for a mission report now and returns the number of the request. |
 | `async for … in .watch_mission_timeline(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields what this robot reports about its mission while it runs. |
@@ -213,7 +217,13 @@ Inherits: `RoomRobot`.
 | `async for … in .watch_raw_topic(topic: str, *, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields the messages on any topic. |
 | `async for … in .watch_named_shadows_updates(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, max_reconnect_backoff: float=DEFAULT_MAX_RECONNECT_BACKOFF_SECONDS) -> AsyncIterator[ShadowResponse]` | Yields every update of every named shadow, as the robot reports it. |
 | `.reconnect_log -> tuple[dict[str, Any], ...]` (property) | The last 20 reconnects, newest last: when, why, and the seconds each step took. |
-| `async for … in .watch_live_map(*, queue_maxsize: int=DEFAULT_WATCH_QUEUE_MAXSIZE, keep_alive_interval: float=10.0) -> AsyncIterator[PositionUpdateMessage \| MapUpdateMessage]` | Positions and new floor plans while the robot drives, until the caller stops. |
+
+**Deprecated**, gone in 2.0:
+
+| Call | What it does |
+|---|---|
+| `.svc_deployment_id(value: str \| None) -> None` | **Deprecated:** pass it to PrimeRobot(). |
+| `.deployment(value: dict[str, Any]) -> None` | **Deprecated:** pass it to PrimeRobot(). |
 | `await .get_active_map_versions() -> list[dict[str, Any]]` | **Deprecated:** use robot.list_maps(), or account.prime_rest().get_active_map_versions(blid). |
 | `await .get_map_metadata(p2map_id: str) -> P2MapData` | **Deprecated:** use robot.list_maps(), or account.prime_rest().get_map_metadata(...). |
 | `await .get_map_region_names(map_id: str, map_version: str) -> dict[str, str]` | **Deprecated:** use robot.list_rooms(), or account.prime_rest().get_map_region_names(map_id, map_version). |
@@ -406,6 +416,8 @@ What a login returned: the robots, their MQTT tokens, the keys for REST and the 
 ### `PrimeFactory`
 
 Deprecated: use `CloudAccount.login()` and `account.prime_robot()`.
+
+**Deprecated**, gone in 2.0:
 
 | Call | What it does |
 |---|---|

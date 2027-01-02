@@ -72,3 +72,17 @@ def test_a_stale_page_fails_the_check(ref, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(ref, "ROOT", tmp_path)
     assert ref.main(["--check"]) == 1
     assert "out of date" in capsys.readouterr().out
+
+
+def test_the_calls_of_a_prime_robot_are_in_groups(ref):
+    page = ref.build()
+    section = page.split("### `PrimeRobot`\n")[1].split("\n### ")[0]
+    daily, rest = section.split("**For special cases:**")
+    special, deprecated = rest.split("**Deprecated**, gone in 2.0:")
+    assert ".get_current_settings(" in daily and ".watch_live_map(" in daily
+    assert ".get_settings(" in special and ".get_settings(" not in daily
+    assert ".get_favorites(" in deprecated
+    assert "**Deprecated:**" not in daily + special
+    # A name that is gone from the class does not stay in the list.
+    import roombapy_prime
+    assert [n for n in ref.SPECIAL["PrimeRobot"] if not hasattr(roombapy_prime.PrimeRobot, n)] == []

@@ -50,6 +50,19 @@ ANSWERS = (
     "CleanMissionStatus", "ErrorText", "MissionHistoryEntry", "Schedule", "RobotSettings", "FloorPlan",
     "RoomOutline", "QuietTimes",
 )
+#: What few programs need: raw data, single topics, and what a login says. The page lists it
+#: apart, so that `get_settings()` does not stand beside `get_current_settings()`.
+SPECIAL = {
+    "PrimeRobot": frozenset({
+        "irbt_topic_prefix", "svc_deployment_id", "deployment", "token_expires_at",
+        "token_seconds_remaining", "topic_prefix_changed", "set_topic_prefix_changed_callback",
+        "get_state", "get_settings", "get_named_shadow", "set_setting", "trigger_echo_via_shadow",
+        "send_simple_command", "send_routine_command_via_cmd_topic", "send_umi_get_request",
+        "get_household_id", "watch_shadow", "watch_state", "request_mission_timeline",
+        "watch_mission_timeline", "watch_dock_reports", "watch_rejected_commands",
+        "watch_raw_topic", "watch_named_shadows_updates", "reconnect_log",
+    }),
+}
 #: Methods kept for the language, not for callers.
 _SKIP = {"__init__", "__aenter__", "__aexit__", "__repr__", "__post_init__"}
 
@@ -156,7 +169,7 @@ def _client_section(name: str, obj: type) -> list[str]:
         lines += [summary, ""]
     if bases:
         lines += [f"Inherits: {', '.join(f'`{b}`' for b in bases)}.", ""]
-    rows = _field_rows(obj)
+    rows, special, deprecated = _field_rows(obj), [], []
     for fn in [*node.body, *(fn for b in private for fn in _class_node(b).body)]:
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
@@ -183,9 +196,18 @@ def _client_section(name: str, obj: type) -> list[str]:
         note = _summary(ast.get_docstring(fn))
         if (replacement := _deprecation(fn)) is not None:
             note = f"**Deprecated:** {replacement}."
-        rows.append(f"| {call.replace('|', chr(92) + '|')} | {note} |")
-    if rows:
-        lines += ["| Call | What it does |", "|---|---|", *rows, ""]
+            group = deprecated
+        else:
+            group = special if fn.name in SPECIAL.get(name, ()) else rows
+        group.append(f"| {call.replace('|', chr(92) + '|')} | {note} |")
+    for title, group in (
+        ("", rows),
+        ("**For special cases:** raw data, single topics and the login. Look above first.", special),
+        ("**Deprecated**, gone in 2.0:", deprecated),
+    ):
+        if group:
+            lines += [*([title, ""] if title else []),
+                      "| Call | What it does |", "|---|---|", *group, ""]
     return lines
 
 
