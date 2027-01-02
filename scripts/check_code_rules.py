@@ -47,7 +47,7 @@ LAYERS: dict[str, set[str]] = {
     "auth": _BASE,
     "_mqtt_topics": set(), "_mqtt_turns": set(),
     "_mqtt_connection": _BASE | {"auth"},
-    "_mqtt_subscriptions": _BASE | {"_mqtt_connection", "_mqtt_turns"},
+    "_mqtt_subscriptions": _BASE | {"_mqtt_connection", "_mqtt_turns", "_tasks"},
     "_mqtt_requests": _BASE | {
         "_mqtt_connection", "_mqtt_subscriptions", "_mqtt_topics", "_mqtt_turns"},
     "mqtt_client": _BASE | {
@@ -57,7 +57,7 @@ LAYERS: dict[str, set[str]] = {
     "content": _BASE | {"auth", "models", "rest"},
     "obstacle_images": _BASE | {"auth", "models", "rest"},
     "_robot_rest_calls": _BASE | {"auth", "models", "rest"},
-    "_commands": _BASE | {"models"}, "_shadow_view": set(),
+    "_commands": _BASE | {"models", "_tasks"}, "_shadow_view": set(),
     "_tasks": set(),
     "_prime_session": _BASE | {"auth", "mqtt_client", "_tasks"},
     "_prime_repair": _BASE | {"_prime_session", "_tasks"},
@@ -89,7 +89,7 @@ LAYERS: dict[str, set[str]] = {
     "_discovery": _BASE | {"auth", "mqtt_client", "_commands", "_classic_local", "robots"},
     "home": _BASE | {
         "auth", "models", "mqtt_client", "prime_robot", "account", "_commands", "_classic_local",
-        "_discovery", "classic_robot", "robots",
+        "_tasks", "_discovery", "classic_robot", "robots",
     },
 }
 #: These do more than pass a call on.

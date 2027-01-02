@@ -17,6 +17,7 @@ from aiomqtt import MqttCodeError, MqttError
 from ._mqtt_connection import MqttConnection
 from ._mqtt_turns import Turns
 from ._redact import redact_topic, redact_topics
+from ._tasks import first_of
 from .errors import CloudErrorReason, ShadowError, SubscriptionRejectedError
 
 #: The name that callers set a level for.
@@ -295,7 +296,11 @@ class MqttSubscriptions:
             return
         self.answers.pop(topic, None)
         try:
-            await connection.client.unsubscribe(topic, timeout=3.0)
+            leaving = asyncio.ensure_future(connection.client.unsubscribe(topic, timeout=3.0))
+            # When the connection ends first, nobody confirms it any more.
+            if leaving in await first_of(leaving, asyncio.ensure_future(
+                    connection.wait_for_disconnect(connection.generation))):
+                leaving.result()
         except MqttError as exc:
             _LOGGER.debug(
                 "roombapy-prime: unsubscribe from %s not confirmed -- %s", redact_topic(topic), exc,

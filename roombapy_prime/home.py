@@ -20,6 +20,7 @@ from ._classic_local import RETRY_FIRST, RETRY_MOST, ClassicLocal
 from ._commands import loosely
 from ._discovery import search
 from ._redact import mask_id
+from ._tasks import end
 from .account import DEFAULT_APP_ID, CloudAccount
 from .auth import (
     DEFAULT_REQUEST_TIMEOUT,
@@ -118,8 +119,7 @@ class _Newest:
                 if _refused(err):
                     return
             finally:
-                connection.cancel()
-                await asyncio.wait({connection})
+                await end(connection)
             await asyncio.sleep(pause)
             pause = min(2 * pause, RETRY_MOST)
 
@@ -398,7 +398,7 @@ class Home:
                 robots = self.robots
                 for robot, one in list(followed.items()):
                     if robot not in robots or robot._source() is not one.source:
-                        await _stop(followed.pop(robot))
+                        await end(followed.pop(robot).task)
                 for robot in robots:
                     if robot not in followed and robot._source() is not None:
                         followed[robot] = _Newest(robot, news)
@@ -414,7 +414,7 @@ class Home:
             # All at once and before the first wait: this can be cancelled while it waits.
             for one in followed.values():
                 one.task.cancel()
-            await asyncio.gather(*(_stop(one) for one in followed.values()))
+            await asyncio.gather(*(end(one.task) for one in followed.values()))
 
     async def close(self) -> None:
         """End the connections of all robots, and every `watch_current_states()`. Nothing
@@ -434,9 +434,6 @@ class Home:
         await self.close()
 
 
-async def _stop(one: _Newest) -> None:
-    one.task.cancel()
-    await asyncio.wait({one.task})
 
 
 #: Not None: a variable of the environment that is missing must not open an empty home.

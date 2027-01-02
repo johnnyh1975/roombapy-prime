@@ -1,4 +1,4 @@
-"""Waiting for several things at once."""
+"""Waiting for several things at once, and ending one."""
 from __future__ import annotations
 
 import asyncio
@@ -21,3 +21,19 @@ async def first_of(*tasks: asyncio.Future[Any]) -> set[asyncio.Future[Any]]:
     if pending:
         await asyncio.wait(pending)
     return done
+
+
+async def end(task: asyncio.Future[Any]) -> None:
+    """Cancel it and wait for its end, also when the caller is cancelled meanwhile: what it
+    holds cannot be closed before."""
+    # A second cancel would interrupt the clean-up that the first one began.
+    if not (isinstance(task, asyncio.Task) and task.cancelling()):
+        task.cancel()
+    cancelled: asyncio.CancelledError | None = None
+    while not task.done():
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError as err:
+            cancelled = err
+    if cancelled is not None:
+        raise cancelled

@@ -9,6 +9,7 @@ from dataclasses import replace
 from datetime import time
 from typing import Any, get_args, get_type_hints
 
+from ._tasks import end
 from .errors import CloudError, CloudErrorReason, CommandError, InvalidArgumentError
 from .models import (
     CommandParams,
@@ -203,22 +204,8 @@ async def _last_state(
         pass
     finally:
         if coming is not None:
-            await _ended(coming)
+            await end(coming)
     return now
-
-
-async def _ended(task: asyncio.Future[Any]) -> None:
-    """Cancel it and wait for its end, also when the caller is cancelled meanwhile: the
-    generator it reads from cannot be closed before."""
-    task.cancel()
-    cancelled: asyncio.CancelledError | None = None
-    while not task.done():
-        try:
-            await asyncio.wait({task})
-        except asyncio.CancelledError as err:
-            cancelled = err
-    if cancelled is not None:
-        raise cancelled
 
 
 def _report(state: CurrentStateShadow) -> str:

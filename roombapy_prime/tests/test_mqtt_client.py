@@ -715,6 +715,25 @@ async def test_unsubscribe_last_callback_unsubscribes_at_broker_level() -> None:
 
 
 @pytest.mark.asyncio
+async def test_an_unsubscribe_ends_with_the_connection() -> None:
+    """Else closing leaves a task behind for the three seconds it waits."""
+    client, fake = _connected_client()
+    await client.subscribe("t", print)
+    asked = asyncio.Event()
+
+    async def unanswered(_topic: str, timeout: float | None = None) -> None:
+        asked.set()
+        await asyncio.sleep(timeout or 0)
+
+    fake.unsubscribe = unanswered  # type: ignore[method-assign]
+    leaving = asyncio.ensure_future(client.unsubscribe("t", print))
+    await asked.wait()
+    client._connection._connection_lost(None)
+
+    await asyncio.wait_for(leaving, 1)
+
+
+@pytest.mark.asyncio
 async def test_unsubscribe_unknown_topic_is_a_noop() -> None:
     client, fake = _connected_client()
     await client.unsubscribe("never/subscribed", lambda resp: None)
